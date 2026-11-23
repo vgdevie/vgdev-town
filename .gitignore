@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+pkg/
+.DS_Store
+*.log
+/workspace/*
+!/workspace/.gitkeep
+/playwright-report/
+/test-results/
+android/app/build/
+.env*
