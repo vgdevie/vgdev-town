@@ -28,9 +28,11 @@ build ID виден в панели **Web app**, а Worker выводит его
 ## Azure Static Web Apps
 
 1. Создайте ресурс Static Web Apps и включите авторизацию deployment token.
-   В GitHub настройте environments `preview` и `production` и секрет
-   `AZURE_STATIC_WEB_APPS_API_TOKEN` для нужного ресурса. Значение секрета не
-   передавайте в чат и не сохраняйте в репозитории.
+   Для ресурса `white-ground-06f4d9610` Azure создала секрет репозитория
+   `AZURE_STATIC_WEB_APPS_API_TOKEN_WHITE_GROUND_06F4D9610`; убедитесь, что он
+   доступен в GitHub Actions. При пересоздании ресурса обновите ссылку на
+   секрет в workflow. Настройте GitHub environments `preview` и `production`.
+   Значение секрета не передавайте в чат и не сохраняйте в репозитории.
 2. Workflow [CI](../.github/workflows/ci.yml) должен быть доступен в default
    branch GitHub. Все исходники, включая ранее незакоммиченные файлы и эталон
    Playwright, должны быть включены в выбранную ревизию.
