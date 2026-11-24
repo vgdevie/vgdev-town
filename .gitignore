@@ -16,3 +16,5 @@ pkg/
 /apps/game/pwa-report/
 android/app/build/
 .env*
+
+.vite/
