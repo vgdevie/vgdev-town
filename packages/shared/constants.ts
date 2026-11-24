@@ -51,6 +51,15 @@ export const GAME_CONSTANTS = {
     activationTimeoutMs: 15000,
     messageTimeoutMs: 5000,
   },
+  graphics: {
+    renderScaleOptions: [0.5, 0.75, 1, 1.5, 2],
+    defaultRenderScale: 1,
+    rotationSupersamplingFactor: 2,
+    maxRenderPixelRatio: 3,
+    anisotropyLevels: [1, 2, 4, 8, 16],
+    defaultAnisotropyLevel: 4,
+    msaaSamples: 4,
+  },
   rotation: {
     objectQuarterTurnDegrees: 90,
   },

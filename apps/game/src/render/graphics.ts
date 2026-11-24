@@ -1,0 +1,89 @@
+import type { Camera } from "@babylonjs/core/Cameras/camera.js";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
+import { FxaaPostProcess } from "@babylonjs/core/PostProcesses/fxaaPostProcess.js";
+import { GAME_CONSTANTS } from "@vgdev/shared";
+import {
+  getRenderPixelRatio,
+  type GraphicsSettings,
+} from "./graphics-settings";
+
+export interface GraphicsTargets {
+  engine: AbstractEngine;
+  camera: Camera;
+  textures: Texture[];
+  setChunkBordersVisible?(visible: boolean): void;
+}
+
+/** Applies runtime-changeable graphics settings to the live scene. */
+export class GraphicsController {
+  private fxaa: FxaaPostProcess | undefined;
+  private rotating = false;
+  private readonly defaultAnisotropy: number[];
+
+  constructor(
+    private readonly targets: GraphicsTargets,
+    private settings: GraphicsSettings,
+    /** MSAA is fixed at engine creation, so it comes from the active settings. */
+    private readonly msaa: boolean,
+  ) {
+    this.defaultAnisotropy = targets.textures.map(
+      (texture) => texture.anisotropicFilteringLevel,
+    );
+    this.apply(settings);
+  }
+
+  apply(settings: GraphicsSettings): void {
+    this.settings = settings;
+    this.updateScaling();
+    this.updateFxaa();
+    this.targets.textures.forEach((texture, index) => {
+      if (settings.textureFilter === "smooth") {
+        texture.updateSamplingMode(Texture.TRILINEAR_SAMPLINGMODE);
+        texture.anisotropicFilteringLevel = settings.anisotropy;
+      } else {
+        texture.updateSamplingMode(Texture.NEAREST_LINEAR_MIPLINEAR);
+        texture.anisotropicFilteringLevel = this.defaultAnisotropy[index];
+      }
+    });
+    this.targets.setChunkBordersVisible?.(settings.chunkBorders);
+  }
+
+  setRotating(rotating: boolean): void {
+    if (this.rotating === rotating) {
+      return;
+    }
+    this.rotating = rotating;
+    this.updateScaling();
+  }
+
+  /** Call when the device pixel ratio may have changed. */
+  refreshScaling(): void {
+    this.updateScaling();
+  }
+
+  getRenderPixelRatio(): number {
+    return getRenderPixelRatio(
+      this.settings,
+      window.devicePixelRatio,
+      this.rotating,
+    );
+  }
+
+  private updateScaling(): void {
+    const level = 1 / this.getRenderPixelRatio();
+    if (this.targets.engine.getHardwareScalingLevel() !== level) {
+      this.targets.engine.setHardwareScalingLevel(level);
+    }
+  }
+
+  private updateFxaa(): void {
+    if (this.settings.fxaa && !this.fxaa) {
+      this.fxaa = new FxaaPostProcess("fxaa", 1, this.targets.camera);
+      this.fxaa.samples = this.msaa ? GAME_CONSTANTS.graphics.msaaSamples : 1;
+    } else if (!this.settings.fxaa && this.fxaa) {
+      this.fxaa.dispose(this.targets.camera);
+      this.fxaa = undefined;
+    }
+  }
+}

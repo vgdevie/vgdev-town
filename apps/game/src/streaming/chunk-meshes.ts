@@ -18,6 +18,7 @@ export class ChunkMeshSet {
   private readonly chunks = new Map<string, RenderedChunk>();
   private originX = 0;
   private originZ = 0;
+  private bordersVisible = true;
 
   constructor(
     private readonly scene: Scene,
@@ -52,6 +53,7 @@ export class ChunkMeshSet {
     );
     border.color = Color3.FromHexString("#d9c46c");
     border.isPickable = false;
+    border.setEnabled(this.bordersVisible);
     const chunk = { cx, cz, ground, border };
     this.chunks.set(id, chunk);
     this.position(chunk);
@@ -73,6 +75,13 @@ export class ChunkMeshSet {
     this.originZ = z;
     for (const chunk of this.chunks.values()) {
       this.position(chunk);
+    }
+  }
+
+  setBordersVisible(visible: boolean): void {
+    this.bordersVisible = visible;
+    for (const chunk of this.chunks.values()) {
+      chunk.border.setEnabled(visible);
     }
   }
 

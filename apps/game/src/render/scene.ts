@@ -11,6 +11,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 export interface GameScene {
   scene: Scene;
   ground: Mesh;
+  gridTexture: Texture;
 }
 
 export function createGameScene(
@@ -59,5 +60,5 @@ export function createGameScene(
   ground.material = material;
   ground.isPickable = true;
 
-  return { scene, ground };
+  return { scene, ground, gridTexture };
 }

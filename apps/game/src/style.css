@@ -91,3 +91,38 @@ body {
 .pwa-panel button {
   margin: 0.2rem;
 }
+
+.graphics-panel {
+  position: absolute;
+  inset-block-end: 1rem;
+  inset-inline-start: 1rem;
+  max-width: min(20rem, 80vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 0.6rem;
+  color: #f3f5f4;
+  background: #263634;
+  font-family: sans-serif;
+  font-size: 0.875rem;
+}
+
+.graphics-panel__form {
+  display: grid;
+  gap: 0.35rem;
+  margin-block: 0.5rem;
+}
+
+.graphics-panel__row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.graphics-panel p {
+  margin: 0.4rem 0;
+}
+
+.graphics-panel button {
+  margin: 0.2rem;
+}

@@ -103,7 +103,13 @@ function renderArray(name, expression, indentation) {
   const values = expression.elements.map(parseNumericLiteral);
   const rustType = values.every(Number.isInteger) ? "i32" : "f64";
   const constantName = toSnakeCase(name).toUpperCase();
-  const renderedValues = values.map(String).join(", ");
+  const renderedValues = values
+    .map((value) =>
+      rustType === "f64" && Number.isInteger(value)
+        ? `${value}.0`
+        : String(value),
+    )
+    .join(", ");
   return `${indentation}pub const ${constantName}: [${rustType}; ${values.length}] = [${renderedValues}];`;
 }
 

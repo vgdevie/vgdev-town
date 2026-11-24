@@ -85,6 +85,7 @@ export function attachCameraControls(
   isGround: (mesh: AbstractMesh) => boolean,
   scene: Scene,
   compassButton: HTMLButtonElement,
+  onRotationChange?: (rotating: boolean) => void,
 ): () => void {
   let viewHeight = clampCameraViewHeight(
     GAME_CONSTANTS.grid.metersPerChunkEdge,
@@ -93,6 +94,12 @@ export function attachCameraControls(
   const rotationPointerIds = new Set<number>();
   let previousTwoPointerGesture: TwoPointerGesture | undefined;
   let rotationInProgress = false;
+  const setRotationInProgress = (rotating: boolean) => {
+    if (rotationInProgress !== rotating) {
+      rotationInProgress = rotating;
+      onRotationChange?.(rotating);
+    }
+  };
   const tapTracker = new TouchTapTracker();
   let suppressDoubleClickUntil = -Infinity;
 
@@ -160,7 +167,7 @@ export function attachCameraControls(
           event.clientX - previousPosition.x,
           canvas.clientWidth,
         );
-        rotationInProgress = true;
+        setRotationInProgress(true);
         return;
       }
       const panDelta = getWorldPanDelta(
@@ -194,7 +201,7 @@ export function attachCameraControls(
     );
     if (rotationDelta !== 0) {
       camera.alpha += rotationDelta;
-      rotationInProgress = true;
+      setRotationInProgress(true);
     }
     previousTwoPointerGesture = currentGesture;
   };
@@ -223,7 +230,7 @@ export function attachCameraControls(
     pointers.delete(event.pointerId);
     if (rotationInProgress) {
       snapTarget();
-      rotationInProgress = false;
+      setRotationInProgress(false);
     }
     previousTwoPointerGesture = measureTwoPointerGesture(pointers);
   };

@@ -1,0 +1,151 @@
+import { GAME_CONSTANTS } from "@vgdev/shared";
+
+export type BackendPreference = "auto" | "webgpu" | "webgl2";
+export type TextureFilter = "pixel" | "smooth";
+export type ShaderPrecision = "high" | "medium";
+/** Multiplier of CSS pixels, or "device" for `devicePixelRatio`. */
+export type RenderScale = number | "device";
+
+export interface GraphicsSettings {
+  backend: BackendPreference;
+  msaa: boolean;
+  shaderPrecision: ShaderPrecision;
+  renderScale: RenderScale;
+  rotationSupersampling: boolean;
+  fxaa: boolean;
+  textureFilter: TextureFilter;
+  anisotropy: number;
+  chunkBorders: boolean;
+}
+
+export const RELOAD_REQUIRED_SETTINGS = [
+  "backend",
+  "msaa",
+  "shaderPrecision",
+] as const satisfies readonly (keyof GraphicsSettings)[];
+
+export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
+  Object.freeze({
+    backend: "auto",
+    msaa: true,
+    shaderPrecision: "high",
+    renderScale: GAME_CONSTANTS.graphics.defaultRenderScale,
+    rotationSupersampling: true,
+    fxaa: false,
+    textureFilter: "pixel",
+    anisotropy: GAME_CONSTANTS.graphics.defaultAnisotropyLevel,
+    chunkBorders: true,
+  });
+
+const RENDER_SCALES: readonly number[] =
+  GAME_CONSTANTS.graphics.renderScaleOptions;
+const ANISOTROPY_LEVELS: readonly number[] =
+  GAME_CONSTANTS.graphics.anisotropyLevels;
+
+const validators: {
+  [K in keyof GraphicsSettings]: (value: unknown) => boolean;
+} = {
+  backend: (value) =>
+    value === "auto" || value === "webgpu" || value === "webgl2",
+  msaa: (value) => typeof value === "boolean",
+  shaderPrecision: (value) => value === "high" || value === "medium",
+  renderScale: (value) =>
+    value === "device" ||
+    (typeof value === "number" && RENDER_SCALES.includes(value)),
+  rotationSupersampling: (value) => typeof value === "boolean",
+  fxaa: (value) => typeof value === "boolean",
+  textureFilter: (value) => value === "pixel" || value === "smooth",
+  anisotropy: (value) =>
+    typeof value === "number" && ANISOTROPY_LEVELS.includes(value),
+  chunkBorders: (value) => typeof value === "boolean",
+};
+
+export interface ParsedGraphicsSettings {
+  settings: GraphicsSettings;
+  invalidKeys: string[];
+}
+
+export function parseGraphicsSettings(raw: unknown): ParsedGraphicsSettings {
+  const settings: GraphicsSettings = { ...DEFAULT_GRAPHICS_SETTINGS };
+  if (raw === null || raw === undefined) {
+    return { settings, invalidKeys: [] };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { settings, invalidKeys: ["<root>"] };
+  }
+  const record = raw as Record<string, unknown>;
+  const invalidKeys: string[] = [];
+  for (const key of Object.keys(record)) {
+    if (!(key in validators)) {
+      invalidKeys.push(key);
+      continue;
+    }
+    const typedKey = key as keyof GraphicsSettings;
+    if (validators[typedKey](record[key])) {
+      (settings as unknown as Record<string, unknown>)[key] = record[key];
+    } else {
+      invalidKeys.push(key);
+    }
+  }
+  return { settings, invalidKeys };
+}
+
+/** Render pixels per CSS pixel. */
+export function getRenderPixelRatio(
+  settings: Pick<GraphicsSettings, "renderScale" | "rotationSupersampling">,
+  devicePixelRatio: number,
+  rotating: boolean,
+): number {
+  if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 0) {
+    throw new RangeError("Device pixel ratio must be finite and positive.");
+  }
+  const base =
+    settings.renderScale === "device" ? devicePixelRatio : settings.renderScale;
+  const { maxRenderPixelRatio, rotationSupersamplingFactor } =
+    GAME_CONSTANTS.graphics;
+  const capped = Math.min(base, maxRenderPixelRatio);
+  if (!rotating || !settings.rotationSupersampling) {
+    return capped;
+  }
+  return Math.max(
+    capped,
+    Math.min(base * rotationSupersamplingFactor, maxRenderPixelRatio),
+  );
+}
+
+export function needsReload(
+  active: GraphicsSettings,
+  pending: GraphicsSettings,
+): boolean {
+  return RELOAD_REQUIRED_SETTINGS.some((key) => active[key] !== pending[key]);
+}
+
+const STORAGE_KEY = "vgdev.graphics-settings";
+
+export function loadGraphicsSettings(storage: Storage): GraphicsSettings {
+  const text = storage.getItem(STORAGE_KEY);
+  let raw: unknown = null;
+  if (text !== null) {
+    try {
+      raw = JSON.parse(text);
+    } catch (error) {
+      console.warn("Stored graphics settings are not valid JSON.", error);
+      return { ...DEFAULT_GRAPHICS_SETTINGS };
+    }
+  }
+  const { settings, invalidKeys } = parseGraphicsSettings(raw);
+  if (invalidKeys.length > 0) {
+    console.warn(
+      "Invalid graphics settings were replaced with defaults:",
+      invalidKeys,
+    );
+  }
+  return settings;
+}
+
+export function saveGraphicsSettings(
+  storage: Storage,
+  settings: GraphicsSettings,
+): void {
+  storage.setItem(STORAGE_KEY, JSON.stringify(settings));
+}

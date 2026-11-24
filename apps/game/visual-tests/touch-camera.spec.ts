@@ -9,6 +9,8 @@ test("two touch taps focus without relying on dblclick", async ({ page }) => {
       await import("/src/camera/camera-controller.ts");
     const { createRenderer } = await import("/src/render/engine.ts");
     const { createGameScene } = await import("/src/render/scene.ts");
+    const { DEFAULT_GRAPHICS_SETTINGS } =
+      await import("/src/render/graphics-settings.ts");
     const canvas = document.createElement("canvas");
     canvas.style.width = "400px";
     canvas.style.height = "400px";
@@ -18,7 +20,7 @@ test("two touch taps focus without relying on dblclick", async ({ page }) => {
     document.body.append(canvas);
     canvas.setPointerCapture = () => {};
     canvas.hasPointerCapture = () => false;
-    const renderer = await createRenderer(canvas);
+    const renderer = await createRenderer(canvas, DEFAULT_GRAPHICS_SETTINGS);
     const { scene, ground } = createGameScene(renderer.engine);
     const camera = createCamera("touch-test", scene, canvas);
     scene.activeCamera = camera;

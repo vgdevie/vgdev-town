@@ -58,6 +58,16 @@ pub mod pwa {
     pub const MESSAGE_TIMEOUT_MS: i32 = 5000;
 }
 
+pub mod graphics {
+    pub const RENDER_SCALE_OPTIONS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
+    pub const DEFAULT_RENDER_SCALE: i32 = 1;
+    pub const ROTATION_SUPERSAMPLING_FACTOR: i32 = 2;
+    pub const MAX_RENDER_PIXEL_RATIO: i32 = 3;
+    pub const ANISOTROPY_LEVELS: [i32; 5] = [1, 2, 4, 8, 16];
+    pub const DEFAULT_ANISOTROPY_LEVEL: i32 = 4;
+    pub const MSAA_SAMPLES: i32 = 4;
+}
+
 pub mod rotation {
     pub const OBJECT_QUARTER_TURN_DEGREES: i32 = 90;
 }

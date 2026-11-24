@@ -10,6 +10,14 @@ import { ChunkMeshSet } from "./streaming/chunk-meshes";
 import { shiftedOrigin } from "./streaming/chunk-plan";
 import { ChunkStreamer } from "./streaming/chunk-streamer";
 import { startPwaUi } from "./pwa/pwa-ui";
+import { GraphicsController } from "./render/graphics";
+import {
+  DEFAULT_GRAPHICS_SETTINGS,
+  loadGraphicsSettings,
+  saveGraphicsSettings,
+  type GraphicsSettings,
+} from "./render/graphics-settings";
+import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -23,9 +31,19 @@ canvas.setAttribute("aria-label", UI_STRINGS.en.canvasLabel);
 app.append(canvas);
 
 const overlay = createDebugOverlay(app);
-if (__PWA_ENABLED__ && !new URLSearchParams(location.search).has("test")) {
+const isTestMode = new URLSearchParams(location.search).has("test");
+if (__PWA_ENABLED__ && !isTestMode) {
   startPwaUi(app, canvas, overlay.compassButton);
 }
+// Test scenes ignore stored settings to stay deterministic.
+const graphicsSettings: GraphicsSettings = isTestMode
+  ? { ...DEFAULT_GRAPHICS_SETTINGS }
+  : loadGraphicsSettings(localStorage);
+const graphicsPanel: GraphicsPanel | undefined = isTestMode
+  ? undefined
+  : createGraphicsPanel(app, graphicsSettings, (settings) =>
+      saveGraphicsSettings(localStorage, settings),
+    );
 overlay.rendererValue.textContent = UI_STRINGS.en.rendererStarting;
 let simulationClient: SimulationClient | undefined;
 
@@ -54,8 +72,8 @@ async function startGame(): Promise<void> {
     timestampMs: ping.timestampMs,
   });
 
-  const renderer = await createRenderer(canvas);
-  const { scene, ground } = createGameScene(
+  const renderer = await createRenderer(canvas, graphicsSettings);
+  const { scene, ground, gridTexture } = createGameScene(
     renderer.engine,
     testScene === null
       ? GAME_CONSTANTS.grid.tilesPerChunkEdge
@@ -64,7 +82,6 @@ async function startGame(): Promise<void> {
   if (testScene !== null) {
     scene.animationsEnabled = false;
     scene.metadata = { seed: GAME_CONSTANTS.debug.testSceneSeed };
-    renderer.engine.setHardwareScalingLevel(1);
     overlay.root.style.display = "none";
   }
   const camera = createCamera("city-camera", scene, canvas);
@@ -97,12 +114,40 @@ async function startGame(): Promise<void> {
     });
   }
 
+  const graphics = new GraphicsController(
+    {
+      engine: renderer.engine,
+      camera,
+      textures: [gridTexture],
+      setChunkBordersVisible: meshes
+        ? (visible) => meshes.setBordersVisible(visible)
+        : undefined,
+    },
+    graphicsSettings,
+    graphicsSettings.msaa,
+  );
+  const showPixelRatio = () =>
+    graphicsPanel?.setRenderPixelRatio(graphics.getRenderPixelRatio());
+  graphicsPanel?.onChange((settings) => {
+    graphics.apply(settings);
+    showPixelRatio();
+  });
+  window.addEventListener("resize", () => {
+    graphics.refreshScaling();
+    showPixelRatio();
+  });
+  showPixelRatio();
+
   attachCameraControls(
     camera,
     canvas,
     (mesh) => (meshes ? meshes.isGround(mesh) : mesh === ground),
     scene,
     overlay.compassButton,
+    (rotating) => {
+      graphics.setRotating(rotating);
+      showPixelRatio();
+    },
   );
   overlay.setRenderer(renderer);
 
