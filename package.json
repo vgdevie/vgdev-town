@@ -1,0 +1,31 @@
+{
+  "name": "vgdev-town",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.13.0",
+    "pnpm": "9.15.9"
+  },
+  "scripts": {
+    "dev": "pnpm build:wasm && pnpm --filter @vgdev/game dev",
+    "build": "pnpm build:wasm && pnpm --filter @vgdev/game build",
+    "build:capacitor": "pnpm build:wasm && pnpm --filter @vgdev/game build:capacitor",
+    "build:wasm": "wasm-pack build packages/sim-core --target web --out-dir pkg --release",
+    "codegen": "node packages/shared/scripts/generate-rust-constants.mjs",
+    "codegen:check": "node packages/shared/scripts/generate-rust-constants.mjs --check",
+    "test": "pnpm test:typescript && cargo test --workspace",
+    "test:typescript": "pnpm --filter @vgdev/game test",
+    "test:visual": "pnpm --filter @vgdev/game test:visual",
+    "test:pwa": "pnpm --filter @vgdev/game test:pwa",
+    "lint": "pnpm lint:typescript && cargo clippy --workspace --all-targets -- -D warnings",
+    "lint:typescript": "eslint apps/game packages/shared --max-warnings=0",
+    "format:check": "pnpm format:check:typescript && cargo fmt --all -- --check",
+    "format:check:typescript": "prettier --check package.json pnpm-workspace.yaml eslint.config.mjs .github/workflows/ci.yml apps/game/index.html apps/game/package.json apps/game/src apps/game/pwa apps/game/pwa-tests apps/game/visual-tests apps/game/tsconfig.json apps/game/vite.config.ts apps/game/playwright.config.ts apps/game/pwa-playwright.config.ts packages/shared/package.json packages/shared/constants.ts packages/shared/scripts packages/shared/src"
+  },
+  "devDependencies": {
+    "eslint": "10.15.0",
+    "eslint-config-prettier": "10.1.8",
+    "prettier": "3.10.1",
+    "typescript-eslint": "8.73.0"
+  }
+}

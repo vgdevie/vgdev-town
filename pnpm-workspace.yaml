@@ -1,0 +1,4 @@
+packages:
+  - apps/game
+  - packages/shared
+  - tools/*

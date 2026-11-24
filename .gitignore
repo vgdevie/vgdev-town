@@ -8,5 +8,11 @@ pkg/
 !/workspace/.gitkeep
 /playwright-report/
 /test-results/
+/apps/game/playwright-report/
+/apps/game/test-results/
+/apps/game/.pwa-test-a/
+/apps/game/.pwa-test-c/
+/apps/game/.pwa-test-native/
+/apps/game/pwa-report/
 android/app/build/
 .env*

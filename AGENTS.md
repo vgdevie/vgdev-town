@@ -38,7 +38,8 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
 - Запись в `CHANGELOG.md`.
 
 ## Команды (заполняются в задаче M0-01)
-- Установка: `TODO`
-- Dev-сервер: `TODO`
-- Тесты: `TODO`
-- Сборка Android: `TODO`
+- Установка: `pnpm install` (Node.js ≥22.13.0, pnpm 9.15.9, Rust 1.85.0, wasm-pack 0.13.1, wasm-bindgen-cli 0.2.100)
+- Dev-сервер: `pnpm dev`
+- Генерация Rust-констант: `pnpm codegen` (проверка: `pnpm codegen:check`)
+- Тесты: `pnpm test`
+- Сборка Android: будет настроена в M3-01 (Capacitor)

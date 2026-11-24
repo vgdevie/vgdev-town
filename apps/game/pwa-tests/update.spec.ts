@@ -1,0 +1,203 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function release(
+  page: Page,
+  build: "A" | "B" | "C" | "native",
+  wasmFault = "",
+) {
+  const response = await page.request.post(
+    `/__test/release?build=${build}&wasmFault=${wasmFault}`,
+  );
+  expect(response.status()).toBe(204);
+}
+
+async function ready(page: Page) {
+  await page.goto("/");
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+    /WebGL2|WebGPU/,
+  );
+}
+
+test.beforeEach(async ({ page }) => {
+  await release(page, "A");
+});
+
+test("hosting configuration marks only emitted hashed files immutable", async ({
+  page,
+}) => {
+  const response = await page.request.get("/staticwebapp.config.json");
+  expect(response.ok()).toBe(true);
+  const config: {
+    globalHeaders: Record<string, string>;
+    routes: { route: string; headers: Record<string, string> }[];
+  } = await response.json();
+  expect(config.globalHeaders["Cache-Control"]).toBe("no-cache");
+  expect(config.routes.length).toBeGreaterThan(0);
+  for (const route of config.routes) {
+    expect(route.route).toMatch(/^\/assets\/.+-[\w-]{8}\.(js|css|wasm)$/);
+    expect(route.headers["Cache-Control"]).toContain("immutable");
+    expect((await page.request.get(route.route)).ok()).toBe(true);
+  }
+});
+
+test("A remains active until confirmation; other clients block activation", async ({
+  page,
+  context,
+}) => {
+  let navigations = 0;
+  const workerLogs: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations++;
+  });
+  page.on("console", (message) => {
+    if (message.text().includes("Simulation Worker build:"))
+      workerLogs.push(message.text());
+  });
+  await ready(page);
+  const build = page.locator(".pwa-panel details p").first();
+  const initial = await build.textContent();
+  if (!initial) throw new Error("Missing build ID.");
+  const initialId = initial.replace("Build: ", "");
+  await expect
+    .poll(() => workerLogs.some((line) => line.includes(initialId)))
+    .toBe(true);
+  await release(page, "B");
+  await page.getByText("Web app", { exact: true }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  const update = page.getByRole("button", { name: "Update app" });
+  await expect(update).toBeVisible({ timeout: 30000 });
+  expect(await build.textContent()).toBe(initial);
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await update.click();
+  await expect(update).toBeVisible();
+  expect(await build.textContent()).toBe(initial);
+  const other = await context.newPage();
+  await ready(other);
+  page.once("dialog", (dialog) => dialog.accept());
+  await update.click();
+  await expect(page.getByRole("status")).toContainText("Close other tabs");
+  expect(await build.textContent()).toBe(initial);
+  await other.close();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(update).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await Promise.all([page.waitForURL("/"), update.click()]);
+  await expect(build).not.toHaveText(initial, { timeout: 30000 });
+  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+    /WebGL2|WebGPU/,
+  );
+  const updated = await build.textContent();
+  if (!updated) throw new Error("Missing updated build ID.");
+  await expect
+    .poll(() =>
+      workerLogs.some((line) => line.includes(updated.replace("Build: ", ""))),
+    )
+    .toBe(true);
+  expect(navigations).toBe(2);
+});
+
+test("native build does not register a service worker", async ({ page }) => {
+  await release(page, "native");
+  await page.goto("/");
+  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+    /WebGL2|WebGPU/,
+  );
+  expect(
+    await page.evaluate(
+      async () => (await navigator.serviceWorker.getRegistrations()).length,
+    ),
+  ).toBe(0);
+  await expect(page.locator(".pwa-panel")).toHaveCount(0);
+  expect((await page.request.get("/sw.js")).status()).toBe(404);
+});
+
+test("rollback is detected as another distinct build", async ({ page }) => {
+  await ready(page);
+  await page.getByText("Web app", { exact: true }).click();
+  const build = page.locator(".pwa-panel details p").first();
+  const original = await build.textContent();
+  await release(page, "B");
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  const update = page.getByRole("button", { name: "Update app" });
+  await expect(update).toBeVisible({ timeout: 30000 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await update.click();
+  if (!original) throw new Error("Missing initial build ID.");
+  await expect(build).not.toHaveText(original, { timeout: 30000 });
+  const second = await build.textContent();
+  await release(page, "C");
+  await page.getByText("Web app", { exact: true }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(update).toBeVisible({ timeout: 30000 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await update.click();
+  if (!second) throw new Error("Missing second build ID.");
+  await expect(build).not.toHaveText(second, { timeout: 30000 });
+});
+
+test("cached shell and WASM start offline", async ({ page, context }) => {
+  await ready(page);
+  const missing = await page.evaluate(
+    async () => (await fetch("/chunks/not-found")).status,
+  );
+  expect(missing).toBe(404);
+  await release(page, "B");
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+    /WebGL2|WebGPU/,
+  );
+  await expect(page.getByRole("status")).toContainText("Offline");
+  await context.setOffline(false);
+  await expect(page.getByRole("button", { name: "Update app" })).toBeVisible({
+    timeout: 30000,
+  });
+});
+
+test("incomplete new WASM precache leaves the old app usable", async ({
+  page,
+}) => {
+  await ready(page);
+  const initial = await page
+    .locator(".pwa-panel details p")
+    .first()
+    .textContent();
+  await release(page, "B", "missing");
+  await page.getByText("Web app", { exact: true }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.getByRole("status")).toContainText("failed", {
+    timeout: 30000,
+    ignoreCase: true,
+  });
+
+  expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
+    initial,
+  );
+  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+    /WebGL2|WebGPU/,
+  );
+});
+
+test("corrupted WASM with a valid MIME type does not replace the old version", async ({
+  page,
+}) => {
+  await ready(page);
+  const initial = await page
+    .locator(".pwa-panel details p")
+    .first()
+    .textContent();
+  await release(page, "B", "corrupt");
+  await page.getByText("Web app", { exact: true }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.getByRole("status")).toContainText("failed", {
+    timeout: 30000,
+    ignoreCase: true,
+  });
+  expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
+    initial,
+  );
+  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+    /WebGL2|WebGPU/,
+  );
+});

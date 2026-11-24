@@ -1,0 +1,10 @@
+[workspace]
+members = ["packages/sim-core", "packages/map-core"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+
+[workspace.dependencies]
+console_error_panic_hook = "=0.1.7"
+wasm-bindgen = "=0.2.100"

@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from "vitest";
+import { GAME_CONSTANTS } from "@vgdev/shared";
+import { planChunks, shiftedOrigin } from "./chunk-plan";
+import { ChunkStreamer } from "./chunk-streamer";
+
+const camera = { x: 0, z: 0, alpha: 0, width: 160, height: 160 };
+
+describe("chunk streaming", () => {
+  it("limits the visible and preload zones to the finite map", () => {
+    const zones = planChunks(camera, 128);
+    expect(zones.some((zone) => zone.visible)).toBe(true);
+    expect(zones.some((zone) => !zone.visible)).toBe(true);
+    expect(
+      zones.every(({ cx, cz }) => cx >= -4 && cx < 4 && cz >= -4 && cz < 4),
+    ).toBe(true);
+    expect(planChunks({ ...camera, x: 100000 }, 128)).toEqual([]);
+    expect(() => planChunks(camera, 127)).toThrow();
+  });
+
+  it("unloads meshes and ignores responses for released chunks", () => {
+    const want = vi.fn();
+    const release = vi.fn();
+    const add = vi.fn();
+    const remove = vi.fn();
+    const streamer = new ChunkStreamer(
+      1024,
+      { want, release },
+      { add, remove },
+    );
+    streamer.update(camera);
+    const first = want.mock.calls[0]?.[0]?.[0];
+    if (!first) throw new Error("Expected a chunk request.");
+    const [cx, cz] = first;
+    streamer.receive({ t: "chunk.data", cx, cz, kinds: [], buffers: [] });
+    expect(add).toHaveBeenCalledWith(cx, cz);
+    streamer.update({ ...camera, x: 5000 });
+    expect(remove).toHaveBeenCalledWith(cx, cz);
+    expect(release.mock.calls.flat(2)).toContainEqual([cx, cz]);
+    streamer.receive({ t: "chunk.data", cx, cz, kinds: [], buffers: [] });
+    expect(add).toHaveBeenCalledTimes(1);
+    streamer.dispose();
+  });
+
+  it("shifts strictly beyond 2 km to the camera chunk, including negative positions", () => {
+    const threshold = GAME_CONSTANTS.streaming.originShiftDistanceMeters;
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    expect(shiftedOrigin(threshold, 0, 0, 0)).toBeUndefined();
+    expect(shiftedOrigin(-threshold - 1, 0, 0, 0)).toEqual([
+      Math.floor((-threshold - 1) / size) * size,
+      0,
+    ]);
+  });
+
+  it("keeps live meshes bounded during a flight across the stress map", () => {
+    const live = new Set<string>();
+    const want = vi.fn((list: readonly [number, number, number][]) => {
+      for (const [cx, cz] of list) {
+        streamer.receive({ t: "chunk.data", cx, cz, kinds: [], buffers: [] });
+      }
+    });
+    const release = vi.fn();
+    const streamer = new ChunkStreamer(
+      GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
+      { want, release },
+      {
+        add: (cx, cz) => live.add(`${cx},${cz}`),
+        remove: (cx, cz) => {
+          expect(live.delete(`${cx},${cz}`)).toBe(true);
+        },
+      },
+    );
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    let largestSet = 0;
+    for (let cx = -30; cx <= 30; cx++) {
+      streamer.update({ ...camera, x: cx * size });
+      largestSet = Math.max(largestSet, live.size);
+      expect(live.size).toBe(
+        planChunks({ ...camera, x: cx * size }, 1024).length,
+      );
+    }
+    expect(largestSet).toBeLessThan(100);
+    expect(release).toHaveBeenCalled();
+    streamer.dispose();
+    expect(live.size).toBe(0);
+  });
+});

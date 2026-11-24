@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Azure Static Web Apps environment"
+        required: true
+        type: choice
+        options:
+          - preview
+          - production
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@1.85.0
+        with:
+          components: clippy,rustfmt
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
+
+      - name: Install wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.100 --locked
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check generated Rust constants
+        run: pnpm codegen:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build web app
+        run: pnpm build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @vgdev/game exec playwright install --with-deps chromium
+
+      - name: Visual regression tests
+        run: pnpm test:visual
+
+      - name: Production PWA integration tests
+        run: pnpm test:pwa
+
+      - name: Upload tested PWA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pwa-dist
+          path: apps/game/dist/
+          if-no-files-found: error
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/game/playwright-report/
+          if-no-files-found: warn
+
+      - name: Upload PWA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pwa-report
+          path: apps/game/pwa-report/
+          if-no-files-found: warn
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    steps:
+      - name: Require main branch for production
+        if: inputs.target == 'production' && github.ref != 'refs/heads/main'
+        run: |
+          echo "Production deployment requires the main branch."
+          exit 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pwa-dist
+          path: site
+
+      - name: Deploy tested artifact to Azure Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: upload
+          app_location: site
+          output_location: ""
+          skip_app_build: true
+          production_branch: main
+          deployment_environment: ${{ inputs.target == 'preview' && 'phonepreview' || '' }}

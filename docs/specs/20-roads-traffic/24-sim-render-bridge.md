@@ -26,3 +26,9 @@
 
 ## Опционально
 - SharedArrayBuffer за флагом.
+
+## Инициализация Worker
+- `{ t: "system.ready", coreVersion }` отправляется после загрузки WASM.
+- `{ t: "system.ping", requestId }` → `{ t: "system.pong", requestId, coreVersion, timestampMs }`; `timestampMs` — время ответа по часам Worker, не длительность ping-pong.
+- `{ t: "system.transfer-test", requestId, buffer }` → `{ t: "system.transfer-result", requestId, buffer }` — диагностический обмен для проверки transferable `ArrayBuffer`.
+- Ошибка WASM передаётся как `{ t: "error", code, message }`; после `WASM_PANIC` главный поток перезапускает Worker.

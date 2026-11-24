@@ -1,0 +1,24 @@
+{
+  "name": "@vgdev/game",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "build:capacitor": "tsc --noEmit && vite build --mode capacitor",
+    "test": "vitest run --passWithNoTests",
+    "test:visual": "playwright test",
+    "test:pwa": "node pwa-tests/prepare.mjs && playwright test --config pwa-playwright.config.ts"
+  },
+  "dependencies": {
+    "@babylonjs/core": "8.56.2",
+    "@vgdev/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.53.2",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
+  }
+}
