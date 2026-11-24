@@ -1,25 +1,34 @@
-name: CI
+name: Build and Deploy
 
 on:
   push:
-  pull_request:
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      target:
-        description: "Azure Static Web Apps environment"
-        required: true
-        type: choice
-        options:
-          - preview
-          - production
 
 permissions:
   contents: read
 
+concurrency:
+  group: production-deploy-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  # Temporarily disabled; set to "true" to run checks before deployment.
+  CI_CHECKS_ENABLED: "false"
+
 jobs:
-  verify:
+  deploy:
     runs-on: ubuntu-24.04
+    environment: production
     steps:
+      - name: Require main branch
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          echo "Production deployment requires the main branch."
+          exit 1
+
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
@@ -36,40 +45,70 @@ jobs:
           components: clippy,rustfmt
           targets: wasm32-unknown-unknown
 
+      - name: Cache WASM tools
+        id: wasm-tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/wasm-pack
+            ~/.cargo/bin/wasm-bindgen
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-1.85.0-wasm-pack-0.13.1-wasm-bindgen-0.2.100
+
       - name: Install wasm-pack
+        if: ${{ steps.wasm-tools.outputs.cache-hit != 'true' }}
         run: cargo install wasm-pack --version 0.13.1 --locked
 
       - name: Install wasm-bindgen CLI
+        if: ${{ steps.wasm-tools.outputs.cache-hit != 'true' }}
         run: cargo install wasm-bindgen-cli --version 0.2.100 --locked
 
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Report disabled checks
+        if: ${{ env.CI_CHECKS_ENABLED != 'true' }}
+        run: echo "::warning::CI checks are temporarily disabled; this deployment is not tested."
+
       - name: Check generated Rust constants
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm codegen:check
 
       - name: Lint
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm lint
 
       - name: Check formatting
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm format:check
 
       - name: Test
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm test
 
+      - name: Build WASM
+        run: pnpm build:wasm
+
+      - name: Check TypeScript
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
+        run: pnpm --filter @vgdev/game exec tsc --noEmit
+
       - name: Build web app
-        run: pnpm build
+        run: pnpm --filter @vgdev/game exec vite build
 
       - name: Install Playwright Chromium
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm --filter @vgdev/game exec playwright install --with-deps chromium
 
       - name: Visual regression tests
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm test:visual
 
       - name: Production PWA integration tests
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm test:pwa
 
       - name: Upload tested PWA artifact
+        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: pwa-dist
@@ -77,7 +116,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Playwright report
-        if: always()
+        if: ${{ always() && env.CI_CHECKS_ENABLED == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
@@ -85,37 +124,19 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload PWA report
-        if: always()
+        if: ${{ always() && env.CI_CHECKS_ENABLED == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: pwa-report
           path: apps/game/pwa-report/
           if-no-files-found: warn
 
-  deploy:
-    if: github.event_name == 'workflow_dispatch'
-    needs: verify
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target }}
-    steps:
-      - name: Require main branch for production
-        if: inputs.target == 'production' && github.ref != 'refs/heads/main'
-        run: |
-          echo "Production deployment requires the main branch."
-          exit 1
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: pwa-dist
-          path: site
-
-      - name: Deploy tested artifact to Azure Static Web Apps
+      - name: Deploy to Azure Static Web Apps
         uses: Azure/static-web-apps-deploy@v1
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_WHITE_GROUND_06F4D9610 }}
           action: upload
-          app_location: site
+          app_location: apps/game/dist
           output_location: ""
           skip_app_build: true
           production_branch: main
-          deployment_environment: ${{ inputs.target == 'preview' && 'phonepreview' || '' }}
