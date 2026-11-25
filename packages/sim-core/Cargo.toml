@@ -9,6 +9,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 console_error_panic_hook.workspace = true
 wasm-bindgen.workspace = true
+world-format = { path = "../world-format" }
+
+[dev-dependencies]
+map-core = { path = "../map-core" }
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false

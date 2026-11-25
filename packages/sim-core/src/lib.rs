@@ -3,6 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 pub mod constants;
+pub use world_format;
 
 #[wasm_bindgen(start)]
 pub fn initialize() {

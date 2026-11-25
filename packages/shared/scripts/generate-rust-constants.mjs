@@ -9,6 +9,7 @@ const sourcePath = resolve(repositoryRoot, "packages/shared/constants.ts");
 const outputPaths = [
   resolve(repositoryRoot, "packages/sim-core/src/constants.rs"),
   resolve(repositoryRoot, "packages/map-core/src/constants.rs"),
+  resolve(repositoryRoot, "packages/world-format/src/constants.rs"),
 ];
 const generatedHeader =
   "// Generated from packages/shared/constants.ts. Do not edit by hand.\n\n";

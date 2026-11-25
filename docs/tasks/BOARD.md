@@ -23,8 +23,8 @@
 | [M1-06](A-engine/M1-06.md) | Алгоритм воды | A | agent | M1-02 | todo |
 | [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | todo |
 | [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | todo |
-| [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | todo |
-| [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | todo |
+| [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | review |
+| [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | review |
 | [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | todo |
 | [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | todo |
 | [B-05](B-maps/B-05.md) | Загрузка и генерация карт в игре | B | agent+human | B-03, B-04, B-06, B-07, M1-07, M0-07 | todo |

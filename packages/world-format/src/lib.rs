@@ -1,0 +1,82 @@
+#![forbid(unsafe_code)]
+
+mod chunk;
+pub mod constants;
+mod manifest;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod directory;
+
+use std::error::Error;
+use std::fmt;
+
+pub use chunk::{
+    decode_chunk, encode_chunk, encode_chunk_for_storage, ChunkData, ChunkStorage, CHUNK_SIDE,
+    HEIGHT_COUNT, TILE_COUNT, WATER_MASK_BYTES,
+};
+pub use manifest::{
+    decode_manifest, encode_manifest, ChunkBounds, MapBounds, MapSize, SourceKind, WorldKind,
+    WorldManifest, WorldSource,
+};
+
+#[derive(Debug)]
+pub enum FormatError {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    Compression(flate2::DecompressError),
+    InvalidManifest(&'static str),
+    UnsupportedVersion(u32),
+    InvalidChunk(&'static str),
+    DataTooLarge(&'static str),
+    InvalidCoordinates { cx: i32, cz: i32 },
+    MissingImportedChunk { cx: i32, cz: i32 },
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "world I/O error: {error}"),
+            Self::Json(error) => write!(f, "invalid world JSON: {error}"),
+            Self::Compression(error) => write!(f, "invalid compressed chunk: {error}"),
+            Self::InvalidManifest(reason) => write!(f, "invalid world manifest: {reason}"),
+            Self::UnsupportedVersion(version) => write!(f, "unsupported world version: {version}"),
+            Self::InvalidChunk(reason) => write!(f, "invalid chunk: {reason}"),
+            Self::DataTooLarge(what) => write!(f, "{what} exceeds the world-format size limit"),
+            Self::InvalidCoordinates { cx, cz } => {
+                write!(f, "chunk ({cx}, {cz}) is outside the world")
+            }
+            Self::MissingImportedChunk { cx, cz } => {
+                write!(f, "imported chunk ({cx}, {cz}) is missing")
+            }
+        }
+    }
+}
+
+impl Error for FormatError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Json(error) => Some(error),
+            Self::Compression(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for FormatError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<serde_json::Error> for FormatError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+impl From<flate2::DecompressError> for FormatError {
+    fn from(error: flate2::DecompressError) -> Self {
+        Self::Compression(error)
+    }
+}

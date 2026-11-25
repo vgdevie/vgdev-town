@@ -1,5 +1,10 @@
 [workspace]
-members = ["packages/sim-core", "packages/map-core"]
+members = [
+  "packages/sim-core",
+  "packages/map-core",
+  "packages/world-format",
+  "tools/map-import",
+]
 resolver = "2"
 
 [workspace.package]
@@ -7,4 +12,8 @@ edition = "2021"
 
 [workspace.dependencies]
 console_error_panic_hook = "=0.1.7"
+flate2 = { version = "=1.0.35", default-features = false, features = ["rust_backend"] }
+serde = { version = "=1.0.217", features = ["derive"] }
+serde_json = "=1.0.135"
+tempfile = "=3.15.0"
 wasm-bindgen = "=0.2.100"

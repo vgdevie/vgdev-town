@@ -33,6 +33,38 @@ pub mod terrain {
     pub const MAX_CORNER_HEIGHT_DIFFERENCE_STEPS: i32 = 1;
     pub const STORED_HEIGHT_BITS: i32 = 16;
     pub const SEA_LEVEL_STEPS: i32 = 0;
+    pub const CORNERS_PER_TILE: i32 = 4;
+    pub const EDGE_BITS_PER_SIDE: i32 = 2;
+    pub const NATURAL_CLIFF_MIN_STEPS: i32 = 2;
+    pub const NORMALIZER_HALO_TILES: i32 = 2;
+    pub const NORMALIZER_SMOOTHING_RADIUS_TILES: i32 = 1;
+    pub const NORMALIZER_MINOR_DIFFERENCE_STEPS: i32 = 2;
+    pub const NORMALIZER_PEAK_START_STEPS: i32 = 64;
+    pub const NORMALIZER_PEAK_COMPRESSION: f64 = 0.5;
+    pub const NORMALIZER_SAND_HEIGHT_ABOVE_SEA_STEPS: i32 = 1;
+    pub const NORMALIZER_ROCK_HEIGHT_ABOVE_SEA_STEPS: i32 = 32;
+    pub const SURFACE_GRASS: i32 = 0;
+    pub const SURFACE_DIRT: i32 = 1;
+    pub const SURFACE_SAND: i32 = 2;
+    pub const SURFACE_ROCK: i32 = 3;
+    pub const SURFACE_PAVEMENT: i32 = 4;
+    pub const EDGE_NONE: i32 = 0;
+    pub const EDGE_CLIFF: i32 = 1;
+    pub const EDGE_RETAINING_WALL: i32 = 2;
+}
+
+pub mod world_format {
+    pub const VERSION: i32 = 1;
+    pub const MAX_MANIFEST_BYTES: i32 = 1048576;
+    pub const MAX_CHUNK_DATA_BYTES: i32 = 16777216;
+    pub const MAX_ENCODED_CHUNK_BYTES: i32 = 16842752;
+    pub const SECTION_HEIGHTS: i32 = 1;
+    pub const SECTION_SURFACE: i32 = 2;
+    pub const SECTION_EDGES: i32 = 3;
+    pub const SECTION_WATER: i32 = 4;
+    pub const SECTION_ROADS: i32 = 5;
+    pub const SECTION_BUILDINGS: i32 = 6;
+    pub const SECTION_PROPS: i32 = 7;
 }
 
 pub mod camera {

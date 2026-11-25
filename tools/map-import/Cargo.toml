@@ -1,0 +1,10 @@
+[package]
+name = "map-import"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+world-format = { path = "../../packages/world-format" }
+
+[dev-dependencies]
+tempfile.workspace = true
