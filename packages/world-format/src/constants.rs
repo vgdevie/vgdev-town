@@ -65,6 +65,19 @@ pub mod water {
     pub const MEDIUM_MAX_DISTANCE_TILES: i32 = 3;
     pub const WATERFALL_MIN_STEPS: i32 = 2;
     pub const SURFACE_OFFSET_METERS: f64 = 0.03125;
+    pub const RENDER_HALO_TILES: i32 = 1;
+    pub const DEPTH_PALETTE_SHADES: [i32; 3] = [10, 7, 4];
+    pub const FOAM_PALETTE_SHADE: i32 = 14;
+    pub const RAPID_PALETTE_SHADE: i32 = 11;
+    pub const WATERFALL_PALETTE_SHADE: i32 = 8;
+    pub const TRANSITION_BAND_PIXELS: i32 = 4;
+    pub const FOAM_BAND_PIXELS: i32 = 3;
+    pub const WAVE_PERIOD_PIXELS: i32 = 8;
+    pub const WAVE_WIDTH_PIXELS: i32 = 2;
+    pub const CYCLE_INTERVAL_MS: i32 = 400;
+    pub const SPRAY_PARTICLES_PER_WATERFALL: i32 = 3;
+    pub const SPRAY_SIZE_PIXELS: i32 = 1;
+    pub const SPRAY_RISE_PIXELS: i32 = 5;
 }
 
 pub mod world_format {

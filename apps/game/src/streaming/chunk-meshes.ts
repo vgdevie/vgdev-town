@@ -1,5 +1,6 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
@@ -15,11 +16,14 @@ import {
   type TerrainArt,
 } from "../render/terrain-material";
 import type { TerrainGeometry } from "./terrain-geometry";
+import { createWaterMaterial } from "../render/water-material";
+import type { WaterGeometry } from "./water-geometry";
 
 interface RenderedChunk {
   cx: number;
   cz: number;
   ground: Mesh;
+  water: Mesh | undefined;
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
@@ -32,6 +36,7 @@ export class ChunkMeshSet {
   private bordersVisible = true;
   private textureFilter: "pixel" | "smooth" = "pixel";
   private anisotropy: number = GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
+  private readonly waterArt: ReturnType<typeof createWaterMaterial>;
 
   constructor(
     private readonly scene: Scene,
@@ -39,14 +44,21 @@ export class ChunkMeshSet {
     private readonly art: TerrainArt,
   ) {
     template.setEnabled(false);
+    this.waterArt = createWaterMaterial(scene, art);
   }
 
-  set(cx: number, cz: number, geometry: TerrainGeometry): void {
+  set(
+    cx: number,
+    cz: number,
+    geometry: TerrainGeometry,
+    water: WaterGeometry,
+  ): void {
     const id = `${cx},${cz}`;
     const existing = this.chunks.get(id);
     if (existing) {
       this.applyGeometry(existing.ground, geometry);
       this.replaceTerrainMaterial(existing, geometry);
+      this.applyWater(existing, water);
       return;
     }
     const ground = new Mesh(`chunk-${id}`, this.scene);
@@ -79,8 +91,17 @@ export class ChunkMeshSet {
     border.color = Color3.FromHexString("#d9c46c");
     border.isPickable = false;
     border.setEnabled(this.bordersVisible);
-    const chunk = { cx, cz, ground, border, material, texture };
+    const chunk: RenderedChunk = {
+      cx,
+      cz,
+      ground,
+      water: undefined,
+      border,
+      material,
+      texture,
+    };
     this.chunks.set(id, chunk);
+    this.applyWater(chunk, water);
     this.position(chunk);
   }
 
@@ -92,6 +113,7 @@ export class ChunkMeshSet {
     }
     chunk.border.dispose();
     chunk.ground.dispose();
+    chunk.water?.dispose();
     chunk.material.dispose();
     chunk.texture.dispose();
     this.chunks.delete(id);
@@ -128,6 +150,21 @@ export class ChunkMeshSet {
     }
   }
 
+  setWaterTime(milliseconds: number): void {
+    this.waterArt.material.setFloat(
+      "waterTime",
+      milliseconds / GAME_CONSTANTS.water.cycleIntervalMs,
+    );
+  }
+
+  dispose(): void {
+    for (const { cx, cz } of [...this.chunks.values()]) {
+      this.remove(cx, cz);
+    }
+    this.waterArt.material.dispose();
+    this.waterArt.texture.dispose();
+  }
+
   isGround(mesh: AbstractMesh): boolean {
     for (const chunk of this.chunks.values()) {
       if (chunk.ground === mesh) {
@@ -142,6 +179,7 @@ export class ChunkMeshSet {
     const x = chunk.cx * size - this.originX;
     const z = chunk.cz * size - this.originZ;
     chunk.ground.position.set(x, 0, z);
+    chunk.water?.position.set(x, 0, z);
     chunk.border.position.set(x + size / 2, 0, z + size / 2);
   }
 
@@ -152,6 +190,35 @@ export class ChunkMeshSet {
     data.uvs = geometry.uvs;
     data.indices = geometry.indices;
     data.applyToMesh(mesh);
+  }
+
+  private applyWater(chunk: RenderedChunk, geometry: WaterGeometry): void {
+    if (geometry.indices.length === 0) {
+      chunk.water?.dispose();
+      chunk.water = undefined;
+      return;
+    }
+    const mesh =
+      chunk.water ?? new Mesh(`water-${chunk.cx},${chunk.cz}`, this.scene);
+    chunk.water = mesh;
+    const data = new VertexData();
+    data.positions = geometry.positions;
+    data.uvs = geometry.uvs;
+    data.colors = geometry.colors;
+    data.indices = geometry.indices;
+    data.applyToMesh(mesh);
+    mesh.material = this.waterArt.material;
+    mesh.isPickable = false;
+    const padding =
+      GAME_CONSTANTS.water.sprayRisePixels * GAME_CONSTANTS.grid.metersPerPixel;
+    const box = mesh.getBoundingInfo().boundingBox;
+    mesh.setBoundingInfo(
+      new BoundingInfo(
+        box.minimum.subtract(new Vector3(padding, padding, padding)),
+        box.maximum.add(new Vector3(padding, padding, padding)),
+      ),
+    );
+    this.position(chunk);
   }
 
   private replaceTerrainMaterial(

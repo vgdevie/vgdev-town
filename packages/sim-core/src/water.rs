@@ -230,6 +230,35 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Reader::new(self, BTreeMap::new()).describe(x, z)
     }
 
+    pub fn water_render_tiles(
+        &mut self,
+        cx: i32,
+        cz: i32,
+    ) -> Result<Vec<(i32, i32, WaterTile)>, WorldError> {
+        let bounds = self.bounds();
+        if !bounds.contains_chunk(cx, cz) {
+            return Err(WorldError::OutsideWorld(cx, cz));
+        }
+        let halo = i64::from(water::RENDER_HALO_TILES);
+        let start_x = i64::from(cx) * i64::from(SIDE);
+        let start_z = i64::from(cz) * i64::from(SIDE);
+        let min_x = (start_x - halo).max(i64::from(bounds.min_x));
+        let min_z = (start_z - halo).max(i64::from(bounds.min_z));
+        let max_x = (start_x + i64::from(SIDE) - 1 + halo).min(i64::from(bounds.max_x));
+        let max_z = (start_z + i64::from(SIDE) - 1 + halo).min(i64::from(bounds.max_z));
+        let mut reader = Reader::new(self, BTreeMap::new());
+        let mut tiles = Vec::new();
+        for z in min_z..=max_z {
+            for x in min_x..=max_x {
+                let (x, z) = (x as i32, z as i32);
+                if let Some(tile) = reader.describe(x, z)? {
+                    tiles.push((x, z, tile));
+                }
+            }
+        }
+        Ok(tiles)
+    }
+
     pub fn paint_water(
         &mut self,
         tiles: &[(i32, i32)],
@@ -384,6 +413,45 @@ mod tests {
             data.water_mask[index / u8::BITS as usize] &= !bit;
         }
         world.put(cx, cz, encode_chunk(&data).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn render_batch_uses_real_halo_and_matches_individual_water_tiles() {
+        let bounds = WorldBounds {
+            min_x: -16,
+            min_z: -16,
+            max_x: 31,
+            max_z: 31,
+        };
+        let mut source = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        set_tile(&mut source, 15, 0, [2; 4], true);
+        set_tile(&mut source, 16, 0, [0; 4], true);
+        let mut snapshot = ChunkWorld::new(bounds, crate::MissingRenderChunk).unwrap();
+        snapshot
+            .put(0, 0, source.get(0, 0).unwrap().to_vec())
+            .unwrap();
+        assert!(matches!(
+            snapshot.water_render_tiles(0, 0),
+            Err(WorldError::Source(_))
+        ));
+        for cz in -1..=1 {
+            for cx in -1..=1 {
+                snapshot
+                    .put(cx, cz, source.get(cx, cz).unwrap().to_vec())
+                    .unwrap();
+            }
+        }
+        let batch = snapshot.water_render_tiles(0, 0).unwrap();
+        assert_eq!(batch.len(), 2);
+        for (x, z, tile) in batch {
+            assert_eq!(source.water_tile(x, z).unwrap(), Some(tile));
+        }
+        snapshot.modified.remove(&(1, 0));
+        snapshot.resident.remove(&(1, 0));
+        assert!(matches!(
+            snapshot.water_render_tiles(0, 0),
+            Err(WorldError::Source(_))
+        ));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 import { TerrainMeshQueue } from "./terrain-mesh-queue";
 
@@ -46,6 +47,14 @@ const geometry = {
   surfaceHalo: new Uint8Array(),
   lightingBands: new Uint8Array(),
 };
+const water = {
+  positions: new Float32Array(),
+  uvs: new Float32Array(),
+  colors: new Float32Array(),
+  indices: new Uint16Array(),
+};
+const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+const singleChunk = { minX: 0, minZ: 0, maxX: side - 1, maxZ: side - 1 };
 
 function builds(worker: FakeWorker): Extract<MeshRequest, { t: "build" }>[] {
   return worker.messages.filter((message) => message.t === "build");
@@ -55,8 +64,14 @@ describe("terrain mesh queue", () => {
   it("prioritizes the current camera and starts at most one build per frame", () => {
     const worker = new FakeWorker();
     const target = { set: vi.fn(), remove: vi.fn() };
-    const queue = new TerrainMeshQueue(target, vi.fn(), worker);
+    const queue = new TerrainMeshQueue(
+      target,
+      vi.fn(),
+      { minX: side, minZ: 0, maxX: side * 6 - 1, maxZ: side - 1 },
+      worker,
+    );
     for (const cx of [5, 1, 3]) queue.setChunk(cx, 0, new ArrayBuffer(1));
+    for (const cx of [2, 4]) queue.setChunk(cx, 0, new ArrayBuffer(1), false);
     queue.updateCamera(camera);
     queue.updateCamera(camera);
     expect(builds(worker)).toHaveLength(1);
@@ -65,6 +80,7 @@ describe("terrain mesh queue", () => {
       t: "mesh",
       requestId: builds(worker)[0].requestId,
       geometry,
+      water,
     });
     expect(target.set).toHaveBeenCalledTimes(1);
     expect(builds(worker)).toHaveLength(1);
@@ -78,24 +94,31 @@ describe("terrain mesh queue", () => {
   it("discards obsolete builds when chunks or neighboring chunks change", () => {
     const worker = new FakeWorker();
     const target = { set: vi.fn(), remove: vi.fn() };
-    const queue = new TerrainMeshQueue(target, vi.fn(), worker);
+    const queue = new TerrainMeshQueue(
+      target,
+      vi.fn(),
+      { ...singleChunk, maxX: side * 2 - 1 },
+      worker,
+    );
     queue.setChunk(0, 0, new ArrayBuffer(1));
+    queue.setChunk(1, 0, new ArrayBuffer(1), false);
     queue.updateCamera(camera);
     const old = builds(worker)[0];
-    queue.setChunk(1, 0, new ArrayBuffer(1));
-    worker.reply({ t: "mesh", requestId: old.requestId, geometry });
+    queue.setChunk(1, 0, new ArrayBuffer(1), false);
+    worker.reply({ t: "mesh", requestId: old.requestId, geometry, water });
     expect(target.set).not.toHaveBeenCalled();
     queue.updateCamera(camera);
     const current = builds(worker)[1];
     queue.remove(0, 0);
     queue.setChunk(0, 0, new ArrayBuffer(1));
-    worker.reply({ t: "mesh", requestId: current.requestId, geometry });
+    worker.reply({ t: "mesh", requestId: current.requestId, geometry, water });
     expect(target.set).not.toHaveBeenCalled();
     queue.updateCamera(camera);
     worker.reply({
       t: "mesh",
       requestId: builds(worker)[2].requestId,
       geometry,
+      water,
     });
     expect(target.set).toHaveBeenCalledTimes(1);
     queue.dispose();
@@ -105,13 +128,14 @@ describe("terrain mesh queue", () => {
     const worker = new FakeWorker();
     const target = { set: vi.fn(), remove: vi.fn() };
     const onError = vi.fn();
-    const queue = new TerrainMeshQueue(target, onError, worker);
+    const queue = new TerrainMeshQueue(target, onError, singleChunk, worker);
     queue.setChunk(0, 0, new ArrayBuffer(1));
     queue.updateCamera(camera);
     worker.reply({
       t: "mesh",
       requestId: builds(worker)[0].requestId,
       geometry,
+      water,
     });
     worker.reply({ t: "error", message: "decode failed" });
     expect(onError).toHaveBeenCalledWith(
@@ -130,17 +154,52 @@ describe("terrain mesh queue", () => {
       remove: vi.fn(),
     };
     const onError = vi.fn();
-    const queue = new TerrainMeshQueue(target, onError, worker);
+    const queue = new TerrainMeshQueue(target, onError, singleChunk, worker);
     queue.setChunk(0, 0, new ArrayBuffer(1));
     queue.updateCamera(camera);
     worker.reply({
       t: "mesh",
       requestId: builds(worker)[0].requestId,
       geometry,
+      water,
     });
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ message: "material creation failed" }),
     );
     expect(worker.terminated).toBe(true);
+  });
+
+  it("waits for the diagonal water halo and invalidates a build when it changes", () => {
+    const worker = new FakeWorker();
+    const target = { set: vi.fn(), remove: vi.fn() };
+    const queue = new TerrainMeshQueue(
+      target,
+      vi.fn(),
+      { minX: -side, minZ: -side, maxX: side * 2 - 1, maxZ: side * 2 - 1 },
+      worker,
+    );
+    for (let z = -1; z <= 1; z++) {
+      for (let x = -1; x <= 1; x++) {
+        if (x === 1 && z === 1) continue;
+        queue.setChunk(x, z, new ArrayBuffer(1), x === 0 && z === 0);
+      }
+    }
+    queue.updateCamera(camera);
+    expect(builds(worker)).toHaveLength(0);
+    queue.setChunk(1, 1, new ArrayBuffer(1), false);
+    queue.updateCamera(camera);
+    const first = builds(worker)[0];
+    queue.setChunk(1, 1, new ArrayBuffer(1), false);
+    worker.reply({ t: "mesh", requestId: first.requestId, geometry, water });
+    expect(target.set).not.toHaveBeenCalled();
+    queue.updateCamera(camera);
+    worker.reply({
+      t: "mesh",
+      requestId: builds(worker)[1].requestId,
+      geometry,
+      water,
+    });
+    expect(target.set).toHaveBeenCalledTimes(1);
+    queue.dispose();
   });
 });

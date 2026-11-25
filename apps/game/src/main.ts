@@ -20,6 +20,7 @@ import {
 } from "./render/graphics-settings";
 import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
 import { loadTerrainArt } from "./render/terrain-material";
+import type { WaterFixture } from "./streaming/water-fixture";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -33,34 +34,51 @@ canvas.setAttribute("aria-label", UI_STRINGS.en.canvasLabel);
 app.append(canvas);
 
 const overlay = createDebugOverlay(app);
-const isTestMode = new URLSearchParams(location.search).has("test");
-if (__PWA_ENABLED__ && !isTestMode) {
+const parameters = new URLSearchParams(location.search);
+const isTestMode = parameters.has("test");
+const waterScenes: readonly WaterFixture[] = [
+  "water_river_3drops",
+  "water_depths",
+  "water_slope_seam",
+];
+const previewParameter = parameters.get("preview");
+const previewScene = isTestMode
+  ? undefined
+  : previewParameter === "water"
+    ? "water_river_3drops"
+    : waterScenes.find((scene) => scene === previewParameter);
+const waterPreview = previewScene !== undefined;
+if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
   startPwaUi(app, canvas, overlay.compassButton);
 }
 // Test scenes ignore stored settings to stay deterministic.
 const graphicsSettings: GraphicsSettings = isTestMode
   ? { ...DEFAULT_GRAPHICS_SETTINGS }
   : loadGraphicsSettings(localStorage);
-const graphicsPanel: GraphicsPanel | undefined = isTestMode
-  ? undefined
-  : createGraphicsPanel(app, graphicsSettings, (settings) =>
-      saveGraphicsSettings(localStorage, settings),
-    );
+const graphicsPanel: GraphicsPanel | undefined =
+  isTestMode || waterPreview
+    ? undefined
+    : createGraphicsPanel(app, graphicsSettings, (settings) =>
+        saveGraphicsSettings(localStorage, settings),
+      );
 overlay.rendererValue.textContent = UI_STRINGS.en.rendererStarting;
 let simulationClient: SimulationClient | undefined;
 let disposeStreaming: (() => void) | undefined;
 
 async function startGame(): Promise<void> {
-  const testScene = new URLSearchParams(location.search).get("test");
+  const testScene = parameters.get("test");
+  const waterScene =
+    previewScene ?? waterScenes.find((scene) => scene === testScene);
   if (
     testScene !== null &&
     testScene !== "grid_basic" &&
     testScene !== "chunk_seams" &&
-    testScene !== "chunk_streaming"
+    testScene !== "chunk_streaming" &&
+    waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
   }
-  const mapParameter = new URLSearchParams(location.search).get("map");
+  const mapParameter = parameters.get("map");
   const mapTiles =
     mapParameter === null
       ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
@@ -80,18 +98,21 @@ async function startGame(): Promise<void> {
     timestampMs: ping.timestampMs,
   });
   const halfMap = mapTiles / 2;
+  const worldBounds = {
+    minX: -halfMap,
+    minZ: -halfMap,
+    maxX: halfMap - 1,
+    maxZ: halfMap - 1,
+  };
   await simulationClient.initializeWorld({
-    bounds: {
-      minX: -halfMap,
-      minZ: -halfMap,
-      maxX: halfMap - 1,
-      maxZ: halfMap - 1,
-    },
+    bounds: worldBounds,
     source: { kind: "flat" },
   });
 
   const terrainArt = await loadTerrainArt();
-  const isStreaming = testScene === null || testScene === "chunk_streaming";
+  const isFixture = testScene === "chunk_seams" || waterScene !== undefined;
+  const isStreaming =
+    !isFixture && (testScene === null || testScene === "chunk_streaming");
   const renderer = await createRenderer(canvas, graphicsSettings);
   const { scene, ground, gridTexture } = createGameScene(
     renderer.engine,
@@ -99,8 +120,8 @@ async function startGame(): Promise<void> {
       ? GAME_CONSTANTS.grid.tilesPerChunkEdge
       : GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge,
   );
-  if (testScene !== null) {
-    scene.animationsEnabled = false;
+  if (testScene !== null || waterPreview) {
+    if (testScene !== null) scene.animationsEnabled = false;
     scene.metadata = { seed: GAME_CONSTANTS.debug.testSceneSeed };
     overlay.root.style.display = "none";
   }
@@ -111,7 +132,7 @@ async function startGame(): Promise<void> {
   let originZ = 0;
   const client = simulationClient;
   const meshes =
-    isStreaming || testScene === "chunk_seams"
+    isStreaming || isFixture
       ? new ChunkMeshSet(scene, ground, terrainArt)
       : undefined;
   let unsubscribeChunkData: (() => void) | undefined;
@@ -123,7 +144,18 @@ async function startGame(): Promise<void> {
     overlay.setError(error.message);
   };
   const meshQueue = meshes
-    ? new TerrainMeshQueue(meshes, reportMeshError)
+    ? new TerrainMeshQueue(
+        meshes,
+        reportMeshError,
+        isFixture
+          ? {
+              minX: -GAME_CONSTANTS.grid.tilesPerChunkEdge,
+              minZ: -GAME_CONSTANTS.grid.tilesPerChunkEdge,
+              maxX: GAME_CONSTANTS.grid.tilesPerChunkEdge - 1,
+              maxZ: GAME_CONSTANTS.grid.tilesPerChunkEdge - 1,
+            }
+          : worldBounds,
+      )
     : undefined;
   client.onError(reportMeshError);
   if (meshQueue) {
@@ -148,10 +180,15 @@ async function startGame(): Promise<void> {
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
   };
-  if (testScene === "chunk_seams" && meshQueue) {
-    const { chunkSeamsFixture } =
-      await import("./streaming/chunk-seams-fixture");
-    for (const { cx, cz, buffer } of await chunkSeamsFixture()) {
+  if (isFixture && meshQueue) {
+    const chunks = waterScene
+      ? await (
+          await import("./streaming/water-fixture")
+        ).waterFixture(waterScene)
+      : await (
+          await import("./streaming/chunk-seams-fixture")
+        ).chunkSeamsFixture();
+    for (const { cx, cz, buffer } of chunks) {
       meshQueue.setChunk(cx, cz, buffer);
     }
     meshes?.setBordersVisible(false);
@@ -175,7 +212,7 @@ async function startGame(): Promise<void> {
       camera,
       textures: [gridTexture],
       setChunkBordersVisible:
-        meshes && testScene !== "chunk_seams"
+        meshes && !isFixture
           ? (visible) => meshes.setBordersVisible(visible)
           : undefined,
       setChunkTextureFilter: meshes
@@ -218,8 +255,12 @@ async function startGame(): Promise<void> {
   }
 
   let lastOverlayUpdate = 0;
+  const animationStart = performance.now();
   renderer.engine.runRenderLoop(() => {
-    if (testScene === "chunk_seams" && meshQueue) {
+    meshes?.setWaterTime(
+      scene.animationsEnabled ? performance.now() - animationStart : 0,
+    );
+    if (isFixture && meshQueue) {
       meshQueue.updateCamera({
         x: camera.target.x,
         z: camera.target.z,

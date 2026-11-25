@@ -27,6 +27,7 @@ describe("chunk streaming", () => {
       { want, release },
       {
         setChunk,
+        setRenderable: vi.fn(),
         remove,
         updateCamera: vi.fn(),
         isIdle: () => true,
@@ -46,7 +47,7 @@ describe("chunk streaming", () => {
       kinds: ["terrain"],
       buffers: [buffer],
     });
-    expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer);
+    expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer, true);
     streamer.update({ ...camera, x: 5000 });
     expect(remove).toHaveBeenCalledWith(cx, cz);
     expect(release.mock.calls.flat(2)).toContainEqual([cx, cz]);
@@ -70,6 +71,7 @@ describe("chunk streaming", () => {
       { want, release: vi.fn() },
       {
         setChunk,
+        setRenderable: vi.fn(),
         remove: vi.fn(),
         updateCamera: vi.fn(),
         isIdle: () => true,
@@ -107,6 +109,7 @@ describe("chunk streaming", () => {
 
   it("keeps live meshes bounded during a flight across the stress map", () => {
     const live = new Set<string>();
+    const resident = new Set<string>();
     const want = vi.fn((list: readonly [number, number, number][]) => {
       for (const [cx, cz] of list) {
         streamer.receive({
@@ -124,9 +127,17 @@ describe("chunk streaming", () => {
       GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
       { want, release },
       {
-        setChunk: (cx, cz) => live.add(`${cx},${cz}`),
+        setChunk: (cx, cz, _buffer, render) => {
+          resident.add(`${cx},${cz}`);
+          if (render) live.add(`${cx},${cz}`);
+        },
+        setRenderable: (cx, cz, render) => {
+          if (render) live.add(`${cx},${cz}`);
+          else live.delete(`${cx},${cz}`);
+        },
         remove: (cx, cz) => {
-          expect(live.delete(`${cx},${cz}`)).toBe(true);
+          expect(resident.delete(`${cx},${cz}`)).toBe(true);
+          live.delete(`${cx},${cz}`);
         },
         updateCamera: () => {},
         isIdle: () => true,
@@ -146,5 +157,39 @@ describe("chunk streaming", () => {
     expect(release).toHaveBeenCalled();
     streamer.dispose();
     expect(live.size).toBe(0);
+  });
+
+  it("requests a separate, bounded data-only halo for water", () => {
+    const want = vi.fn();
+    const setChunk = vi.fn();
+    const streamer = new ChunkStreamer(
+      GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
+      { want, release: vi.fn() },
+      {
+        setChunk,
+        setRenderable: vi.fn(),
+        remove: vi.fn(),
+        updateCamera: vi.fn(),
+        isIdle: () => true,
+        dispose: vi.fn(),
+      },
+    );
+    streamer.update(camera);
+    const halo = want.mock.calls[0][0].find(
+      (item: [number, number, number]) => item[2] === 2,
+    );
+    expect(halo).toBeDefined();
+    const [cx, cz] = halo;
+    const buffer = new ArrayBuffer(1);
+    streamer.receive({
+      t: "chunk.data",
+      worldId: 0,
+      cx,
+      cz,
+      kinds: ["terrain"],
+      buffers: [buffer],
+    });
+    expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer, false);
+    streamer.dispose();
   });
 });

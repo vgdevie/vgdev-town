@@ -125,7 +125,7 @@ for (const surface of surfaces) {
 }
 for (let shade = 0; shade < paletteWidth; shade++) {
   const t = shade / (paletteWidth - 1);
-  palette.push([...hslToRgb(190 + 8 * t, 7, 27 + 37 * t), 255]);
+  palette.push([...hslToRgb(200 + 5 * t, 32, 24 + 44 * t), 255]);
 }
 
 const palettePixels = new Uint8Array(paletteSize * 4);
