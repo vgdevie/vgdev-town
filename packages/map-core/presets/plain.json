@@ -1,0 +1,13 @@
+{
+  "id": "plain",
+  "profile": "plain",
+  "base_steps": 8,
+  "amplitude_steps": 5,
+  "profile_steps": 0,
+  "scale_tiles": 64,
+  "octaves": 4,
+  "persistence": 0.5,
+  "lacunarity": 2,
+  "ridge_weight": 0.1,
+  "warp_tiles": 8
+}

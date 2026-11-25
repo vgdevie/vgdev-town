@@ -1,0 +1,13 @@
+{
+  "id": "coast",
+  "profile": "coast",
+  "base_steps": 0,
+  "amplitude_steps": 8,
+  "profile_steps": 24,
+  "scale_tiles": 64,
+  "octaves": 4,
+  "persistence": 0.5,
+  "lacunarity": 2,
+  "ridge_weight": 0.15,
+  "warp_tiles": 12
+}

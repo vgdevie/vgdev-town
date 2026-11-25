@@ -1,0 +1,13 @@
+{
+  "id": "islands",
+  "profile": "islands",
+  "base_steps": -3,
+  "amplitude_steps": 16,
+  "profile_steps": 16,
+  "scale_tiles": 48,
+  "octaves": 4,
+  "persistence": 0.5,
+  "lacunarity": 2,
+  "ridge_weight": 0.1,
+  "warp_tiles": 14
+}
