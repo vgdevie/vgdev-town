@@ -5,11 +5,16 @@ use wasm_bindgen::prelude::*;
 pub mod constants;
 pub use world_format;
 pub mod terrain;
+pub mod terrain_edit;
 pub mod world;
 
 use terrain::TerrainChunk;
-use terrain::{TerrainEditArea, TerrainEditOperation};
+use terrain_edit::{TerrainEditOperation, TileArea};
 use world::{ChunkWorld, FlatSource, WorldBounds};
+
+fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
+    chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
+}
 
 #[wasm_bindgen]
 pub struct FlatWorld {
@@ -51,6 +56,52 @@ impl FlatWorld {
     pub fn release_chunk(&mut self, cx: i32, cz: i32) {
         self.world.release(cx, cz);
     }
+
+    /// Edits terrain in global tile coordinates; returns changed chunks as `[cx, cz, ...]`.
+    #[wasm_bindgen(js_name = editTerrain)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn edit_terrain(
+        &mut self,
+        operation: u8,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        amount: i16,
+        sharp: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        let operation = match operation {
+            0 => TerrainEditOperation::Raise,
+            1 => TerrainEditOperation::Lower,
+            2 => TerrainEditOperation::Flatten,
+            3 => TerrainEditOperation::Smooth,
+            _ => return Err(JsValue::from_str("unsupported terrain operation")),
+        };
+        let area = TileArea {
+            min_x,
+            min_z,
+            max_x,
+            max_z,
+        };
+        self.world
+            .edit_terrain(operation, area, amount, sharp)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .undo()
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn redo(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .redo()
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
 }
 
 #[wasm_bindgen(start)]
@@ -82,44 +133,6 @@ pub fn decode_terrain_heights(encoded: Vec<u8>) -> Result<Vec<i16>, JsValue> {
     let chunk = TerrainChunk::from_chunk_data(data)
         .map_err(|error| JsValue::from_str(&format!("{error:?}")))?;
     Ok(chunk.data().heights.to_vec())
-}
-
-#[wasm_bindgen(js_name = editChunk)]
-#[allow(clippy::too_many_arguments)]
-pub fn edit_chunk(
-    encoded: Vec<u8>,
-    operation: u8,
-    min_x: usize,
-    min_z: usize,
-    max_x: usize,
-    max_z: usize,
-    amount: i16,
-    sharp: bool,
-    target_height: i16,
-) -> Result<Vec<u8>, JsValue> {
-    let data = world_format::decode_chunk(&encoded)
-        .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    let operation = match operation {
-        0 => TerrainEditOperation::Raise,
-        1 => TerrainEditOperation::Lower,
-        2 => TerrainEditOperation::Flatten,
-        3 => TerrainEditOperation::Smooth,
-        _ => return Err(JsValue::from_str("unsupported terrain operation")),
-    };
-    let mut chunk = TerrainChunk::from_chunk_data(data)
-        .map_err(|error| JsValue::from_str(&format!("{error:?}")))?;
-    let area = TerrainEditArea {
-        min_x,
-        min_z,
-        max_x,
-        max_z,
-    };
-    chunk
-        .edit(operation, area, amount, sharp, target_height)
-        .map_err(|error| JsValue::from_str(&format!("{error:?}")))?;
-    chunk
-        .encoded()
-        .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 #[cfg(test)]

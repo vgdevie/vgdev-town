@@ -1,7 +1,6 @@
 import init, {
   coreVersion,
   FlatWorld,
-  editChunk,
   echoBuffer,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import type {
@@ -27,9 +26,6 @@ let world: FlatWorld | undefined;
 let worldBounds: WorldBounds | undefined;
 let activeWorldId: number | undefined;
 const residentChunks = new Set<string>();
-type ChunkChange = { key: string; before: Uint8Array; after: Uint8Array };
-const undoStack: ChunkChange[][] = [];
-const redoStack: ChunkChange[][] = [];
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -43,6 +39,20 @@ function getChunk(world: FlatWorld, cx: number, cz: number): Uint8Array {
   } catch (error) {
     if (error instanceof WebAssembly.RuntimeError) throw error;
     throw new ChunkSourceError(getErrorMessage(error));
+  }
+}
+
+const sourceFailurePrefix = "chunk source failed";
+
+function changeWorld(change: () => Int32Array): Int32Array {
+  try {
+    return change();
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) throw error;
+    const message = getErrorMessage(error);
+    if (message.startsWith(sourceFailurePrefix))
+      throw new ChunkSourceError(message);
+    throw new Error(message);
   }
 }
 
@@ -69,11 +79,16 @@ function postError(message: ErrorMessage): void {
   workerScope.postMessage(message);
 }
 
-function postChangedChunks(keys: readonly string[]): void {
-  for (const key of keys) {
-    const [cx, cz] = key.split(",").map(Number);
-    if (!world || activeWorldId === undefined)
-      throw new Error("World is not initialized.");
+/** Sends data for changed chunks the client holds and a delta for all of them. */
+function postChangedChunks(changed: Int32Array): void {
+  if (!world || activeWorldId === undefined)
+    throw new Error("World is not initialized.");
+  const chunks: [number, number, ["terrain"]][] = [];
+  for (let index = 0; index < changed.length; index += 2) {
+    const cx = changed[index];
+    const cz = changed[index + 1];
+    chunks.push([cx, cz, ["terrain"]]);
+    if (!residentChunks.has(`${cx},${cz}`)) continue;
     const buffer = new Uint8Array(getChunk(world, cx, cz));
     workerScope.postMessage(
       {
@@ -86,18 +101,12 @@ function postChangedChunks(keys: readonly string[]): void {
       },
       [buffer.buffer],
     );
-    if (!residentChunks.has(key)) world.releaseChunk(cx, cz);
   }
-  if (keys.length > 0) {
-    if (activeWorldId === undefined)
-      throw new Error("World is not initialized.");
+  if (chunks.length > 0) {
     workerScope.postMessage({
       t: "world.delta",
       worldId: activeWorldId,
-      chunks: keys.map((key) => {
-        const [cx, cz] = key.split(",").map(Number);
-        return [cx, cz, ["terrain"]];
-      }),
+      chunks,
     });
   }
 }
@@ -299,8 +308,6 @@ async function handleMessage(input: unknown): Promise<void> {
     };
     activeWorldId = input.worldId;
     residentChunks.clear();
-    undoStack.length = 0;
-    redoStack.length = 0;
     workerScope.postMessage({ t: "world.ready", worldId: activeWorldId });
     return;
   }
@@ -490,101 +497,30 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    const changes: ChunkChange[] = [];
-    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
-    const minChunkX = Math.floor(minX / side);
-    const maxChunkX = Math.floor(maxX / side);
-    const minChunkZ = Math.floor(minZ / side);
-    const maxChunkZ = Math.floor(maxZ / side);
-    const count = (maxChunkX - minChunkX + 1) * (maxChunkZ - minChunkZ + 1);
-    const requested: {
-      key: string;
-      cx: number;
-      cz: number;
-      encoded: Uint8Array;
-    }[] = [];
-    if (count <= residentChunks.size) {
-      for (let cz = minChunkZ; cz <= maxChunkZ; cz++) {
-        for (let cx = minChunkX; cx <= maxChunkX; cx++) {
-          const key = `${cx},${cz}`;
-          if (residentChunks.has(key))
-            requested.push({ key, cx, cz, encoded: getChunk(world, cx, cz) });
-        }
-      }
-    }
-    if (requested.length !== count) {
-      postError({
-        t: "error",
-        code: "UNSUPPORTED_MESSAGE",
-        message: "All chunks in the terrain edit area must be resident.",
-        worldId: activeWorldId,
-      });
-      return;
-    }
-    for (const { key, cx, cz, encoded } of requested) {
-      const localMinX = Math.max(0, minX - cx * side);
-      const localMinZ = Math.max(0, minZ - cz * side);
-      const localMaxX = Math.min(side - 1, maxX - cx * side);
-      const localMaxZ = Math.min(side - 1, maxZ - cz * side);
-      if (localMinX <= localMaxX && localMinZ <= localMaxZ) {
-        let result: Uint8Array;
-        try {
-          result = editChunk(
-            encoded,
-            operations[String(input.op)],
-            localMinX,
-            localMinZ,
-            localMaxX,
-            localMaxZ,
-            input.amount,
-            input.sharp,
-            input.amount,
-          );
-        } catch (error) {
-          const code =
-            error instanceof WebAssembly.RuntimeError
-              ? "WASM_PANIC"
-              : "UNSUPPORTED_MESSAGE";
-          postError({
-            t: "error",
-            code,
-            message: getErrorMessage(error),
-            worldId: activeWorldId,
-          });
-          if (code === "WASM_PANIC") workerScope.close();
-          return;
-        }
-        changes.push({ key, before: encoded, after: result });
-      }
-    }
-    if (changes.length > 0) {
-      for (const change of changes) {
-        const [cx, cz] = change.key.split(",").map(Number);
-        world.putChunk(cx, cz, change.after);
-      }
-      undoStack.push(changes);
-      redoStack.length = 0;
-      postChangedChunks(changes.map((change) => change.key));
-    }
+    const currentWorld = world;
+    const operation = operations[String(input.op)];
+    const { amount, sharp } = input;
+    const changed = changeWorld(() =>
+      currentWorld.editTerrain(
+        operation,
+        minX,
+        minZ,
+        maxX,
+        maxZ,
+        amount,
+        sharp,
+      ),
+    );
+    postChangedChunks(changed);
     return;
   }
 
   if (input.t === "undo" || input.t === "redo") {
-    const source = input.t === "undo" ? undoStack : redoStack;
-    const target = input.t === "undo" ? redoStack : undoStack;
-    const changes = source.pop();
-    if (changes) {
-      for (const change of changes) {
-        const [cx, cz] = change.key.split(",").map(Number);
-        world.putChunk(
-          cx,
-          cz,
-          input.t === "undo" ? change.before : change.after,
-        );
-      }
-      target.push(changes);
-      postChangedChunks(changes.map((change) => change.key));
-    }
+    const currentWorld = world;
+    const changed = changeWorld(() =>
+      input.t === "undo" ? currentWorld.undo() : currentWorld.redo(),
+    );
+    postChangedChunks(changed);
     return;
   }
 

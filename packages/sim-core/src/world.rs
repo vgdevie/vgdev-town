@@ -4,6 +4,7 @@ use std::fmt;
 use world_format::{decode_chunk, CHUNK_SIDE};
 
 use crate::terrain::TerrainChunk;
+use crate::terrain_edit::ChunkEdit;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorldBounds {
@@ -35,6 +36,7 @@ pub enum WorldError {
     OutsideWorld(i32, i32),
     Source(String),
     InvalidChunk(String),
+    InvalidEdit(String),
 }
 
 impl fmt::Display for WorldError {
@@ -44,6 +46,7 @@ impl fmt::Display for WorldError {
             Self::OutsideWorld(cx, cz) => write!(f, "chunk ({cx}, {cz}) is outside the world"),
             Self::Source(message) => write!(f, "chunk source failed: {message}"),
             Self::InvalidChunk(message) => write!(f, "invalid chunk: {message}"),
+            Self::InvalidEdit(message) => write!(f, "invalid terrain edit: {message}"),
         }
     }
 }
@@ -75,8 +78,10 @@ impl ChunkSource for FlatSource {
 pub struct ChunkWorld<S: ChunkSource> {
     bounds: WorldBounds,
     source: S,
-    resident: HashMap<(i32, i32), Vec<u8>>,
-    modified: HashMap<(i32, i32), Vec<u8>>,
+    pub(crate) resident: HashMap<(i32, i32), Vec<u8>>,
+    pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
+    undo: Vec<Vec<ChunkEdit>>,
+    redo: Vec<Vec<ChunkEdit>>,
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
@@ -89,7 +94,53 @@ impl<S: ChunkSource> ChunkWorld<S> {
             source,
             resident: HashMap::new(),
             modified: HashMap::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
         })
+    }
+
+    pub fn is_resident(&self, cx: i32, cz: i32) -> bool {
+        self.resident.contains_key(&(cx, cz))
+    }
+
+    pub(crate) fn push_history(&mut self, edits: Vec<ChunkEdit>) {
+        self.undo.push(edits);
+        self.redo.clear();
+    }
+
+    /// Reverts the latest edit; returns the chunks it changed (empty if none).
+    pub fn undo(&mut self) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.step_history(true)
+    }
+
+    pub fn redo(&mut self) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.step_history(false)
+    }
+
+    fn step_history(&mut self, undo: bool) -> Result<Vec<(i32, i32)>, WorldError> {
+        let popped = if undo {
+            self.undo.pop()
+        } else {
+            self.redo.pop()
+        };
+        let Some(edits) = popped else {
+            return Ok(Vec::new());
+        };
+        for edit in &edits {
+            let data = if undo { &edit.before } else { &edit.after };
+            let was_resident = self.is_resident(edit.cx, edit.cz);
+            self.put(edit.cx, edit.cz, data.clone())?;
+            if !was_resident {
+                self.release(edit.cx, edit.cz);
+            }
+        }
+        let changed = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
+        if undo {
+            self.redo.push(edits);
+        } else {
+            self.undo.push(edits);
+        }
+        Ok(changed)
     }
 
     pub fn bounds(&self) -> WorldBounds {

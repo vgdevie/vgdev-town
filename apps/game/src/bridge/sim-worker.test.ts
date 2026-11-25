@@ -6,18 +6,44 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
   coreVersion: () => "test",
   FlatWorld: class {
-    private readonly chunks = new Map<string, Uint8Array>();
+    private readonly chunks = new Map<string, number>();
+    private readonly undoStack: number[][] = [];
+    private readonly redoStack: number[][] = [];
     getChunk(cx: number, cz: number) {
       if (source.fail) throw new Error("source unavailable");
-      return this.chunks.get(`${cx},${cz}`)?.slice() ?? new Uint8Array([0]);
-    }
-    putChunk(cx: number, cz: number, data: Uint8Array) {
-      this.chunks.set(`${cx},${cz}`, data.slice());
+      return new Uint8Array([this.chunks.get(`${cx},${cz}`) ?? 0]);
     }
     releaseChunk() {}
+    editTerrain(_operation: number, minX: number, minZ: number) {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      const cx = Math.floor(minX / 16);
+      const cz = Math.floor(minZ / 16);
+      const changed = [cx - 1, cz, cx, cz];
+      this.undoStack.push(changed);
+      this.redoStack.length = 0;
+      return this.shift(changed, 1);
+    }
+    undo() {
+      const changed = this.undoStack.pop();
+      if (!changed) return new Int32Array();
+      this.redoStack.push(changed);
+      return this.shift(changed, -1);
+    }
+    redo() {
+      const changed = this.redoStack.pop();
+      if (!changed) return new Int32Array();
+      this.undoStack.push(changed);
+      return this.shift(changed, 1);
+    }
+    private shift(changed: number[], delta: number) {
+      for (let index = 0; index < changed.length; index += 2) {
+        const key = `${changed[index]},${changed[index + 1]}`;
+        this.chunks.set(key, (this.chunks.get(key) ?? 0) + delta);
+      }
+      return Int32Array.from(changed);
+    }
     free() {}
   },
-  editChunk: (encoded: Uint8Array) => new Uint8Array([encoded[0] + 1]),
   echoBuffer: (buffer: Uint8Array) => buffer,
 }));
 
@@ -27,7 +53,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("retains chunk data across transfers, edits, undo and repeated requests", async () => {
+it("edits through non-resident neighbours and sends data only for resident chunks", async () => {
   const messages: WorkerToMainMessage[] = [];
   let listener: ((event: MessageEvent<unknown>) => void) | undefined;
   vi.stubGlobal(
@@ -62,73 +88,67 @@ it("retains chunk data across transfers, edits, undo and repeated requests", asy
     listener?.({
       data: { t: "world.command", worldId: 0, command },
     } as MessageEvent<unknown>);
-  const terrain = () =>
+  const sent = (from: number) =>
     messages
-      .filter((message) => message.t === "chunk.data")
-      .map((message) => [...new Uint8Array(message.buffers[0])]);
+      .slice(from)
+      .flatMap((message): unknown[] =>
+        message.t === "chunk.data"
+          ? [[message.cx, message.cz, new Uint8Array(message.buffers[0])[0]]]
+          : message.t === "world.delta"
+            ? [message.chunks]
+            : [],
+      );
+  const raise = (tile: [number, number]) =>
+    send({
+      t: "terrain.edit",
+      op: "raise",
+      area: { kind: "tile", tile },
+      amount: 1,
+      sharp: false,
+    });
+  const delta = [
+    [-1, 0, ["terrain"]],
+    [0, 0, ["terrain"]],
+  ];
 
   send({ t: "chunks.want", list: [[0, 0, 0]] });
-  await vi.waitFor(() => expect(terrain()).toEqual([[0]]));
-  send({ t: "chunks.want", list: [[0, 0, 0]] });
-  await vi.waitFor(() => expect(terrain()).toEqual([[0], [0]]));
-  send({
-    t: "terrain.edit",
-    op: "raise",
-    area: { kind: "tile", tile: [0, 0] },
-    amount: 1,
-    sharp: false,
-  });
-  await vi.waitFor(() => expect(terrain()).toEqual([[0], [0], [1]]));
+  await vi.waitFor(() => expect(sent(0)).toEqual([[0, 0, 0]]));
+  let from = messages.length;
+  raise([0, 0]);
+  await vi.waitFor(() => expect(sent(from)).toEqual([[0, 0, 1], delta]));
+  from = messages.length;
   send({ t: "undo" });
-  await vi.waitFor(() => expect(terrain()).toEqual([[0], [0], [1], [0]]));
-  send({ t: "chunks.want", list: [[0, 0, 0]] });
-  await vi.waitFor(() => expect(terrain()).toEqual([[0], [0], [1], [0], [0]]));
+  await vi.waitFor(() => expect(sent(from)).toEqual([[0, 0, 0], delta]));
+  from = messages.length;
+  send({ t: "chunks.want", list: [[-1, 0, 0]] });
+  await vi.waitFor(() => expect(sent(from)).toEqual([[-1, 0, 0]]));
+  from = messages.length;
   send({ t: "redo" });
-  await vi.waitFor(() => expect(terrain().at(-1)).toEqual([1]));
-  send({ t: "chunks.release", list: [[0, 0]] });
-  send({ t: "chunks.want", list: [[1, 0, 0]] });
-  await vi.waitFor(() => expect(terrain().at(-1)).toEqual([0]));
-  send({
-    t: "terrain.edit",
-    op: "raise",
-    area: { kind: "tile", tile: [16, 0] },
-    amount: 1,
-    sharp: false,
-  });
-  await vi.waitFor(() => expect(terrain().at(-1)).toEqual([1]));
-  const beforeUndo = messages.length;
+  await vi.waitFor(() =>
+    expect(sent(from)).toEqual([[-1, 0, 1], [0, 0, 1], delta]),
+  );
+  from = messages.length;
   send({ t: "undo" });
-  await vi.waitFor(() => expect(messages.length).toBeGreaterThan(beforeUndo));
-  const changed = messages
-    .slice(beforeUndo)
-    .filter((message) => message.t === "chunk.data");
-  expect(changed).toHaveLength(1);
-  expect(changed[0]).toMatchObject({ cx: 1, cz: 0 });
-  expect(terrain().at(-1)).toEqual([0]);
-  send({ t: "chunks.want", list: [[0, 0, 0]] });
-  await vi.waitFor(() => expect(terrain().at(-1)).toEqual([1]));
+  send({ t: "undo" });
+  await vi.waitFor(() => expect(sent(from)).toHaveLength(3));
   expect(messages.filter((message) => message.t === "error")).toEqual([]);
 
-  const beforeRejectedEdit = terrain().length;
+  from = messages.length;
   send({
     t: "terrain.edit",
     op: "raise",
-    area: { kind: "area", min: [0, 0], max: [32, 0] },
+    area: { kind: "area", min: [0, 0], max: [64, 0] },
     amount: 1,
     sharp: false,
   });
+  source.fail = true;
+  raise([0, 0]);
   await vi.waitFor(() =>
-    expect(messages.filter((message) => message.t === "error")).toHaveLength(1),
+    expect(
+      messages.filter((message) => message.t === "error").map((m) => m.code),
+    ).toEqual(["CHUNK_OUTSIDE_WORLD", "CHUNK_SOURCE_FAILED"]),
   );
-  expect(terrain()).toHaveLength(beforeRejectedEdit);
-  send({
-    t: "chunks.want",
-    list: [
-      [0, 0, 0],
-      [1, 0, 0],
-    ],
-  });
-  await vi.waitFor(() => expect(terrain().slice(-2)).toEqual([[1], [0]]));
+  expect(sent(from)).toEqual([]);
 });
 
 it.each([128, 1024])(

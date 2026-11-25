@@ -88,7 +88,12 @@ test("terrain undo restores only the latest operation across chunks", async ({
   expect(result).toEqual({
     reverted: 0,
     unchanged: 1,
-    chunks: [[1, 0, ["terrain"]]],
+    chunks: [
+      [0, -1, ["terrain"]],
+      [0, 0, ["terrain"]],
+      [1, -1, ["terrain"]],
+      [1, 0, ["terrain"]],
+    ],
   });
 });
 
