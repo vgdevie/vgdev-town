@@ -60,7 +60,8 @@ export function createCamera(
   );
   const camera = new ArcRotateCamera(
     name,
-    getNorthFacingAlpha(),
+    getNorthFacingAlpha() +
+      (GAME_CONSTANTS.camera.initialYawOffsetDegrees * Math.PI) / 180,
     beta,
     GAME_CONSTANTS.grid.metersPerSimulationRegionEdge,
     Vector3.Zero(),

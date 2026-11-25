@@ -39,6 +39,7 @@ pub mod camera {
     pub const PITCH_DEGREES: i32 = 30;
     pub const NORTH_DIRECTION_X: i32 = 0;
     pub const NORTH_DIRECTION_Z: i32 = 1;
+    pub const INITIAL_YAW_OFFSET_DEGREES: i32 = 45;
     pub const TOUCH_TAP_MAX_DURATION_MS: i32 = 300;
     pub const TOUCH_DOUBLE_TAP_MAX_INTERVAL_MS: i32 = 350;
     pub const TOUCH_TAP_MAX_MOVEMENT_PIXELS: i32 = 24;

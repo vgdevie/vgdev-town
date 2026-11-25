@@ -35,6 +35,7 @@ export const GAME_CONSTANTS = {
     pitchDegrees: 30,
     northDirectionX: 0,
     northDirectionZ: 1,
+    initialYawOffsetDegrees: 45,
     touchTapMaxDurationMs: 300,
     touchDoubleTapMaxIntervalMs: 350,
     touchTapMaxMovementPixels: 24,

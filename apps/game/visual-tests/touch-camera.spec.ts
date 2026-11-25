@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
-test("two touch taps focus without relying on dblclick", async ({ page }) => {
+test("camera starts diagonally, compass points north, and touch taps focus", async ({
+  page,
+}) => {
   await page.goto("/?test=grid_basic");
   await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
   const result = await page.evaluate(async () => {
@@ -23,6 +25,8 @@ test("two touch taps focus without relying on dblclick", async ({ page }) => {
     const renderer = await createRenderer(canvas, DEFAULT_GRAPHICS_SETTINGS);
     const { scene, ground } = createGameScene(renderer.engine);
     const camera = createCamera("touch-test", scene, canvas);
+    const initialAlpha = camera.alpha;
+    const initialBeta = camera.beta;
     scene.activeCamera = camera;
     const button = document.createElement("button");
     const detach = attachCameraControls(
@@ -63,12 +67,22 @@ test("two touch taps focus without relying on dblclick", async ({ page }) => {
         z: pick.pickedPoint.z,
       },
     };
+    button.click();
+    const compassAlpha = camera.alpha;
     detach();
     scene.dispose();
     renderer.engine.dispose();
     canvas.remove();
-    return target;
+    return { ...target, initialAlpha, initialBeta, compassAlpha };
   });
+  expect(result.initialAlpha - result.compassAlpha).toBeCloseTo(Math.PI / 4);
+  expect(result.initialBeta).toBeCloseTo(Math.PI / 3);
+  expect(Math.cos(result.compassAlpha)).toBeCloseTo(
+    -GAME_CONSTANTS.camera.northDirectionX,
+  );
+  expect(Math.sin(result.compassAlpha)).toBeCloseTo(
+    -GAME_CONSTANTS.camera.northDirectionZ,
+  );
   expect(result.hit).toBe(true);
   expect(result.point).toBeTruthy();
   if (!result.point) throw new Error("Expected a picked ground point.");
