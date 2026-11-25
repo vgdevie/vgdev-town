@@ -16,7 +16,7 @@
 | [M0-10](A-engine/M0-10.md) | PWA, Azure Static Web Apps и обновление по кнопке | A | agent+human | M0-04, M0-07 | done |
 | [M0-11](A-engine/M0-11.md) | Технические настройки графики и сглаживание при вращении | A | agent+human | M0-03, M0-05 | done |
 | [M1-01](A-engine/M1-01.md) | Модель данных мира | A | agent | M0-04, M0-05, B-02 | done |
-| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01, M1-09 | review |
+| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01, M1-09 | done |
 | [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | in-progress |
 | [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | todo |
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06 | todo |
