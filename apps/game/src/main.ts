@@ -21,6 +21,7 @@ import {
 import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
 import { loadTerrainArt } from "./render/terrain-material";
 import type { WaterFixture } from "./streaming/water-fixture";
+import { createTerrainTools } from "./ui/terrain-tools";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -48,8 +49,16 @@ const previewScene = isTestMode
     ? "water_river_3drops"
     : waterScenes.find((scene) => scene === previewParameter);
 const waterPreview = previewScene !== undefined;
+let tools: ReturnType<typeof createTerrainTools> | undefined;
+let toolsLocked = false;
 if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
-  startPwaUi(app, canvas, overlay.compassButton);
+  startPwaUi(app, canvas, overlay.compassButton, (locked) => {
+    toolsLocked = locked;
+    if (tools) {
+      tools.root.inert = locked;
+      if (locked) tools.cancel();
+    }
+  });
 }
 // Test scenes ignore stored settings to stay deterministic.
 const graphicsSettings: GraphicsSettings = isTestMode
@@ -234,6 +243,23 @@ async function startGame(): Promise<void> {
   });
   showPixelRatio();
 
+  tools =
+    meshes &&
+    isStreaming &&
+    (testScene === null || testScene === "chunk_streaming")
+      ? createTerrainTools(
+          applicationRoot,
+          canvas,
+          scene,
+          meshes,
+          worldBounds,
+          () => [originX, originZ],
+          (command) => client.sendCommand(command),
+          reportMeshError,
+        )
+      : undefined;
+  if (tools) tools.root.inert = toolsLocked;
+
   attachCameraControls(
     camera,
     canvas,
@@ -244,6 +270,7 @@ async function startGame(): Promise<void> {
       graphics.setRotating(rotating);
       showPixelRatio();
     },
+    () => tools?.isNavigating() ?? true,
   );
   overlay.setRenderer(renderer);
 
@@ -277,6 +304,7 @@ async function startGame(): Promise<void> {
       const globalZ = camera.target.z + originZ;
       const nextOrigin = shiftedOrigin(globalX, globalZ, originX, originZ);
       if (nextOrigin) {
+        tools?.clearPreview();
         camera.target.x -= nextOrigin[0] - originX;
         camera.target.z -= nextOrigin[1] - originZ;
         [originX, originZ] = nextOrigin;

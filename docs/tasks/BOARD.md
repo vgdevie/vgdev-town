@@ -21,8 +21,8 @@
 | [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | done |
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06 | todo |
 | [M1-06](A-engine/M1-06.md) | Тайловая модель воды | A | agent | M1-02 | done |
-| [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | review |
-| [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | todo |
+| [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | done |
+| [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | review |
 | [M1-09](A-engine/M1-09.md) | Инициализация мира и доступ к чанкам в Sim Worker | A | agent | M0-05, M1-01, B-02 | done |
 | [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | done |
 | [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | done |

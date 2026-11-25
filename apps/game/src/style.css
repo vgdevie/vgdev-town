@@ -73,7 +73,7 @@ body {
 
 .pwa-panel {
   position: absolute;
-  inset-block-end: 1rem;
+  inset-block-start: 4rem;
   inset-inline-end: 1rem;
   max-width: min(22rem, 80vw);
   padding: 0.6rem;
@@ -94,8 +94,8 @@ body {
 
 .graphics-panel {
   position: absolute;
-  inset-block-end: 1rem;
-  inset-inline-start: 1rem;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
   max-width: min(20rem, 80vw);
   max-height: 70vh;
   overflow: auto;
@@ -125,4 +125,49 @@ body {
 
 .graphics-panel button {
   margin: 0.2rem;
+}
+
+.terrain-tools {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding: 0.5rem;
+  color: #f3f5f4;
+  background: #263634;
+  font: 0.875rem sans-serif;
+}
+
+.terrain-tools__buttons,
+.terrain-tools__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding-block: 0.15rem;
+}
+
+.terrain-tools button,
+.terrain-tools select {
+  flex: none;
+  min-height: 2.75rem;
+}
+
+.terrain-tools button[aria-pressed="true"] {
+  color: #263634;
+  background: #d9c46c;
+}
+
+.terrain-tools label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.terrain-tools p {
+  margin: 0.2rem 0 0;
+}
+
+.terrain-tools__status:empty {
+  display: none;
 }

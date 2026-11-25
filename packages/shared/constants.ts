@@ -28,6 +28,8 @@ export const GAME_CONSTANTS = {
     bridgeLevelPixels: 20,
     maxRoadRiseStepsPerTile: 1,
     maxCornerHeightDifferenceSteps: 1,
+    minBrushTiles: 1,
+    maxBrushTiles: 8,
     storedHeightBits: 16,
     seaLevelSteps: 0,
     cornersPerTile: 4,

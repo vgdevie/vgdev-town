@@ -31,6 +31,8 @@ pub mod terrain {
     pub const BRIDGE_LEVEL_PIXELS: i32 = 20;
     pub const MAX_ROAD_RISE_STEPS_PER_TILE: i32 = 1;
     pub const MAX_CORNER_HEIGHT_DIFFERENCE_STEPS: i32 = 1;
+    pub const MIN_BRUSH_TILES: i32 = 1;
+    pub const MAX_BRUSH_TILES: i32 = 8;
     pub const STORED_HEIGHT_BITS: i32 = 16;
     pub const SEA_LEVEL_STEPS: i32 = 0;
     pub const CORNERS_PER_TILE: i32 = 4;

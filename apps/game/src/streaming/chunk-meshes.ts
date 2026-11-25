@@ -4,6 +4,7 @@ import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
@@ -172,6 +173,35 @@ export class ChunkMeshSet {
       }
     }
     return false;
+  }
+
+  tileOutline(tx: number, tz: number): Vector3[] | undefined {
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const cx = Math.floor(tx / side);
+    const cz = Math.floor(tz / side);
+    const chunk = this.chunks.get(`${cx},${cz}`);
+    const positions = chunk?.ground.getVerticesData(VertexBuffer.PositionKind);
+    if (!chunk || !positions) return undefined;
+    const x = tx - cx * side;
+    const z = tz - cz * side;
+    const start = (z * side + x) * GAME_CONSTANTS.terrain.cornersPerTile * 3;
+    const points: Vector3[] = [];
+    for (
+      let corner = 0;
+      corner < GAME_CONSTANTS.terrain.cornersPerTile;
+      corner++
+    ) {
+      const offset = start + corner * 3;
+      points.push(
+        new Vector3(
+          positions[offset] + chunk.ground.position.x,
+          positions[offset + 1] + GAME_CONSTANTS.water.surfaceOffsetMeters * 2,
+          positions[offset + 2] + chunk.ground.position.z,
+        ),
+      );
+    }
+    points.push(points[0].clone());
+    return points;
   }
 
   private position(chunk: RenderedChunk): void {
