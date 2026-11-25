@@ -26,7 +26,7 @@
 | [M1-09](A-engine/M1-09.md) | Инициализация мира и доступ к чанкам в Sim Worker | A | agent | M0-05, M1-01, B-02 | done |
 | [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | done |
 | [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | done |
-| [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | todo |
+| [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | done |
 | [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | todo |
 | [B-05](B-maps/B-05.md) | Загрузка и генерация карт в игре | B | agent+human | B-03, B-04, B-06, B-07, M1-07, M0-07 | todo |
 | [B-06](B-maps/B-06.md) | Импорт ручного GeoTIFF (CLI) | B | agent+human | B-01, B-02 | todo |

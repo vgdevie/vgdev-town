@@ -4,6 +4,8 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+map-core = { path = "../../packages/map-core" }
+png.workspace = true
 world-format = { path = "../../packages/world-format" }
 
 [dev-dependencies]
