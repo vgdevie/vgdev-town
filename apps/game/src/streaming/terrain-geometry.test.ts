@@ -9,6 +9,10 @@ function chunk(): Int16Array {
   return new Int16Array(side * side * corners);
 }
 
+function surfaces(): Uint8Array {
+  return new Uint8Array(side * side);
+}
+
 function setTile(
   heights: Int16Array,
   x: number,
@@ -19,6 +23,7 @@ function setTile(
 }
 
 const noNeighbor = () => undefined;
+const noNeighborSurface = () => undefined;
 
 describe("terrain geometry", () => {
   it("triangulates every tile form with upward normals", () => {
@@ -27,7 +32,14 @@ describe("terrain geometry", () => {
       const heights = chunk();
       const values = Array.from({ length: corners }, (_, i) => (mask >> i) & 1);
       setTile(heights, 0, 0, values);
-      const mesh = buildTerrainGeometry(heights, 0, 0, noNeighbor);
+      const mesh = buildTerrainGeometry(
+        heights,
+        surfaces(),
+        0,
+        0,
+        noNeighbor,
+        noNeighborSurface,
+      );
       expect([...mesh.positions.slice(0, 12)]).toEqual([
         0,
         values[0] * GAME_CONSTANTS.terrain.heightStepMeters,
@@ -60,8 +72,14 @@ describe("terrain geometry", () => {
     const heights = chunk();
     setTile(heights, 0, side - 1, [1, 0, 1, 0]);
     const make = (farHeight: number) =>
-      buildTerrainGeometry(heights, 0, 0, (x, z) =>
-        x === 0 && z === side ? [farHeight, farHeight, 0, 1] : undefined,
+      buildTerrainGeometry(
+        heights,
+        surfaces(),
+        0,
+        0,
+        (x, z) =>
+          x === 0 && z === side ? [farHeight, farHeight, 0, 1] : undefined,
+        noNeighborSurface,
       );
     const offset = (side - 1) * side * 6;
     const first = make(0);
@@ -114,9 +132,30 @@ describe("terrain geometry", () => {
       }
       return result;
     }
-    const southwest = buildTerrainGeometry(data(-1, -1), -1, -1, noNeighbor);
-    const east = buildTerrainGeometry(data(0, -1), 0, -1, noNeighbor);
-    const north = buildTerrainGeometry(data(-1, 0), -1, 0, noNeighbor);
+    const southwest = buildTerrainGeometry(
+      data(-1, -1),
+      surfaces(),
+      -1,
+      -1,
+      noNeighbor,
+      noNeighborSurface,
+    );
+    const east = buildTerrainGeometry(
+      data(0, -1),
+      surfaces(),
+      0,
+      -1,
+      noNeighbor,
+      noNeighborSurface,
+    );
+    const north = buildTerrainGeometry(
+      data(-1, 0),
+      surfaces(),
+      -1,
+      0,
+      noNeighbor,
+      noNeighborSurface,
+    );
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
     for (let index = 0; index < side; index++) {
       for (const [leftCorner, rightCorner] of [
@@ -162,10 +201,62 @@ describe("terrain geometry", () => {
 
   it("rejects malformed or invalid chunk heights", () => {
     expect(() =>
-      buildTerrainGeometry(new Int16Array(1), 0, 0, noNeighbor),
+      buildTerrainGeometry(
+        new Int16Array(1),
+        surfaces(),
+        0,
+        0,
+        noNeighbor,
+        noNeighborSurface,
+      ),
     ).toThrow();
     const heights = chunk();
     setTile(heights, 0, 0, [0, 2, 0, 0]);
-    expect(() => buildTerrainGeometry(heights, 0, 0, noNeighbor)).toThrow();
+    expect(() =>
+      buildTerrainGeometry(
+        heights,
+        surfaces(),
+        0,
+        0,
+        noNeighbor,
+        noNeighborSurface,
+      ),
+    ).toThrow();
+  });
+
+  it("includes neighboring surface ids in the halo and quantizes lighting", () => {
+    const surfaceData = surfaces();
+    surfaceData.fill(GAME_CONSTANTS.terrain.surfaceGrass);
+    const alternatingSlopes = chunk();
+    for (let z = 0; z < side; z++) {
+      for (let x = 0; x < side; x++) {
+        const heightAtX = (coordinate: number) => ((coordinate % 2) + 2) % 2;
+        setTile(alternatingSlopes, x, z, [
+          heightAtX(x),
+          heightAtX(x + 1),
+          heightAtX(x + 1),
+          heightAtX(x),
+        ]);
+      }
+    }
+    const geometry = buildTerrainGeometry(
+      alternatingSlopes,
+      surfaceData,
+      0,
+      0,
+      noNeighbor,
+      (x, z) =>
+        x === -1 && z >= 0 && z < side
+          ? GAME_CONSTANTS.terrain.surfaceRock
+          : undefined,
+    );
+    const haloWidth = side + GAME_CONSTANTS.terrain.surfaceHaloTiles * 2;
+    expect(
+      geometry.surfaceHalo[GAME_CONSTANTS.terrain.surfaceHaloTiles * haloWidth],
+    ).toBe(GAME_CONSTANTS.terrain.surfaceRock);
+    expect(new Set(geometry.lightingBands).size).toBeGreaterThan(1);
+    expect(geometry.lightingBands[0]).toBeLessThan(
+      GAME_CONSTANTS.terrain.lightingLevels,
+    );
   });
 });

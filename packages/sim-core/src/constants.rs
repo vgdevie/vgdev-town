@@ -48,6 +48,12 @@ pub mod terrain {
     pub const SURFACE_SAND: i32 = 2;
     pub const SURFACE_ROCK: i32 = 3;
     pub const SURFACE_PAVEMENT: i32 = 4;
+    pub const SURFACE_TRANSITION_BAND_PIXELS: i32 = 4;
+    pub const SURFACE_HALO_TILES: i32 = 1;
+    pub const LIGHTING_LEVELS: i32 = 4;
+    pub const LIGHT_DIRECTION: [f64; 3] = [0.65, 0.4, 0.65];
+    pub const BAYER4X4: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    pub const PALETTE_SHADE_OFFSET: i32 = 2;
     pub const EDGE_NONE: i32 = 0;
     pub const EDGE_CLIFF: i32 = 1;
     pub const EDGE_RETAINING_WALL: i32 = 2;
@@ -117,6 +123,7 @@ pub mod building {
 pub mod palette {
     pub const CORE_COLOR_COUNT_MIN: i32 = 96;
     pub const CORE_COLOR_COUNT_MAX: i32 = 128;
+    pub const CORE_RAMP_COUNT: i32 = 6;
 }
 
 pub mod debug {

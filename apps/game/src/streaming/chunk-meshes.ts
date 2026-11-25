@@ -6,7 +6,14 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
+import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
+import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import {
+  createChunkTerrainMaterial,
+  type TerrainArt,
+} from "../render/terrain-material";
 import type { TerrainGeometry } from "./terrain-geometry";
 
 interface RenderedChunk {
@@ -14,6 +21,8 @@ interface RenderedChunk {
   cz: number;
   ground: Mesh;
   border: LinesMesh;
+  material: StandardMaterial;
+  texture: RawTexture;
 }
 
 export class ChunkMeshSet {
@@ -21,10 +30,13 @@ export class ChunkMeshSet {
   private originX = 0;
   private originZ = 0;
   private bordersVisible = true;
+  private textureFilter: "pixel" | "smooth" = "pixel";
+  private anisotropy: number = GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
 
   constructor(
     private readonly scene: Scene,
-    private readonly template: Mesh,
+    template: Mesh,
+    private readonly art: TerrainArt,
   ) {
     template.setEnabled(false);
   }
@@ -34,11 +46,22 @@ export class ChunkMeshSet {
     const existing = this.chunks.get(id);
     if (existing) {
       this.applyGeometry(existing.ground, geometry);
+      this.replaceTerrainMaterial(existing, geometry);
       return;
     }
     const ground = new Mesh(`chunk-${id}`, this.scene);
-    ground.material = this.template.material;
     this.applyGeometry(ground, geometry);
+    const { material, texture } = createChunkTerrainMaterial(
+      this.scene,
+      `chunk-${id}`,
+      this.art,
+      geometry,
+      cx,
+      cz,
+      this.textureFilter,
+      this.anisotropy,
+    );
+    ground.material = material;
     const half = GAME_CONSTANTS.grid.metersPerChunkEdge / 2;
     const border = MeshBuilder.CreateLines(
       `chunk-border-${id}`,
@@ -56,7 +79,7 @@ export class ChunkMeshSet {
     border.color = Color3.FromHexString("#d9c46c");
     border.isPickable = false;
     border.setEnabled(this.bordersVisible);
-    const chunk = { cx, cz, ground, border };
+    const chunk = { cx, cz, ground, border, material, texture };
     this.chunks.set(id, chunk);
     this.position(chunk);
   }
@@ -69,6 +92,8 @@ export class ChunkMeshSet {
     }
     chunk.border.dispose();
     chunk.ground.dispose();
+    chunk.material.dispose();
+    chunk.texture.dispose();
     this.chunks.delete(id);
   }
 
@@ -84,6 +109,22 @@ export class ChunkMeshSet {
     this.bordersVisible = visible;
     for (const chunk of this.chunks.values()) {
       chunk.border.setEnabled(visible);
+    }
+  }
+
+  setTextureFilter(filter: "pixel" | "smooth", anisotropy: number): void {
+    this.textureFilter = filter;
+    this.anisotropy = anisotropy;
+    for (const chunk of this.chunks.values()) {
+      chunk.texture.updateSamplingMode(
+        filter === "pixel"
+          ? Texture.NEAREST_LINEAR_MIPLINEAR
+          : Texture.TRILINEAR_SAMPLINGMODE,
+      );
+      chunk.texture.anisotropicFilteringLevel =
+        filter === "smooth"
+          ? anisotropy
+          : GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
     }
   }
 
@@ -111,5 +152,26 @@ export class ChunkMeshSet {
     data.uvs = geometry.uvs;
     data.indices = geometry.indices;
     data.applyToMesh(mesh);
+  }
+
+  private replaceTerrainMaterial(
+    chunk: RenderedChunk,
+    geometry: TerrainGeometry,
+  ): void {
+    const { material, texture } = createChunkTerrainMaterial(
+      this.scene,
+      `chunk-${chunk.cx},${chunk.cz}`,
+      this.art,
+      geometry,
+      chunk.cx,
+      chunk.cz,
+      this.textureFilter,
+      this.anisotropy,
+    );
+    chunk.ground.material = material;
+    chunk.material.dispose();
+    chunk.texture.dispose();
+    chunk.material = material;
+    chunk.texture = texture;
   }
 }

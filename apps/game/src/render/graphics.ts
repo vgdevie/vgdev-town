@@ -13,6 +13,10 @@ export interface GraphicsTargets {
   camera: Camera;
   textures: Texture[];
   setChunkBordersVisible?(visible: boolean): void;
+  setChunkTextureFilter?(
+    filter: GraphicsSettings["textureFilter"],
+    anisotropy: number,
+  ): void;
 }
 
 /** Applies runtime-changeable graphics settings to the live scene. */
@@ -46,6 +50,10 @@ export class GraphicsController {
         texture.anisotropicFilteringLevel = this.defaultAnisotropy[index];
       }
     });
+    this.targets.setChunkTextureFilter?.(
+      settings.textureFilter,
+      settings.anisotropy,
+    );
     this.targets.setChunkBordersVisible?.(settings.chunkBorders);
   }
 

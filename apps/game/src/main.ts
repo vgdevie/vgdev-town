@@ -19,6 +19,7 @@ import {
   type GraphicsSettings,
 } from "./render/graphics-settings";
 import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
+import { loadTerrainArt } from "./render/terrain-material";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -89,6 +90,7 @@ async function startGame(): Promise<void> {
     source: { kind: "flat" },
   });
 
+  const terrainArt = await loadTerrainArt();
   const isStreaming = testScene === null || testScene === "chunk_streaming";
   const renderer = await createRenderer(canvas, graphicsSettings);
   const { scene, ground, gridTexture } = createGameScene(
@@ -110,7 +112,7 @@ async function startGame(): Promise<void> {
   const client = simulationClient;
   const meshes =
     isStreaming || testScene === "chunk_seams"
-      ? new ChunkMeshSet(scene, ground)
+      ? new ChunkMeshSet(scene, ground, terrainArt)
       : undefined;
   let unsubscribeChunkData: (() => void) | undefined;
   const reportMeshError = (error: Error) => {
@@ -176,6 +178,9 @@ async function startGame(): Promise<void> {
         meshes && testScene !== "chunk_seams"
           ? (visible) => meshes.setBordersVisible(visible)
           : undefined,
+      setChunkTextureFilter: meshes
+        ? (filter, anisotropy) => meshes.setTextureFilter(filter, anisotropy)
+        : undefined,
     },
     graphicsSettings,
     graphicsSettings.msaa,

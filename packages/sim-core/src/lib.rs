@@ -128,16 +128,25 @@ pub fn create_flat_chunk() -> Vec<u8> {
 
 #[wasm_bindgen(js_name = decodeTerrainHeights)]
 pub fn decode_terrain_heights(encoded: Vec<u8>) -> Result<Vec<i16>, JsValue> {
+    let chunk = decode_terrain_chunk(encoded)?;
+    Ok(chunk.data().heights.to_vec())
+}
+
+#[wasm_bindgen(js_name = decodeTerrainSurfaces)]
+pub fn decode_terrain_surfaces(encoded: Vec<u8>) -> Result<Vec<u8>, JsValue> {
+    let chunk = decode_terrain_chunk(encoded)?;
+    Ok(chunk.data().surface.to_vec())
+}
+
+fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
     let data = world_format::decode_chunk(&encoded)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    let chunk = TerrainChunk::from_chunk_data(data)
-        .map_err(|error| JsValue::from_str(&format!("{error:?}")))?;
-    Ok(chunk.data().heights.to_vec())
+    TerrainChunk::from_chunk_data(data).map_err(|error| JsValue::from_str(&format!("{error:?}")))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{core_version, echo_buffer};
+    use super::{core_version, decode_terrain_surfaces, echo_buffer};
 
     #[test]
     fn exports_package_version() {
@@ -147,5 +156,16 @@ mod tests {
     #[test]
     fn echoes_transferred_buffer_contents() {
         assert_eq!(echo_buffer(vec![0, 1, 255]), vec![0, 1, 255]);
+    }
+
+    #[test]
+    fn decodes_surface_ids_from_a_chunk() {
+        let mut data = world_format::ChunkData::default();
+        data.surface[0] = 3;
+        let encoded = world_format::encode_chunk(&data).expect("encode chunk");
+        assert_eq!(
+            decode_terrain_surfaces(encoded).expect("decode surfaces")[0],
+            3
+        );
     }
 }

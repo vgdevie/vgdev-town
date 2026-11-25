@@ -43,6 +43,8 @@ const geometry = {
   normals: new Float32Array(),
   uvs: new Float32Array(),
   indices: new Uint16Array(),
+  surfaceHalo: new Uint8Array(),
+  lightingBands: new Uint8Array(),
 };
 
 function builds(worker: FakeWorker): Extract<MeshRequest, { t: "build" }>[] {
@@ -117,5 +119,28 @@ describe("terrain mesh queue", () => {
     );
     expect(worker.terminated).toBe(true);
     expect(target.remove).toHaveBeenCalledWith(0, 0);
+  });
+
+  it("surfaces material creation failures instead of leaving a pending chunk", () => {
+    const worker = new FakeWorker();
+    const target = {
+      set: vi.fn(() => {
+        throw new Error("material creation failed");
+      }),
+      remove: vi.fn(),
+    };
+    const onError = vi.fn();
+    const queue = new TerrainMeshQueue(target, onError, worker);
+    queue.setChunk(0, 0, new ArrayBuffer(1));
+    queue.updateCamera(camera);
+    worker.reply({
+      t: "mesh",
+      requestId: builds(worker)[0].requestId,
+      geometry,
+    });
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "material creation failed" }),
+    );
+    expect(worker.terminated).toBe(true);
   });
 });

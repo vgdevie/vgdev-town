@@ -45,6 +45,12 @@ export const GAME_CONSTANTS = {
     surfaceSand: 2,
     surfaceRock: 3,
     surfacePavement: 4,
+    surfaceTransitionBandPixels: 4,
+    surfaceHaloTiles: 1,
+    lightingLevels: 4,
+    lightDirection: [0.65, 0.4, 0.65],
+    bayer4x4: [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5],
+    paletteShadeOffset: 2,
     edgeNone: 0,
     edgeCliff: 1,
     edgeRetainingWall: 2,
@@ -106,6 +112,7 @@ export const GAME_CONSTANTS = {
   palette: {
     coreColorCountMin: 96,
     coreColorCountMax: 128,
+    coreRampCount: 6,
   },
   debug: {
     overlayRefreshIntervalMs: 100,

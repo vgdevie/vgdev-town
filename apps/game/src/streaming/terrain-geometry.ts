@@ -8,9 +8,12 @@ export interface TerrainGeometry {
   normals: Float32Array;
   uvs: Float32Array;
   indices: Uint16Array;
+  surfaceHalo: Uint8Array;
+  lightingBands: Uint8Array;
 }
 
 export type NeighborTile = (x: number, z: number) => Corners | undefined;
+export type NeighborSurface = (x: number, z: number) => number | undefined;
 
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 const cornersPerTile = GAME_CONSTANTS.terrain.cornersPerTile;
@@ -90,12 +93,15 @@ function diagonal(
 
 export function buildTerrainGeometry(
   heights: Int16Array,
+  surfaces: Uint8Array,
   cx: number,
   cz: number,
   neighbor: NeighborTile,
+  neighborSurface: NeighborSurface,
 ): TerrainGeometry {
   if (
     heights.length !== side * side * cornersPerTile ||
+    surfaces.length !== side * side ||
     !Number.isSafeInteger(cx) ||
     !Number.isSafeInteger(cz)
   ) {
@@ -106,6 +112,9 @@ export function buildTerrainGeometry(
   const normals = new Float32Array(positions.length);
   const uvs = new Float32Array(tileCount * cornersPerTile * 2);
   const indices = new Uint16Array(tileCount * 6);
+  const lightingBands = new Uint8Array(tileCount);
+  const haloWidth = side + GAME_CONSTANTS.terrain.surfaceHaloTiles * 2;
+  const surfaceHalo = new Uint8Array(haloWidth * haloWidth);
   const meters = GAME_CONSTANTS.grid.metersPerTile;
   const heightStep = GAME_CONSTANTS.terrain.heightStepMeters;
   const getTile: NeighborTile = (x, z) =>
@@ -150,5 +159,53 @@ export function buildTerrainGeometry(
     }
   }
   VertexData.ComputeNormals(positions, indices, normals);
-  return { positions, normals, uvs, indices };
+
+  const lightDirection = GAME_CONSTANTS.terrain.lightDirection;
+  const lightLength = Math.hypot(...lightDirection);
+  for (let tile = 0; tile < tileCount; tile++) {
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (let corner = 0; corner < cornersPerTile; corner++) {
+      const offset = (tile * cornersPerTile + corner) * 3;
+      nx += normals[offset];
+      ny += normals[offset + 1];
+      nz += normals[offset + 2];
+    }
+    const normalLength = Math.hypot(nx, ny, nz);
+    const illumination = Math.max(
+      0,
+      (nx * lightDirection[0] +
+        ny * lightDirection[1] +
+        nz * lightDirection[2]) /
+        (normalLength * lightLength),
+    );
+    lightingBands[tile] = Math.min(
+      GAME_CONSTANTS.terrain.lightingLevels - 1,
+      Math.floor(illumination * GAME_CONSTANTS.terrain.lightingLevels),
+    );
+  }
+
+  const haloTiles = GAME_CONSTANTS.terrain.surfaceHaloTiles;
+  for (let z = -haloTiles; z < side + haloTiles; z++) {
+    for (let x = -haloTiles; x < side + haloTiles; x++) {
+      const ownSurface =
+        x >= 0 && x < side && z >= 0 && z < side
+          ? surfaces[z * side + x]
+          : undefined;
+      const edgeX = Math.max(0, Math.min(side - 1, x));
+      const edgeZ = Math.max(0, Math.min(side - 1, z));
+      const value =
+        ownSurface ?? neighborSurface(x, z) ?? surfaces[edgeZ * side + edgeX];
+      if (
+        value === undefined ||
+        value > GAME_CONSTANTS.terrain.surfacePavement
+      ) {
+        throw new RangeError(`Invalid terrain surface at tile ${x},${z}.`);
+      }
+      surfaceHalo[(z + haloTiles) * haloWidth + x + haloTiles] = value;
+    }
+  }
+
+  return { positions, normals, uvs, indices, surfaceHalo, lightingBands };
 }

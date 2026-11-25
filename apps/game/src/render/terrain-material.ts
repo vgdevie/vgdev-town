@@ -1,0 +1,332 @@
+import { Color3 } from "@babylonjs/core/Maths/math.color.js";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import type { Scene } from "@babylonjs/core/scene.js";
+import { GAME_CONSTANTS } from "@vgdev/shared";
+import type { TerrainGeometry } from "../streaming/terrain-geometry";
+
+const surfaces = [
+  { id: GAME_CONSTANTS.terrain.surfaceGrass, name: "grass" },
+  { id: GAME_CONSTANTS.terrain.surfaceDirt, name: "dirt" },
+  { id: GAME_CONSTANTS.terrain.surfaceSand, name: "sand" },
+  { id: GAME_CONSTANTS.terrain.surfaceRock, name: "rock" },
+  { id: GAME_CONSTANTS.terrain.surfacePavement, name: "pavement" },
+] as const;
+const surfaceNames = surfaces.map(({ name }) => name);
+const surfaceIndexById = new Map<number, number>(
+  surfaces.map(({ id }, index) => [id, index] as const),
+);
+const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+const paletteSize = GAME_CONSTANTS.palette.coreColorCountMin;
+const paletteHeight = GAME_CONSTANTS.palette.coreRampCount;
+const paletteWidth = paletteSize / paletteHeight;
+if (
+  paletteHeight !== surfaceNames.length + 1 ||
+  !Number.isInteger(paletteWidth)
+) {
+  throw new Error(
+    "The terrain palette dimensions do not match its surface ramps.",
+  );
+}
+
+function surfaceTextureIndex(surface: number): number {
+  const index = surfaceIndexById.get(surface);
+  if (index === undefined) {
+    throw new RangeError(`Unknown terrain surface id: ${surface}.`);
+  }
+  return index;
+}
+
+export interface TerrainArt {
+  palette: Uint8Array;
+  textureIndices: readonly Uint8Array[];
+}
+
+export interface ChunkTerrainTexture {
+  pixels: Uint8Array;
+  width: number;
+  height: number;
+}
+
+function assertImageSize(
+  image: ImageData,
+  width: number,
+  height: number,
+  name: string,
+): void {
+  if (image.width !== width || image.height !== height) {
+    throw new Error(
+      `${name} must be ${width}x${height}px; received ${image.width}x${image.height}px.`,
+    );
+  }
+}
+
+async function loadImage(url: URL, name: string): Promise<ImageData> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Could not load ${name}: HTTP ${response.status}.`);
+  }
+  const bitmap = await createImageBitmap(await response.blob());
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) {
+      throw new Error(`Could not read pixels for ${name}.`);
+    }
+    context.drawImage(bitmap, 0, 0);
+    return context.getImageData(0, 0, bitmap.width, bitmap.height);
+  } finally {
+    bitmap.close();
+  }
+}
+
+const paletteUrl = new URL(
+  "../../../../assets/palette/core.png",
+  import.meta.url,
+);
+const textureUrls = [
+  new URL("../../../../assets/terrain/grass.png", import.meta.url),
+  new URL("../../../../assets/terrain/dirt.png", import.meta.url),
+  new URL("../../../../assets/terrain/sand.png", import.meta.url),
+  new URL("../../../../assets/terrain/rock.png", import.meta.url),
+  new URL("../../../../assets/terrain/pavement.png", import.meta.url),
+];
+
+export async function loadTerrainArt(): Promise<TerrainArt> {
+  const [paletteImage, ...textureImages] = await Promise.all([
+    loadImage(paletteUrl, "terrain palette"),
+    ...textureUrls.map((url, index) =>
+      loadImage(url, `${surfaceNames[index]} terrain texture`),
+    ),
+  ]);
+  assertImageSize(paletteImage, paletteWidth, paletteHeight, "Terrain palette");
+  textureImages.forEach((image, index) =>
+    assertImageSize(
+      image,
+      tilePixels,
+      tilePixels,
+      `${surfaceNames[index]} terrain texture`,
+    ),
+  );
+
+  const palette = new Uint8Array(paletteSize * 4);
+  for (let index = 0; index < paletteSize; index++) {
+    palette.set(
+      paletteImage.data.subarray(index * 4, index * 4 + 4),
+      index * 4,
+    );
+  }
+  const textureIndices = textureImages.map((image, surface) => {
+    const colorIndex = new Map<number, number>();
+    for (let shade = 0; shade < paletteWidth; shade++) {
+      const paletteIndex = surface * paletteWidth + shade;
+      const offset = paletteIndex * 4;
+      colorIndex.set(
+        (palette[offset] << 16) |
+          (palette[offset + 1] << 8) |
+          palette[offset + 2],
+        shade,
+      );
+    }
+    const indices = new Uint8Array(tilePixels * tilePixels);
+    for (let pixel = 0; pixel < indices.length; pixel++) {
+      const offset = pixel * 4;
+      const key =
+        (image.data[offset] << 16) |
+        (image.data[offset + 1] << 8) |
+        image.data[offset + 2];
+      const shade = colorIndex.get(key);
+      if (shade === undefined) {
+        throw new Error(
+          `${surfaceNames[surface]} texture uses a color outside its palette ramp.`,
+        );
+      }
+      indices[pixel] = shade;
+    }
+    return indices;
+  });
+  return { palette, textureIndices };
+}
+
+function validateTerrainGeometry(geometry: TerrainGeometry): void {
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const haloWidth = side + GAME_CONSTANTS.terrain.surfaceHaloTiles * 2;
+  if (
+    geometry.surfaceHalo.length !== haloWidth * haloWidth ||
+    geometry.lightingBands.length !== side * side
+  ) {
+    throw new RangeError("Invalid terrain surface or lighting data.");
+  }
+}
+
+function validateTerrainArt(art: TerrainArt): void {
+  if (
+    art.palette.length !== paletteSize * 4 ||
+    art.textureIndices.length !== surfaces.length ||
+    art.textureIndices.some(
+      (texture) =>
+        texture.length !== tilePixels * tilePixels ||
+        texture.some((shade) => shade >= paletteWidth),
+    )
+  ) {
+    throw new RangeError("Invalid terrain palette or texture data.");
+  }
+}
+
+export function composeChunkTerrainTexture(
+  art: TerrainArt,
+  geometry: TerrainGeometry,
+  cx: number,
+  cz: number,
+): ChunkTerrainTexture {
+  if (!Number.isSafeInteger(cx) || !Number.isSafeInteger(cz)) {
+    throw new RangeError("Invalid terrain chunk coordinates.");
+  }
+  validateTerrainArt(art);
+  validateTerrainGeometry(geometry);
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const haloTiles = GAME_CONSTANTS.terrain.surfaceHaloTiles;
+  const haloWidth = side + haloTiles * 2;
+  const width = side * tilePixels;
+  const pixels = new Uint8Array(width * width * 4);
+  const transitionWidth = GAME_CONSTANTS.terrain.surfaceTransitionBandPixels;
+  const bayerSide = Math.sqrt(GAME_CONSTANTS.terrain.bayer4x4.length);
+  const bayer = GAME_CONSTANTS.terrain.bayer4x4;
+  const paletteOffset = GAME_CONSTANTS.terrain.paletteShadeOffset;
+  const levels = GAME_CONSTANTS.terrain.lightingLevels;
+
+  for (let tileZ = 0; tileZ < side; tileZ++) {
+    for (let tileX = 0; tileX < side; tileX++) {
+      const tileIndex = tileZ * side + tileX;
+      const haloIndex = (tileZ + haloTiles) * haloWidth + tileX + haloTiles;
+      const surface = geometry.surfaceHalo[haloIndex];
+      const lightingBand = geometry.lightingBands[tileIndex];
+      if (
+        surface > GAME_CONSTANTS.terrain.surfacePavement ||
+        lightingBand >= levels
+      ) {
+        throw new RangeError(`Invalid terrain data at tile ${tileX},${tileZ}.`);
+      }
+      const neighbors = [
+        geometry.surfaceHalo[haloIndex - 1],
+        geometry.surfaceHalo[haloIndex + 1],
+        geometry.surfaceHalo[haloIndex - haloWidth],
+        geometry.surfaceHalo[haloIndex + haloWidth],
+      ];
+      const tileOriginX = (cx * side + tileX) * tilePixels;
+      const tileOriginZ = (cz * side + tileZ) * tilePixels;
+
+      for (let pixelZ = 0; pixelZ < tilePixels; pixelZ++) {
+        for (let pixelX = 0; pixelX < tilePixels; pixelX++) {
+          let neighborSurface = surface;
+          let nearestDistance: number = transitionWidth;
+          const distances = [
+            pixelX,
+            tilePixels - 1 - pixelX,
+            pixelZ,
+            tilePixels - 1 - pixelZ,
+          ];
+          for (let edge = 0; edge < neighbors.length; edge++) {
+            if (
+              distances[edge] < nearestDistance &&
+              neighbors[edge] !== surface
+            ) {
+              nearestDistance = distances[edge];
+              neighborSurface = neighbors[edge];
+            }
+          }
+          let selectedSurface = surface;
+          if (nearestDistance < transitionWidth) {
+            const worldX = tileOriginX + pixelX;
+            const worldZ = tileOriginZ + pixelZ;
+            const bayerX = ((worldX % bayerSide) + bayerSide) % bayerSide;
+            const bayerZ = ((worldZ % bayerSide) + bayerSide) % bayerSide;
+            const bayerIndex = bayerZ * bayerSide + bayerX;
+            const threshold =
+              ((transitionWidth - nearestDistance) * bayer.length) /
+              transitionWidth;
+            if (bayer[bayerIndex] < threshold) {
+              selectedSurface = neighborSurface;
+            }
+          }
+
+          const selectedTexture =
+            art.textureIndices[surfaceTextureIndex(selectedSurface)];
+          const sourceIndex = pixelZ * tilePixels + pixelX;
+          const shade = Math.min(
+            paletteWidth - 1,
+            Math.max(
+              0,
+              selectedTexture[sourceIndex] + lightingBand - paletteOffset,
+            ),
+          );
+          const paletteIndex = selectedSurface * paletteWidth + shade;
+          const palettePixel = paletteIndex * 4;
+          const outputPixel =
+            ((tileZ * tilePixels + pixelZ) * width +
+              tileX * tilePixels +
+              pixelX) *
+            4;
+          pixels[outputPixel] = art.palette[palettePixel];
+          pixels[outputPixel + 1] = art.palette[palettePixel + 1];
+          pixels[outputPixel + 2] = art.palette[palettePixel + 2];
+          pixels[outputPixel + 3] = art.palette[palettePixel + 3];
+        }
+      }
+    }
+  }
+  return { pixels, width, height: width };
+}
+
+export function createChunkTerrainMaterial(
+  scene: Scene,
+  name: string,
+  art: TerrainArt,
+  geometry: TerrainGeometry,
+  cx: number,
+  cz: number,
+  filter: "pixel" | "smooth",
+  anisotropy: number,
+): { material: StandardMaterial; texture: RawTexture } {
+  const { pixels, width, height } = composeChunkTerrainTexture(
+    art,
+    geometry,
+    cx,
+    cz,
+  );
+  const samplingMode =
+    filter === "pixel"
+      ? Texture.NEAREST_LINEAR_MIPLINEAR
+      : Texture.TRILINEAR_SAMPLINGMODE;
+  const texture = RawTexture.CreateRGBATexture(
+    pixels,
+    width,
+    height,
+    scene,
+    true,
+    false,
+    samplingMode,
+  );
+  texture.wrapU = Texture.CLAMP_ADDRESSMODE;
+  texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  texture.uScale = 1 / side;
+  texture.vScale = 1 / side;
+  texture.uOffset = -cx;
+  texture.vOffset = -cz;
+  texture.anisotropicFilteringLevel =
+    filter === "smooth"
+      ? anisotropy
+      : GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
+
+  const material = new StandardMaterial(`${name}-material`, scene);
+  material.diffuseTexture = texture;
+  material.emissiveTexture = texture;
+  material.emissiveColor = Color3.White();
+  material.disableLighting = true;
+  material.specularColor = Color3.Black();
+  return { material, texture };
+}

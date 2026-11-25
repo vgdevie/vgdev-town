@@ -22,6 +22,7 @@ async function encodeFixture(cx: number, cz: number): Promise<ArrayBuffer> {
     for (let x = 0; x < side; x++) {
       const gx = cx * side + x;
       const gz = cz * side + z;
+      const tile = z * side + x;
       const values = [
         heightAt(gx, gz + 1),
         heightAt(gx + 1, gz + 1),
@@ -36,6 +37,15 @@ async function encodeFixture(cx: number, cz: number): Promise<ArrayBuffer> {
           true,
         ),
       );
+      if (gx >= -7 && gx <= -4 && gz >= -2 && gz <= 2) {
+        sections[1][1][tile] = GAME_CONSTANTS.terrain.surfaceDirt;
+      } else if (gx >= 4 && gx <= 7 && gz >= -2 && gz <= 2) {
+        sections[1][1][tile] = GAME_CONSTANTS.terrain.surfaceRock;
+      } else if (gz >= 4 && gz <= 7 && gx >= -2 && gx <= 2) {
+        sections[1][1][tile] = GAME_CONSTANTS.terrain.surfaceSand;
+      } else if (gz >= -7 && gz <= -4 && gx >= -2 && gx <= 2) {
+        sections[1][1][tile] = GAME_CONSTANTS.terrain.surfacePavement;
+      }
     }
   }
   const sectionHeaderBytes = 1 + Uint32Array.BYTES_PER_ELEMENT;

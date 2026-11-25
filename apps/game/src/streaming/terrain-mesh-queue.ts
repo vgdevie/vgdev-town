@@ -158,8 +158,12 @@ export class TerrainMeshQueue {
     this.active = undefined;
     const entry = this.entries.get(key(job.entry.cx, job.entry.cz));
     if (entry === job.entry && entry.revision === job.revision) {
-      this.target.set(entry.cx, entry.cz, message.geometry);
-      entry.rendered = true;
+      try {
+        this.target.set(entry.cx, entry.cz, message.geometry);
+        entry.rendered = true;
+      } catch (error) {
+        this.fail(error instanceof Error ? error : new Error(String(error)));
+      }
     }
   }
 
