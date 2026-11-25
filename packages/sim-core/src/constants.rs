@@ -59,6 +59,14 @@ pub mod terrain {
     pub const EDGE_RETAINING_WALL: i32 = 2;
 }
 
+pub mod water {
+    pub const DEPTH_SEARCH_RADIUS_TILES: i32 = 4;
+    pub const SHALLOW_MAX_DISTANCE_TILES: i32 = 1;
+    pub const MEDIUM_MAX_DISTANCE_TILES: i32 = 3;
+    pub const WATERFALL_MIN_STEPS: i32 = 2;
+    pub const SURFACE_OFFSET_METERS: f64 = 0.03125;
+}
+
 pub mod world_format {
     pub const VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;

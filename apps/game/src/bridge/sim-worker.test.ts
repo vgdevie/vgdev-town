@@ -23,6 +23,15 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.redoStack.length = 0;
       return this.shift(changed, 1);
     }
+    paintWater(tiles: Int32Array, add: boolean) {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      const cx = Math.floor(tiles[0] / 16);
+      const cz = Math.floor(tiles[1] / 16);
+      const changed = [cx - 1, cz, cx, cz];
+      this.undoStack.push(changed);
+      this.redoStack.length = 0;
+      return this.shift(changed, add ? 1 : -1);
+    }
     undo() {
       const changed = this.undoStack.pop();
       if (!changed) return new Int32Array();
@@ -51,6 +60,58 @@ afterEach(() => {
   source.fail = false;
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it("routes water painting and history, validates tiles and reports source errors", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.t === "system.ready")).toBe(true),
+  );
+  if (!listener) throw new Error("Missing message listener.");
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({ t: "water.paint", tiles: [[0, 0]], add: true });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(1),
+  );
+  command({ t: "undo" });
+  command({ t: "redo" });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(3),
+  );
+  command({ t: "water.paint", tiles: [[16, 0]], add: true });
+  command({ t: "water.paint", tiles: [[0.5, 0]], add: true });
+  source.fail = true;
+  command({ t: "water.paint", tiles: [[0, 0]], add: false });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "error").map((m) => m.code)).toEqual([
+      "CHUNK_OUTSIDE_WORLD",
+      "UNSUPPORTED_MESSAGE",
+      "CHUNK_SOURCE_FAILED",
+    ]),
+  );
+  expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(3);
 });
 
 it("edits through non-resident neighbours and sends data only for resident chunks", async () => {

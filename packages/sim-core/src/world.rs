@@ -5,6 +5,7 @@ use world_format::{decode_chunk, CHUNK_SIDE};
 
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
+use crate::water::prepare_changes;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorldBounds {
@@ -118,14 +119,15 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 
     fn step_history(&mut self, undo: bool) -> Result<Vec<(i32, i32)>, WorldError> {
-        let popped = if undo {
-            self.undo.pop()
+        let edits = if undo {
+            self.undo.last()
         } else {
-            self.redo.pop()
+            self.redo.last()
         };
-        let Some(edits) = popped else {
+        let Some(edits) = edits.cloned() else {
             return Ok(Vec::new());
         };
+        let changed = prepare_changes(self, &edits, !undo)?;
         for edit in &edits {
             let data = if undo { &edit.before } else { &edit.after };
             let was_resident = self.is_resident(edit.cx, edit.cz);
@@ -134,10 +136,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 self.release(edit.cx, edit.cz);
             }
         }
-        let changed = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
         if undo {
+            self.undo.pop();
             self.redo.push(edits);
         } else {
+            self.redo.pop();
             self.undo.push(edits);
         }
         Ok(changed)

@@ -6,10 +6,12 @@ pub mod constants;
 pub use world_format;
 pub mod terrain;
 pub mod terrain_edit;
+pub mod water;
 pub mod world;
 
 use terrain::TerrainChunk;
 use terrain_edit::{TerrainEditOperation, TileArea};
+use water::{DropKind, WaterSurface};
 use world::{ChunkWorld, FlatSource, WorldBounds};
 
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
@@ -89,6 +91,52 @@ impl FlatWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = paintWater)]
+    pub fn paint_water(&mut self, tiles: Vec<i32>, add: bool) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("water tile coordinates must be pairs"));
+        }
+        let tiles: Vec<_> = tiles.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+        self.world
+            .paint_water(&tiles, add)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    /// Returns an empty array for dry tiles; wet tile data is documented in 12-water.md.
+    #[wasm_bindgen(js_name = getWaterTile)]
+    pub fn get_water_tile(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
+        let tile = self
+            .world
+            .water_tile(x, z)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let Some(tile) = tile else {
+            return Ok(Vec::new());
+        };
+        let mut result = vec![
+            i32::from(tile.surface == WaterSurface::Slope),
+            i32::from(tile.flow.0),
+            i32::from(tile.flow.1),
+            i32::from(tile.depth),
+        ];
+        result.extend(tile.corners.map(i32::from));
+        result.push(tile.drops.len() as i32);
+        for edge in tile.drops {
+            result.extend([edge.neighbor.0, edge.neighbor.1, edge.segments.len() as i32]);
+            for segment in edge.segments {
+                result.extend([
+                    segment.start.numerator,
+                    segment.start.denominator,
+                    segment.end.numerator,
+                    segment.end.denominator,
+                    i32::from(segment.own_is_higher),
+                    i32::from(segment.kind == DropKind::Waterfall),
+                ]);
+            }
+        }
+        Ok(result)
+    }
+
     pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {
         self.world
             .undo()
@@ -146,7 +194,7 @@ fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{core_version, decode_terrain_surfaces, echo_buffer};
+    use super::{core_version, decode_terrain_surfaces, echo_buffer, FlatWorld};
 
     #[test]
     fn exports_package_version() {
@@ -166,6 +214,17 @@ mod tests {
         assert_eq!(
             decode_terrain_surfaces(encoded).expect("decode surfaces")[0],
             3
+        );
+    }
+
+    #[test]
+    fn wasm_water_tile_exports_dry_and_wet_data() {
+        let mut world = FlatWorld::new(-8, -8, 8, 8).unwrap();
+        assert!(world.get_water_tile(0, 0).unwrap().is_empty());
+        world.paint_water(vec![0, 0], true).unwrap();
+        assert_eq!(
+            world.get_water_tile(0, 0).unwrap(),
+            vec![0, 0, 0, 1, 0, 0, 0, 0, 0]
         );
     }
 }

@@ -55,6 +55,13 @@ export const GAME_CONSTANTS = {
     edgeCliff: 1,
     edgeRetainingWall: 2,
   },
+  water: {
+    depthSearchRadiusTiles: 4,
+    shallowMaxDistanceTiles: 1,
+    mediumMaxDistanceTiles: 3,
+    waterfallMinSteps: 2,
+    surfaceOffsetMeters: 0.03125,
+  },
   worldFormat: {
     version: 1,
     maxManifestBytes: 1048576,
