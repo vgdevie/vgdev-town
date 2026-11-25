@@ -18,7 +18,7 @@
 | [M1-01](A-engine/M1-01.md) | Модель данных мира | A | agent | M0-04, M0-05, B-02 | done |
 | [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01, M1-09 | done |
 | [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | done |
-| [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | review |
+| [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | done |
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06 | todo |
 | [M1-06](A-engine/M1-06.md) | Алгоритм воды | A | agent | M1-02 | todo |
 | [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | todo |
