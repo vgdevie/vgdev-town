@@ -1,13 +1,22 @@
 export type ChunkCoordinate = readonly [cx: number, cz: number];
 export type TileCoordinate = readonly [tx: number, tz: number];
 export type QuarterTurn = 0 | 90 | 180 | 270;
+export type TerrainEditOperation = "raise" | "lower" | "flatten" | "smooth";
+export type TerrainEditArea =
+  | { kind: "tile"; tile: TileCoordinate }
+  | {
+      kind: "area";
+      min: TileCoordinate;
+      max: TileCoordinate;
+    };
 
 export type SimWorkerCommand =
   | {
       t: "terrain.edit";
-      op: unknown;
-      area: unknown;
+      op: TerrainEditOperation;
+      area: TerrainEditArea;
       amount: number;
+      sharp: boolean;
     }
   | {
       t: "water.paint";

@@ -5,6 +5,7 @@ import type {
   MainToSimWorkerMessage,
   PongMessage,
   WorkerToMainMessage,
+  WorldDeltaMessage,
 } from "@vgdev/shared";
 
 interface WorkerPort {
@@ -58,6 +59,9 @@ export class SimulationClient {
   private readonly pending = new Map<number, PendingRequest>();
   private readonly chunkListeners = new Set<
     (message: ChunkDataMessage) => void
+  >();
+  private readonly worldDeltaListeners = new Set<
+    (message: WorldDeltaMessage) => void
   >();
   private readonly readyListeners = new Set<() => void>();
 
@@ -120,6 +124,11 @@ export class SimulationClient {
     return () => this.chunkListeners.delete(listener);
   }
 
+  onWorldDelta(listener: (message: WorldDeltaMessage) => void): () => void {
+    this.worldDeltaListeners.add(listener);
+    return () => this.worldDeltaListeners.delete(listener);
+  }
+
   onReady(listener: () => void): () => void {
     this.readyListeners.add(listener);
     return () => this.readyListeners.delete(listener);
@@ -130,10 +139,7 @@ export class SimulationClient {
   }
 
   sendCommand(
-    message: Extract<
-      MainToSimWorkerMessage,
-      { t: "chunks.want" | "chunks.release" | "origin.set" }
-    >,
+    message: MainToSimWorkerMessage,
   ): void {
     this.getWorker().postMessage(message);
   }
@@ -221,6 +227,13 @@ export class SimulationClient {
 
     if (message.t === "chunk.data") {
       for (const listener of this.chunkListeners) {
+        listener(message);
+      }
+      return;
+    }
+
+    if (message.t === "world.delta") {
+      for (const listener of this.worldDeltaListeners) {
         listener(message);
       }
       return;

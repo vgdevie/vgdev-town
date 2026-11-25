@@ -1,5 +1,7 @@
 import init, {
   coreVersion,
+  createFlatChunk,
+  editChunk,
   echoBuffer,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import type {
@@ -42,6 +44,12 @@ function reportWasmFailure(error: unknown): void {
   if (wasmFailureReported) {
     return;
   }
+
+  const chunks = new Map<string, Uint8Array>();
+  const chunkHistory = new Map<
+    string,
+    { undo: Uint8Array[]; redo: Uint8Array[] }
+  >();
   wasmFailureReported = true;
   const code = getWasmErrorCode(error);
   postError({
@@ -171,13 +179,20 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     if (input.t === "chunks.want") {
       for (const [cx, cz] of input.list) {
+        const chunk = createFlatChunk().slice();
+        const key = `${cx},${cz}`;
+        const stored = chunks.get(key);
+        const buffer = stored ?? chunk;
+        if (!stored) {
+          chunks.set(key, buffer);
+        }
         workerScope.postMessage({
           t: "chunk.data",
           cx,
           cz,
-          kinds: [],
-          buffers: [],
-        });
+          kinds: ["terrain"],
+          buffers: [buffer.buffer],
+        }, [buffer.buffer]);
       }
     }
     return;
@@ -196,6 +211,145 @@ async function handleMessage(input: unknown): Promise<void> {
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
         message: "Invalid origin chunk.",
+      });
+    }
+    return;
+  }
+
+  if (input.t === "terrain.edit") {
+    if (
+      !["raise", "lower", "flatten", "smooth"].includes(String(input.op)) ||
+      !isRecord(input.area) ||
+      typeof input.amount !== "number" ||
+      !Number.isSafeInteger(input.amount) ||
+      typeof input.sharp !== "boolean"
+    ) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid terrain edit command.",
+      });
+      return;
+    }
+    const operations: Record<string, number> = {
+      raise: 0,
+      lower: 1,
+      flatten: 2,
+      smooth: 3,
+    };
+    const area = input.area;
+    let minX: number;
+    let minZ: number;
+    let maxX: number;
+    let maxZ: number;
+    if (area.kind === "tile" && Array.isArray(area.tile) && area.tile.length === 2) {
+      [minX, maxX] = [Number(area.tile[0]), Number(area.tile[0])];
+      [minZ, maxZ] = [Number(area.tile[1]), Number(area.tile[1])];
+    } else if (
+      area.kind === "area" &&
+      Array.isArray(area.min) &&
+      Array.isArray(area.max)
+    ) {
+      minX = Number(area.min[0]);
+      minZ = Number(area.min[1]);
+      maxX = Number(area.max[0]);
+      maxZ = Number(area.max[1]);
+    } else {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid terrain edit area.",
+      });
+      return;
+    }
+    const changed = new Set<string>();
+    for (const [key, encoded] of chunks) {
+      const [cx, cz] = key.split(",").map(Number);
+      const localMinX = Math.max(0, minX - cx * 16);
+      const localMinZ = Math.max(0, minZ - cz * 16);
+      const localMaxX = Math.min(15, maxX - cx * 16);
+      const localMaxZ = Math.min(15, maxZ - cz * 16);
+      if (localMinX <= localMaxX && localMinZ <= localMaxZ) {
+        const history = chunkHistory.get(key) ?? { undo: [], redo: [] };
+        history.undo.push(encoded.slice());
+        history.redo.length = 0;
+        const result = editChunk(
+          encoded,
+          operations[String(input.op)],
+          localMinX,
+          localMinZ,
+          localMaxX,
+          localMaxZ,
+          input.amount,
+          input.sharp,
+          input.amount,
+        );
+        chunks.set(key, result);
+        chunkHistory.set(key, history);
+        changed.add(key);
+      }
+    }
+    for (const key of changed) {
+      const [cx, cz] = key.split(",").map(Number);
+      const buffer = chunks.get(key);
+      if (buffer) {
+        workerScope.postMessage({
+          t: "chunk.data",
+          cx,
+          cz,
+          kinds: ["terrain"],
+          buffers: [buffer.buffer],
+        }, [buffer.buffer]);
+      }
+    }
+    if (changed.size > 0) {
+      workerScope.postMessage({
+        t: "world.delta",
+        chunks: [...changed].map((key) => {
+          const [cx, cz] = key.split(",").map(Number);
+          return [cx, cz, ["terrain"]];
+        }),
+      });
+    }
+    return;
+  }
+
+  if (input.t === "undo" || input.t === "redo") {
+    const changed = new Set<string>();
+    for (const [key, history] of chunkHistory) {
+      const source = input.t === "undo" ? history.undo : history.redo;
+      const target = input.t === "undo" ? history.redo : history.undo;
+      const encoded = source.pop();
+      if (!encoded) {
+        continue;
+      }
+      const current = chunks.get(key);
+      if (current) {
+        target.push(current.slice());
+      }
+      chunks.set(key, encoded);
+      changed.add(key);
+    }
+    for (const key of changed) {
+      const [cx, cz] = key.split(",").map(Number);
+      const buffer = chunks.get(key);
+      if (buffer) {
+        workerScope.postMessage({
+          t: "chunk.data",
+          cx,
+          cz,
+          kinds: ["terrain"],
+          buffers: [buffer.buffer],
+        }, [buffer.buffer]);
+      }
+    }
+    if (changed.size > 0) {
+      workerScope.postMessage({
+        t: "world.delta",
+        chunks: [...changed].map((key) => {
+          const [cx, cz] = key.split(",").map(Number);
+          return [cx, cz, ["terrain"]];
+        }),
       });
     }
     return;

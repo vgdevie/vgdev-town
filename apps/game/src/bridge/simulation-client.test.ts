@@ -186,4 +186,23 @@ describe("SimulationClient", () => {
     });
     client.dispose();
   });
+
+  it("delivers world deltas to listeners", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    const listener = vi.fn();
+    const unsubscribe = client.onWorldDelta(listener);
+    const delta = {
+      t: "world.delta" as const,
+      chunks: [[-1, 2, ["terrain"]] as [-1, 2, string[]]],
+    };
+    worker.send(delta);
+    expect(listener).toHaveBeenCalledWith(delta);
+    unsubscribe();
+    worker.send(delta);
+    expect(listener).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
 });

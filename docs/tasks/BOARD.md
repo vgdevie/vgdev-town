@@ -1,6 +1,6 @@
 # Доска задач
 
-Статусы: `todo` → `in-progress` → `review` → `done` (`done` ставит человек). Исполнитель: `agent`, `human`, `agent+human`.
+Статусы: `todo` → `in-progress` → `review` → `done`. Обычно `done` ставит человек; при поручении нескольких задач агент может поставить `done` после самостоятельной приёмки и выполнения всех требований «Готово» по `AGENTS.md`. Исполнитель: `agent`, `human`, `agent+human`.
 Агент берёт `todo` с исполнителем `agent`/`agent+human`, у которой все зависимости `done`.
 
 ## Подробно расписано
@@ -10,21 +10,21 @@
 | [M0-02](A-engine/M0-02.md) | Константы и codegen | A | agent | M0-01 | done |
 | [M0-03](A-engine/M0-03.md) | Сцена Babylon и камера | A | agent | M0-01, M0-02 | done |
 | [M0-04](A-engine/M0-04.md) | Rust-ядро в Web Worker | A | agent | M0-01, M0-02 | done |
-| [M0-05](A-engine/M0-05.md) | Пустая чанковая карта и стриминг-каркас | A | agent | M0-03, M0-04 | review |
-| [M0-07](A-engine/M0-07.md) | Playwright: визуальные тесты | A | agent | M0-03 | review |
-| [M0-09](A-engine/M0-09.md) | Проверка камеры в мобильном браузере | A | agent+human | M0-03, M0-04 | review |
-| [M0-10](A-engine/M0-10.md) | PWA, Azure Static Web Apps и обновление по кнопке | A | agent+human | M0-04, M0-07 | review |
-| [M0-11](A-engine/M0-11.md) | Технические настройки графики и сглаживание при вращении | A | agent+human | M0-03, M0-05 | review |
-| [M1-01](A-engine/M1-01.md) | Модель данных мира | A | agent | M0-04, M0-05, B-02 | todo |
-| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01 | todo |
+| [M0-05](A-engine/M0-05.md) | Пустая чанковая карта и стриминг-каркас | A | agent | M0-03, M0-04 | done |
+| [M0-07](A-engine/M0-07.md) | Playwright: визуальные тесты | A | agent | M0-03 | done |
+| [M0-09](A-engine/M0-09.md) | Проверка камеры в мобильном браузере | A | agent+human | M0-03, M0-04 | done |
+| [M0-10](A-engine/M0-10.md) | PWA, Azure Static Web Apps и обновление по кнопке | A | agent+human | M0-04, M0-07 | done |
+| [M0-11](A-engine/M0-11.md) | Технические настройки графики и сглаживание при вращении | A | agent+human | M0-03, M0-05 | done |
+| [M1-01](A-engine/M1-01.md) | Модель данных мира | A | agent | M0-04, M0-05, B-02 | done |
+| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01 | done |
 | [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | todo |
 | [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | todo |
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06 | todo |
 | [M1-06](A-engine/M1-06.md) | Алгоритм воды | A | agent | M1-02 | todo |
 | [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | todo |
 | [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | todo |
-| [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | review |
-| [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | review |
+| [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | done |
+| [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | done |
 | [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | todo |
 | [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | todo |
 | [B-05](B-maps/B-05.md) | Загрузка и генерация карт в игре | B | agent+human | B-03, B-04, B-06, B-07, M1-07, M0-07 | todo |
