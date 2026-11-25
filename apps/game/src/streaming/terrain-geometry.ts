@@ -1,0 +1,154 @@
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import { GAME_CONSTANTS } from "@vgdev/shared";
+
+type Corners = readonly [number, number, number, number];
+
+export interface TerrainGeometry {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  indices: Uint16Array;
+}
+
+export type NeighborTile = (x: number, z: number) => Corners | undefined;
+
+const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+const cornersPerTile = GAME_CONSTANTS.terrain.cornersPerTile;
+
+function readTile(heights: Int16Array, x: number, z: number): Corners {
+  const start = (z * side + x) * cornersPerTile;
+  return [
+    heights[start],
+    heights[start + 1],
+    heights[start + 2],
+    heights[start + 3],
+  ];
+}
+
+function diagonal(
+  corners: Corners,
+  x: number,
+  z: number,
+  tile: NeighborTile,
+): 0 | 1 {
+  const [nw, ne, se, sw] = corners;
+  const isSaddle = nw === se && ne === sw && nw !== ne;
+  if (!isSaddle) {
+    return nw === se ? 0 : ne === sw ? 1 : 0;
+  }
+
+  // Compare each triangle's cross-edge slope with the neighboring tile.
+  const edges = [
+    {
+      own: [nw, ne],
+      other: tile(x, z + 1),
+      shared: [3, 2],
+      far: [0, 1],
+      slopes: [se - ne, sw - nw],
+    },
+    {
+      own: [ne, se],
+      other: tile(x + 1, z),
+      shared: [0, 3],
+      far: [1, 2],
+      slopes: [nw - ne, sw - se],
+    },
+    {
+      own: [sw, se],
+      other: tile(x, z - 1),
+      shared: [0, 1],
+      far: [3, 2],
+      slopes: [nw - sw, ne - se],
+    },
+    {
+      own: [nw, sw],
+      other: tile(x - 1, z),
+      shared: [1, 2],
+      far: [0, 3],
+      slopes: [se - sw, ne - nw],
+    },
+  ];
+  const score = [0, 0];
+  for (const edge of edges) {
+    const neighbor = edge.other;
+    if (
+      !neighbor ||
+      neighbor[edge.shared[0]] !== edge.own[0] ||
+      neighbor[edge.shared[1]] !== edge.own[1]
+    ) {
+      continue;
+    }
+    const outward =
+      neighbor[edge.far[0]] + neighbor[edge.far[1]] - edge.own[0] - edge.own[1];
+    for (let choice = 0; choice < score.length; choice++) {
+      const difference = 2 * edge.slopes[choice] + outward;
+      score[choice] += difference * difference;
+    }
+  }
+  return score[1] < score[0] ? 1 : 0;
+}
+
+export function buildTerrainGeometry(
+  heights: Int16Array,
+  cx: number,
+  cz: number,
+  neighbor: NeighborTile,
+): TerrainGeometry {
+  if (
+    heights.length !== side * side * cornersPerTile ||
+    !Number.isSafeInteger(cx) ||
+    !Number.isSafeInteger(cz)
+  ) {
+    throw new RangeError("Invalid terrain chunk geometry input.");
+  }
+  const tileCount = side * side;
+  const positions = new Float32Array(tileCount * cornersPerTile * 3);
+  const normals = new Float32Array(positions.length);
+  const uvs = new Float32Array(tileCount * cornersPerTile * 2);
+  const indices = new Uint16Array(tileCount * 6);
+  const meters = GAME_CONSTANTS.grid.metersPerTile;
+  const heightStep = GAME_CONSTANTS.terrain.heightStepMeters;
+  const getTile: NeighborTile = (x, z) =>
+    x >= 0 && x < side && z >= 0 && z < side
+      ? readTile(heights, x, z)
+      : neighbor(x, z);
+
+  for (let z = 0; z < side; z++) {
+    for (let x = 0; x < side; x++) {
+      const index = z * side + x;
+      const corners = readTile(heights, x, z);
+      if (
+        Math.max(...corners) - Math.min(...corners) >
+        GAME_CONSTANTS.terrain.maxCornerHeightDifferenceSteps
+      ) {
+        throw new RangeError(`Invalid terrain heights at tile ${x},${z}.`);
+      }
+      const coordinates = [
+        [x, z + 1],
+        [x + 1, z + 1],
+        [x + 1, z],
+        [x, z],
+      ];
+      for (let corner = 0; corner < cornersPerTile; corner++) {
+        const [px, pz] = coordinates[corner];
+        const vertex = index * cornersPerTile + corner;
+        positions.set(
+          [px * meters, corners[corner] * heightStep, pz * meters],
+          vertex * 3,
+        );
+        uvs.set([cx * side + px, cz * side + pz], vertex * 2);
+      }
+      const base = index * cornersPerTile;
+      const triangles =
+        diagonal(corners, x, z, getTile) === 0
+          ? [0, 2, 1, 0, 3, 2]
+          : [0, 3, 1, 1, 3, 2];
+      indices.set(
+        triangles.map((corner) => base + corner),
+        index * 6,
+      );
+    }
+  }
+  VertexData.ComputeNormals(positions, indices, normals);
+  return { positions, normals, uvs, indices };
+}

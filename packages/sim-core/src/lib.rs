@@ -5,9 +5,53 @@ use wasm_bindgen::prelude::*;
 pub mod constants;
 pub use world_format;
 pub mod terrain;
+pub mod world;
 
 use terrain::TerrainChunk;
 use terrain::{TerrainEditArea, TerrainEditOperation};
+use world::{ChunkWorld, FlatSource, WorldBounds};
+
+#[wasm_bindgen]
+pub struct FlatWorld {
+    world: ChunkWorld<FlatSource>,
+}
+
+#[wasm_bindgen]
+impl FlatWorld {
+    #[wasm_bindgen(constructor)]
+    pub fn new(min_x: i32, min_z: i32, max_x: i32, max_z: i32) -> Result<FlatWorld, JsValue> {
+        let bounds = WorldBounds {
+            min_x,
+            min_z,
+            max_x,
+            max_z,
+        };
+        let source = FlatSource::new().map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let world = ChunkWorld::new(bounds, source)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        Ok(Self { world })
+    }
+
+    #[wasm_bindgen(js_name = getChunk)]
+    pub fn get_chunk(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
+        self.world
+            .get(cx, cz)
+            .map(|data| data.to_vec())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = putChunk)]
+    pub fn put_chunk(&mut self, cx: i32, cz: i32, data: Vec<u8>) -> Result<(), JsValue> {
+        self.world
+            .put(cx, cz, data)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = releaseChunk)]
+    pub fn release_chunk(&mut self, cx: i32, cz: i32) {
+        self.world.release(cx, cz);
+    }
+}
 
 #[wasm_bindgen(start)]
 pub fn initialize() {
@@ -29,6 +73,15 @@ pub fn create_flat_chunk() -> Vec<u8> {
     TerrainChunk::default()
         .encoded()
         .expect("a default chunk must always be encodable")
+}
+
+#[wasm_bindgen(js_name = decodeTerrainHeights)]
+pub fn decode_terrain_heights(encoded: Vec<u8>) -> Result<Vec<i16>, JsValue> {
+    let data = world_format::decode_chunk(&encoded)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let chunk = TerrainChunk::from_chunk_data(data)
+        .map_err(|error| JsValue::from_str(&format!("{error:?}")))?;
+    Ok(chunk.data().heights.to_vec())
 }
 
 #[wasm_bindgen(js_name = editChunk)]

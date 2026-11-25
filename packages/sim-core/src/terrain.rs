@@ -16,7 +16,7 @@ pub enum TerrainValidationError {
     InvalidHeightDifference {
         tile_x: usize,
         tile_z: usize,
-        difference: i16,
+        difference: i32,
     },
     InvalidSurface {
         tile_x: usize,
@@ -123,8 +123,8 @@ impl TerrainChunk {
                 let corners = &self.data.heights[corner_start..corner_start + 4];
                 let min = *corners.iter().min().expect("a tile has four corners");
                 let max = *corners.iter().max().expect("a tile has four corners");
-                let difference = max - min;
-                if difference > terrain_constants::MAX_CORNER_HEIGHT_DIFFERENCE_STEPS as i16 {
+                let difference = i32::from(max) - i32::from(min);
+                if difference > terrain_constants::MAX_CORNER_HEIGHT_DIFFERENCE_STEPS {
                     return Err(TerrainValidationError::InvalidHeightDifference {
                         tile_x,
                         tile_z,
@@ -365,10 +365,12 @@ fn required_edge_kind(data: &ChunkData, tile: usize, neighbor: usize, direction:
 
 pub fn classify_tile(corners: [i16; 4]) -> Option<TileShape> {
     let min = *corners.iter().min()?;
-    if corners.iter().any(|&height| height - min > 1) {
+    if corners.iter().any(|&height| {
+        i32::from(height) - i32::from(min) > terrain_constants::MAX_CORNER_HEIGHT_DIFFERENCE_STEPS
+    }) {
         return None;
     }
-    let levels = corners.map(|height| height - min);
+    let levels = corners.map(|height| i32::from(height) - i32::from(min));
     if levels == [0, 0, 0, 0] {
         return Some(TileShape::Flat);
     }
@@ -411,6 +413,15 @@ mod tests {
         assert_shape([0, 0, 1, 0], TileShape::OuterCorner);
         assert_shape([1, 1, 0, 1], TileShape::InnerCorner);
         assert_shape([0, 1, 0, 1], TileShape::Saddle);
+    }
+
+    #[test]
+    fn rejects_extreme_height_difference_without_overflow() {
+        let mut data = ChunkData::default();
+        data.heights[0] = i16::MIN;
+        data.heights[1] = i16::MAX;
+        assert!(TerrainChunk::from_chunk_data(data).is_err());
+        assert_eq!(classify_tile([i16::MIN, i16::MAX, 0, 0]), None);
     }
 
     #[test]

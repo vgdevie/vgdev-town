@@ -3,7 +3,7 @@ import { planChunks, type CameraFootprint, type ChunkZone } from "./chunk-plan";
 
 interface ChunkEntry {
   zone: ChunkZone;
-  state: "loading" | "meshed";
+  state: "loading" | "resident";
 }
 
 export interface ChunkTransport {
@@ -12,8 +12,11 @@ export interface ChunkTransport {
 }
 
 export interface ChunkMeshes {
-  add(cx: number, cz: number): void;
+  setChunk(cx: number, cz: number, buffer: ArrayBuffer): void;
   remove(cx: number, cz: number): void;
+  updateCamera(camera: CameraFootprint): void;
+  isIdle(): boolean;
+  dispose(): void;
 }
 
 function key(cx: number, cz: number): string {
@@ -36,7 +39,7 @@ export class ChunkStreamer {
     for (const [id, entry] of this.entries) {
       if (!desired.has(id)) {
         const { cx, cz } = entry.zone;
-        if (entry.state === "meshed") {
+        if (entry.state === "resident") {
           this.meshes.remove(cx, cz);
         }
         released.push([cx, cz]);
@@ -62,15 +65,25 @@ export class ChunkStreamer {
       wanted.sort((a, b) => a[2] - b[2]);
       this.transport.want(wanted);
     }
+    this.meshes.updateCamera(camera);
   }
 
   receive(message: ChunkDataMessage): void {
     const entry = this.entries.get(key(message.cx, message.cz));
-    if (!entry || entry.state !== "loading") {
+    if (!entry) {
       return;
     }
-    this.meshes.add(message.cx, message.cz);
-    entry.state = "meshed";
+    if (
+      !Array.isArray(message.kinds) ||
+      message.kinds.length !== 1 ||
+      message.kinds[0] !== "terrain" ||
+      message.buffers.length !== 1 ||
+      !(message.buffers[0] instanceof ArrayBuffer)
+    ) {
+      throw new Error("Invalid terrain chunk data.");
+    }
+    this.meshes.setChunk(message.cx, message.cz, message.buffers[0]);
+    entry.state = "resident";
   }
 
   reconnect(): void {
@@ -84,18 +97,24 @@ export class ChunkStreamer {
     }
   }
 
+  isReady(): boolean {
+    return (
+      this.entries.size > 0 &&
+      [...this.entries.values()].every((entry) => entry.state === "resident") &&
+      this.meshes.isIdle()
+    );
+  }
+
   dispose(): void {
     const released: ChunkCoordinate[] = [];
     for (const entry of this.entries.values()) {
       const { cx, cz } = entry.zone;
-      if (entry.state === "meshed") {
-        this.meshes.remove(cx, cz);
-      }
       released.push([cx, cz]);
     }
     this.entries.clear();
     if (released.length) {
       this.transport.release(released);
     }
+    this.meshes.dispose();
   }
 }

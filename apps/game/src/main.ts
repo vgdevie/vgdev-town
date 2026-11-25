@@ -9,6 +9,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 import { ChunkMeshSet } from "./streaming/chunk-meshes";
 import { shiftedOrigin } from "./streaming/chunk-plan";
 import { ChunkStreamer } from "./streaming/chunk-streamer";
+import { TerrainMeshQueue } from "./streaming/terrain-mesh-queue";
 import { startPwaUi } from "./pwa/pwa-ui";
 import { GraphicsController } from "./render/graphics";
 import {
@@ -46,10 +47,16 @@ const graphicsPanel: GraphicsPanel | undefined = isTestMode
     );
 overlay.rendererValue.textContent = UI_STRINGS.en.rendererStarting;
 let simulationClient: SimulationClient | undefined;
+let disposeStreaming: (() => void) | undefined;
 
 async function startGame(): Promise<void> {
   const testScene = new URLSearchParams(location.search).get("test");
-  if (testScene !== null && testScene !== "grid_basic") {
+  if (
+    testScene !== null &&
+    testScene !== "grid_basic" &&
+    testScene !== "chunk_seams" &&
+    testScene !== "chunk_streaming"
+  ) {
     throw new Error(`Unknown test scene: ${testScene}`);
   }
   const mapParameter = new URLSearchParams(location.search).get("map");
@@ -71,11 +78,22 @@ async function startGame(): Promise<void> {
     version: ping.coreVersion,
     timestampMs: ping.timestampMs,
   });
+  const halfMap = mapTiles / 2;
+  await simulationClient.initializeWorld({
+    bounds: {
+      minX: -halfMap,
+      minZ: -halfMap,
+      maxX: halfMap - 1,
+      maxZ: halfMap - 1,
+    },
+    source: { kind: "flat" },
+  });
 
+  const isStreaming = testScene === null || testScene === "chunk_streaming";
   const renderer = await createRenderer(canvas, graphicsSettings);
   const { scene, ground, gridTexture } = createGameScene(
     renderer.engine,
-    testScene === null
+    isStreaming
       ? GAME_CONSTANTS.grid.tilesPerChunkEdge
       : GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge,
   );
@@ -91,26 +109,61 @@ async function startGame(): Promise<void> {
   let originZ = 0;
   const client = simulationClient;
   const meshes =
-    testScene === null ? new ChunkMeshSet(scene, ground) : undefined;
-  const streamer = meshes
-    ? new ChunkStreamer(
-        mapTiles,
-        {
-          want: (list) => client.sendCommand({ t: "chunks.want", list }),
-          release: (list) => client.sendCommand({ t: "chunks.release", list }),
-        },
-        meshes,
-      )
+    isStreaming || testScene === "chunk_seams"
+      ? new ChunkMeshSet(scene, ground)
+      : undefined;
+  let unsubscribeChunkData: (() => void) | undefined;
+  const reportMeshError = (error: Error) => {
+    console.error(error);
+    unsubscribeChunkData?.();
+    renderer.engine.stopRenderLoop();
+    overlay.root.style.display = "";
+    overlay.setError(error.message);
+  };
+  const meshQueue = meshes
+    ? new TerrainMeshQueue(meshes, reportMeshError)
     : undefined;
+  client.onError(reportMeshError);
+  if (meshQueue) {
+    gridTexture.uScale = 1;
+    gridTexture.vScale = 1;
+  }
+  const streamer =
+    meshQueue && isStreaming
+      ? new ChunkStreamer(
+          mapTiles,
+          {
+            want: (list) => client.sendCommand({ t: "chunks.want", list }),
+            release: (list) => {
+              if (client.isReady())
+                client.sendCommand({ t: "chunks.release", list });
+            },
+          },
+          meshQueue,
+        )
+      : undefined;
+  disposeStreaming = () => {
+    if (streamer) streamer.dispose();
+    else meshQueue?.dispose();
+  };
+  if (testScene === "chunk_seams" && meshQueue) {
+    const { chunkSeamsFixture } =
+      await import("./streaming/chunk-seams-fixture");
+    for (const { cx, cz, buffer } of await chunkSeamsFixture()) {
+      meshQueue.setChunk(cx, cz, buffer);
+    }
+    meshes?.setBordersVisible(false);
+  }
   if (streamer) {
-    client.onChunkData((message) => streamer.receive(message));
-    client.onReady(() => {
-      const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-      client.sendCommand({
-        t: "origin.set",
-        chunk: [originX / size, originZ / size],
-      });
-      streamer.reconnect();
+    unsubscribeChunkData = client.onChunkData((message) => {
+      try {
+        streamer.receive(message);
+      } catch (error) {
+        meshQueue?.dispose();
+        reportMeshError(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
     });
   }
 
@@ -119,9 +172,10 @@ async function startGame(): Promise<void> {
       engine: renderer.engine,
       camera,
       textures: [gridTexture],
-      setChunkBordersVisible: meshes
-        ? (visible) => meshes.setBordersVisible(visible)
-        : undefined,
+      setChunkBordersVisible:
+        meshes && testScene !== "chunk_seams"
+          ? (visible) => meshes.setBordersVisible(visible)
+          : undefined,
     },
     graphicsSettings,
     graphicsSettings.msaa,
@@ -151,7 +205,7 @@ async function startGame(): Promise<void> {
   );
   overlay.setRenderer(renderer);
 
-  if (testScene !== null) {
+  if (testScene === "grid_basic") {
     scene.executeWhenReady(() => {
       scene.render();
       applicationRoot.dataset.testReady = "true";
@@ -160,6 +214,18 @@ async function startGame(): Promise<void> {
 
   let lastOverlayUpdate = 0;
   renderer.engine.runRenderLoop(() => {
+    if (testScene === "chunk_seams" && meshQueue) {
+      meshQueue.updateCamera({
+        x: camera.target.x,
+        z: camera.target.z,
+        alpha: camera.alpha,
+        width: GAME_CONSTANTS.grid.metersPerChunkEdge,
+        height: GAME_CONSTANTS.grid.metersPerChunkEdge,
+      });
+      if (meshQueue.isIdle() && scene.isReady()) {
+        applicationRoot.dataset.testReady = "true";
+      }
+    }
     if (streamer && meshes && client.isReady()) {
       const globalX = camera.target.x + originX;
       const globalZ = camera.target.z + originZ;
@@ -190,6 +256,13 @@ async function startGame(): Promise<void> {
         width: camera.orthoRight - camera.orthoLeft,
         height: camera.orthoTop - camera.orthoBottom,
       });
+      if (
+        testScene === "chunk_streaming" &&
+        streamer.isReady() &&
+        scene.isReady()
+      ) {
+        applicationRoot.dataset.testReady = "true";
+      }
     }
     scene.render();
     const now = performance.now();
@@ -204,9 +277,16 @@ async function startGame(): Promise<void> {
   });
 }
 
-window.addEventListener("pagehide", () => simulationClient?.dispose(), {
-  once: true,
-});
+window.addEventListener(
+  "pagehide",
+  () => {
+    disposeStreaming?.();
+    simulationClient?.dispose();
+  },
+  {
+    once: true,
+  },
+);
 
 void startGame().catch((error: unknown) => {
   simulationClient?.dispose();

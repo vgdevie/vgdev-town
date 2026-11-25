@@ -20,24 +20,78 @@ describe("chunk streaming", () => {
   it("unloads meshes and ignores responses for released chunks", () => {
     const want = vi.fn();
     const release = vi.fn();
-    const add = vi.fn();
+    const setChunk = vi.fn();
     const remove = vi.fn();
     const streamer = new ChunkStreamer(
       1024,
       { want, release },
-      { add, remove },
+      {
+        setChunk,
+        remove,
+        updateCamera: vi.fn(),
+        isIdle: () => true,
+        dispose: vi.fn(),
+      },
     );
     streamer.update(camera);
     const first = want.mock.calls[0]?.[0]?.[0];
     if (!first) throw new Error("Expected a chunk request.");
     const [cx, cz] = first;
-    streamer.receive({ t: "chunk.data", cx, cz, kinds: [], buffers: [] });
-    expect(add).toHaveBeenCalledWith(cx, cz);
+    const buffer = new ArrayBuffer(1);
+    streamer.receive({
+      t: "chunk.data",
+      worldId: 0,
+      cx,
+      cz,
+      kinds: ["terrain"],
+      buffers: [buffer],
+    });
+    expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer);
     streamer.update({ ...camera, x: 5000 });
     expect(remove).toHaveBeenCalledWith(cx, cz);
     expect(release.mock.calls.flat(2)).toContainEqual([cx, cz]);
-    streamer.receive({ t: "chunk.data", cx, cz, kinds: [], buffers: [] });
-    expect(add).toHaveBeenCalledTimes(1);
+    streamer.receive({
+      t: "chunk.data",
+      worldId: 0,
+      cx,
+      cz,
+      kinds: ["terrain"],
+      buffers: [buffer],
+    });
+    expect(setChunk).toHaveBeenCalledTimes(1);
+    streamer.dispose();
+  });
+
+  it("remeshes updated resident chunks and rejects invalid terrain buffers", () => {
+    const setChunk = vi.fn();
+    const want = vi.fn();
+    const streamer = new ChunkStreamer(
+      128,
+      { want, release: vi.fn() },
+      {
+        setChunk,
+        remove: vi.fn(),
+        updateCamera: vi.fn(),
+        isIdle: () => true,
+        dispose: vi.fn(),
+      },
+    );
+    streamer.update(camera);
+    const [cx, cz] = want.mock.calls[0][0][0];
+    const message = {
+      t: "chunk.data" as const,
+      worldId: 0,
+      cx,
+      cz,
+      kinds: ["terrain"],
+      buffers: [new ArrayBuffer(1)],
+    };
+    streamer.receive(message);
+    streamer.receive(message);
+    expect(setChunk).toHaveBeenCalledTimes(2);
+    expect(() => streamer.receive({ ...message, buffers: [] })).toThrow(
+      "Invalid terrain chunk data.",
+    );
     streamer.dispose();
   });
 
@@ -55,7 +109,14 @@ describe("chunk streaming", () => {
     const live = new Set<string>();
     const want = vi.fn((list: readonly [number, number, number][]) => {
       for (const [cx, cz] of list) {
-        streamer.receive({ t: "chunk.data", cx, cz, kinds: [], buffers: [] });
+        streamer.receive({
+          t: "chunk.data",
+          worldId: 0,
+          cx,
+          cz,
+          kinds: ["terrain"],
+          buffers: [new ArrayBuffer(1)],
+        });
       }
     });
     const release = vi.fn();
@@ -63,10 +124,13 @@ describe("chunk streaming", () => {
       GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
       { want, release },
       {
-        add: (cx, cz) => live.add(`${cx},${cz}`),
+        setChunk: (cx, cz) => live.add(`${cx},${cz}`),
         remove: (cx, cz) => {
           expect(live.delete(`${cx},${cz}`)).toBe(true);
         },
+        updateCamera: () => {},
+        isIdle: () => true,
+        dispose: () => live.clear(),
       },
     );
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;

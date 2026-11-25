@@ -52,6 +52,23 @@ class FakeWorker {
   }
 }
 
+async function initialize(
+  client: SimulationClient,
+  worker: FakeWorker,
+): Promise<void> {
+  const initializing = client.initializeWorld({
+    bounds: { minX: -64, minZ: -64, maxX: 63, maxZ: 63 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(
+      worker.postedMessages.some((message) => message.t === "world.init"),
+    ).toBe(true),
+  );
+  worker.send({ t: "world.ready", worldId: 0 });
+  await initializing;
+}
+
 describe("SimulationClient", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -160,15 +177,18 @@ describe("SimulationClient", () => {
     const client = new SimulationClient(() => worker);
     worker.send({ t: "system.ready", coreVersion: "0.1.0" });
     await client.waitUntilReady();
+    await initialize(client, worker);
     const onChunk = vi.fn();
     const unsubscribe = client.onChunkData(onChunk);
     client.sendCommand({ t: "chunks.want", list: [[-1, 2, 0]] });
     expect(worker.postedMessages).toContainEqual({
-      t: "chunks.want",
-      list: [[-1, 2, 0]],
+      t: "world.command",
+      worldId: 0,
+      command: { t: "chunks.want", list: [[-1, 2, 0]] },
     });
     const data = {
       t: "chunk.data" as const,
+      worldId: 0,
       cx: -1,
       cz: 2,
       kinds: [],
@@ -181,8 +201,9 @@ describe("SimulationClient", () => {
     expect(onChunk).toHaveBeenCalledTimes(1);
     client.sendCommand({ t: "chunks.release", list: [[-1, 2]] });
     expect(worker.postedMessages).toContainEqual({
-      t: "chunks.release",
-      list: [[-1, 2]],
+      t: "world.command",
+      worldId: 0,
+      command: { t: "chunks.release", list: [[-1, 2]] },
     });
     client.dispose();
   });
@@ -192,10 +213,12 @@ describe("SimulationClient", () => {
     const client = new SimulationClient(() => worker);
     worker.send({ t: "system.ready", coreVersion: "0.1.0" });
     await client.waitUntilReady();
+    await initialize(client, worker);
     const listener = vi.fn();
     const unsubscribe = client.onWorldDelta(listener);
     const delta = {
       t: "world.delta" as const,
+      worldId: 0,
       chunks: [[-1, 2, ["terrain"]] as [-1, 2, string[]]],
     };
     worker.send(delta);
@@ -203,6 +226,113 @@ describe("SimulationClient", () => {
     unsubscribe();
     worker.send(delta);
     expect(listener).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
+  it("rejects stale world responses and reports loss on worker restart", async () => {
+    const workers: FakeWorker[] = [];
+    const client = new SimulationClient(() => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    });
+    const first = workers[0];
+    first.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, first);
+    const onChunk = vi.fn();
+    const onError = vi.fn();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    client.onChunkData(onChunk);
+    client.onError(onError);
+    const nextWorld = client.initializeWorld({
+      bounds: { minX: -512, minZ: -512, maxX: 511, maxZ: 511 },
+      source: { kind: "flat" },
+    });
+    await vi.waitFor(() =>
+      expect(
+        first.postedMessages.filter((m) => m.t === "world.init"),
+      ).toHaveLength(2),
+    );
+    first.send({
+      t: "chunk.data",
+      worldId: 0,
+      cx: 0,
+      cz: 0,
+      kinds: [],
+      buffers: [],
+    });
+    first.send({ t: "world.ready", worldId: 0 });
+    expect(onChunk).not.toHaveBeenCalled();
+    first.send({ t: "world.ready", worldId: 1 });
+    await nextWorld;
+    first.send({
+      t: "chunk.data",
+      worldId: 0,
+      cx: 0,
+      cz: 0,
+      kinds: [],
+      buffers: [],
+    });
+    first.send({
+      t: "chunk.data",
+      worldId: 1,
+      cx: 0,
+      cz: 0,
+      kinds: [],
+      buffers: [],
+    });
+    expect(onChunk).toHaveBeenCalledTimes(1);
+    first.send({
+      t: "error",
+      code: "WASM_PANIC",
+      message: "panic",
+      worldId: 1,
+    });
+    expect(
+      onError.mock.calls.some(([error]) =>
+        error.message.includes("state was lost"),
+      ),
+    ).toBe(true);
+    workers[1].send({ t: "system.ready", coreVersion: "test" });
+    expect(client.isReady()).toBe(false);
+    expect(() => client.sendCommand({ t: "undo" })).toThrow(
+      "world is not ready",
+    );
+    first.send({
+      t: "chunk.data",
+      worldId: 1,
+      cx: 0,
+      cz: 0,
+      kinds: [],
+      buffers: [],
+    });
+    expect(onChunk).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
+  it("rejects failed world initialization", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    const result = client.initializeWorld({
+      bounds: { minX: 1, minZ: 0, maxX: 0, maxZ: 0 },
+      source: { kind: "flat" },
+    });
+    await vi.waitFor(() =>
+      expect(worker.postedMessages.some((m) => m.t === "world.init")).toBe(
+        true,
+      ),
+    );
+    worker.send({
+      t: "error",
+      code: "WORLD_INIT_FAILED",
+      message: "invalid bounds",
+      worldId: 0,
+    });
+    await expect(result).rejects.toThrow("invalid bounds");
+    expect(client.isReady()).toBe(false);
     client.dispose();
   });
 });

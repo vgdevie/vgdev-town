@@ -1,11 +1,13 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import type { TerrainGeometry } from "./terrain-geometry";
 
 interface RenderedChunk {
   cx: number;
@@ -27,16 +29,16 @@ export class ChunkMeshSet {
     template.setEnabled(false);
   }
 
-  add(cx: number, cz: number): void {
+  set(cx: number, cz: number, geometry: TerrainGeometry): void {
     const id = `${cx},${cz}`;
-    if (this.chunks.has(id)) {
-      throw new Error(`Chunk mesh already exists: ${id}`);
+    const existing = this.chunks.get(id);
+    if (existing) {
+      this.applyGeometry(existing.ground, geometry);
+      return;
     }
-    const ground = this.template.clone(`chunk-${id}`);
-    if (!ground) {
-      throw new Error(`Failed to clone chunk mesh: ${id}`);
-    }
-    ground.setEnabled(true);
+    const ground = new Mesh(`chunk-${id}`, this.scene);
+    ground.material = this.template.material;
+    this.applyGeometry(ground, geometry);
     const half = GAME_CONSTANTS.grid.metersPerChunkEdge / 2;
     const border = MeshBuilder.CreateLines(
       `chunk-border-${id}`,
@@ -96,9 +98,18 @@ export class ChunkMeshSet {
 
   private position(chunk: RenderedChunk): void {
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-    const x = chunk.cx * size + size / 2 - this.originX;
-    const z = chunk.cz * size + size / 2 - this.originZ;
+    const x = chunk.cx * size - this.originX;
+    const z = chunk.cz * size - this.originZ;
     chunk.ground.position.set(x, 0, z);
-    chunk.border.position.set(x, 0, z);
+    chunk.border.position.set(x + size / 2, 0, z + size / 2);
+  }
+
+  private applyGeometry(mesh: Mesh, geometry: TerrainGeometry): void {
+    const data = new VertexData();
+    data.positions = geometry.positions;
+    data.normals = geometry.normals;
+    data.uvs = geometry.uvs;
+    data.indices = geometry.indices;
+    data.applyToMesh(mesh);
   }
 }

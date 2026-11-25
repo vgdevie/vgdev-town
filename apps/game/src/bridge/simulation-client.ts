@@ -4,8 +4,10 @@ import type {
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,
+  SimWorkerCommand,
   WorkerToMainMessage,
   WorldDeltaMessage,
+  WorldInitMessage,
 } from "@vgdev/shared";
 
 interface WorkerPort {
@@ -64,6 +66,13 @@ export class SimulationClient {
     (message: WorldDeltaMessage) => void
   >();
   private readonly readyListeners = new Set<() => void>();
+  private readonly errorListeners = new Set<(error: Error) => void>();
+  private currentWorldId: number | undefined;
+  private nextWorldId = 0;
+  private worldReady = false;
+  private pendingWorld:
+    | { id: number; resolve: () => void; reject: (error: Error) => void }
+    | undefined;
 
   constructor(workerFactory: WorkerFactory = createWorker) {
     this.workerFactory = workerFactory;
@@ -134,14 +143,51 @@ export class SimulationClient {
     return () => this.readyListeners.delete(listener);
   }
 
-  isReady(): boolean {
-    return this.ready && this.worker !== undefined && !this.disposed;
+  onError(listener: (error: Error) => void): () => void {
+    this.errorListeners.add(listener);
+    return () => this.errorListeners.delete(listener);
   }
 
-  sendCommand(
-    message: MainToSimWorkerMessage,
-  ): void {
-    this.getWorker().postMessage(message);
+  async initializeWorld(
+    world: Omit<WorldInitMessage, "t" | "worldId">,
+  ): Promise<void> {
+    await this.waitUntilReady();
+    const worker = this.getWorker();
+    const id = this.nextWorldId++;
+    this.pendingWorld?.reject(
+      new Error("World initialization was superseded."),
+    );
+    this.currentWorldId = id;
+    this.worldReady = false;
+    return new Promise<void>((resolve, reject) => {
+      this.pendingWorld = { id, resolve, reject };
+      try {
+        worker.postMessage({ t: "world.init", worldId: id, ...world });
+      } catch (error) {
+        this.pendingWorld = undefined;
+        reject(asError(error));
+      }
+    });
+  }
+
+  isReady(): boolean {
+    return (
+      this.ready &&
+      this.worldReady &&
+      this.worker !== undefined &&
+      !this.disposed
+    );
+  }
+
+  sendCommand(message: SimWorkerCommand): void {
+    if (!this.isReady() || this.currentWorldId === undefined) {
+      throw new Error("Simulation world is not ready.");
+    }
+    this.getWorker().postMessage({
+      t: "world.command",
+      worldId: this.currentWorldId,
+      command: message,
+    });
   }
 
   dispose(): void {
@@ -151,6 +197,8 @@ export class SimulationClient {
     this.disposed = true;
     const error = new Error("Simulation client was disposed.");
     this.rejectOutstanding(error);
+    this.pendingWorld?.reject(error);
+    this.pendingWorld = undefined;
     this.worker?.terminate();
     this.worker = undefined;
     if (!this.ready) {
@@ -202,6 +250,18 @@ export class SimulationClient {
       return;
     }
 
+    if (message.t === "world.ready") {
+      if (
+        message.worldId === this.currentWorldId &&
+        this.pendingWorld?.id === message.worldId
+      ) {
+        this.worldReady = true;
+        this.pendingWorld.resolve();
+        this.pendingWorld = undefined;
+      }
+      return;
+    }
+
     if (message.t === "system.pong") {
       const pending = this.pending.get(message.requestId);
       if (pending?.kind === "ping") {
@@ -221,11 +281,18 @@ export class SimulationClient {
     }
 
     if (message.t === "error") {
+      if (
+        message.worldId !== undefined &&
+        message.worldId !== this.currentWorldId &&
+        message.code !== "WASM_PANIC"
+      )
+        return;
       this.handleWorkerError(message);
       return;
     }
 
     if (message.t === "chunk.data") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       for (const listener of this.chunkListeners) {
         listener(message);
       }
@@ -233,6 +300,7 @@ export class SimulationClient {
     }
 
     if (message.t === "world.delta") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       for (const listener of this.worldDeltaListeners) {
         listener(message);
       }
@@ -245,6 +313,16 @@ export class SimulationClient {
   private handleWorkerError(message: ErrorMessage): void {
     const error = new Error(`${message.code}: ${message.message}`);
     console.error(error);
+    const pendingWorld = this.pendingWorld;
+    if (
+      message.code === "WORLD_INIT_FAILED" &&
+      pendingWorld &&
+      pendingWorld.id === message.worldId
+    ) {
+      pendingWorld.reject(error);
+      this.pendingWorld = undefined;
+    }
+    for (const listener of this.errorListeners) listener(error);
     if (!this.ready) {
       this.rejectReady?.(error);
       this.rejectReady = undefined;
@@ -259,6 +337,15 @@ export class SimulationClient {
 
   private handleWorkerFailure(error: Error): void {
     console.error("Simulation worker failed.", error);
+    if (this.currentWorldId !== undefined) {
+      error = new Error(
+        `Simulation worker failed; session world state was lost: ${error.message}`,
+      );
+    }
+    this.worldReady = false;
+    for (const listener of this.errorListeners) listener(error);
+    this.pendingWorld?.reject(error);
+    this.pendingWorld = undefined;
     if (!this.ready) {
       this.rejectReady?.(error);
       this.rejectReady = undefined;
@@ -271,6 +358,15 @@ export class SimulationClient {
   }
 
   private restartWorker(): void {
+    if (this.currentWorldId !== undefined) {
+      const error = new Error(
+        "Simulation worker restarted; session world state was lost and cannot be restored.",
+      );
+      this.worldReady = false;
+      this.pendingWorld?.reject(error);
+      this.pendingWorld = undefined;
+      for (const listener of this.errorListeners) listener(error);
+    }
     this.worker?.terminate();
     this.worker = undefined;
     this.startWorker();

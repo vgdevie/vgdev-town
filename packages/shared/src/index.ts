@@ -8,6 +8,10 @@ export type {
   PongMessage,
   SimWorkerCommand,
   SimWorkerMessage,
+  WorldBounds,
+  WorldInitMessage,
+  WorldReadyMessage,
   WorkerReadyMessage,
   WorkerToMainMessage,
+  WorldDeltaMessage,
 } from "./worker-protocol.js";

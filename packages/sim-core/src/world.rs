@@ -1,0 +1,204 @@
+use std::collections::HashMap;
+use std::fmt;
+
+use world_format::{decode_chunk, CHUNK_SIDE};
+
+use crate::terrain::TerrainChunk;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorldBounds {
+    pub min_x: i32,
+    pub min_z: i32,
+    pub max_x: i32,
+    pub max_z: i32,
+}
+
+impl WorldBounds {
+    pub fn contains_tile(self, x: i32, z: i32) -> bool {
+        x >= self.min_x && x <= self.max_x && z >= self.min_z && z <= self.max_z
+    }
+
+    pub fn contains_chunk(self, cx: i32, cz: i32) -> bool {
+        let side = CHUNK_SIDE as i64;
+        let x = i64::from(cx) * side;
+        let z = i64::from(cz) * side;
+        x <= i64::from(self.max_x)
+            && x + side > i64::from(self.min_x)
+            && z <= i64::from(self.max_z)
+            && z + side > i64::from(self.min_z)
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum WorldError {
+    InvalidBounds,
+    OutsideWorld(i32, i32),
+    Source(String),
+    InvalidChunk(String),
+}
+
+impl fmt::Display for WorldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidBounds => write!(f, "invalid world bounds"),
+            Self::OutsideWorld(cx, cz) => write!(f, "chunk ({cx}, {cz}) is outside the world"),
+            Self::Source(message) => write!(f, "chunk source failed: {message}"),
+            Self::InvalidChunk(message) => write!(f, "invalid chunk: {message}"),
+        }
+    }
+}
+
+pub trait ChunkSource {
+    fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError>;
+}
+
+pub struct FlatSource {
+    encoded: Vec<u8>,
+}
+
+impl FlatSource {
+    pub fn new() -> Result<Self, WorldError> {
+        Ok(Self {
+            encoded: TerrainChunk::default()
+                .encoded()
+                .map_err(|error| WorldError::Source(error.to_string()))?,
+        })
+    }
+}
+
+impl ChunkSource for FlatSource {
+    fn load(&self, _cx: i32, _cz: i32) -> Result<Vec<u8>, WorldError> {
+        Ok(self.encoded.clone())
+    }
+}
+
+pub struct ChunkWorld<S: ChunkSource> {
+    bounds: WorldBounds,
+    source: S,
+    resident: HashMap<(i32, i32), Vec<u8>>,
+    modified: HashMap<(i32, i32), Vec<u8>>,
+}
+
+impl<S: ChunkSource> ChunkWorld<S> {
+    pub fn new(bounds: WorldBounds, source: S) -> Result<Self, WorldError> {
+        if bounds.min_x > bounds.max_x || bounds.min_z > bounds.max_z {
+            return Err(WorldError::InvalidBounds);
+        }
+        Ok(Self {
+            bounds,
+            source,
+            resident: HashMap::new(),
+            modified: HashMap::new(),
+        })
+    }
+
+    pub fn bounds(&self) -> WorldBounds {
+        self.bounds
+    }
+
+    pub fn get(&mut self, cx: i32, cz: i32) -> Result<&[u8], WorldError> {
+        if !self.bounds.contains_chunk(cx, cz) {
+            return Err(WorldError::OutsideWorld(cx, cz));
+        }
+        let key = (cx, cz);
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.resident.entry(key) {
+            let data = match self.modified.get(&key) {
+                Some(data) => data.clone(),
+                None => self.source.load(cx, cz)?,
+            };
+            entry.insert(data);
+        }
+        Ok(&self.resident[&key])
+    }
+
+    pub fn put(&mut self, cx: i32, cz: i32, encoded: Vec<u8>) -> Result<(), WorldError> {
+        if !self.bounds.contains_chunk(cx, cz) {
+            return Err(WorldError::OutsideWorld(cx, cz));
+        }
+        let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        TerrainChunk::from_chunk_data(data)
+            .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
+        self.modified.insert((cx, cz), encoded.clone());
+        self.resident.insert((cx, cz), encoded);
+        Ok(())
+    }
+
+    pub fn release(&mut self, cx: i32, cz: i32) {
+        self.resident.remove(&(cx, cz));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_and_chunk_access_are_lazy_and_preserve_changes() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        assert!(bounds.contains_tile(-64, 63));
+        assert!(!bounds.contains_tile(-65, 63));
+        assert!(world.resident.is_empty());
+        let flat = world.get(-4, -4).unwrap().to_vec();
+        assert!(matches!(
+            world.get(-5, -4),
+            Err(WorldError::OutsideWorld(-5, -4))
+        ));
+        assert!(world.get(3, 3).is_ok());
+        assert!(matches!(
+            world.get(4, 3),
+            Err(WorldError::OutsideWorld(4, 3))
+        ));
+        world.release(-4, -4);
+        assert!(!world.resident.contains_key(&(-4, -4)));
+        assert_eq!(world.get(-4, -4).unwrap(), flat);
+        let mut data = decode_chunk(&flat).unwrap();
+        data.heights[0] = 1;
+        let modified = world_format::encode_chunk(&data).unwrap();
+        world.put(-4, -4, modified.clone()).unwrap();
+        world.release(-4, -4);
+        assert_eq!(world.get(-4, -4).unwrap(), modified);
+        assert_eq!(world.modified.len(), 1);
+    }
+
+    #[test]
+    fn supports_partial_chunks_extreme_coordinates_and_source_errors() {
+        struct Missing;
+        impl ChunkSource for Missing {
+            fn load(&self, _: i32, _: i32) -> Result<Vec<u8>, WorldError> {
+                Err(WorldError::Source("missing imported chunk".into()))
+            }
+        }
+        let bounds = WorldBounds {
+            min_x: i32::MIN,
+            min_z: -1,
+            max_x: -1,
+            max_z: 0,
+        };
+        let mut world = ChunkWorld::new(bounds, Missing).unwrap();
+        assert!(bounds.contains_chunk(i32::MIN / CHUNK_SIDE as i32, -1));
+        assert!(bounds.contains_chunk(-1, 0));
+        assert!(!bounds.contains_chunk(0, 0));
+        assert_eq!(
+            world.get(-1, -1),
+            Err(WorldError::Source("missing imported chunk".into()))
+        );
+        assert!(world.resident.is_empty());
+        assert!(matches!(
+            ChunkWorld::new(
+                WorldBounds {
+                    min_x: 1,
+                    max_x: 0,
+                    ..bounds
+                },
+                Missing
+            ),
+            Err(WorldError::InvalidBounds)
+        ));
+    }
+}

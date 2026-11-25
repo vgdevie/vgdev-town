@@ -60,8 +60,7 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
       this.root.classList.remove("debug-overlay--error");
     },
     setError(message) {
-      this.rendererValue.textContent =
-        UI_STRINGS.en.rendererInitializationFailed;
+      this.rendererValue.textContent = `${UI_STRINGS.en.rendererInitializationFailed}: ${message}`;
       this.rendererValue.title = message;
       this.root.classList.add("debug-overlay--error");
     },

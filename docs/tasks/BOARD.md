@@ -16,13 +16,14 @@
 | [M0-10](A-engine/M0-10.md) | PWA, Azure Static Web Apps и обновление по кнопке | A | agent+human | M0-04, M0-07 | done |
 | [M0-11](A-engine/M0-11.md) | Технические настройки графики и сглаживание при вращении | A | agent+human | M0-03, M0-05 | done |
 | [M1-01](A-engine/M1-01.md) | Модель данных мира | A | agent | M0-04, M0-05, B-02 | done |
-| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01 | done |
-| [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | todo |
+| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01, M1-09 | in-progress |
+| [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | in-progress |
 | [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | todo |
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06 | todo |
 | [M1-06](A-engine/M1-06.md) | Алгоритм воды | A | agent | M1-02 | todo |
 | [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | todo |
 | [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | todo |
+| [M1-09](A-engine/M1-09.md) | Инициализация мира и доступ к чанкам в Sim Worker | A | agent | M0-05, M1-01, B-02 | review |
 | [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | done |
 | [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | done |
 | [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | todo |
@@ -47,7 +48,7 @@
 | Этап | Условие |
 |---|---|
 | M0 | M0-01…M0-05, M0-07, M0-09, M0-10, M0-11 done; браузерная/CI-приёмка и PWA на Azure без нативной сборки |
-| M1 | M1-01…M1-08 done; замеры на Android перенесены в M3 |
+| M1 | M1-01…M1-09 done; замеры на Android перенесены в M3 |
 | M2 | B-01…B-07 done; PNG и ручной GeoTIFF открываются в игре, S10 на 3 реальных местностях, 5 пресетов, эрозия и реки |
 | M3 | M3-01…M3-04 done; Android-сборка и проверки M0–M2 на устройстве |
 | M7 (старт) | C-01…C-08 done, метрики на 10 референсах |

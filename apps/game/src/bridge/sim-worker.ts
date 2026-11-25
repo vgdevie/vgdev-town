@@ -1,6 +1,6 @@
 import init, {
   coreVersion,
-  createFlatChunk,
+  FlatWorld,
   editChunk,
   echoBuffer,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
@@ -8,7 +8,9 @@ import type {
   ErrorMessage,
   WorkerReadyMessage,
   WorkerToMainMessage,
+  WorldBounds,
 } from "@vgdev/shared";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 
 type WorkerScope = typeof globalThis & {
   close(): void;
@@ -21,16 +23,83 @@ type WorkerScope = typeof globalThis & {
 
 const workerScope = globalThis as WorkerScope;
 
+let world: FlatWorld | undefined;
+let worldBounds: WorldBounds | undefined;
+let activeWorldId: number | undefined;
+const residentChunks = new Set<string>();
+type ChunkChange = { key: string; before: Uint8Array; after: Uint8Array };
+const undoStack: ChunkChange[][] = [];
+const redoStack: ChunkChange[][] = [];
+
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+class ChunkSourceError extends Error {}
+
+function getChunk(world: FlatWorld, cx: number, cz: number): Uint8Array {
+  try {
+    return world.getChunk(cx, cz);
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) throw error;
+    throw new ChunkSourceError(getErrorMessage(error));
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function isTileCoordinate(value: unknown): value is [number, number] {
+  const limit = 2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1);
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value.every(
+      (coordinate: unknown) =>
+        typeof coordinate === "number" &&
+        Number.isInteger(coordinate) &&
+        coordinate >= -limit &&
+        coordinate < limit,
+    )
+  );
+}
+
 function postError(message: ErrorMessage): void {
   workerScope.postMessage(message);
+}
+
+function postChangedChunks(keys: readonly string[]): void {
+  for (const key of keys) {
+    const [cx, cz] = key.split(",").map(Number);
+    if (!world || activeWorldId === undefined)
+      throw new Error("World is not initialized.");
+    const buffer = new Uint8Array(getChunk(world, cx, cz));
+    workerScope.postMessage(
+      {
+        t: "chunk.data",
+        worldId: activeWorldId,
+        cx,
+        cz,
+        kinds: ["terrain"],
+        buffers: [buffer.buffer],
+      },
+      [buffer.buffer],
+    );
+    if (!residentChunks.has(key)) world.releaseChunk(cx, cz);
+  }
+  if (keys.length > 0) {
+    if (activeWorldId === undefined)
+      throw new Error("World is not initialized.");
+    workerScope.postMessage({
+      t: "world.delta",
+      worldId: activeWorldId,
+      chunks: keys.map((key) => {
+        const [cx, cz] = key.split(",").map(Number);
+        return [cx, cz, ["terrain"]];
+      }),
+    });
+  }
 }
 
 function getWasmErrorCode(error: unknown): ErrorMessage["code"] {
@@ -45,11 +114,6 @@ function reportWasmFailure(error: unknown): void {
     return;
   }
 
-  const chunks = new Map<string, Uint8Array>();
-  const chunkHistory = new Map<
-    string,
-    { undo: Uint8Array[]; redo: Uint8Array[] }
-  >();
   wasmFailureReported = true;
   const code = getWasmErrorCode(error);
   postError({
@@ -74,7 +138,21 @@ void wasmReady.then(({ coreVersion: version }) => {
 }, reportWasmFailure);
 
 workerScope.addEventListener("message", (event) => {
-  void handleMessage(event.data);
+  void handleMessage(event.data).catch((error: unknown) => {
+    const code =
+      error instanceof WebAssembly.RuntimeError
+        ? "WASM_PANIC"
+        : error instanceof ChunkSourceError
+          ? "CHUNK_SOURCE_FAILED"
+          : "WORKER_COMMAND_FAILED";
+    postError({
+      t: "error",
+      code,
+      message: getErrorMessage(error),
+      worldId: activeWorldId,
+    });
+    if (code === "WASM_PANIC") workerScope.close();
+  });
 });
 
 async function handleMessage(input: unknown): Promise<void> {
@@ -156,6 +234,109 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
+  if (input.t === "world.init") {
+    const bounds = input.bounds;
+    const limit = 2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1);
+    if (
+      typeof input.worldId !== "number" ||
+      !Number.isSafeInteger(input.worldId) ||
+      input.worldId < 0 ||
+      (activeWorldId !== undefined && input.worldId <= activeWorldId) ||
+      !isRecord(input.source) ||
+      input.source.kind !== "flat" ||
+      !isRecord(bounds) ||
+      ![bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ].every(
+        (value) =>
+          typeof value === "number" &&
+          Number.isInteger(value) &&
+          value >= -limit &&
+          value < limit,
+      ) ||
+      typeof bounds.minX !== "number" ||
+      typeof bounds.minZ !== "number" ||
+      typeof bounds.maxX !== "number" ||
+      typeof bounds.maxZ !== "number" ||
+      bounds.minX > bounds.maxX ||
+      bounds.minZ > bounds.maxZ
+    ) {
+      postError({
+        t: "error",
+        code: "WORLD_INIT_FAILED",
+        message: "Invalid world ID, bounds or unsupported source.",
+        worldId: typeof input.worldId === "number" ? input.worldId : undefined,
+      });
+      return;
+    }
+    let nextWorld: FlatWorld;
+    try {
+      nextWorld = new FlatWorld(
+        bounds.minX,
+        bounds.minZ,
+        bounds.maxX,
+        bounds.maxZ,
+      );
+    } catch (error) {
+      const code =
+        error instanceof WebAssembly.RuntimeError
+          ? "WASM_PANIC"
+          : "WORLD_INIT_FAILED";
+      postError({
+        t: "error",
+        code,
+        message: getErrorMessage(error),
+        worldId: input.worldId,
+      });
+      if (code === "WASM_PANIC") workerScope.close();
+      return;
+    }
+    world?.free();
+    world = nextWorld;
+    worldBounds = {
+      minX: bounds.minX,
+      minZ: bounds.minZ,
+      maxX: bounds.maxX,
+      maxZ: bounds.maxZ,
+    };
+    activeWorldId = input.worldId;
+    residentChunks.clear();
+    undoStack.length = 0;
+    redoStack.length = 0;
+    workerScope.postMessage({ t: "world.ready", worldId: activeWorldId });
+    return;
+  }
+
+  if (
+    input.t !== "world.command" ||
+    !isRecord(input.command) ||
+    typeof input.command.t !== "string"
+  ) {
+    postError({
+      t: "error",
+      code: "UNSUPPORTED_MESSAGE",
+      message: "Expected a world command.",
+      worldId: typeof input.worldId === "number" ? input.worldId : undefined,
+    });
+    return;
+  }
+  if (
+    activeWorldId === undefined ||
+    input.worldId !== activeWorldId ||
+    !world ||
+    !worldBounds
+  ) {
+    postError({
+      t: "error",
+      code: "WORLD_NOT_READY",
+      message: "World is not ready or command belongs to an old world.",
+      worldId: typeof input.worldId === "number" ? input.worldId : undefined,
+    });
+    return;
+  }
+  input = input.command;
+  if (!isRecord(input) || typeof input.t !== "string") {
+    throw new Error("Invalid world command.");
+  }
+
   if (input.t === "chunks.want" || input.t === "chunks.release") {
     const width = input.t === "chunks.want" ? 3 : 2;
     if (
@@ -166,7 +347,11 @@ async function handleMessage(input: unknown): Promise<void> {
           item.length === width &&
           item.every(
             (value: unknown) =>
-              typeof value === "number" && Number.isSafeInteger(value),
+              typeof value === "number" &&
+              Number.isSafeInteger(value) &&
+              value >=
+                -(2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1)) &&
+              value < 2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1),
           ),
       )
     ) {
@@ -174,30 +359,51 @@ async function handleMessage(input: unknown): Promise<void> {
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
         message: "Invalid chunk coordinate list.",
+        worldId: activeWorldId,
       });
       return;
     }
     if (input.t === "chunks.want") {
       for (const [cx, cz] of input.list) {
-        const chunk = createFlatChunk().slice();
         const key = `${cx},${cz}`;
-        const stored = chunks.get(key);
-        const buffer = stored ?? chunk;
-        if (!stored) {
-          chunks.set(key, buffer);
+        const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+        if (
+          cx * side > worldBounds.maxX ||
+          (cx + 1) * side - 1 < worldBounds.minX ||
+          cz * side > worldBounds.maxZ ||
+          (cz + 1) * side - 1 < worldBounds.minZ
+        ) {
+          postError({
+            t: "error",
+            code: "CHUNK_OUTSIDE_WORLD",
+            message: `Chunk (${cx}, ${cz}) is outside the world.`,
+            worldId: activeWorldId,
+          });
+          continue;
         }
-        workerScope.postMessage({
-          t: "chunk.data",
-          cx,
-          cz,
-          kinds: ["terrain"],
-          buffers: [buffer.buffer],
-        }, [buffer.buffer]);
+        const buffer = new Uint8Array(getChunk(world, cx, cz));
+        residentChunks.add(key);
+        workerScope.postMessage(
+          {
+            t: "chunk.data",
+            worldId: activeWorldId,
+            cx,
+            cz,
+            kinds: ["terrain"],
+            buffers: [buffer.buffer],
+          },
+          [buffer.buffer],
+        );
+      }
+    } else {
+      for (const [cx, cz] of input.list) {
+        const key = `${cx},${cz}`;
+        residentChunks.delete(key);
+        world.releaseChunk(cx, cz);
       }
     }
     return;
   }
-
   if (input.t === "origin.set") {
     if (
       !Array.isArray(input.chunk) ||
@@ -211,23 +417,28 @@ async function handleMessage(input: unknown): Promise<void> {
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
         message: "Invalid origin chunk.",
+        worldId: activeWorldId,
       });
     }
     return;
   }
 
   if (input.t === "terrain.edit") {
+    const heightLimit = 2 ** (GAME_CONSTANTS.terrain.storedHeightBits - 1);
     if (
       !["raise", "lower", "flatten", "smooth"].includes(String(input.op)) ||
       !isRecord(input.area) ||
       typeof input.amount !== "number" ||
-      !Number.isSafeInteger(input.amount) ||
+      !Number.isInteger(input.amount) ||
+      input.amount < -heightLimit ||
+      input.amount >= heightLimit ||
       typeof input.sharp !== "boolean"
     ) {
       postError({
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
         message: "Invalid terrain edit command.",
+        worldId: activeWorldId,
       });
       return;
     }
@@ -242,115 +453,137 @@ async function handleMessage(input: unknown): Promise<void> {
     let minZ: number;
     let maxX: number;
     let maxZ: number;
-    if (area.kind === "tile" && Array.isArray(area.tile) && area.tile.length === 2) {
-      [minX, maxX] = [Number(area.tile[0]), Number(area.tile[0])];
-      [minZ, maxZ] = [Number(area.tile[1]), Number(area.tile[1])];
+    if (area.kind === "tile" && isTileCoordinate(area.tile)) {
+      [minX, maxX] = [area.tile[0], area.tile[0]];
+      [minZ, maxZ] = [area.tile[1], area.tile[1]];
     } else if (
       area.kind === "area" &&
-      Array.isArray(area.min) &&
-      Array.isArray(area.max)
+      isTileCoordinate(area.min) &&
+      isTileCoordinate(area.max) &&
+      area.min[0] <= area.max[0] &&
+      area.min[1] <= area.max[1]
     ) {
-      minX = Number(area.min[0]);
-      minZ = Number(area.min[1]);
-      maxX = Number(area.max[0]);
-      maxZ = Number(area.max[1]);
+      minX = area.min[0];
+      minZ = area.min[1];
+      maxX = area.max[0];
+      maxZ = area.max[1];
     } else {
       postError({
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
         message: "Invalid terrain edit area.",
+        worldId: activeWorldId,
       });
       return;
     }
-    const changed = new Set<string>();
-    for (const [key, encoded] of chunks) {
-      const [cx, cz] = key.split(",").map(Number);
-      const localMinX = Math.max(0, minX - cx * 16);
-      const localMinZ = Math.max(0, minZ - cz * 16);
-      const localMaxX = Math.min(15, maxX - cx * 16);
-      const localMaxZ = Math.min(15, maxZ - cz * 16);
-      if (localMinX <= localMaxX && localMinZ <= localMaxZ) {
-        const history = chunkHistory.get(key) ?? { undo: [], redo: [] };
-        history.undo.push(encoded.slice());
-        history.redo.length = 0;
-        const result = editChunk(
-          encoded,
-          operations[String(input.op)],
-          localMinX,
-          localMinZ,
-          localMaxX,
-          localMaxZ,
-          input.amount,
-          input.sharp,
-          input.amount,
-        );
-        chunks.set(key, result);
-        chunkHistory.set(key, history);
-        changed.add(key);
-      }
-    }
-    for (const key of changed) {
-      const [cx, cz] = key.split(",").map(Number);
-      const buffer = chunks.get(key);
-      if (buffer) {
-        workerScope.postMessage({
-          t: "chunk.data",
-          cx,
-          cz,
-          kinds: ["terrain"],
-          buffers: [buffer.buffer],
-        }, [buffer.buffer]);
-      }
-    }
-    if (changed.size > 0) {
-      workerScope.postMessage({
-        t: "world.delta",
-        chunks: [...changed].map((key) => {
-          const [cx, cz] = key.split(",").map(Number);
-          return [cx, cz, ["terrain"]];
-        }),
+    if (
+      minX < worldBounds.minX ||
+      maxX > worldBounds.maxX ||
+      minZ < worldBounds.minZ ||
+      maxZ > worldBounds.maxZ
+    ) {
+      postError({
+        t: "error",
+        code: "CHUNK_OUTSIDE_WORLD",
+        message: "Terrain edit area is outside the world.",
+        worldId: activeWorldId,
       });
+      return;
+    }
+    const changes: ChunkChange[] = [];
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const minChunkX = Math.floor(minX / side);
+    const maxChunkX = Math.floor(maxX / side);
+    const minChunkZ = Math.floor(minZ / side);
+    const maxChunkZ = Math.floor(maxZ / side);
+    const count = (maxChunkX - minChunkX + 1) * (maxChunkZ - minChunkZ + 1);
+    const requested: {
+      key: string;
+      cx: number;
+      cz: number;
+      encoded: Uint8Array;
+    }[] = [];
+    if (count <= residentChunks.size) {
+      for (let cz = minChunkZ; cz <= maxChunkZ; cz++) {
+        for (let cx = minChunkX; cx <= maxChunkX; cx++) {
+          const key = `${cx},${cz}`;
+          if (residentChunks.has(key))
+            requested.push({ key, cx, cz, encoded: getChunk(world, cx, cz) });
+        }
+      }
+    }
+    if (requested.length !== count) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "All chunks in the terrain edit area must be resident.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    for (const { key, cx, cz, encoded } of requested) {
+      const localMinX = Math.max(0, minX - cx * side);
+      const localMinZ = Math.max(0, minZ - cz * side);
+      const localMaxX = Math.min(side - 1, maxX - cx * side);
+      const localMaxZ = Math.min(side - 1, maxZ - cz * side);
+      if (localMinX <= localMaxX && localMinZ <= localMaxZ) {
+        let result: Uint8Array;
+        try {
+          result = editChunk(
+            encoded,
+            operations[String(input.op)],
+            localMinX,
+            localMinZ,
+            localMaxX,
+            localMaxZ,
+            input.amount,
+            input.sharp,
+            input.amount,
+          );
+        } catch (error) {
+          const code =
+            error instanceof WebAssembly.RuntimeError
+              ? "WASM_PANIC"
+              : "UNSUPPORTED_MESSAGE";
+          postError({
+            t: "error",
+            code,
+            message: getErrorMessage(error),
+            worldId: activeWorldId,
+          });
+          if (code === "WASM_PANIC") workerScope.close();
+          return;
+        }
+        changes.push({ key, before: encoded, after: result });
+      }
+    }
+    if (changes.length > 0) {
+      for (const change of changes) {
+        const [cx, cz] = change.key.split(",").map(Number);
+        world.putChunk(cx, cz, change.after);
+      }
+      undoStack.push(changes);
+      redoStack.length = 0;
+      postChangedChunks(changes.map((change) => change.key));
     }
     return;
   }
 
   if (input.t === "undo" || input.t === "redo") {
-    const changed = new Set<string>();
-    for (const [key, history] of chunkHistory) {
-      const source = input.t === "undo" ? history.undo : history.redo;
-      const target = input.t === "undo" ? history.redo : history.undo;
-      const encoded = source.pop();
-      if (!encoded) {
-        continue;
-      }
-      const current = chunks.get(key);
-      if (current) {
-        target.push(current.slice());
-      }
-      chunks.set(key, encoded);
-      changed.add(key);
-    }
-    for (const key of changed) {
-      const [cx, cz] = key.split(",").map(Number);
-      const buffer = chunks.get(key);
-      if (buffer) {
-        workerScope.postMessage({
-          t: "chunk.data",
+    const source = input.t === "undo" ? undoStack : redoStack;
+    const target = input.t === "undo" ? redoStack : undoStack;
+    const changes = source.pop();
+    if (changes) {
+      for (const change of changes) {
+        const [cx, cz] = change.key.split(",").map(Number);
+        world.putChunk(
           cx,
           cz,
-          kinds: ["terrain"],
-          buffers: [buffer.buffer],
-        }, [buffer.buffer]);
+          input.t === "undo" ? change.before : change.after,
+        );
       }
-    }
-    if (changed.size > 0) {
-      workerScope.postMessage({
-        t: "world.delta",
-        chunks: [...changed].map((key) => {
-          const [cx, cz] = key.split(",").map(Number);
-          return [cx, cz, ["terrain"]];
-        }),
-      });
+      target.push(changes);
+      postChangedChunks(changes.map((change) => change.key));
     }
     return;
   }
@@ -359,5 +592,6 @@ async function handleMessage(input: unknown): Promise<void> {
     t: "error",
     code: "UNSUPPORTED_MESSAGE",
     message: `Worker command "${input.t}" is not implemented yet.`,
+    worldId: activeWorldId,
   });
 }

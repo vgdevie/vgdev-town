@@ -77,8 +77,36 @@ export interface BufferTransferTestMessage {
   buffer: ArrayBuffer;
 }
 
+export interface WorldBounds {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+}
+
+export interface WorldInitMessage {
+  t: "world.init";
+  worldId: number;
+  bounds: WorldBounds;
+  source: { kind: "flat" };
+}
+
+export interface WorldCommandMessage {
+  t: "world.command";
+  worldId: number;
+  command: SimWorkerCommand;
+}
+
 export type MainToSimWorkerMessage =
-  SimWorkerCommand | PingMessage | BufferTransferTestMessage;
+  | WorldInitMessage
+  | WorldCommandMessage
+  | PingMessage
+  | BufferTransferTestMessage;
+
+export interface WorldReadyMessage {
+  t: "world.ready";
+  worldId: number;
+}
 
 export interface WorkerReadyMessage {
   t: "system.ready";
@@ -100,6 +128,7 @@ export interface BufferTransferResultMessage {
 
 export interface ChunkDataMessage {
   t: "chunk.data";
+  worldId: number;
   cx: number;
   cz: number;
   kinds: unknown;
@@ -108,6 +137,7 @@ export interface ChunkDataMessage {
 
 export interface WorldDeltaMessage {
   t: "world.delta";
+  worldId: number;
   chunks: readonly [cx: number, cz: number, kinds: unknown][];
 }
 
@@ -125,12 +155,22 @@ export interface VehicleFrameMessage {
 
 export interface ErrorMessage {
   t: "error";
-  code: "WASM_INIT_FAILED" | "WASM_PANIC" | "UNSUPPORTED_MESSAGE";
+  code:
+    | "WASM_INIT_FAILED"
+    | "WASM_PANIC"
+    | "UNSUPPORTED_MESSAGE"
+    | "WORLD_INIT_FAILED"
+    | "WORLD_NOT_READY"
+    | "CHUNK_OUTSIDE_WORLD"
+    | "CHUNK_SOURCE_FAILED"
+    | "WORKER_COMMAND_FAILED";
   message: string;
+  worldId?: number;
 }
 
 export type WorkerToMainMessage =
   | WorkerReadyMessage
+  | WorldReadyMessage
   | PongMessage
   | BufferTransferResultMessage
   | ChunkDataMessage
