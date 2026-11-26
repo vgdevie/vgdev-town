@@ -1,0 +1,13 @@
+{
+  "id": "river-valley",
+  "profile": "valley",
+  "base_steps": -1,
+  "amplitude_steps": 6,
+  "profile_steps": 24,
+  "scale_tiles": 80,
+  "octaves": 4,
+  "persistence": 0.5,
+  "lacunarity": 2,
+  "ridge_weight": 0.2,
+  "warp_tiles": 10
+}

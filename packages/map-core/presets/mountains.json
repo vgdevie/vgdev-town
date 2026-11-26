@@ -1,0 +1,13 @@
+{
+  "id": "mountains",
+  "profile": "plain",
+  "base_steps": 12,
+  "amplitude_steps": 45,
+  "profile_steps": 0,
+  "scale_tiles": 96,
+  "octaves": 5,
+  "persistence": 0.5,
+  "lacunarity": 2,
+  "ridge_weight": 0.75,
+  "warp_tiles": 20
+}
