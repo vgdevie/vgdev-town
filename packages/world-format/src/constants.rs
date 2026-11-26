@@ -44,7 +44,6 @@ pub mod terrain {
     pub const NORMALIZER_PEAK_START_STEPS: i32 = 64;
     pub const NORMALIZER_PEAK_COMPRESSION: f64 = 0.5;
     pub const NORMALIZER_SAND_HEIGHT_ABOVE_SEA_STEPS: i32 = 1;
-    pub const NORMALIZER_ROCK_HEIGHT_ABOVE_SEA_STEPS: i32 = 32;
     pub const SURFACE_GRASS: i32 = 0;
     pub const SURFACE_DIRT: i32 = 1;
     pub const SURFACE_SAND: i32 = 2;

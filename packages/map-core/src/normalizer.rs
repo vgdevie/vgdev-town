@@ -465,16 +465,16 @@ fn required_edge(tile: &Tile, neighbor: &Tile, direction: Direction) -> EdgeKind
 fn surface_for(tile: &Tile, sea_level_steps: i16) -> u8 {
     let max = i32::from(*tile.corners.iter().max().expect("a tile has corners"));
     let sea = i32::from(sea_level_steps);
-    if max >= sea + terrain::NORMALIZER_ROCK_HEIGHT_ABOVE_SEA_STEPS
-        || DIRECTIONS
-            .into_iter()
-            .any(|direction| tile.edge(direction) == Some(EdgeKind::Cliff))
+    if DIRECTIONS
+        .into_iter()
+        .any(|direction| tile.edge(direction) == Some(EdgeKind::Cliff))
     {
         Surface::Rock as u8
     } else if max <= sea + terrain::NORMALIZER_SAND_HEIGHT_ABOVE_SEA_STEPS {
         Surface::Sand as u8
     } else {
-        // Slopes stay grass: dirt on every slope draws rings along each contour.
+        // Slopes and peaks stay grass: only cliffs are rock, and dirt on every
+        // slope would draw rings along each contour.
         Surface::Grass as u8
     }
 }

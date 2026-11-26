@@ -182,13 +182,36 @@ fn assigns_surfaces_from_height_and_slope() {
     for (height, expected) in [
         (0.0, Surface::Sand),
         (10.0 * step, Surface::Grass),
-        (40.0 * step, Surface::Rock),
+        (40.0 * step, Surface::Grass),
     ] {
         let chunk = normalize(&vec![height; INPUT_SAMPLES], &NormalizeConfig::default()).unwrap();
         assert!(chunk
             .tiles
             .iter()
             .all(|tile| tile.surface == expected as u8));
+    }
+    let cliff = samples_for(0, 0, |x, _| if x < 8 { 10.0 } else { 40.0 } * step);
+    let chunk = normalize(&cliff, &NormalizeConfig::default()).unwrap();
+    let directions = [
+        Direction::North,
+        Direction::East,
+        Direction::South,
+        Direction::West,
+    ];
+    assert!(chunk
+        .tiles
+        .iter()
+        .any(|tile| tile.surface == Surface::Rock as u8));
+    for tile in &chunk.tiles {
+        let at_cliff = directions
+            .into_iter()
+            .any(|direction| tile.edge(direction) == Some(EdgeKind::Cliff));
+        let expected = if at_cliff {
+            Surface::Rock
+        } else {
+            Surface::Grass
+        };
+        assert_eq!(tile.surface, expected as u8);
     }
     for field in [
         |x: i32, _: i32| (x.div_euclid(4) + 10) as f64 * terrain::HEIGHT_STEP_METERS,

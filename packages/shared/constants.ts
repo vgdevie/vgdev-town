@@ -41,7 +41,6 @@ export const GAME_CONSTANTS = {
     normalizerPeakStartSteps: 64,
     normalizerPeakCompression: 0.5,
     normalizerSandHeightAboveSeaSteps: 1,
-    normalizerRockHeightAboveSeaSteps: 32,
     surfaceGrass: 0,
     surfaceDirt: 1,
     surfaceSand: 2,
