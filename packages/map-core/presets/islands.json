@@ -1,6 +1,11 @@
 {
   "id": "islands",
   "profile": "islands",
+  "erosion_enabled": false,
+  "erosion_strength_steps": 0,
+  "erosion_iterations": 1,
+  "river_threshold": 0,
+  "river_width": 0,
   "water_width": 0.18,
   "water_variation": 0.22,
   "shore_slope_steps": 0.11,

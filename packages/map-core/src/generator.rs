@@ -18,7 +18,7 @@ const PRESETS: [(&str, &str); 5] = [
     ("mountains", include_str!("../presets/mountains.json")),
 ];
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Profile {
     Plain,
@@ -32,6 +32,11 @@ enum Profile {
 struct Preset {
     id: String,
     profile: Profile,
+    erosion_enabled: bool,
+    erosion_strength_steps: f64,
+    erosion_iterations: u32,
+    river_threshold: f64,
+    river_width: f64,
     water_width: f64,
     water_variation: f64,
     shore_slope_steps: f64,
@@ -85,11 +90,13 @@ pub fn preset_json(id: &str) -> Option<&'static str> {
 }
 
 /// A stateless finite-world generator. Overlapping halo samples use global coordinates.
+#[derive(Clone)]
 pub struct Generator {
     seed: u64,
     bounds: MapBounds,
     preset: Preset,
     sea_level_steps: i16,
+    erosion_enabled: bool,
     config: NormalizeConfig,
 }
 
@@ -110,6 +117,11 @@ impl Generator {
         if preset.id != preset_id
             || !(0.0..=1.0).contains(&preset.water_width)
             || !(0.0..=1.0).contains(&preset.water_variation)
+            || !preset.erosion_strength_steps.is_finite()
+            || preset.erosion_strength_steps < 0.0
+            || preset.erosion_iterations == 0
+            || !(0.0..=1.0).contains(&preset.river_threshold)
+            || !(0.0..=1.0).contains(&preset.river_width)
             || !preset.shore_slope_steps.is_finite()
             || preset.shore_slope_steps <= 0.0
             || !preset.plain_height_steps.is_finite()
@@ -131,11 +143,13 @@ impl Generator {
         {
             return Err(GenerateError::InvalidPreset(preset_id.to_owned()));
         }
+        let erosion_enabled = preset.erosion_enabled;
         Ok(Self {
             seed,
             bounds,
             preset,
             sea_level_steps,
+            erosion_enabled,
             config: NormalizeConfig {
                 min_height_steps: (i32::from(i16::MIN) - i32::from(sea_level_steps))
                     .max(i32::from(i16::MIN)) as i16,
@@ -179,9 +193,16 @@ impl Generator {
                 {
                     chunk.water_mask[index / u8::BITS as usize] |= 1 << (index % u8::BITS as usize);
                 }
+                if self.river_mask_at(x0 as f64 + x as f64 + 0.5, z0 as f64 + z as f64 + 0.5) {
+                    chunk.water_mask[index / u8::BITS as usize] |= 1 << (index % u8::BITS as usize);
+                }
             }
         }
         Ok(chunk)
+    }
+
+    pub fn set_erosion_enabled(&mut self, enabled: bool) {
+        self.erosion_enabled = enabled;
     }
 
     fn height(&self, x: f64, z: f64) -> f64 {
@@ -190,8 +211,15 @@ impl Generator {
         let map_side = self.map_side();
         let shore = (land * map_side * p.shore_slope_steps)
             .clamp(-p.plain_height_steps, p.plain_height_steps);
+        let erosion = self.river_erosion_meters(x, z);
+        if erosion > 0.0 {
+            return -erosion;
+        }
         if land <= 0.0 {
-            return shore * terrain::HEIGHT_STEP_METERS;
+            if p.profile == Profile::Valley {
+                return -terrain::HEIGHT_STEP_METERS;
+            }
+            return shore * terrain::HEIGHT_STEP_METERS - erosion;
         }
         let flat_scale = f64::from(map_generator::FLATNESS_SCALE_TILES);
         let hill_scale = f64::from(map_generator::HILL_SCALE_TILES);
@@ -262,7 +290,7 @@ impl Generator {
         let relief = terrace(
             p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge),
         );
-        (shore + shore_fade * (hills + relief)) * terrain::HEIGHT_STEP_METERS
+        (shore + shore_fade * (hills + relief)) * terrain::HEIGHT_STEP_METERS - erosion
     }
 
     fn map_side(&self) -> f64 {
@@ -278,6 +306,51 @@ impl Generator {
             (z - f64::from(self.bounds.min_z))
                 / (f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0),
         )
+    }
+
+    fn valley_river_center_x(&self, nz: f64) -> f64 {
+        0.5 + self.preset.water_variation
+            * value_noise(
+                self.seed ^ 0x13198a2e03707344,
+                nz * f64::from(map_generator::VALLEY_PROFILE_CYCLES),
+                0.0,
+            )
+    }
+
+    fn river_accumulation(&self, nx: f64, nz: f64) -> f64 {
+        let downstream_distance = 1.0 - nz;
+        let tributary_noise =
+            (value_noise(self.seed ^ 0x9d6e065d67e50d00, nx * 6.0, nz * 6.0) + 1.0) * 0.5;
+        downstream_distance * 0.85 + tributary_noise * 0.15
+    }
+
+    fn river_mask_at(&self, x: f64, z: f64) -> bool {
+        if !self.erosion_enabled || self.preset.profile != Profile::Valley {
+            return false;
+        }
+        let (nx, nz) = self.normalized_position(x, z);
+        if self.river_accumulation(nx, nz) < self.preset.river_threshold {
+            return false;
+        }
+        let center_x = self.valley_river_center_x(nz);
+        ((nx - center_x).abs() / self.preset.river_width) <= 1.0
+    }
+
+    fn river_erosion_meters(&self, x: f64, z: f64) -> f64 {
+        if !self.erosion_enabled || self.preset.profile != Profile::Valley {
+            return 0.0;
+        }
+        let (nx, nz) = self.normalized_position(x, z);
+        if self.river_accumulation(nx, nz) < self.preset.river_threshold {
+            return 0.0;
+        }
+        let erosion_width = self.preset.river_width * 2.0;
+        let distance = ((nx - self.valley_river_center_x(nz)) / erosion_width)
+            .abs()
+            .clamp(0.0, 1.0);
+        let iterations = self.preset.erosion_iterations as f64;
+        let strength = self.preset.erosion_strength_steps * (1.0 - distance).powf(iterations);
+        strength * terrain::HEIGHT_STEP_METERS
     }
 
     fn land_distance(&self, x: f64, z: f64) -> f64 {

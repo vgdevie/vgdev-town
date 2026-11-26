@@ -1,6 +1,11 @@
 {
   "id": "river-valley",
   "profile": "valley",
+  "erosion_enabled": true,
+  "erosion_strength_steps": 2.5,
+  "erosion_iterations": 3,
+  "river_threshold": 0.18,
+  "river_width": 0.025,
   "water_width": 0.055,
   "water_variation": 0.055,
   "shore_slope_steps": 0.22,
@@ -11,7 +16,7 @@
   "ridge_scale_tiles": 18,
   "min_buildable_fraction": 0.7,
   "min_water_fraction": 0.08,
-  "max_water_fraction": 0.15,
+  "max_water_fraction": 0.16,
   "min_water_component_tiles": 16,
   "min_land_component_tiles": 16,
   "min_largest_water_fraction": 0.99

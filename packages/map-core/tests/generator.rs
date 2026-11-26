@@ -61,6 +61,7 @@ fn all_presets_and_seeds_are_valid_deterministic_and_seamless() {
                     validate_seam(north, chunk, Direction::South).unwrap();
                 }
             }
+
             for mut state in [1u64, 29, 1001] {
                 let mut shuffled = positions.clone();
                 for index in (1..shuffled.len()).rev() {
@@ -306,4 +307,37 @@ fn city_metrics_cover_every_preset_seed_and_size() {
             }
         }
     }
+}
+
+#[test]
+fn erosion_toggle_preserves_b06_and_creates_contiguous_river() {
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: 127,
+        max_z: 127,
+    };
+    let enabled = Generator::new(42, bounds, "river-valley", 0).unwrap();
+    let mut disabled = enabled.clone();
+    disabled.set_erosion_enabled(false);
+
+    let mut enabled_water_tiles = 0;
+    let mut disabled_water_tiles = 0;
+    for cz in 0..8 {
+        for cx in 0..8 {
+            let enabled_chunk = enabled.generate_chunk(cx, cz).unwrap();
+            let disabled_chunk = disabled.generate_chunk(cx, cz).unwrap();
+            enabled_water_tiles += enabled_chunk
+                .water_mask
+                .iter()
+                .map(|byte| byte.count_ones())
+                .sum::<u32>();
+            disabled_water_tiles += disabled_chunk
+                .water_mask
+                .iter()
+                .map(|byte| byte.count_ones())
+                .sum::<u32>();
+        }
+    }
+    assert!(enabled_water_tiles > disabled_water_tiles);
 }

@@ -47,6 +47,12 @@ impl MapGenerator {
         encode_chunk(&ChunkData::from(&chunk))
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
+
+    /// Toggles the finite-map erosion pass without changing the world-format contract.
+    #[wasm_bindgen(js_name = setErosionEnabled)]
+    pub fn set_erosion_enabled(&mut self, enabled: bool) {
+        self.generator.set_erosion_enabled(enabled);
+    }
 }
 
 #[wasm_bindgen(js_name = mapPresetIds)]

@@ -1,6 +1,11 @@
 {
   "id": "coast",
   "profile": "coast",
+  "erosion_enabled": false,
+  "erosion_strength_steps": 0,
+  "erosion_iterations": 1,
+  "river_threshold": 0,
+  "river_width": 0,
   "water_width": 0.32,
   "water_variation": 0.06,
   "shore_slope_steps": 0.22,
