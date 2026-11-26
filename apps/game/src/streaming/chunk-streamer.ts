@@ -1,8 +1,13 @@
-import type { ChunkCoordinate, ChunkDataMessage } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  type ChunkCoordinate,
+  type ChunkDataMessage,
+} from "@vgdev/shared";
 import { planChunks, type CameraFootprint, type ChunkZone } from "./chunk-plan";
 
 interface ChunkEntry {
   zone: ChunkZone;
+  render: boolean;
   state: "loading" | "resident";
 }
 
@@ -12,7 +17,8 @@ export interface ChunkTransport {
 }
 
 export interface ChunkMeshes {
-  setChunk(cx: number, cz: number, buffer: ArrayBuffer): void;
+  setChunk(cx: number, cz: number, buffer: ArrayBuffer, render: boolean): void;
+  setRenderable(cx: number, cz: number, render: boolean): void;
   remove(cx: number, cz: number): void;
   updateCamera(camera: CameraFootprint): void;
   isIdle(): boolean;
@@ -34,7 +40,38 @@ export class ChunkStreamer {
 
   update(camera: CameraFootprint): void {
     const zones = planChunks(camera, this.mapTiles);
-    const desired = new Set(zones.map(({ cx, cz }) => key(cx, cz)));
+    const desired = new Map<string, { zone: ChunkZone; render: boolean }>();
+    for (const zone of zones)
+      desired.set(key(zone.cx, zone.cz), { zone, render: true });
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const halfChunks = this.mapTiles / side / 2;
+    const haloRings = Math.ceil(
+      (GAME_CONSTANTS.water.depthSearchRadiusTiles +
+        GAME_CONSTANTS.water.renderHaloTiles) /
+        side,
+    );
+    for (const { cx, cz } of zones) {
+      for (let dz = -haloRings; dz <= haloRings; dz++) {
+        for (let dx = -haloRings; dx <= haloRings; dx++) {
+          const x = cx + dx;
+          const z = cz + dz;
+          if (
+            x < -halfChunks ||
+            x >= halfChunks ||
+            z < -halfChunks ||
+            z >= halfChunks
+          )
+            continue;
+          const id = key(x, z);
+          if (!desired.has(id)) {
+            desired.set(id, {
+              zone: { cx: x, cz: z, visible: false },
+              render: false,
+            });
+          }
+        }
+      }
+    }
     const released: ChunkCoordinate[] = [];
     for (const [id, entry] of this.entries) {
       if (!desired.has(id)) {
@@ -51,14 +88,18 @@ export class ChunkStreamer {
     }
 
     const wanted: [number, number, number][] = [];
-    for (const zone of zones) {
+    for (const { zone, render } of desired.values()) {
       const id = key(zone.cx, zone.cz);
       const entry = this.entries.get(id);
       if (entry) {
         entry.zone = zone;
+        if (entry.render !== render && entry.state === "resident") {
+          this.meshes.setRenderable(zone.cx, zone.cz, render);
+        }
+        entry.render = render;
       } else {
-        this.entries.set(id, { zone, state: "loading" });
-        wanted.push([zone.cx, zone.cz, zone.visible ? 0 : 1]);
+        this.entries.set(id, { zone, render, state: "loading" });
+        wanted.push([zone.cx, zone.cz, zone.visible ? 0 : render ? 1 : 2]);
       }
     }
     if (wanted.length) {
@@ -82,14 +123,23 @@ export class ChunkStreamer {
     ) {
       throw new Error("Invalid terrain chunk data.");
     }
-    this.meshes.setChunk(message.cx, message.cz, message.buffers[0]);
+    this.meshes.setChunk(
+      message.cx,
+      message.cz,
+      message.buffers[0],
+      entry.render,
+    );
     entry.state = "resident";
   }
 
   reconnect(): void {
     const wanted: [number, number, number][] = [];
     for (const entry of this.entries.values()) {
-      wanted.push([entry.zone.cx, entry.zone.cz, entry.zone.visible ? 0 : 1]);
+      wanted.push([
+        entry.zone.cx,
+        entry.zone.cz,
+        entry.zone.visible ? 0 : entry.render ? 1 : 2,
+      ]);
     }
     if (wanted.length) {
       wanted.sort((a, b) => a[2] - b[2]);

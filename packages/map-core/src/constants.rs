@@ -31,6 +31,8 @@ pub mod terrain {
     pub const BRIDGE_LEVEL_PIXELS: i32 = 20;
     pub const MAX_ROAD_RISE_STEPS_PER_TILE: i32 = 1;
     pub const MAX_CORNER_HEIGHT_DIFFERENCE_STEPS: i32 = 1;
+    pub const MIN_BRUSH_TILES: i32 = 1;
+    pub const MAX_BRUSH_TILES: i32 = 8;
     pub const STORED_HEIGHT_BITS: i32 = 16;
     pub const SEA_LEVEL_STEPS: i32 = 0;
     pub const CORNERS_PER_TILE: i32 = 4;
@@ -57,6 +59,28 @@ pub mod terrain {
     pub const EDGE_NONE: i32 = 0;
     pub const EDGE_CLIFF: i32 = 1;
     pub const EDGE_RETAINING_WALL: i32 = 2;
+    pub const WALL_DEPTH_BIAS: i32 = 1;
+}
+
+pub mod water {
+    pub const DEPTH_SEARCH_RADIUS_TILES: i32 = 4;
+    pub const SHALLOW_MAX_DISTANCE_TILES: i32 = 1;
+    pub const MEDIUM_MAX_DISTANCE_TILES: i32 = 3;
+    pub const WATERFALL_MIN_STEPS: i32 = 2;
+    pub const SURFACE_OFFSET_METERS: f64 = 0.03125;
+    pub const RENDER_HALO_TILES: i32 = 1;
+    pub const DEPTH_PALETTE_SHADES: [i32; 3] = [10, 7, 4];
+    pub const FOAM_PALETTE_SHADE: i32 = 14;
+    pub const RAPID_PALETTE_SHADE: i32 = 11;
+    pub const WATERFALL_PALETTE_SHADE: i32 = 8;
+    pub const TRANSITION_BAND_PIXELS: i32 = 4;
+    pub const FOAM_BAND_PIXELS: i32 = 3;
+    pub const WAVE_PERIOD_PIXELS: i32 = 8;
+    pub const WAVE_WIDTH_PIXELS: i32 = 2;
+    pub const CYCLE_INTERVAL_MS: i32 = 400;
+    pub const SPRAY_PARTICLES_PER_WATERFALL: i32 = 3;
+    pub const SPRAY_SIZE_PIXELS: i32 = 1;
+    pub const SPRAY_RISE_PIXELS: i32 = 5;
 }
 
 pub mod world_format {
@@ -98,6 +122,17 @@ pub mod pwa {
 }
 
 pub mod graphics {
+    pub const SHADOW_MAP_SIZE: i32 = 1024;
+    pub const TEST_SHADOW_MAP_SIZE: i32 = 512;
+    pub const SHADOW_MAP_SIZE_OPTIONS: [i32; 3] = [512, 1024, 2048];
+    pub const SHADOW_DARKNESS: f64 = 0.5;
+    pub const SHADOW_BIAS: f64 = 0.001;
+    pub const SHADOW_NORMAL_BIAS: f64 = 0.9375;
+    pub const SHADOW_PLUGIN_PRIORITY: i32 = 200;
+    pub const HILL_SHADE_STRENGTH: f64 = 0.45;
+    pub const HILL_SHADE_MIN: f64 = 0.6;
+    pub const HILL_SHADE_MAX: f64 = 1.2;
+    pub const HILL_SHADE_STEP: f64 = 0.1;
     pub const RENDER_SCALE_OPTIONS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
     pub const DEFAULT_RENDER_SCALE: i32 = 1;
     pub const ROTATION_SUPERSAMPLING_FACTOR: i32 = 2;
@@ -127,6 +162,7 @@ pub mod palette {
 }
 
 pub mod debug {
+    pub const TEST_CLIFF_RADIUS_TILES: i32 = 4;
     pub const OVERLAY_REFRESH_INTERVAL_MS: i32 = 100;
     pub const TEST_TILE_GRID_LINE_WIDTH_PIXELS: i32 = 1;
     pub const TEST_SCENE_SEED: i32 = 1;

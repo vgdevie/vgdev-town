@@ -3,8 +3,14 @@ import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
 import { shiftedOrigin } from "./chunk-plan";
+import { ChunkMeshSet } from "./chunk-meshes";
+import { buildTerrainGeometry } from "./terrain-geometry";
+import { buildWaterGeometry } from "./water-geometry";
+import { TerrainShadows } from "../render/terrain-shadows";
 
 it("preserves projected positions when camera and meshes are rebased together", () => {
   const engine = new NullEngine();
@@ -40,6 +46,130 @@ it("preserves projected positions when camera and meshes are rebased together", 
   );
   expect(after.x).toBeCloseTo(before.x, 5);
   expect(after.y).toBeCloseTo(before.y, 5);
+  scene.dispose();
+  engine.dispose();
+});
+
+it("repositions, replaces, and disposes water meshes with their terrain chunk", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const art = {
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCountMin * 4).fill(
+      255,
+    ),
+    textureIndices: Array.from(
+      { length: GAME_CONSTANTS.terrain.surfacePavement + 1 },
+      () => new Uint8Array(pixels * pixels),
+    ),
+  };
+  const meshes = new ChunkMeshSet(scene, new Mesh("template", scene), art);
+  const terrain = buildTerrainGeometry(
+    new Int16Array(side * side * GAME_CONSTANTS.terrain.cornersPerTile),
+    new Uint8Array(side * side),
+    0,
+    0,
+    () => undefined,
+    () => undefined,
+  );
+  const bounds = { minX: 0, minZ: 0, maxX: side - 1, maxZ: side - 1 };
+  const wet = buildWaterGeometry(
+    terrain,
+    new Int32Array([0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 0, 0]),
+    0,
+    0,
+    bounds,
+  );
+  const dry = buildWaterGeometry(terrain, new Int32Array(), 0, 0, bounds);
+  meshes.set(0, 0, terrain, wet);
+  const water = scene.getMeshByName("water-0,0");
+  expect(water).not.toBeNull();
+  meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+  expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  meshes.set(0, 0, terrain, dry);
+  expect(scene.getMeshByName("water-0,0")).toBeNull();
+  meshes.set(0, 0, terrain, wet);
+  meshes.dispose();
+  expect(scene.getMeshByName("water-0,0")).toBeNull();
+  expect(scene.getMeshByName("chunk-0,0")).toBeNull();
+  scene.dispose();
+  engine.dispose();
+});
+
+it("rebuilds wall shadow casters and rebases them with the chunk", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const shadows = new TerrainShadows(
+    scene,
+    GAME_CONSTANTS.graphics.testShadowMapSize,
+  );
+  const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const art = {
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCountMin * 4).fill(
+      255,
+    ),
+    textureIndices: Array.from(
+      { length: GAME_CONSTANTS.terrain.surfacePavement + 1 },
+      () => new Uint8Array(pixels * pixels),
+    ),
+  };
+  const meshes = new ChunkMeshSet(
+    scene,
+    new Mesh("template", scene),
+    art,
+    shadows,
+  );
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const make = (raised: boolean) => {
+    const heights = new Int16Array(
+      side * side * GAME_CONSTANTS.terrain.cornersPerTile,
+    );
+    if (raised) heights.fill(2, (side + 1) * 4, (side + 2) * 4);
+    return buildTerrainGeometry(
+      heights,
+      new Uint8Array(side * side),
+      0,
+      0,
+      () => undefined,
+      () => undefined,
+    );
+  };
+  const dry = {
+    positions: new Float32Array(),
+    uvs: new Float32Array(),
+    colors: new Float32Array(),
+    indices: new Uint16Array(),
+  };
+  meshes.set(0, 0, make(true), dry);
+  shadows.setEnabled(true);
+  const wall = scene.getMeshByName("walls-0,0");
+  const sun = scene.getLightByName("terrain-sun");
+  expect(wall).not.toBeNull();
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
+  shadows.setMapSize(GAME_CONSTANTS.graphics.shadowMapSize);
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.getSize().width).toBe(
+    GAME_CONSTANTS.graphics.shadowMapSize,
+  );
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
+  meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+  expect(wall?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  meshes.set(0, 0, make(false), dry);
+  expect(scene.getMeshByName("walls-0,0")).toBeNull();
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).not.toContain(
+    wall,
+  );
+  shadows.setEnabled(false);
+  shadows.setMapSize(GAME_CONSTANTS.graphics.testShadowMapSize);
+  expect(sun?.getShadowGenerator()).toBeNull();
+  shadows.setEnabled(true);
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.getSize().width).toBe(
+    GAME_CONSTANTS.graphics.testShadowMapSize,
+  );
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(1);
+  meshes.dispose();
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(0);
+  shadows.dispose();
   scene.dispose();
   engine.dispose();
 });

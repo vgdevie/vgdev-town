@@ -5,6 +5,7 @@ use world_format::{decode_chunk, encode_chunk, ChunkData, CHUNK_SIDE};
 
 use crate::constants::terrain as terrain_constants;
 use crate::terrain::TerrainChunk;
+use crate::water::prepare_changes;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -456,16 +457,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let result = patch.apply(operation, area, amount, sharp);
         let loaded = std::mem::take(&mut patch.loaded);
         let committed = result.and_then(|edits| {
+            let changed = prepare_changes(self, &edits, true)?;
             for edit in &edits {
                 self.put(edit.cx, edit.cz, edit.after.clone())?;
             }
-            Ok(edits)
+            Ok((edits, changed))
         });
         for (cx, cz) in loaded {
             self.release(cx, cz);
         }
-        let edits = committed?;
-        let changed = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
+        let (edits, changed) = committed?;
         if !edits.is_empty() {
             self.push_history(edits);
         }

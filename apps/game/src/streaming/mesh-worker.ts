@@ -1,9 +1,11 @@
 import init, {
   decodeTerrainHeights,
   decodeTerrainSurfaces,
+  WaterRenderWorld,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { buildTerrainGeometry } from "./terrain-geometry";
+import { buildWaterGeometry } from "./water-geometry";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 
 type WorkerScope = typeof globalThis & {
@@ -19,6 +21,8 @@ const ready = init();
 const chunks = new Map<string, { heights: Int16Array; surfaces: Uint8Array }>();
 const key = (cx: number, cz: number) => `${cx},${cz}`;
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+let waterWorld: WaterRenderWorld | undefined;
+let bounds: Extract<MeshRequest, { t: "configure" }>["bounds"] | undefined;
 
 scope.addEventListener("message", (event) => {
   void handle(event.data);
@@ -27,8 +31,22 @@ scope.addEventListener("message", (event) => {
 async function handle(message: MeshRequest): Promise<void> {
   try {
     await ready;
+    if (message.t === "configure") {
+      if (waterWorld) throw new Error("Mesh worker was already configured.");
+      bounds = message.bounds;
+      waterWorld = new WaterRenderWorld(
+        bounds.minX,
+        bounds.minZ,
+        bounds.maxX,
+        bounds.maxZ,
+      );
+      return;
+    }
+    if (!waterWorld || !bounds)
+      throw new Error("Mesh worker is not configured.");
     if (message.t === "store") {
       const encoded = new Uint8Array(message.buffer);
+      waterWorld.storeChunk(message.cx, message.cz, encoded);
       chunks.set(key(message.cx, message.cz), {
         heights: decodeTerrainHeights(encoded),
         surfaces: decodeTerrainSurfaces(encoded),
@@ -36,6 +54,7 @@ async function handle(message: MeshRequest): Promise<void> {
       return;
     }
     if (message.t === "remove") {
+      waterWorld.removeChunk(message.cx, message.cz);
       chunks.delete(key(message.cx, message.cz));
       return;
     }
@@ -74,14 +93,32 @@ async function handle(message: MeshRequest): Promise<void> {
         return adjacent.surfaces[localZ * side + localX];
       },
     );
-    scope.postMessage({ t: "mesh", requestId: message.requestId, geometry }, [
-      geometry.positions.buffer,
-      geometry.normals.buffer,
-      geometry.uvs.buffer,
-      geometry.indices.buffer,
-      geometry.surfaceHalo.buffer,
-      geometry.lightingBands.buffer,
-    ]);
+    const water = buildWaterGeometry(
+      geometry,
+      waterWorld.getWaterChunk(message.cx, message.cz),
+      message.cx,
+      message.cz,
+      bounds,
+    );
+    scope.postMessage(
+      { t: "mesh", requestId: message.requestId, geometry, water },
+      [
+        geometry.positions.buffer,
+        geometry.normals.buffer,
+        geometry.uvs.buffer,
+        geometry.indices.buffer,
+        geometry.surfaceHalo.buffer,
+        geometry.lightingBands.buffer,
+        geometry.walls.positions.buffer,
+        geometry.walls.normals.buffer,
+        geometry.walls.uvs.buffer,
+        geometry.walls.indices.buffer,
+        water.positions.buffer,
+        water.uvs.buffer,
+        water.colors.buffer,
+        water.indices.buffer,
+      ],
+    );
   } catch (error) {
     scope.postMessage({
       t: "error",

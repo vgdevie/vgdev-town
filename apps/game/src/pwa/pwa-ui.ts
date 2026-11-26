@@ -11,6 +11,7 @@ export function startPwaUi(
   container: HTMLElement,
   canvas: HTMLCanvasElement,
   compass: HTMLButtonElement,
+  lockTools: (locked: boolean) => void = () => {},
 ): void {
   const strings = UI_STRINGS.en;
   const root = document.createElement("section");
@@ -101,7 +102,7 @@ export function startPwaUi(
       try {
         if (!("serviceWorker" in navigator))
           throw new Error("Service workers require a secure browser context.");
-        manager = await registerPwa(canvas, compass, render);
+        manager = await registerPwa(canvas, compass, render, lockTools);
       } catch (error) {
         console.error("PWA registration failed:", error);
         render({

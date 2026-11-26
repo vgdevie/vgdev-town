@@ -24,6 +24,10 @@ test("edited terrain meshes stay seamless across chunk corners", async ({
     const meshWorker = new Worker("/src/streaming/mesh-worker.ts", {
       type: "module",
     });
+    meshWorker.postMessage({
+      t: "configure",
+      bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    });
     const chunks = [
       [-1, -1],
       [0, -1],
@@ -89,7 +93,11 @@ test("edited terrain meshes stay seamless across chunk corners", async ({
       const built = new Promise<void>((resolve, reject) => {
         meshWorker.onmessage = (
           event: MessageEvent<
-            | { t: "mesh"; requestId: number; geometry: { positions: Float32Array } }
+            | {
+                t: "mesh";
+                requestId: number;
+                geometry: { positions: Float32Array };
+              }
             | { t: "error"; message: string }
           >,
         ) => {

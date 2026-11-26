@@ -34,6 +34,7 @@ export function createBrowserBackend(
   registration: ServiceWorkerRegistration,
   canvas: HTMLCanvasElement,
   compass: HTMLButtonElement,
+  lockTools: (locked: boolean) => void = () => {},
 ): UpdateBackend {
   return {
     controller: () => navigator.serviceWorker.controller,
@@ -86,6 +87,7 @@ export function createBrowserBackend(
     lock: (locked) => {
       canvas.inert = locked;
       compass.disabled = locked;
+      lockTools(locked);
     },
     reload: () => location.reload(),
   };
@@ -95,13 +97,14 @@ export async function registerPwa(
   canvas: HTMLCanvasElement,
   compass: HTMLButtonElement,
   onState: ConstructorParameters<typeof UpdateManager>[2],
+  lockTools: (locked: boolean) => void = () => {},
 ): Promise<UpdateManager> {
   const registration = await navigator.serviceWorker.register("/sw.js", {
     scope: "/",
     updateViaCache: "none",
   });
   const manager = new UpdateManager(
-    createBrowserBackend(registration, canvas, compass),
+    createBrowserBackend(registration, canvas, compass, lockTools),
     __BUILD_ID__,
     onState,
   );

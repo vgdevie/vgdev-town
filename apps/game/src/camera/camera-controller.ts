@@ -87,6 +87,7 @@ export function attachCameraControls(
   scene: Scene,
   compassButton: HTMLButtonElement,
   onRotationChange?: (rotating: boolean) => void,
+  canStartPointer: () => boolean = () => true,
 ): () => void {
   let viewHeight = clampCameraViewHeight(
     GAME_CONSTANTS.grid.metersPerChunkEdge,
@@ -128,6 +129,7 @@ export function attachCameraControls(
   observer.observe(canvas);
 
   const handlePointerDown = (event: PointerEvent) => {
+    if (!canStartPointer()) return;
     if (event.pointerType === "mouse") {
       if (event.button === 1) {
         rotationPointerIds.add(event.pointerId);
@@ -208,6 +210,7 @@ export function attachCameraControls(
   };
 
   const finishPointer = (event: PointerEvent) => {
+    if (!pointers.has(event.pointerId)) return;
     if (event.pointerType === "touch") {
       if (event.type === "pointercancel" || pointers.size !== 1) {
         tapTracker.cancel();
@@ -277,7 +280,7 @@ export function attachCameraControls(
   };
 
   const handleDoubleClick = (event: MouseEvent) => {
-    if (event.timeStamp > suppressDoubleClickUntil) {
+    if (canStartPointer() && event.timeStamp > suppressDoubleClickUntil) {
       focusAt(event.clientX, event.clientY);
     }
   };

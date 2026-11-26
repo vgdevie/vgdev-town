@@ -515,6 +515,45 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
+  if (input.t === "water.paint") {
+    if (
+      !Array.isArray(input.tiles) ||
+      !input.tiles.every(isTileCoordinate) ||
+      typeof input.add !== "boolean"
+    ) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid water paint command.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const bounds = worldBounds;
+    if (
+      input.tiles.some(
+        ([x, z]: [number, number]) =>
+          x < bounds.minX ||
+          x > bounds.maxX ||
+          z < bounds.minZ ||
+          z > bounds.maxZ,
+      )
+    ) {
+      postError({
+        t: "error",
+        code: "CHUNK_OUTSIDE_WORLD",
+        message: "Water paint tile is outside the world.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const currentWorld = world;
+    const { add } = input;
+    const tiles = Int32Array.from(input.tiles.flat());
+    postChangedChunks(changeWorld(() => currentWorld.paintWater(tiles, add)));
+    return;
+  }
+
   if (input.t === "undo" || input.t === "redo") {
     const currentWorld = world;
     const changed = changeWorld(() =>

@@ -155,6 +155,30 @@ test("cached shell and WASM start offline", async ({ page, context }) => {
   });
 });
 
+test("water preview loads from an installed PWA while offline", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90000);
+  await ready(page);
+  await context.setOffline(true);
+  await page.goto("/?preview=water");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    {
+      timeout: 20000,
+    },
+  );
+  const first = await page.screenshot();
+  await expect
+    .poll(async () => first.equals(await page.screenshot()), {
+      intervals: [250, 400, 700],
+      timeout: 20000,
+    })
+    .toBe(false);
+});
+
 test("incomplete new WASM precache leaves the old app usable", async ({
   page,
 }) => {

@@ -22,9 +22,11 @@ describe("parseGraphicsSettings", () => {
       fxaa: "yes",
       anisotropy: 3,
       legacy: true,
+      shadows: false,
     });
     expect(settings.backend).toBe("webgl2");
     expect(settings.renderScale).toBe("device");
+    expect(settings.shadows).toBe(false);
     expect(settings.fxaa).toBe(DEFAULT_GRAPHICS_SETTINGS.fxaa);
     expect(settings.anisotropy).toBe(DEFAULT_GRAPHICS_SETTINGS.anisotropy);
     expect(invalidKeys).toEqual(["fxaa", "anisotropy", "legacy"]);
@@ -32,6 +34,21 @@ describe("parseGraphicsSettings", () => {
 
   it("rejects a non-object root", () => {
     expect(parseGraphicsSettings([1]).invalidKeys).toEqual(["<root>"]);
+  });
+
+  it("accepts supported shadow resolutions and rejects other values", () => {
+    const high = GAME_CONSTANTS.graphics.shadowMapSizeOptions[2];
+    expect(
+      parseGraphicsSettings({ shadowMapSize: high }).settings.shadowMapSize,
+    ).toBe(high);
+    const invalid = parseGraphicsSettings({ shadowMapSize: 123 });
+    expect(invalid.invalidKeys).toEqual(["shadowMapSize"]);
+    expect(invalid.settings.shadowMapSize).toBe(
+      DEFAULT_GRAPHICS_SETTINGS.shadowMapSize,
+    );
+    expect(
+      parseGraphicsSettings({ shadows: false }).settings.shadowMapSize,
+    ).toBe(DEFAULT_GRAPHICS_SETTINGS.shadowMapSize);
   });
 });
 
@@ -81,6 +98,15 @@ describe("needsReload", () => {
   it("is true only for engine-creation settings", () => {
     const active = { ...DEFAULT_GRAPHICS_SETTINGS };
     expect(needsReload(active, { ...active, fxaa: !active.fxaa })).toBe(false);
+    expect(needsReload(active, { ...active, shadows: !active.shadows })).toBe(
+      false,
+    );
+    expect(
+      needsReload(active, {
+        ...active,
+        shadowMapSize: GAME_CONSTANTS.graphics.testShadowMapSize,
+      }),
+    ).toBe(false);
     expect(needsReload(active, { ...active, msaa: !active.msaa })).toBe(true);
   });
 });

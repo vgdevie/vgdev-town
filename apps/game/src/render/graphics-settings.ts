@@ -16,6 +16,8 @@ export interface GraphicsSettings {
   textureFilter: TextureFilter;
   anisotropy: number;
   chunkBorders: boolean;
+  shadows: boolean;
+  shadowMapSize: number;
 }
 
 export const RELOAD_REQUIRED_SETTINGS = [
@@ -35,6 +37,8 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     textureFilter: "pixel",
     anisotropy: GAME_CONSTANTS.graphics.defaultAnisotropyLevel,
     chunkBorders: true,
+    shadows: true,
+    shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
   });
 
 const RENDER_SCALES: readonly number[] =
@@ -58,6 +62,12 @@ const validators: {
   anisotropy: (value) =>
     typeof value === "number" && ANISOTROPY_LEVELS.includes(value),
   chunkBorders: (value) => typeof value === "boolean",
+  shadows: (value) => typeof value === "boolean",
+  shadowMapSize: (value) =>
+    typeof value === "number" &&
+    (GAME_CONSTANTS.graphics.shadowMapSizeOptions as readonly number[]).includes(
+      value,
+    ),
 };
 
 export interface ParsedGraphicsSettings {

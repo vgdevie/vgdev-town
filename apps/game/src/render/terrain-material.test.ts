@@ -38,6 +38,12 @@ function geometry(): TerrainGeometry {
     normals: new Float32Array(),
     uvs: new Float32Array(),
     indices: new Uint16Array(),
+    walls: {
+      positions: new Float32Array(),
+      normals: new Float32Array(),
+      uvs: new Float32Array(),
+      indices: new Uint16Array(),
+    },
     surfaceHalo: new Uint8Array(haloWidth * haloWidth).fill(
       GAME_CONSTANTS.terrain.surfaceGrass,
     ),

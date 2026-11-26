@@ -36,7 +36,7 @@
 | `00-project/07-web-distribution.md` | PWA, Azure Static Web Apps, версии, кэш и обновление по кнопке |
 | `10-world/10-terrain-grid.md` | Тайлы, высоты, формы склонов |
 | `10-world/11-slopes-walls.md` | Обрывы, стены, набережные, здания и дороги на склонах |
-| `10-world/12-water.md` | Автоматическая вода |
+| `10-world/12-water.md` | Вода по тайлам и локальные визуальные эффекты |
 | `10-world/13-map-generation.md` | Генерация, нормализатор, формат мира |
 | `10-world/14-chunks-streaming.md` | Чанки, загрузка/выгрузка, плавающее начало координат |
 | `20-roads-traffic/20-road-network-model.md` | Тайловая модель дорог |
