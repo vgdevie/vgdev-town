@@ -5,6 +5,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { TerrainGeometry } from "../streaming/terrain-geometry";
+import { receiveTerrainShadows } from "./terrain-shadows";
 
 const surfaces = [
   { id: GAME_CONSTANTS.terrain.surfaceGrass, name: "grass" },
@@ -326,7 +327,43 @@ export function createChunkTerrainMaterial(
   material.diffuseTexture = texture;
   material.emissiveTexture = texture;
   material.emissiveColor = Color3.White();
-  material.disableLighting = true;
+  receiveTerrainShadows(material);
   material.specularColor = Color3.Black();
+  return { material, texture };
+}
+
+export function createWallMaterial(
+  scene: Scene,
+  art: TerrainArt,
+): { material: StandardMaterial; texture: RawTexture } {
+  validateTerrainArt(art);
+  const width = tilePixels;
+  const height = GAME_CONSTANTS.terrain.heightStepPixels;
+  const pixels = new Uint8Array(width * height * 4);
+  const rock = surfaceTextureIndex(GAME_CONSTANTS.terrain.surfaceRock);
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const shade = art.textureIndices[rock][pixel];
+    const offset = (rock * paletteWidth + shade) * 4;
+    pixels.set(art.palette.subarray(offset, offset + 4), pixel * 4);
+  }
+  const texture = RawTexture.CreateRGBATexture(
+    pixels,
+    width,
+    height,
+    scene,
+    true,
+    false,
+    Texture.NEAREST_LINEAR_MIPLINEAR,
+  );
+  texture.wrapU = Texture.WRAP_ADDRESSMODE;
+  texture.wrapV = Texture.WRAP_ADDRESSMODE;
+  const material = new StandardMaterial("sharp-edge-rock", scene);
+  material.diffuseTexture = texture;
+  material.emissiveColor = Color3.White();
+  material.specularColor = Color3.Black();
+  material.backFaceCulling = false;
+  // Let coplanar waterfall faces cover the wall without moving terrain edges.
+  material.zOffset = GAME_CONSTANTS.terrain.wallDepthBias;
+  receiveTerrainShadows(material);
   return { material, texture };
 }

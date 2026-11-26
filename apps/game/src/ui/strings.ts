@@ -40,6 +40,7 @@ export const UI_STRINGS = {
     graphicsFilterSmooth: "Smooth (anisotropic)",
     graphicsAnisotropy: "Anisotropy",
     graphicsChunkBorders: "Chunk borders",
+    graphicsShadows: "Terrain shadows",
     graphicsActivePixelRatio: "Render pixel ratio",
     graphicsReloadRequired: "Some changes apply after reload.",
     graphicsReload: "Reload",

@@ -22,9 +22,11 @@ describe("parseGraphicsSettings", () => {
       fxaa: "yes",
       anisotropy: 3,
       legacy: true,
+      shadows: false,
     });
     expect(settings.backend).toBe("webgl2");
     expect(settings.renderScale).toBe("device");
+    expect(settings.shadows).toBe(false);
     expect(settings.fxaa).toBe(DEFAULT_GRAPHICS_SETTINGS.fxaa);
     expect(settings.anisotropy).toBe(DEFAULT_GRAPHICS_SETTINGS.anisotropy);
     expect(invalidKeys).toEqual(["fxaa", "anisotropy", "legacy"]);
@@ -81,6 +83,9 @@ describe("needsReload", () => {
   it("is true only for engine-creation settings", () => {
     const active = { ...DEFAULT_GRAPHICS_SETTINGS };
     expect(needsReload(active, { ...active, fxaa: !active.fxaa })).toBe(false);
+    expect(needsReload(active, { ...active, shadows: !active.shadows })).toBe(
+      false,
+    );
     expect(needsReload(active, { ...active, msaa: !active.msaa })).toBe(true);
   });
 });

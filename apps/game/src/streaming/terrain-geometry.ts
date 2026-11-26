@@ -1,5 +1,6 @@
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import { buildWallGeometry, type WallGeometry } from "./wall-geometry";
 
 type Corners = readonly [number, number, number, number];
 
@@ -10,6 +11,7 @@ export interface TerrainGeometry {
   indices: Uint16Array;
   surfaceHalo: Uint8Array;
   lightingBands: Uint8Array;
+  walls: WallGeometry;
 }
 
 export type NeighborTile = (x: number, z: number) => Corners | undefined;
@@ -207,5 +209,13 @@ export function buildTerrainGeometry(
     }
   }
 
-  return { positions, normals, uvs, indices, surfaceHalo, lightingBands };
+  return {
+    positions,
+    normals,
+    uvs,
+    indices,
+    surfaceHalo,
+    lightingBands,
+    walls: buildWallGeometry(getTile),
+  };
 }

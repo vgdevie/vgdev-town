@@ -14,17 +14,21 @@ import type { StandardMaterial } from "@babylonjs/core/Materials/standardMateria
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   createChunkTerrainMaterial,
+  createWallMaterial,
   type TerrainArt,
 } from "../render/terrain-material";
 import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
 import type { WaterGeometry } from "./water-geometry";
+import type { WallGeometry } from "./wall-geometry";
+import type { ShadowCasters } from "../render/terrain-shadows";
 
 interface RenderedChunk {
   cx: number;
   cz: number;
   ground: Mesh;
   water: Mesh | undefined;
+  walls: Mesh | undefined;
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
@@ -38,14 +42,17 @@ export class ChunkMeshSet {
   private textureFilter: "pixel" | "smooth" = "pixel";
   private anisotropy: number = GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
   private readonly waterArt: ReturnType<typeof createWaterMaterial>;
+  private readonly wallArt: ReturnType<typeof createWallMaterial>;
 
   constructor(
     private readonly scene: Scene,
     template: Mesh,
     private readonly art: TerrainArt,
+    private readonly shadows?: ShadowCasters,
   ) {
     template.setEnabled(false);
     this.waterArt = createWaterMaterial(scene, art);
+    this.wallArt = createWallMaterial(scene, art);
   }
 
   set(
@@ -60,6 +67,7 @@ export class ChunkMeshSet {
       this.applyGeometry(existing.ground, geometry);
       this.replaceTerrainMaterial(existing, geometry);
       this.applyWater(existing, water);
+      this.applyWalls(existing, geometry.walls);
       return;
     }
     const ground = new Mesh(`chunk-${id}`, this.scene);
@@ -97,12 +105,15 @@ export class ChunkMeshSet {
       cz,
       ground,
       water: undefined,
+      walls: undefined,
       border,
       material,
       texture,
     };
     this.chunks.set(id, chunk);
+    this.shadows?.add(ground);
     this.applyWater(chunk, water);
+    this.applyWalls(chunk, geometry.walls);
     this.position(chunk);
   }
 
@@ -113,8 +124,11 @@ export class ChunkMeshSet {
       throw new Error(`Chunk mesh not found: ${id}`);
     }
     chunk.border.dispose();
+    this.shadows?.remove(chunk.ground);
+    if (chunk.walls) this.shadows?.remove(chunk.walls);
     chunk.ground.dispose();
     chunk.water?.dispose();
+    chunk.walls?.dispose();
     chunk.material.dispose();
     chunk.texture.dispose();
     this.chunks.delete(id);
@@ -138,6 +152,15 @@ export class ChunkMeshSet {
   setTextureFilter(filter: "pixel" | "smooth", anisotropy: number): void {
     this.textureFilter = filter;
     this.anisotropy = anisotropy;
+    this.wallArt.texture.updateSamplingMode(
+      filter === "pixel"
+        ? Texture.NEAREST_LINEAR_MIPLINEAR
+        : Texture.TRILINEAR_SAMPLINGMODE,
+    );
+    this.wallArt.texture.anisotropicFilteringLevel =
+      filter === "smooth"
+        ? anisotropy
+        : GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
     for (const chunk of this.chunks.values()) {
       chunk.texture.updateSamplingMode(
         filter === "pixel"
@@ -164,6 +187,8 @@ export class ChunkMeshSet {
     }
     this.waterArt.material.dispose();
     this.waterArt.texture.dispose();
+    this.wallArt.material.dispose();
+    this.wallArt.texture.dispose();
   }
 
   isGround(mesh: AbstractMesh): boolean {
@@ -210,6 +235,7 @@ export class ChunkMeshSet {
     const z = chunk.cz * size - this.originZ;
     chunk.ground.position.set(x, 0, z);
     chunk.water?.position.set(x, 0, z);
+    chunk.walls?.position.set(x, 0, z);
     chunk.border.position.set(x + size / 2, 0, z + size / 2);
   }
 
@@ -248,6 +274,28 @@ export class ChunkMeshSet {
         box.maximum.add(new Vector3(padding, padding, padding)),
       ),
     );
+    this.position(chunk);
+  }
+
+  private applyWalls(chunk: RenderedChunk, geometry: WallGeometry): void {
+    if (geometry.indices.length === 0) {
+      if (chunk.walls) this.shadows?.remove(chunk.walls);
+      chunk.walls?.dispose();
+      chunk.walls = undefined;
+      return;
+    }
+    const mesh =
+      chunk.walls ?? new Mesh(`walls-${chunk.cx},${chunk.cz}`, this.scene);
+    if (!chunk.walls) this.shadows?.add(mesh);
+    chunk.walls = mesh;
+    const data = new VertexData();
+    data.positions = geometry.positions;
+    data.normals = geometry.normals;
+    data.uvs = geometry.uvs;
+    data.indices = geometry.indices;
+    data.applyToMesh(mesh);
+    mesh.material = this.wallArt.material;
+    mesh.isPickable = false;
     this.position(chunk);
   }
 

@@ -22,6 +22,7 @@ import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
 import { loadTerrainArt } from "./render/terrain-material";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
+import { TerrainShadows } from "./render/terrain-shadows";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -62,7 +63,10 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
 }
 // Test scenes ignore stored settings to stay deterministic.
 const graphicsSettings: GraphicsSettings = isTestMode
-  ? { ...DEFAULT_GRAPHICS_SETTINGS }
+  ? {
+      ...DEFAULT_GRAPHICS_SETTINGS,
+      shadows: parameters.get("shadows") === "on",
+    }
   : loadGraphicsSettings(localStorage);
 const graphicsPanel: GraphicsPanel | undefined =
   isTestMode || waterPreview
@@ -83,6 +87,7 @@ async function startGame(): Promise<void> {
     testScene !== "grid_basic" &&
     testScene !== "chunk_seams" &&
     testScene !== "chunk_streaming" &&
+    testScene !== "cliff_corners" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -119,7 +124,10 @@ async function startGame(): Promise<void> {
   });
 
   const terrainArt = await loadTerrainArt();
-  const isFixture = testScene === "chunk_seams" || waterScene !== undefined;
+  const isFixture =
+    testScene === "chunk_seams" ||
+    testScene === "cliff_corners" ||
+    waterScene !== undefined;
   const isStreaming =
     !isFixture && (testScene === null || testScene === "chunk_streaming");
   const renderer = await createRenderer(canvas, graphicsSettings);
@@ -140,9 +148,15 @@ async function startGame(): Promise<void> {
   let originX = 0;
   let originZ = 0;
   const client = simulationClient;
+  const shadows = new TerrainShadows(
+    scene,
+    isTestMode
+      ? GAME_CONSTANTS.graphics.testShadowMapSize
+      : GAME_CONSTANTS.graphics.shadowMapSize,
+  );
   const meshes =
     isStreaming || isFixture
-      ? new ChunkMeshSet(scene, ground, terrainArt)
+      ? new ChunkMeshSet(scene, ground, terrainArt, shadows)
       : undefined;
   let unsubscribeChunkData: (() => void) | undefined;
   const reportMeshError = (error: Error) => {
@@ -186,17 +200,21 @@ async function startGame(): Promise<void> {
         )
       : undefined;
   disposeStreaming = () => {
+    tools?.dispose();
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
+    shadows.dispose();
   };
   if (isFixture && meshQueue) {
     const chunks = waterScene
       ? await (
           await import("./streaming/water-fixture")
         ).waterFixture(waterScene)
-      : await (
-          await import("./streaming/chunk-seams-fixture")
-        ).chunkSeamsFixture();
+      : testScene === "cliff_corners"
+        ? await (await import("./streaming/wall-fixture")).wallFixture()
+        : await (
+            await import("./streaming/chunk-seams-fixture")
+          ).chunkSeamsFixture();
     for (const { cx, cz, buffer } of chunks) {
       meshQueue.setChunk(cx, cz, buffer);
     }
@@ -220,6 +238,7 @@ async function startGame(): Promise<void> {
       engine: renderer.engine,
       camera,
       textures: [gridTexture],
+      setShadowsEnabled: (enabled) => shadows.setEnabled(enabled),
       setChunkBordersVisible:
         meshes && !isFixture
           ? (visible) => meshes.setBordersVisible(visible)
@@ -338,6 +357,7 @@ async function startGame(): Promise<void> {
         applicationRoot.dataset.testReady = "true";
       }
     }
+    shadows.update(camera.target, camera.radius);
     scene.render();
     const now = performance.now();
     if (

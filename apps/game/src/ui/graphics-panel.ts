@@ -151,6 +151,7 @@ export function createGraphicsPanel(
     (value) => Number(value),
   );
   addCheckbox("chunkBorders", strings.graphicsChunkBorders);
+  addCheckbox("shadows", strings.graphicsShadows);
 
   const pixelRatio = document.createElement("p");
   const reloadNotice = document.createElement("p");

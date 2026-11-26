@@ -56,6 +56,7 @@ export const GAME_CONSTANTS = {
     edgeNone: 0,
     edgeCliff: 1,
     edgeRetainingWall: 2,
+    wallDepthBias: 1,
   },
   water: {
     depthSearchRadiusTiles: 4,
@@ -112,6 +113,12 @@ export const GAME_CONSTANTS = {
     messageTimeoutMs: 5000,
   },
   graphics: {
+    shadowMapSize: 1024,
+    testShadowMapSize: 512,
+    shadowDarkness: 0.5,
+    shadowBias: 0.001,
+    shadowNormalBias: 0.9375,
+    shadowPluginPriority: 200,
     renderScaleOptions: [0.5, 0.75, 1, 1.5, 2],
     defaultRenderScale: 1,
     rotationSupersamplingFactor: 2,
@@ -137,6 +144,7 @@ export const GAME_CONSTANTS = {
     coreRampCount: 6,
   },
   debug: {
+    testCliffRadiusTiles: 4,
     overlayRefreshIntervalMs: 100,
     testTileGridLineWidthPixels: 1,
     testSceneSeed: 1,

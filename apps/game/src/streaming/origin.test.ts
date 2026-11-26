@@ -10,6 +10,7 @@ import { shiftedOrigin } from "./chunk-plan";
 import { ChunkMeshSet } from "./chunk-meshes";
 import { buildTerrainGeometry } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
+import { TerrainShadows } from "../render/terrain-shadows";
 
 it("preserves projected positions when camera and meshes are rebased together", () => {
   const engine = new NullEngine();
@@ -92,6 +93,73 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   meshes.dispose();
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   expect(scene.getMeshByName("chunk-0,0")).toBeNull();
+  scene.dispose();
+  engine.dispose();
+});
+
+it("rebuilds wall shadow casters and rebases them with the chunk", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const shadows = new TerrainShadows(
+    scene,
+    GAME_CONSTANTS.graphics.testShadowMapSize,
+  );
+  const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const art = {
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCountMin * 4).fill(
+      255,
+    ),
+    textureIndices: Array.from(
+      { length: GAME_CONSTANTS.terrain.surfacePavement + 1 },
+      () => new Uint8Array(pixels * pixels),
+    ),
+  };
+  const meshes = new ChunkMeshSet(
+    scene,
+    new Mesh("template", scene),
+    art,
+    shadows,
+  );
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const make = (raised: boolean) => {
+    const heights = new Int16Array(
+      side * side * GAME_CONSTANTS.terrain.cornersPerTile,
+    );
+    if (raised) heights.fill(2, (side + 1) * 4, (side + 2) * 4);
+    return buildTerrainGeometry(
+      heights,
+      new Uint8Array(side * side),
+      0,
+      0,
+      () => undefined,
+      () => undefined,
+    );
+  };
+  const dry = {
+    positions: new Float32Array(),
+    uvs: new Float32Array(),
+    colors: new Float32Array(),
+    indices: new Uint16Array(),
+  };
+  meshes.set(0, 0, make(true), dry);
+  shadows.setEnabled(true);
+  const wall = scene.getMeshByName("walls-0,0");
+  const sun = scene.getLightByName("terrain-sun");
+  expect(wall).not.toBeNull();
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
+  meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+  expect(wall?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  meshes.set(0, 0, make(false), dry);
+  expect(scene.getMeshByName("walls-0,0")).toBeNull();
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).not.toContain(
+    wall,
+  );
+  shadows.setEnabled(false);
+  shadows.setEnabled(true);
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(1);
+  meshes.dispose();
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(0);
+  shadows.dispose();
   scene.dispose();
   engine.dispose();
 });
