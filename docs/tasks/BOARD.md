@@ -30,7 +30,7 @@
 | [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | done |
 | [B-05](B-maps/B-05.md) | Генерация карты по seed в игре | B | agent+human | B-06, M1-07, M0-07 | done |
 | [B-06](B-maps/B-06.md) | Генератор под градострой | B | agent+human | B-04, M1-06 | done |
-| [B-07](B-maps/B-07.md) | Эрозия и реки конечных карт | B | agent | B-06, B-05, M1-06 | todo |
+| [B-07](B-maps/B-07.md) | Эрозия и реки конечных карт | B | agent | B-06, B-05, M1-06 | in-progress |
 | [B-08](B-maps/B-08.md) | Простейшее меню новой игры | B | agent+human | B-05 | todo |
 | [B-09](B-maps/B-09.md) | Автосохранение одного мира в браузере | B | agent+human | B-07, B-08 | todo |
 | [M3-01](A-engine/M3-01.md) | Нативная сборка Android через Capacitor | A | agent+human | M0-09, M0-10, M1-05, M1-07, M1-08, B-05 | todo |
