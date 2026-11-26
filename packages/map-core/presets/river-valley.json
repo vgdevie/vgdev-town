@@ -1,13 +1,18 @@
 {
   "id": "river-valley",
   "profile": "valley",
-  "base_steps": -1,
-  "amplitude_steps": 6,
-  "profile_steps": 24,
-  "scale_tiles": 80,
-  "octaves": 4,
-  "persistence": 0.5,
-  "lacunarity": 2,
-  "ridge_weight": 0.2,
-  "warp_tiles": 10
+  "water_width": 0.055,
+  "water_variation": 0.055,
+  "shore_slope_steps": 0.22,
+  "plain_height_steps": 5,
+  "hill_height_steps": 2,
+  "mountain_height_steps": 16,
+  "mountain_radius": 0.25,
+  "ridge_scale_tiles": 18,
+  "min_buildable_fraction": 0.7,
+  "min_water_fraction": 0.08,
+  "max_water_fraction": 0.15,
+  "min_water_component_tiles": 16,
+  "min_land_component_tiles": 16,
+  "min_largest_water_fraction": 0.99
 }

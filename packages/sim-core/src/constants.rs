@@ -83,6 +83,31 @@ pub mod water {
     pub const SPRAY_RISE_PIXELS: i32 = 5;
 }
 
+pub mod map_generator {
+    pub const ISLAND_CENTERS_X: [f64; 3] = [0.3, 0.7, 0.7];
+    pub const ISLAND_CENTERS_Z: [f64; 3] = [0.5, 0.7, 0.25];
+    pub const LAKE_CENTER: f64 = 0.4;
+    pub const LAKE_CENTER_VARIATION: f64 = 0.08;
+    pub const MOUNTAIN_CENTER: f64 = 0.65;
+    pub const MOUNTAIN_CENTER_VARIATION: f64 = 0.1;
+    pub const MOUNTAIN_MAX_RADIUS_TILES: i32 = 72;
+    pub const MOUNTAIN_WARP_FRACTION: f64 = 0.12;
+    pub const MOUNTAIN_WARP_SCALE_TILES: i32 = 70;
+    pub const MOUNTAIN_NOISE_SCALE_TILES: i32 = 180;
+    pub const MOUNTAIN_NOISE_THRESHOLD: f64 = 0.62;
+    pub const SHORE_DETAIL_SCALE_TILES: i32 = 64;
+    pub const HILL_SCALE_TILES: i32 = 70;
+    pub const FLATNESS_SCALE_TILES: i32 = 190;
+    pub const ISLAND_DETAIL_FREQUENCY: i32 = 2;
+    pub const COAST_PROFILE_CYCLES: i32 = 3;
+    pub const COAST_BROAD_WEIGHT: f64 = 0.7;
+    pub const VALLEY_PROFILE_CYCLES: i32 = 3;
+    pub const MOUNTAIN_RIDGE_BASE_WEIGHT: f64 = 0.4;
+    pub const NOISE_OCTAVES: i32 = 3;
+    pub const NOISE_PERSISTENCE: f64 = 0.5;
+    pub const NOISE_LACUNARITY: i32 = 2;
+}
+
 pub mod world_format {
     pub const VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;

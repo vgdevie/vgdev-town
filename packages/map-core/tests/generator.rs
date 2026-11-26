@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use map_core::generator::{preset_ids, preset_json, GenerateError, Generator};
 use map_core::normalizer::{validate_chunk, validate_seam, Direction};
@@ -27,7 +27,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0x3e2d659b30942829);
+    assert_eq!(hash, 0x9af407b7b225a6ab);
 }
 
 #[test]
@@ -97,13 +97,30 @@ fn presets_produce_distinct_terrain_profiles() {
         assert!(average(&coast, 7, 4) > 0.0);
         let islands = Generator::new(seed, bounds, "islands", 0).unwrap();
         assert!(average(&islands, 0, 0) < 0.0);
-        assert!(average(&islands, 4, 4) > 0.0);
+        assert!(average(&islands, 2, 4) > 0.0);
         let valley = Generator::new(seed, bounds, "river-valley", 0).unwrap();
         assert!(average(&valley, 4, 4) < average(&valley, 4, 0));
         let plain = Generator::new(seed, bounds, "plain", 0).unwrap();
         let mountains = Generator::new(seed, bounds, "mountains", 0).unwrap();
         assert!(average(&mountains, 4, 4) > average(&plain, 4, 4));
     }
+}
+
+#[test]
+fn generated_water_mask_is_preserved_in_world_format() {
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: 127,
+        max_z: 127,
+    };
+    let generator = Generator::new(42, bounds, "coast", 0).unwrap();
+    let wet = generator.generate_chunk(0, 0).unwrap();
+    let dry = generator.generate_chunk(7, 0).unwrap();
+    assert!(wet.water_mask.iter().all(|byte| *byte == u8::MAX));
+    assert!(dry.water_mask.iter().all(|byte| *byte == 0));
+    let encoded = encode_chunk(&ChunkData::from(&wet)).unwrap();
+    assert_eq!(decode_chunk(&encoded).unwrap().water_mask, wet.water_mask);
 }
 
 #[test]
@@ -169,5 +186,124 @@ fn sea_level_shifts_terrain_in_steps() {
         }
         assert_eq!(a.surface, b.surface);
         assert_eq!(a.edge_flags, b.edge_flags);
+    }
+    assert_eq!(low.water_mask, high.water_mask);
+}
+
+#[test]
+fn city_metrics_cover_every_preset_seed_and_size() {
+    let side = map_core::normalizer::CHUNK_SIDE;
+    for size in [128usize, 1024] {
+        let bounds = MapBounds {
+            min_x: 0,
+            min_z: 0,
+            max_x: size as i32 - 1,
+            max_z: size as i32 - 1,
+        };
+        for id in preset_ids() {
+            let preset: serde_json::Value = serde_json::from_str(preset_json(id).unwrap()).unwrap();
+            for seed in [0, 42, u64::MAX] {
+                let generator = Generator::new(seed, bounds, id, 0).unwrap();
+                let mut water = vec![false; size * size];
+                let mut buildable = 0usize;
+                let mut water_count = 0usize;
+                for cz in 0..size / side {
+                    for cx in 0..size / side {
+                        let chunk = generator.generate_chunk(cx as i32, cz as i32).unwrap();
+                        for z in 0..side {
+                            for x in 0..side {
+                                let i = z * side + x;
+                                let wet = chunk.water_mask[i / 8] & (1 << (i % 8)) != 0;
+                                water[(cz * side + z) * size + cx * side + x] = wet;
+                                water_count += usize::from(wet);
+                                let tile = &chunk.tiles[i];
+                                if wet {
+                                    assert!(
+                                        tile.corners.iter().map(|h| i32::from(*h)).sum::<i32>()
+                                            <= tile.corners.len() as i32,
+                                        "{id} {seed} {size}: water above sea near {}, {}",
+                                        cx * side + x,
+                                        cz * side + z
+                                    );
+                                }
+                                if !wet
+                                    && tile.corners.iter().all(|h| *h == tile.corners[0])
+                                    && tile.edge_flags == 0
+                                {
+                                    buildable += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                let components = |target: bool| {
+                    let mut seen = vec![false; water.len()];
+                    let mut sizes = Vec::new();
+                    for start in 0..water.len() {
+                        if seen[start] || water[start] != target {
+                            continue;
+                        }
+                        let mut queue = VecDeque::from([start]);
+                        seen[start] = true;
+                        let mut count = 0;
+                        while let Some(i) = queue.pop_front() {
+                            count += 1;
+                            let x = i % size;
+                            let z = i / size;
+                            for neighbor in [
+                                (x > 0).then(|| i - 1),
+                                (x + 1 < size).then(|| i + 1),
+                                (z > 0).then(|| i - size),
+                                (z + 1 < size).then(|| i + size),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            {
+                                if !seen[neighbor] && water[neighbor] == target {
+                                    seen[neighbor] = true;
+                                    queue.push_back(neighbor);
+                                }
+                            }
+                        }
+                        sizes.push(count);
+                    }
+                    sizes
+                };
+                let water_components = components(true);
+                let land_components = components(false);
+                let water_fraction = water_count as f64 / water.len() as f64;
+                let buildable_fraction = buildable as f64 / (water.len() - water_count) as f64;
+                let largest_water =
+                    *water_components.iter().max().unwrap_or(&0) as f64 / water_count as f64;
+                eprintln!("{id} {seed} {size}: buildable={buildable_fraction:.3} water={water_fraction:.3} largest={largest_water:.3}");
+                assert!(
+                    buildable_fraction >= preset["min_buildable_fraction"].as_f64().unwrap(),
+                    "{id} {seed} {size}: {buildable_fraction}"
+                );
+                assert!(
+                    (preset["min_water_fraction"].as_f64().unwrap()
+                        ..=preset["max_water_fraction"].as_f64().unwrap())
+                        .contains(&water_fraction),
+                    "{id} {seed} {size}: {water_fraction}"
+                );
+                assert!(
+                    largest_water >= preset["min_largest_water_fraction"].as_f64().unwrap(),
+                    "{id} {seed} {size}: {largest_water}"
+                );
+                assert!(
+                    water_components
+                        .iter()
+                        .all(|n| *n
+                            >= preset["min_water_component_tiles"].as_u64().unwrap() as usize),
+                    "{id} {seed} {size}: water {water_components:?}"
+                );
+                assert!(
+                    land_components.iter().all(
+                        |n| *n >= preset["min_land_component_tiles"].as_u64().unwrap() as usize
+                    ),
+                    "{id} {seed} {size}: land {land_components:?}"
+                );
+            }
+        }
     }
 }

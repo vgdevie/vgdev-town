@@ -107,6 +107,8 @@ const EMPTY_TILE: Tile = Tile {
 pub struct NormalizedChunk {
     /// Tiles in row-major order: X increases within a row, Z increases north.
     pub tiles: [Tile; CHUNK_TILES],
+    /// One bit per tile, least significant bit first within each byte.
+    pub water_mask: [u8; world_format::WATER_MASK_BYTES],
 }
 
 impl NormalizedChunk {
@@ -124,6 +126,7 @@ impl From<&NormalizedChunk> for world_format::ChunkData {
             data.surface[index] = tile.surface;
             data.edges[index] = tile.edge_flags;
         }
+        data.water_mask.copy_from_slice(&chunk.water_mask);
         data
     }
 }
@@ -273,6 +276,7 @@ pub fn normalize(
 
     let mut chunk = NormalizedChunk {
         tiles: [EMPTY_TILE; CHUNK_TILES],
+        water_mask: [0; world_format::WATER_MASK_BYTES],
     };
     for z in 0..CHUNK_SIDE {
         for x in 0..CHUNK_SIDE {

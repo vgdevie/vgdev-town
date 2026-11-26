@@ -4,7 +4,7 @@ use std::fmt;
 use serde::Deserialize;
 use world_format::MapBounds;
 
-use crate::constants::terrain;
+use crate::constants::{map_generator, terrain};
 use crate::normalizer::{
     normalize, NormalizeConfig, NormalizeError, NormalizedChunk, CHUNK_SIDE, HALO_TILES,
     INPUT_SAMPLES, INPUT_SIDE,
@@ -32,15 +32,20 @@ enum Profile {
 struct Preset {
     id: String,
     profile: Profile,
-    base_steps: f64,
-    amplitude_steps: f64,
-    profile_steps: f64,
-    scale_tiles: f64,
-    octaves: u32,
-    persistence: f64,
-    lacunarity: f64,
-    ridge_weight: f64,
-    warp_tiles: f64,
+    water_width: f64,
+    water_variation: f64,
+    shore_slope_steps: f64,
+    plain_height_steps: f64,
+    hill_height_steps: f64,
+    mountain_height_steps: f64,
+    mountain_radius: f64,
+    ridge_scale_tiles: f64,
+    min_buildable_fraction: f64,
+    min_water_fraction: f64,
+    max_water_fraction: f64,
+    min_water_component_tiles: u32,
+    min_land_component_tiles: u32,
+    min_largest_water_fraction: f64,
 }
 
 #[derive(Debug)]
@@ -103,16 +108,26 @@ impl Generator {
         let preset: Preset = serde_json::from_str(json)
             .map_err(|error| GenerateError::InvalidPreset(error.to_string()))?;
         if preset.id != preset_id
-            || !preset.scale_tiles.is_finite()
-            || preset.scale_tiles <= 0.0
-            || !(1..=16).contains(&preset.octaves)
-            || !(0.0..=1.0).contains(&preset.persistence)
-            || !(1.0..=4.0).contains(&preset.lacunarity)
-            || !(0.0..=1.0).contains(&preset.ridge_weight)
-            || !preset.base_steps.is_finite()
-            || !preset.amplitude_steps.is_finite()
-            || !preset.profile_steps.is_finite()
-            || !preset.warp_tiles.is_finite()
+            || !(0.0..=1.0).contains(&preset.water_width)
+            || !(0.0..=1.0).contains(&preset.water_variation)
+            || !preset.shore_slope_steps.is_finite()
+            || preset.shore_slope_steps <= 0.0
+            || !preset.plain_height_steps.is_finite()
+            || preset.plain_height_steps <= 0.0
+            || !preset.hill_height_steps.is_finite()
+            || preset.hill_height_steps < 0.0
+            || !preset.mountain_height_steps.is_finite()
+            || preset.mountain_height_steps < 0.0
+            || !(0.0..=1.0).contains(&preset.mountain_radius)
+            || preset.mountain_radius == 0.0
+            || !preset.ridge_scale_tiles.is_finite()
+            || preset.ridge_scale_tiles <= 0.0
+            || !(0.0..=1.0).contains(&preset.min_buildable_fraction)
+            || !(0.0..=1.0).contains(&preset.min_water_fraction)
+            || !(preset.min_water_fraction..=1.0).contains(&preset.max_water_fraction)
+            || preset.min_water_component_tiles == 0
+            || preset.min_land_component_tiles == 0
+            || !(0.0..=1.0).contains(&preset.min_largest_water_fraction)
         {
             return Err(GenerateError::InvalidPreset(preset_id.to_owned()));
         }
@@ -157,45 +172,207 @@ impl Generator {
                 *corner = (i32::from(*corner) + i32::from(self.sea_level_steps)) as i16;
             }
         }
+        for z in 0..CHUNK_SIDE {
+            for x in 0..CHUNK_SIDE {
+                let index = z * CHUNK_SIDE + x;
+                if self.land_distance(x0 as f64 + x as f64 + 0.5, z0 as f64 + z as f64 + 0.5) < 0.0
+                {
+                    chunk.water_mask[index / u8::BITS as usize] |= 1 << (index % u8::BITS as usize);
+                }
+            }
+        }
         Ok(chunk)
     }
 
     fn height(&self, x: f64, z: f64) -> f64 {
         let p = &self.preset;
-        let scale = p.scale_tiles;
-        let wx =
-            x + value_noise(self.seed ^ 0xa0761d6478bd642f, x / scale, z / scale) * p.warp_tiles;
-        let wz =
-            z + value_noise(self.seed ^ 0xe7037ed1a0b428db, x / scale, z / scale) * p.warp_tiles;
-        let mut frequency = 1.0 / scale;
-        let mut amplitude = 1.0;
-        let mut sum = 0.0;
-        let mut total = 0.0;
-        for octave in 0..p.octaves {
-            let n = value_noise(
-                self.seed.wrapping_add(u64::from(octave)),
-                wx * frequency,
-                wz * frequency,
-            );
-            let ridge = 1.0 - 2.0 * n.abs();
-            sum += (n * (1.0 - p.ridge_weight) + ridge * p.ridge_weight) * amplitude;
-            total += amplitude;
-            amplitude *= p.persistence;
-            frequency *= p.lacunarity;
+        let land = self.land_distance(x, z);
+        let map_side = self.map_side();
+        let shore = (land * map_side * p.shore_slope_steps)
+            .clamp(-p.plain_height_steps, p.plain_height_steps);
+        if land <= 0.0 {
+            return shore * terrain::HEIGHT_STEP_METERS;
         }
-        let nx = (x - f64::from(self.bounds.min_x))
-            / (f64::from(self.bounds.max_x) - f64::from(self.bounds.min_x) + 1.0);
-        let nz = (z - f64::from(self.bounds.min_z))
-            / (f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0);
-        let profile = match p.profile {
-            Profile::Plain => 0.0,
-            Profile::Coast => 2.0 * nx - 1.0,
-            Profile::Islands => 1.0 - 2.0 * ((2.0 * nx - 1.0).powi(2) + (2.0 * nz - 1.0).powi(2)),
-            Profile::Valley => (2.0 * nz - 1.0).abs(),
-        };
-        (p.base_steps + p.amplitude_steps * sum / total + p.profile_steps * profile)
+        let flat_scale = f64::from(map_generator::FLATNESS_SCALE_TILES);
+        let hill_scale = f64::from(map_generator::HILL_SCALE_TILES);
+        let flatness = (value_noise(
+            self.seed ^ 0xa0761d6478bd642f,
+            x / flat_scale,
+            z / flat_scale,
+        ) + 1.0)
+            * 0.5;
+        let hills = (fractal_noise(
+            self.seed ^ 0xe7037ed1a0b428db,
+            x / hill_scale,
+            z / hill_scale,
+        ) + 1.0)
+            * 0.5
+            * p.hill_height_steps
+            * flatness;
+        let mx = map_generator::MOUNTAIN_CENTER
+            + map_generator::MOUNTAIN_CENTER_VARIATION
+                * lattice(self.seed ^ 0x8ebc6af09c88c6e3, 0, 0);
+        let mz = map_generator::MOUNTAIN_CENTER
+            + map_generator::MOUNTAIN_CENTER_VARIATION
+                * lattice(self.seed ^ 0x589965cc75374cc3, 0, 0);
+        let width = f64::from(self.bounds.max_x) - f64::from(self.bounds.min_x) + 1.0;
+        let height = f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0;
+        let radius =
+            (p.mountain_radius * map_side).min(f64::from(map_generator::MOUNTAIN_MAX_RADIUS_TILES));
+        let warp_scale = f64::from(map_generator::MOUNTAIN_WARP_SCALE_TILES);
+        let warp = radius * map_generator::MOUNTAIN_WARP_FRACTION;
+        let wx = x + warp
+            * value_noise(
+                self.seed ^ 0x1d8e4e27c47d124f,
+                x / warp_scale,
+                z / warp_scale,
+            );
+        let wz = z + warp
+            * value_noise(
+                self.seed ^ 0xeb44accab455d165,
+                x / warp_scale,
+                z / warp_scale,
+            );
+        let distance = ((wx - f64::from(self.bounds.min_x) - mx * width).powi(2)
+            + (wz - f64::from(self.bounds.min_z) - mz * height).powi(2))
+        .sqrt()
+            / radius;
+        let anchor = smoothstep((1.0 - distance).clamp(0.0, 1.0));
+        let macro_scale = f64::from(map_generator::MOUNTAIN_NOISE_SCALE_TILES);
+        let macro_noise = (value_noise(
+            self.seed ^ 0x3c6ef372fe94f82b,
+            x / macro_scale,
+            z / macro_scale,
+        ) + 1.0)
+            * 0.5;
+        let threshold = map_generator::MOUNTAIN_NOISE_THRESHOLD;
+        let mountain = anchor.max(smoothstep(
+            ((macro_noise - threshold) / (1.0 - threshold)).clamp(0.0, 1.0),
+        ));
+        let ridge = 1.0
+            - fractal_noise(
+                self.seed ^ 0x9e3779b97f4a7c15,
+                wx / p.ridge_scale_tiles,
+                wz / p.ridge_scale_tiles,
+            )
+            .abs();
+        let shore_fade = (shore / p.plain_height_steps).clamp(0.0, 1.0);
+        let ridge_weight = map_generator::MOUNTAIN_RIDGE_BASE_WEIGHT;
+        (shore
+            + shore_fade
+                * (hills
+                    + p.mountain_height_steps
+                        * mountain
+                        * (ridge_weight + (1.0 - ridge_weight) * ridge)))
             * terrain::HEIGHT_STEP_METERS
     }
+
+    fn map_side(&self) -> f64 {
+        let width = f64::from(self.bounds.max_x) - f64::from(self.bounds.min_x) + 1.0;
+        let height = f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0;
+        width.min(height)
+    }
+
+    fn normalized_position(&self, x: f64, z: f64) -> (f64, f64) {
+        (
+            (x - f64::from(self.bounds.min_x))
+                / (f64::from(self.bounds.max_x) - f64::from(self.bounds.min_x) + 1.0),
+            (z - f64::from(self.bounds.min_z))
+                / (f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0),
+        )
+    }
+
+    fn land_distance(&self, x: f64, z: f64) -> f64 {
+        let (nx, nz) = self.normalized_position(x, z);
+        let p = &self.preset;
+        match p.profile {
+            Profile::Coast => {
+                let broad_weight = map_generator::COAST_BROAD_WEIGHT;
+                nx - p.water_width
+                    + p.water_variation
+                        * (value_noise(
+                            self.seed ^ 0x243f6a8885a308d3,
+                            0.0,
+                            nz * f64::from(map_generator::COAST_PROFILE_CYCLES),
+                        ) * broad_weight
+                            + value_noise(
+                                self.seed ^ 0xc0ac29b7c97c50dd,
+                                0.0,
+                                z / f64::from(map_generator::SHORE_DETAIL_SCALE_TILES),
+                            ) * (1.0 - broad_weight))
+            }
+            Profile::Valley => {
+                let center = 0.5
+                    + p.water_variation
+                        * value_noise(
+                            self.seed ^ 0x13198a2e03707344,
+                            nx * f64::from(map_generator::VALLEY_PROFILE_CYCLES),
+                            0.0,
+                        );
+                (nz - center).abs() - p.water_width
+            }
+            Profile::Plain => {
+                let cx = map_generator::LAKE_CENTER
+                    + map_generator::LAKE_CENTER_VARIATION
+                        * lattice(self.seed ^ 0xa4093822299f31d0, 0, 0);
+                let cz = map_generator::LAKE_CENTER
+                    + map_generator::LAKE_CENTER_VARIATION
+                        * lattice(self.seed ^ 0x082efa98ec4e6c89, 0, 0);
+                -self.island_distance(nx - cx, nz - cz, p.water_width, p.water_variation, 0)
+            }
+            Profile::Islands => map_generator::ISLAND_CENTERS_X
+                .into_iter()
+                .zip(map_generator::ISLAND_CENTERS_Z)
+                .enumerate()
+                .map(|(i, (cx, cz))| {
+                    self.island_distance(
+                        nx - cx,
+                        nz - cz,
+                        p.water_width,
+                        p.water_variation,
+                        i as u64,
+                    )
+                })
+                .fold(f64::NEG_INFINITY, f64::max),
+        }
+    }
+
+    fn island_distance(&self, dx: f64, dz: f64, radius: f64, variation: f64, index: u64) -> f64 {
+        let distance = (dx * dx + dz * dz).sqrt();
+        if distance == 0.0 {
+            return radius;
+        }
+        let frequency = f64::from(map_generator::ISLAND_DETAIL_FREQUENCY);
+        let detail = value_noise(
+            self.seed ^ 0x452821e638d01377 ^ index,
+            dx / distance * frequency,
+            dz / distance * frequency,
+        );
+        radius * (1.0 + variation * detail) - distance
+    }
+}
+
+fn smoothstep(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn fractal_noise(seed: u64, x: f64, z: f64) -> f64 {
+    let mut frequency = 1.0;
+    let mut amplitude = 1.0;
+    let mut sum = 0.0;
+    let mut total = 0.0;
+    for octave in 0..map_generator::NOISE_OCTAVES {
+        sum += amplitude
+            * value_noise(
+                seed.wrapping_add(octave as u64),
+                x * frequency,
+                z * frequency,
+            );
+        total += amplitude;
+        frequency *= f64::from(map_generator::NOISE_LACUNARITY);
+        amplitude *= map_generator::NOISE_PERSISTENCE;
+    }
+    sum / total
 }
 
 fn value_noise(seed: u64, x: f64, z: f64) -> f64 {

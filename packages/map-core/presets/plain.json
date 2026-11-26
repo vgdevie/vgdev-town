@@ -1,13 +1,18 @@
 {
   "id": "plain",
   "profile": "plain",
-  "base_steps": 8,
-  "amplitude_steps": 5,
-  "profile_steps": 0,
-  "scale_tiles": 64,
-  "octaves": 4,
-  "persistence": 0.5,
-  "lacunarity": 2,
-  "ridge_weight": 0.1,
-  "warp_tiles": 8
+  "water_width": 0.1,
+  "water_variation": 0.3,
+  "shore_slope_steps": 0.22,
+  "plain_height_steps": 4,
+  "hill_height_steps": 1.5,
+  "mountain_height_steps": 8,
+  "mountain_radius": 0.22,
+  "ridge_scale_tiles": 18,
+  "min_buildable_fraction": 0.8,
+  "min_water_fraction": 0.02,
+  "max_water_fraction": 0.05,
+  "min_water_component_tiles": 16,
+  "min_land_component_tiles": 16,
+  "min_largest_water_fraction": 0.99
 }
