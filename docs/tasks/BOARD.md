@@ -28,7 +28,7 @@
 | [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | done |
 | [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | done |
 | [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | done |
-| [B-05](B-maps/B-05.md) | Генерация карты по seed в игре | B | agent+human | B-06, M1-07, M0-07 | review |
+| [B-05](B-maps/B-05.md) | Генерация карты по seed в игре | B | agent+human | B-06, M1-07, M0-07 | done |
 | [B-06](B-maps/B-06.md) | Генератор под градострой | B | agent+human | B-04, M1-06 | done |
 | [B-07](B-maps/B-07.md) | Эрозия и реки конечных карт | B | agent | B-06, B-05, M1-06 | todo |
 | [B-08](B-maps/B-08.md) | Простейшее меню новой игры | B | agent+human | B-05 | todo |
