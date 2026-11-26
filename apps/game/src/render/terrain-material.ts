@@ -211,32 +211,44 @@ export function composeChunkTerrainTexture(
       ) {
         throw new RangeError(`Invalid terrain data at tile ${tileX},${tileZ}.`);
       }
-      const neighbors = [
-        geometry.surfaceHalo[haloIndex - 1],
-        geometry.surfaceHalo[haloIndex + 1],
-        geometry.surfaceHalo[haloIndex - haloWidth],
-        geometry.surfaceHalo[haloIndex + haloWidth],
-      ];
+      const neighbors: { surface: number; dx: number; dz: number }[] = [];
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const neighbor =
+            geometry.surfaceHalo[haloIndex + dz * haloWidth + dx];
+          if ((dx !== 0 || dz !== 0) && neighbor !== surface) {
+            neighbors.push({ surface: neighbor, dx, dz });
+          }
+        }
+      }
       const tileOriginX = (cx * side + tileX) * tilePixels;
       const tileOriginZ = (cz * side + tileZ) * tilePixels;
 
       for (let pixelZ = 0; pixelZ < tilePixels; pixelZ++) {
         for (let pixelX = 0; pixelX < tilePixels; pixelX++) {
+          // Both tiles of a seam blend from 50% at the shared edge to 0% at
+          // the band end, so their dither bands meet instead of overlapping.
           let neighborSurface = surface;
           let nearestDistance: number = transitionWidth;
-          const distances = [
-            pixelX,
-            tilePixels - 1 - pixelX,
-            pixelZ,
-            tilePixels - 1 - pixelZ,
-          ];
-          for (let edge = 0; edge < neighbors.length; edge++) {
-            if (
-              distances[edge] < nearestDistance &&
-              neighbors[edge] !== surface
-            ) {
-              nearestDistance = distances[edge];
-              neighborSurface = neighbors[edge];
+          const centerX = pixelX + 0.5;
+          const centerZ = pixelZ + 0.5;
+          for (const neighbor of neighbors) {
+            const gapX =
+              neighbor.dx < 0
+                ? centerX
+                : neighbor.dx > 0
+                  ? tilePixels - centerX
+                  : 0;
+            const gapZ =
+              neighbor.dz < 0
+                ? centerZ
+                : neighbor.dz > 0
+                  ? tilePixels - centerZ
+                  : 0;
+            const distance = Math.hypot(gapX, gapZ);
+            if (distance < nearestDistance) {
+              nearestDistance = distance;
+              neighborSurface = neighbor.surface;
             }
           }
           let selectedSurface = surface;
@@ -248,7 +260,7 @@ export function composeChunkTerrainTexture(
             const bayerIndex = bayerZ * bayerSide + bayerX;
             const threshold =
               ((transitionWidth - nearestDistance) * bayer.length) /
-              transitionWidth;
+              (2 * transitionWidth);
             if (bayer[bayerIndex] < threshold) {
               selectedSurface = neighborSurface;
             }

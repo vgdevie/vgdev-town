@@ -84,6 +84,48 @@ describe("terrain material composition", () => {
     ).toBe(grassPaletteIndex);
   });
 
+  it("blends a seam symmetrically without swapping whole edge pixels", () => {
+    const terrain = geometry();
+    const center = halo * haloWidth + halo;
+    terrain.surfaceHalo[center + 1] = GAME_CONSTANTS.terrain.surfaceDirt;
+    const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
+    const grass =
+      GAME_CONSTANTS.terrain.surfaceGrass * paletteWidth + sourceShade;
+    const dirt =
+      GAME_CONSTANTS.terrain.surfaceDirt * paletteWidth + sourceShade;
+    const band = GAME_CONSTANTS.terrain.surfaceTransitionBandPixels;
+    // Middle rows only: the dirt tile's other edges also blend into grass.
+    const rows = tilePixels / 2;
+    const share = (x: number, surface: number) =>
+      Array.from(
+        { length: rows },
+        (_, y) => colorAt(texture, x, y + rows / 2)[0],
+      ).filter((value) => value === surface).length / rows;
+
+    let ownTotal = 0;
+    let otherTotal = 0;
+    for (let offset = 0; offset < band; offset++) {
+      ownTotal += share(tilePixels - 1 - offset, dirt);
+      otherTotal += share(tilePixels + offset, grass);
+    }
+    expect(ownTotal).toBeGreaterThan(0);
+    expect(otherTotal).toBeCloseTo(ownTotal);
+    expect(share(tilePixels - 1, dirt)).toBeLessThan(1);
+    expect(share(tilePixels, grass)).toBeLessThan(1);
+    expect(share(tilePixels - 1 - band, dirt)).toBe(0);
+  });
+
+  it("blends toward a surface that only touches a tile corner", () => {
+    const terrain = geometry();
+    const center = halo * haloWidth + halo;
+    terrain.surfaceHalo[center - haloWidth - 1] =
+      GAME_CONSTANTS.terrain.surfaceDirt;
+    const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
+    const dirt =
+      GAME_CONSTANTS.terrain.surfaceDirt * paletteWidth + sourceShade;
+    expect(colorAt(texture, 0, 0)[0]).toBe(dirt);
+  });
+
   it("rejects incomplete per-chunk surface data", () => {
     const terrain = geometry();
     terrain.surfaceHalo = new Uint8Array(1);
