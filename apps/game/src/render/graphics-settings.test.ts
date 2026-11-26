@@ -35,6 +35,21 @@ describe("parseGraphicsSettings", () => {
   it("rejects a non-object root", () => {
     expect(parseGraphicsSettings([1]).invalidKeys).toEqual(["<root>"]);
   });
+
+  it("accepts supported shadow resolutions and rejects other values", () => {
+    const high = GAME_CONSTANTS.graphics.shadowMapSizeOptions[2];
+    expect(
+      parseGraphicsSettings({ shadowMapSize: high }).settings.shadowMapSize,
+    ).toBe(high);
+    const invalid = parseGraphicsSettings({ shadowMapSize: 123 });
+    expect(invalid.invalidKeys).toEqual(["shadowMapSize"]);
+    expect(invalid.settings.shadowMapSize).toBe(
+      DEFAULT_GRAPHICS_SETTINGS.shadowMapSize,
+    );
+    expect(
+      parseGraphicsSettings({ shadows: false }).settings.shadowMapSize,
+    ).toBe(DEFAULT_GRAPHICS_SETTINGS.shadowMapSize);
+  });
 });
 
 describe("getRenderPixelRatio", () => {
@@ -86,6 +101,12 @@ describe("needsReload", () => {
     expect(needsReload(active, { ...active, shadows: !active.shadows })).toBe(
       false,
     );
+    expect(
+      needsReload(active, {
+        ...active,
+        shadowMapSize: GAME_CONSTANTS.graphics.testShadowMapSize,
+      }),
+    ).toBe(false);
     expect(needsReload(active, { ...active, msaa: !active.msaa })).toBe(true);
   });
 });

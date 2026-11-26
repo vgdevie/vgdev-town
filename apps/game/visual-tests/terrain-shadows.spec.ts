@@ -176,7 +176,21 @@ test("the graphics shadow toggle applies without reload and is saved", async ({
   await expect.poll(saved).toBe(false);
   await shadows.check();
   await expect.poll(saved).toBe(true);
+  const quality = graphics.getByLabel("Shadow quality (map resolution)");
+  await quality.selectOption("2048");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const raw = localStorage.getItem("vgdev.graphics-settings");
+        if (!raw) throw new Error("Graphics settings were not saved");
+        return JSON.parse(raw).shadowMapSize;
+      }),
+    )
+    .toBe(2048);
   await expect(
     graphics.getByRole("button", { name: "Reload", exact: true }),
   ).not.toBeVisible();
+  await page.reload();
+  await graphics.locator("summary").click();
+  await expect(quality).toHaveValue("2048");
 });

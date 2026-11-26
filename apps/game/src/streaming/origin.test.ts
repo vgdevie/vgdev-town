@@ -147,6 +147,11 @@ it("rebuilds wall shadow casters and rebases them with the chunk", () => {
   const sun = scene.getLightByName("terrain-sun");
   expect(wall).not.toBeNull();
   expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
+  shadows.setMapSize(GAME_CONSTANTS.graphics.shadowMapSize);
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.getSize().width).toBe(
+    GAME_CONSTANTS.graphics.shadowMapSize,
+  );
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(wall?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   meshes.set(0, 0, make(false), dry);
@@ -155,7 +160,12 @@ it("rebuilds wall shadow casters and rebases them with the chunk", () => {
     wall,
   );
   shadows.setEnabled(false);
+  shadows.setMapSize(GAME_CONSTANTS.graphics.testShadowMapSize);
+  expect(sun?.getShadowGenerator()).toBeNull();
   shadows.setEnabled(true);
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.getSize().width).toBe(
+    GAME_CONSTANTS.graphics.testShadowMapSize,
+  );
   expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(1);
   meshes.dispose();
   expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(0);

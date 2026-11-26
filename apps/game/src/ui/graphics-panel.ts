@@ -152,6 +152,15 @@ export function createGraphicsPanel(
   );
   addCheckbox("chunkBorders", strings.graphicsChunkBorders);
   addCheckbox("shadows", strings.graphicsShadows);
+  addSelect(
+    "shadowMapSize",
+    strings.graphicsShadowQuality,
+    GAME_CONSTANTS.graphics.shadowMapSizeOptions.map((size) => ({
+      value: String(size),
+      label: `${size} × ${size}`,
+    })),
+    (value) => Number(value),
+  );
 
   const pixelRatio = document.createElement("p");
   const reloadNotice = document.createElement("p");

@@ -124,6 +124,7 @@ pub mod pwa {
 pub mod graphics {
     pub const SHADOW_MAP_SIZE: i32 = 1024;
     pub const TEST_SHADOW_MAP_SIZE: i32 = 512;
+    pub const SHADOW_MAP_SIZE_OPTIONS: [i32; 3] = [512, 1024, 2048];
     pub const SHADOW_DARKNESS: f64 = 0.5;
     pub const SHADOW_BIAS: f64 = 0.001;
     pub const SHADOW_NORMAL_BIAS: f64 = 0.9375;

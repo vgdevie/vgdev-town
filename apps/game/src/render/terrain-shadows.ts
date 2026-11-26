@@ -114,13 +114,23 @@ export class TerrainShadows implements ShadowCasters {
 
   constructor(
     scene: Scene,
-    private readonly mapSize: number,
+    private mapSize: number,
   ) {
     const direction = Vector3.FromArray(GAME_CONSTANTS.terrain.lightDirection)
       .negate()
       .normalize();
     this.sun = new DirectionalLight("terrain-sun", direction, scene);
     this.sun.autoCalcShadowZBounds = true;
+  }
+
+  setMapSize(mapSize: number): void {
+    if (this.mapSize === mapSize) return;
+    this.mapSize = mapSize;
+    if (this.generator) {
+      this.generator.dispose();
+      this.generator = undefined;
+      this.setEnabled(true);
+    }
   }
 
   setEnabled(enabled: boolean): void {

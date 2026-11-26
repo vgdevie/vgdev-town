@@ -66,6 +66,7 @@ const graphicsSettings: GraphicsSettings = isTestMode
   ? {
       ...DEFAULT_GRAPHICS_SETTINGS,
       shadows: parameters.get("shadows") === "on",
+      shadowMapSize: GAME_CONSTANTS.graphics.testShadowMapSize,
     }
   : loadGraphicsSettings(localStorage);
 const graphicsPanel: GraphicsPanel | undefined =
@@ -148,12 +149,7 @@ async function startGame(): Promise<void> {
   let originX = 0;
   let originZ = 0;
   const client = simulationClient;
-  const shadows = new TerrainShadows(
-    scene,
-    isTestMode
-      ? GAME_CONSTANTS.graphics.testShadowMapSize
-      : GAME_CONSTANTS.graphics.shadowMapSize,
-  );
+  const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
   const meshes =
     isStreaming || isFixture
       ? new ChunkMeshSet(scene, ground, terrainArt, shadows)
@@ -238,7 +234,11 @@ async function startGame(): Promise<void> {
       engine: renderer.engine,
       camera,
       textures: [gridTexture],
-      setShadowsEnabled: (enabled) => shadows.setEnabled(enabled),
+      setShadows: (enabled, mapSize) => {
+        if (!enabled) shadows.setEnabled(false);
+        shadows.setMapSize(mapSize);
+        if (enabled) shadows.setEnabled(true);
+      },
       setChunkBordersVisible:
         meshes && !isFixture
           ? (visible) => meshes.setBordersVisible(visible)

@@ -115,6 +115,7 @@ export const GAME_CONSTANTS = {
   graphics: {
     shadowMapSize: 1024,
     testShadowMapSize: 512,
+    shadowMapSizeOptions: [512, 1024, 2048],
     shadowDarkness: 0.5,
     shadowBias: 0.001,
     shadowNormalBias: 0.9375,
