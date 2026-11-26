@@ -38,6 +38,73 @@ app.append(canvas);
 const overlay = createDebugOverlay(app);
 const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
+const mapPresets = [
+  "plain",
+  "coast",
+  "islands",
+  "river-valley",
+  "mountains",
+] as const;
+
+function generatedWorldParameters(): {
+  seed: string;
+  preset: (typeof mapPresets)[number];
+  mapTiles: number;
+  seaLevelSteps: number;
+} {
+  const seed = parameters.get("seed") ?? "0";
+  if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
+    throw new Error(`Invalid seed: ${seed}`);
+  }
+  try {
+    if (BigInt(seed) > BigInt("18446744073709551615")) {
+      throw new Error(`Invalid seed: ${seed}`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Invalid seed")) {
+      throw error;
+    }
+    throw new Error(`Invalid seed: ${seed}`);
+  }
+
+  const preset = parameters.get("preset") ?? "plain";
+  if (!mapPresets.includes(preset as (typeof mapPresets)[number])) {
+    throw new Error(`Invalid preset: ${preset}`);
+  }
+
+  const mapParameter = parameters.get("map");
+  const mapTiles =
+    mapParameter === null
+      ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
+      : Number(mapParameter);
+  if (
+    mapTiles !== GAME_CONSTANTS.streaming.defaultMapTilesPerEdge &&
+    mapTiles !== GAME_CONSTANTS.streaming.stressMapTilesPerEdge
+  ) {
+    throw new Error(`Invalid map size: ${mapParameter}`);
+  }
+
+  const seaLevelParameter = parameters.get("sea");
+  const seaLevelSteps =
+    seaLevelParameter === null
+      ? GAME_CONSTANTS.terrain.seaLevelSteps
+      : Number(seaLevelParameter);
+  const heightLimit = 2 ** (GAME_CONSTANTS.terrain.storedHeightBits - 1);
+  if (
+    !Number.isInteger(seaLevelSteps) ||
+    seaLevelSteps < -heightLimit ||
+    seaLevelSteps >= heightLimit
+  ) {
+    throw new Error(`Invalid sea level: ${seaLevelParameter}`);
+  }
+
+  return {
+    seed,
+    preset: preset as (typeof mapPresets)[number],
+    mapTiles,
+    seaLevelSteps,
+  };
+}
 const waterScenes: readonly WaterFixture[] = [
   "water_river_3drops",
   "water_depths",
@@ -93,17 +160,8 @@ async function startGame(): Promise<void> {
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
   }
-  const mapParameter = parameters.get("map");
-  const mapTiles =
-    mapParameter === null
-      ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
-      : Number(mapParameter);
-  if (
-    mapTiles !== GAME_CONSTANTS.streaming.defaultMapTilesPerEdge &&
-    mapTiles !== GAME_CONSTANTS.streaming.stressMapTilesPerEdge
-  ) {
-    throw new Error(`Unsupported map size: ${mapParameter}`);
-  }
+  const worldParameters = generatedWorldParameters();
+  const { seed, preset, mapTiles, seaLevelSteps } = worldParameters;
 
   simulationClient = new SimulationClient();
   await simulationClient.waitUntilReady();
@@ -119,10 +177,19 @@ async function startGame(): Promise<void> {
     maxX: halfMap - 1,
     maxZ: halfMap - 1,
   };
+  applicationRoot.dataset.worldStatus = "generating";
+  overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
   await simulationClient.initializeWorld({
     bounds: worldBounds,
-    source: { kind: "flat" },
+    source: {
+      kind: "generated",
+      seed,
+      preset,
+      seaLevelSteps,
+    },
   });
+  applicationRoot.dataset.worldStatus = "ready";
+  overlay.setStatus("Generated world ready");
 
   const terrainArt = await loadTerrainArt();
   const isFixture =
@@ -140,7 +207,7 @@ async function startGame(): Promise<void> {
   );
   if (testScene !== null || waterPreview) {
     if (testScene !== null) scene.animationsEnabled = false;
-    scene.metadata = { seed: GAME_CONSTANTS.debug.testSceneSeed };
+    scene.metadata = { seed, preset, seaLevelSteps };
     overlay.root.style.display = "none";
   }
   const camera = createCamera("city-camera", scene, canvas);
@@ -386,6 +453,7 @@ void startGame().catch((error: unknown) => {
   simulationClient?.dispose();
   const message = error instanceof Error ? error.message : String(error);
   console.error(error);
+  applicationRoot.dataset.worldStatus = "error";
   overlay.root.style.display = "";
   overlay.setError(message);
 });

@@ -88,7 +88,14 @@ export interface WorldInitMessage {
   t: "world.init";
   worldId: number;
   bounds: WorldBounds;
-  source: { kind: "flat" };
+  source:
+    | { kind: "flat" }
+    | {
+        kind: "generated";
+        seed: string;
+        preset: string;
+        seaLevelSteps: number;
+      };
 }
 
 export interface WorldCommandMessage {

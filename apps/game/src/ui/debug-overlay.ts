@@ -7,6 +7,7 @@ export interface DebugOverlay {
   fpsValue: HTMLSpanElement;
   frameTimeValue: HTMLSpanElement;
   compassButton: HTMLButtonElement;
+  setStatus(message: string): void;
   setRenderer(renderer: Renderer): void;
   setError(message: string): void;
   update(fps: number, frameTimeMs: number): void;
@@ -54,6 +55,10 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
     fpsValue: fpsMetric.value,
     frameTimeValue: frameTimeMetric.value,
     compassButton,
+    setStatus(message) {
+      this.rendererValue.textContent = message;
+      this.root.classList.remove("debug-overlay--error");
+    },
     setRenderer(renderer) {
       this.rendererValue.textContent = renderer.backend;
       this.rendererValue.title = renderer.fallbackReason ?? "";

@@ -53,6 +53,48 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     }
     free() {}
   },
+  GeneratedWorld: class {
+    constructor(
+      private readonly seed: string,
+      private readonly preset: string,
+      _minX: number,
+      _minZ: number,
+      _maxX: number,
+      _maxZ: number,
+      private readonly seaLevelSteps: number,
+    ) {}
+    private readonly chunks = new Map<string, number>();
+    getChunk(cx: number, cz: number) {
+      if (source.fail) throw new Error("source unavailable");
+      const key = `${cx},${cz}`;
+      if (!this.chunks.has(key)) {
+        this.chunks.set(
+          key,
+          Number(BigInt(this.seed) % 100n) +
+            (this.preset === "plain" ? 0 : 1) +
+            this.seaLevelSteps,
+        );
+      }
+      return new Uint8Array([this.chunks.get(key) ?? 0]);
+    }
+    releaseChunk(cx: number, cz: number) {
+      this.chunks.delete(`${cx},${cz}`);
+    }
+    editTerrain() {
+      return new Int32Array();
+    }
+    paintWater() {
+      return new Int32Array();
+    }
+    undo() {
+      return new Int32Array();
+    }
+    redo() {
+      return new Int32Array();
+    }
+    putChunk() {}
+    free() {}
+  },
   echoBuffer: (buffer: Uint8Array) => buffer,
 }));
 
@@ -60,6 +102,86 @@ afterEach(() => {
   source.fail = false;
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it("initializes generated worlds and rejects invalid generation parameters", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal(
+    "postMessage",
+    (message: WorkerToMainMessage, transfer: Transferable[] = []) => {
+      messages.push(structuredClone(message, { transfer }));
+    },
+  );
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  if (!listener) throw new Error("Missing message listener.");
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  const bounds = { minX: -64, minZ: -64, maxX: 63, maxZ: 63 };
+
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds,
+    source: {
+      kind: "generated",
+      seed: "42",
+      preset: "coast",
+      seaLevelSteps: 0,
+    },
+  });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual({ t: "world.ready", worldId: 0 }),
+  );
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: { t: "chunks.want", list: [[0, 0, 0]] },
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "chunk.data"),
+    ).toHaveLength(1),
+  );
+
+  send({
+    t: "world.init",
+    worldId: 1,
+    bounds,
+    source: {
+      kind: "generated",
+      seed: "-1",
+      preset: "coast",
+      seaLevelSteps: 0,
+    },
+  });
+  send({
+    t: "world.init",
+    worldId: 2,
+    bounds,
+    source: {
+      kind: "generated",
+      seed: "18446744073709551616",
+      preset: "unknown",
+      seaLevelSteps: 0,
+    },
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter(
+        (message) =>
+          message.t === "error" && message.code === "WORLD_INIT_FAILED",
+      ),
+    ).toHaveLength(2),
+  );
 });
 
 it("routes water painting and history, validates tiles and reports source errors", async () => {

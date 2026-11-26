@@ -1,6 +1,7 @@
 import init, {
   coreVersion,
   FlatWorld,
+  GeneratedWorld,
   echoBuffer,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import type {
@@ -8,6 +9,7 @@ import type {
   WorkerReadyMessage,
   WorkerToMainMessage,
   WorldBounds,
+  WorldInitMessage,
 } from "@vgdev/shared";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
@@ -22,7 +24,8 @@ type WorkerScope = typeof globalThis & {
 
 const workerScope = globalThis as WorkerScope;
 
-let world: FlatWorld | undefined;
+let world: FlatWorld | GeneratedWorld | undefined;
+type SimulationWorld = FlatWorld | GeneratedWorld;
 let worldBounds: WorldBounds | undefined;
 let activeWorldId: number | undefined;
 const residentChunks = new Set<string>();
@@ -33,7 +36,7 @@ function getErrorMessage(error: unknown): string {
 
 class ChunkSourceError extends Error {}
 
-function getChunk(world: FlatWorld, cx: number, cz: number): Uint8Array {
+function getChunk(world: SimulationWorld, cx: number, cz: number): Uint8Array {
   try {
     return world.getChunk(cx, cz);
   } catch (error) {
@@ -246,13 +249,36 @@ async function handleMessage(input: unknown): Promise<void> {
   if (input.t === "world.init") {
     const bounds = input.bounds;
     const limit = 2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1);
+    const source = input.source as WorldInitMessage["source"] | undefined;
+    const seaLevelLimit = 2 ** (GAME_CONSTANTS.terrain.storedHeightBits - 1);
+    const validGeneratedSource =
+      isRecord(source) &&
+      source.kind === "generated" &&
+      typeof source.seed === "string" &&
+      /^(0|[1-9][0-9]*)$/.test(source.seed) &&
+      source.seed.length <= 20 &&
+      (() => {
+        try {
+          return BigInt(source.seed) <= BigInt("18446744073709551615");
+        } catch {
+          return false;
+        }
+      })() &&
+      typeof source.preset === "string" &&
+      ["plain", "coast", "islands", "river-valley", "mountains"].includes(
+        source.preset,
+      ) &&
+      typeof source.seaLevelSteps === "number" &&
+      Number.isInteger(source.seaLevelSteps) &&
+      source.seaLevelSteps >= -seaLevelLimit &&
+      source.seaLevelSteps < seaLevelLimit;
+    const validFlatSource = isRecord(source) && source.kind === "flat";
     if (
       typeof input.worldId !== "number" ||
       !Number.isSafeInteger(input.worldId) ||
       input.worldId < 0 ||
       (activeWorldId !== undefined && input.worldId <= activeWorldId) ||
-      !isRecord(input.source) ||
-      input.source.kind !== "flat" ||
+      (!validFlatSource && !validGeneratedSource) ||
       !isRecord(bounds) ||
       ![bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ].every(
         (value) =>
@@ -276,14 +302,20 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    let nextWorld: FlatWorld;
+    let nextWorld: FlatWorld | GeneratedWorld;
     try {
-      nextWorld = new FlatWorld(
-        bounds.minX,
-        bounds.minZ,
-        bounds.maxX,
-        bounds.maxZ,
-      );
+      nextWorld =
+        source?.kind === "generated"
+          ? new GeneratedWorld(
+              source.seed,
+              source.preset,
+              bounds.minX,
+              bounds.minZ,
+              bounds.maxX,
+              bounds.maxZ,
+              source.seaLevelSteps,
+            )
+          : new FlatWorld(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
     } catch (error) {
       const code =
         error instanceof WebAssembly.RuntimeError

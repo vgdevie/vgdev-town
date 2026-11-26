@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use map_core::generator::Generator;
 use world_format::{decode_chunk, CHUNK_SIDE};
 
 use crate::terrain::TerrainChunk;
@@ -73,6 +74,40 @@ impl FlatSource {
 impl ChunkSource for FlatSource {
     fn load(&self, _cx: i32, _cz: i32) -> Result<Vec<u8>, WorldError> {
         Ok(self.encoded.clone())
+    }
+}
+
+pub struct GeneratedSource {
+    generator: Generator,
+}
+
+impl GeneratedSource {
+    pub fn new(
+        seed: u64,
+        bounds: WorldBounds,
+        preset: &str,
+        sea_level_steps: i16,
+    ) -> Result<Self, WorldError> {
+        let map_bounds = world_format::MapBounds {
+            min_x: bounds.min_x,
+            min_z: bounds.min_z,
+            max_x: bounds.max_x,
+            max_z: bounds.max_z,
+        };
+        let generator = Generator::new(seed, map_bounds, preset, sea_level_steps)
+            .map_err(|error| WorldError::Source(error.to_string()))?;
+        Ok(Self { generator })
+    }
+}
+
+impl ChunkSource for GeneratedSource {
+    fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
+        let chunk = self
+            .generator
+            .generate_chunk(cx, cz)
+            .map_err(|error| WorldError::Source(error.to_string()))?;
+        world_format::encode_chunk(&world_format::ChunkData::from(&chunk))
+            .map_err(|error| WorldError::Source(error.to_string()))
     }
 }
 

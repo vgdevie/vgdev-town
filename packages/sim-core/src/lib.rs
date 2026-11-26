@@ -12,7 +12,7 @@ pub mod world;
 use terrain::TerrainChunk;
 use terrain_edit::{TerrainEditOperation, TileArea};
 use water::{DropKind, WaterSurface, WaterTile};
-use world::{ChunkSource, ChunkWorld, FlatSource, WorldBounds, WorldError};
+use world::{ChunkSource, ChunkWorld, FlatSource, GeneratedSource, WorldBounds, WorldError};
 
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
     chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
@@ -156,6 +156,119 @@ impl FlatWorld {
     }
 }
 
+#[wasm_bindgen]
+pub struct GeneratedWorld {
+    world: ChunkWorld<GeneratedSource>,
+}
+
+#[wasm_bindgen]
+impl GeneratedWorld {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        seed: &str,
+        preset: &str,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        sea_level_steps: i32,
+    ) -> Result<GeneratedWorld, JsValue> {
+        let seed = seed
+            .parse::<u64>()
+            .map_err(|error| JsValue::from_str(&format!("invalid seed: {error}")))?;
+        let sea_level_steps = i16::try_from(sea_level_steps)
+            .map_err(|_| JsValue::from_str("sea level must fit int16"))?;
+        let bounds = WorldBounds {
+            min_x,
+            min_z,
+            max_x,
+            max_z,
+        };
+        let source = GeneratedSource::new(seed, bounds, preset, sea_level_steps)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let world = ChunkWorld::new(bounds, source)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        Ok(Self { world })
+    }
+
+    #[wasm_bindgen(js_name = getChunk)]
+    pub fn get_chunk(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
+        self.world
+            .get(cx, cz)
+            .map(|data| data.to_vec())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = putChunk)]
+    pub fn put_chunk(&mut self, cx: i32, cz: i32, data: Vec<u8>) -> Result<(), JsValue> {
+        self.world
+            .put(cx, cz, data)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = releaseChunk)]
+    pub fn release_chunk(&mut self, cx: i32, cz: i32) {
+        self.world.release(cx, cz);
+    }
+
+    #[wasm_bindgen(js_name = editTerrain)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn edit_terrain(
+        &mut self,
+        operation: u8,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        amount: i16,
+        sharp: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        let operation = match operation {
+            0 => TerrainEditOperation::Raise,
+            1 => TerrainEditOperation::Lower,
+            2 => TerrainEditOperation::Flatten,
+            3 => TerrainEditOperation::Smooth,
+            _ => return Err(JsValue::from_str("unsupported terrain operation")),
+        };
+        let area = TileArea {
+            min_x,
+            min_z,
+            max_x,
+            max_z,
+        };
+        self.world
+            .edit_terrain(operation, area, amount, sharp)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = paintWater)]
+    pub fn paint_water(&mut self, tiles: Vec<i32>, add: bool) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("water tile coordinates must be pairs"));
+        }
+        let tiles: Vec<_> = tiles.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+        self.world
+            .paint_water(&tiles, add)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .undo()
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn redo(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .redo()
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+}
+
 struct MissingRenderChunk;
 
 impl ChunkSource for MissingRenderChunk {
@@ -261,7 +374,7 @@ fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{core_version, decode_terrain_surfaces, echo_buffer, FlatWorld};
+    use super::{core_version, decode_terrain_surfaces, echo_buffer, FlatWorld, GeneratedWorld};
 
     #[test]
     fn exports_package_version() {
@@ -271,6 +384,15 @@ mod tests {
     #[test]
     fn echoes_transferred_buffer_contents() {
         assert_eq!(echo_buffer(vec![0, 1, 255]), vec![0, 1, 255]);
+    }
+
+    #[test]
+    fn generated_world_restores_chunks_deterministically() {
+        let mut world = GeneratedWorld::new("42", "plain", -64, -64, 63, 63, 0).unwrap();
+        let first = world.get_chunk(0, 0).unwrap();
+        world.release_chunk(0, 0);
+        let restored = world.get_chunk(0, 0).unwrap();
+        assert_eq!(first, restored);
     }
 
     #[test]
