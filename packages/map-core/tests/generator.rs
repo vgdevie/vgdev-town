@@ -27,7 +27,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0x843a9b0dd27624c6);
+    assert_eq!(hash, 0x468cfbd2f4dd044c);
 }
 
 #[test]

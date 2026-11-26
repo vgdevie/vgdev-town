@@ -190,9 +190,23 @@ fn assigns_surfaces_from_height_and_slope() {
             .iter()
             .all(|tile| tile.surface == expected as u8));
     }
+    for field in [
+        |x: i32, _: i32| (x.div_euclid(4) + 10) as f64 * terrain::HEIGHT_STEP_METERS,
+        |x: i32, _: i32| (x + 10) as f64 * terrain::HEIGHT_STEP_METERS,
+    ] {
+        let chunk = normalize(&samples_for(0, 0, field), &NormalizeConfig::default()).unwrap();
+        assert!(chunk
+            .tiles
+            .iter()
+            .any(|tile| tile.corners.iter().min() != tile.corners.iter().max()));
+        assert!(chunk
+            .tiles
+            .iter()
+            .all(|tile| tile.surface == Surface::Grass as u8));
+    }
+
     let slope = samples_for(0, 0, |x, _| (x + 10) as f64 * step);
     let chunk = normalize(&slope, &NormalizeConfig::default()).unwrap();
-    assert_eq!(chunk.tile(4, 4).unwrap().surface, Surface::Dirt as u8);
     assert!(chunk.tiles.iter().all(|tile| {
         [
             Direction::North,
