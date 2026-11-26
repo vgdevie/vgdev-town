@@ -3,6 +3,7 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
+import type { MaterialDefines } from "@babylonjs/core/Materials/materialDefines.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
@@ -10,16 +11,56 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
+const hillShadePlugins = new Set<BakedTerrainShadowPlugin>();
+let hillShadeEnabled = false;
+
+function shaderFloat(value: number): string {
+  return value.toFixed(6);
+}
+
+function hillShadeCode(language: ShaderLanguage): string {
+  const {
+    hillShadeStrength: strength,
+    hillShadeMin: min,
+    hillShadeMax: max,
+    hillShadeStep: step,
+  } = GAME_CONSTANTS.graphics;
+  const light = Vector3.FromArray(GAME_CONSTANTS.terrain.lightDirection)
+    .normalize()
+    .asArray()
+    .map(shaderFloat)
+    .join(", ");
+  // Brighten sun-facing slopes and darken the far side in coarse steps; flat ground keeps factor 1.
+  const factor = `floor(clamp(1. + ${shaderFloat(strength)} * (max(dot(normalW, hillLight), 0.) / hillLight.y - 1.), ${shaderFloat(min)}, ${shaderFloat(max)}) / ${shaderFloat(step)} + 0.5) * ${shaderFloat(step)}`;
+  return language === ShaderLanguage.WGSL
+    ? `#ifdef TERRAIN_HILLSHADE
+{ let hillLight = vec3f(${light}); color = vec4f(color.rgb * ${factor}, color.a); }
+#endif
+`
+    : `#ifdef TERRAIN_HILLSHADE
+{ vec3 hillLight = vec3(${light}); color.rgb *= ${factor}; }
+#endif
+`;
+}
+
 class BakedTerrainShadowPlugin extends MaterialPluginBase {
-  constructor(material: StandardMaterial) {
+  constructor(
+    material: StandardMaterial,
+    private readonly hillShade: boolean,
+  ) {
     super(
       material,
       "baked-terrain-shadows",
       GAME_CONSTANTS.graphics.shadowPluginPriority,
-      {},
+      { TERRAIN_HILLSHADE: false },
       true,
       true,
     );
+    if (hillShade) hillShadePlugins.add(this);
+  }
+
+  override prepareDefines(defines: MaterialDefines): void {
+    defines["TERRAIN_HILLSHADE"] = this.hillShade && hillShadeEnabled;
   }
 
   override isCompatible(language: ShaderLanguage): boolean {
@@ -34,16 +75,31 @@ class BakedTerrainShadowPlugin extends MaterialPluginBase {
     // Keep palette-baked lighting unchanged and apply only the sun's shadow factor.
     return {
       CUSTOM_FRAGMENT_BEFORE_FOG:
-        language === ShaderLanguage.WGSL
-          ? "if (numLights > 0.) { color = vec4f(color.rgb * aggShadow, color.a); }"
-          : "if (numLights > 0.) { color.rgb *= aggShadow; }",
+        (language === ShaderLanguage.WGSL
+          ? "if (numLights > 0.) { color = vec4f(color.rgb * aggShadow, color.a); }\n"
+          : "if (numLights > 0.) { color.rgb *= aggShadow; }\n") +
+        hillShadeCode(language),
     };
+  }
+
+  override dispose(forceDisposeTextures?: boolean): void {
+    hillShadePlugins.delete(this);
+    super.dispose(forceDisposeTextures);
   }
 }
 
-export function receiveTerrainShadows(material: StandardMaterial): void {
+function setHillShadeEnabled(enabled: boolean): void {
+  if (enabled === hillShadeEnabled) return;
+  hillShadeEnabled = enabled;
+  for (const plugin of hillShadePlugins) plugin.markAllDefinesAsDirty();
+}
+
+export function receiveTerrainShadows(
+  material: StandardMaterial,
+  hillShade = false,
+): void {
   material.disableLighting = false;
-  new BakedTerrainShadowPlugin(material);
+  new BakedTerrainShadowPlugin(material, hillShade);
 }
 
 export interface ShadowCasters {
@@ -68,6 +124,7 @@ export class TerrainShadows implements ShadowCasters {
   }
 
   setEnabled(enabled: boolean): void {
+    setHillShadeEnabled(enabled);
     if (enabled === (this.generator !== undefined)) return;
     if (!enabled) {
       this.generator?.dispose();
@@ -104,6 +161,7 @@ export class TerrainShadows implements ShadowCasters {
   }
 
   dispose(): void {
+    setHillShadeEnabled(false);
     this.generator?.dispose();
     this.sun.dispose();
     this.casters.clear();

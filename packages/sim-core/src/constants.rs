@@ -128,6 +128,10 @@ pub mod graphics {
     pub const SHADOW_BIAS: f64 = 0.001;
     pub const SHADOW_NORMAL_BIAS: f64 = 0.9375;
     pub const SHADOW_PLUGIN_PRIORITY: i32 = 200;
+    pub const HILL_SHADE_STRENGTH: f64 = 0.45;
+    pub const HILL_SHADE_MIN: f64 = 0.6;
+    pub const HILL_SHADE_MAX: f64 = 1.2;
+    pub const HILL_SHADE_STEP: f64 = 0.1;
     pub const RENDER_SCALE_OPTIONS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
     pub const DEFAULT_RENDER_SCALE: i32 = 1;
     pub const ROTATION_SUPERSAMPLING_FACTOR: i32 = 2;

@@ -100,6 +100,64 @@ test("sharp cliffs are textured and hard shadows darken the surrounding terrain"
   expect(counts.rockColors).toBeGreaterThan(3);
 });
 
+test("terrain shadows shade smooth hill slopes and keep flat ground", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const capture = async (query: string) => {
+    await page.goto(`/?test=chunk_seams${query}`);
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 60000 },
+    );
+    return (await page.screenshot()).toString("base64");
+  };
+  const off = await capture("");
+  const on = await capture("&shadows=on");
+  const counts = await page.evaluate(
+    async ([off, on]) => {
+      const read = async (base64: string) => {
+        const image = await createImageBitmap(
+          await (await fetch(`data:image/png;base64,${base64}`)).blob(),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Missing image comparison context");
+        context.drawImage(image, 0, 0);
+        image.close();
+        return context.getImageData(0, 0, canvas.width, canvas.height);
+      };
+      const [before, after] = await Promise.all([read(off), read(on)]);
+      let darker = 0;
+      let brighter = 0;
+      let cornerChanged = 0;
+      for (let pixel = 0; pixel < before.data.length; pixel += 4) {
+        const difference =
+          after.data[pixel] +
+          after.data[pixel + 1] +
+          after.data[pixel + 2] -
+          before.data[pixel] -
+          before.data[pixel + 1] -
+          before.data[pixel + 2];
+        if (difference < -30) darker++;
+        if (difference > 30) brighter++;
+        const x = (pixel / 4) % before.width;
+        const y = Math.floor(pixel / 4 / before.width);
+        if (x < before.width / 8 && y > before.height / 3 && difference !== 0)
+          cornerChanged++;
+      }
+      return { darker, brighter, cornerChanged };
+    },
+    [off, on],
+  );
+  expect(counts.darker).toBeGreaterThan(2000);
+  expect(counts.brighter).toBeGreaterThan(2000);
+  expect(counts.cornerChanged).toBe(0);
+});
+
 test("the graphics shadow toggle applies without reload and is saved", async ({
   page,
 }) => {

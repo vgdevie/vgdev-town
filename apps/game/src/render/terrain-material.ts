@@ -327,7 +327,7 @@ export function createChunkTerrainMaterial(
   material.diffuseTexture = texture;
   material.emissiveTexture = texture;
   material.emissiveColor = Color3.White();
-  receiveTerrainShadows(material);
+  receiveTerrainShadows(material, true);
   material.specularColor = Color3.Black();
   return { material, texture };
 }
