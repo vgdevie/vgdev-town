@@ -249,22 +249,20 @@ impl Generator {
         let mountain = anchor.max(smoothstep(
             ((macro_noise - threshold) / (1.0 - threshold)).clamp(0.0, 1.0),
         ));
-        let ridge = 1.0
-            - fractal_noise(
-                self.seed ^ 0x9e3779b97f4a7c15,
-                wx / p.ridge_scale_tiles,
-                wz / p.ridge_scale_tiles,
-            )
-            .abs();
+        let ridge_noise = fractal_noise(
+            self.seed ^ 0x9e3779b97f4a7c15,
+            wx / p.ridge_scale_tiles,
+            wz / p.ridge_scale_tiles,
+        );
+        // A smooth absolute value keeps crests wider than one terrace ledge.
+        let roundness = map_generator::MOUNTAIN_RIDGE_ROUNDNESS;
+        let ridge = 1.0 + roundness - (ridge_noise * ridge_noise + roundness * roundness).sqrt();
         let shore_fade = (shore / p.plain_height_steps).clamp(0.0, 1.0);
         let ridge_weight = map_generator::MOUNTAIN_RIDGE_BASE_WEIGHT;
-        (shore
-            + shore_fade
-                * (hills
-                    + p.mountain_height_steps
-                        * mountain
-                        * (ridge_weight + (1.0 - ridge_weight) * ridge)))
-            * terrain::HEIGHT_STEP_METERS
+        let relief = terrace(
+            p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge),
+        );
+        (shore + shore_fade * (hills + relief)) * terrain::HEIGHT_STEP_METERS
     }
 
     fn map_side(&self) -> f64 {
@@ -350,6 +348,16 @@ impl Generator {
         );
         radius * (1.0 + variation * detail) - distance
     }
+}
+
+/// Turns mountain relief into wide ledges joined by short risers, so steep slopes become
+/// continuous cliff lines instead of a tile-by-tile mix of slopes and cliffs.
+fn terrace(steps: f64) -> f64 {
+    let height = f64::from(map_generator::MOUNTAIN_TERRACE_STEPS);
+    let ramp = map_generator::MOUNTAIN_TERRACE_RAMP_FRACTION;
+    let level = (steps / height).floor();
+    let rise = ((steps / height - level - (1.0 - ramp)) / ramp).clamp(0.0, 1.0);
+    (level + smoothstep(rise)) * height
 }
 
 fn smoothstep(t: f64) -> f64 {

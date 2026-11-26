@@ -254,22 +254,46 @@ pub fn normalize(
     }
 
     let smoothed = smooth_vertices(&quantized);
-    let mut neighborhood = [EMPTY_TILE; NEIGHBOR_SIDE * NEIGHBOR_SIDE];
+    let mut levels = [0i32; NEIGHBOR_SIDE * NEIGHBOR_SIDE];
     for z in 0..NEIGHBOR_SIDE {
         for x in 0..NEIGHBOR_SIDE {
             let sx = x + HALO_TILES - 1;
             let sz = z + HALO_TILES - 1;
-            let mut corners = [
+            let corners = [
                 smoothed[(sz + 1) * INPUT_SIDE + sx],
                 smoothed[(sz + 1) * INPUT_SIDE + sx + 1],
                 smoothed[sz * INPUT_SIDE + sx + 1],
                 smoothed[sz * INPUT_SIDE + sx],
             ];
-            constrain_tile(
-                &mut corners,
-                config.min_height_steps,
-                config.max_height_steps,
-            );
+            levels[z * NEIGHBOR_SIDE + x] =
+                tile_level(&corners, config.min_height_steps, config.max_height_steps);
+        }
+    }
+    let mut neighborhood = [EMPTY_TILE; NEIGHBOR_SIDE * NEIGHBOR_SIDE];
+    for z in 0..NEIGHBOR_SIDE {
+        for x in 0..NEIGHBOR_SIDE {
+            let level = levels[z * NEIGHBOR_SIDE + x];
+            // Corner order NW, NE, SE, SW as vertex offsets within the neighborhood.
+            let offsets = [(0, 1), (1, 1), (1, 0), (0, 0)];
+            let corners = offsets.map(|(dx, dz)| {
+                let (vx, vz) = (x + dx, z + dz);
+                let vertex = smoothed[(vz + HALO_TILES - 1) * INPUT_SIDE + vx + HALO_TILES - 1];
+                let height = i32::from(vertex);
+                let corner = if (1..NEIGHBOR_SIDE).contains(&vx) && (1..NEIGHBOR_SIDE).contains(&vz)
+                {
+                    let around = [
+                        levels[(vz - 1) * NEIGHBOR_SIDE + vx - 1],
+                        levels[(vz - 1) * NEIGHBOR_SIDE + vx],
+                        levels[vz * NEIGHBOR_SIDE + vx - 1],
+                        levels[vz * NEIGHBOR_SIDE + vx],
+                    ];
+                    shared_corner(&around, height, level)
+                } else {
+                    // Outer halo vertices never touch a chunk tile edge.
+                    height.clamp(level, level + MAX_SLOPE)
+                };
+                corner as i16
+            });
             neighborhood[z * NEIGHBOR_SIDE + x].corners = corners;
         }
     }
@@ -347,19 +371,20 @@ fn smooth_vertices(input: &[i16; INPUT_SAMPLES]) -> [i16; INPUT_SAMPLES] {
     result
 }
 
-fn constrain_tile(corners: &mut [i16; CORNERS], min_height: i16, max_height: i16) {
+/// Returns the lower bound of the one-step interval that holds the tile's corners.
+fn tile_level(corners: &[i16; CORNERS], min_height: i16, max_height: i16) -> i32 {
+    let upper_limit = (i32::from(max_height) - MAX_SLOPE).max(i32::from(min_height));
     let mut sorted = corners.map(i32::from);
     sorted.sort_unstable();
     if sorted[CORNERS - 1] - sorted[0] <= MAX_SLOPE {
-        return;
+        return sorted[0].clamp(i32::from(min_height), upper_limit);
     }
 
     // Choosing an interval near the median avoids inventing a terrace halfway up a cliff.
     let median = sorted[(CORNERS - 1) / 2];
-    let upper_limit = i32::from(max_height) - MAX_SLOPE;
     let candidates =
         [median - MAX_SLOPE, median].map(|value| value.clamp(i32::from(min_height), upper_limit));
-    let lower = candidates
+    candidates
         .into_iter()
         .min_by_key(|candidate| {
             let error: i32 = sorted
@@ -368,10 +393,51 @@ fn constrain_tile(corners: &mut [i16; CORNERS], min_height: i16, max_height: i16
                 .sum();
             (error, *candidate)
         })
-        .expect("there are always two candidate intervals");
-    for corner in corners {
-        *corner = i32::from(*corner).clamp(lower, lower + MAX_SLOPE) as i16;
+        .expect("there are always two candidate intervals")
+}
+
+const _: () = assert!(MAX_SLOPE == 1 && terrain::NATURAL_CLIFF_MIN_STEPS == MAX_SLOPE + 1);
+
+/// Picks the corner height at a vertex for a tile with the given level.
+///
+/// Tiles around the vertex either share the corner or differ by at least a natural cliff, so
+/// generated terrain never contains one-step seams. Levels one step apart are paired from the
+/// highest level down and meet at the upper level; an unpaired level keeps the vertex height
+/// when it stays a cliff away from the group above.
+fn shared_corner(around: &[i32; CORNERS], vertex: i32, level: i32) -> i32 {
+    let mut distinct = *around;
+    distinct.sort_unstable_by(|a, b| b.cmp(a));
+    let mut above: Option<i32> = None;
+    let mut index = 0;
+    while index < CORNERS {
+        let top = distinct[index];
+        let mut bottom = top;
+        index += 1;
+        while index < CORNERS && distinct[index] == top {
+            index += 1;
+        }
+        if index < CORNERS && distinct[index] == top - MAX_SLOPE {
+            bottom = distinct[index];
+            while index < CORNERS && distinct[index] == bottom {
+                index += 1;
+            }
+        }
+        let corner = if bottom != top {
+            top
+        } else if vertex > top
+            && above
+                .is_none_or(|above| above - (top + MAX_SLOPE) >= terrain::NATURAL_CLIFF_MIN_STEPS)
+        {
+            top + MAX_SLOPE
+        } else {
+            top
+        };
+        if (bottom..=top).contains(&level) {
+            return corner;
+        }
+        above = Some(corner);
     }
+    unreachable!("the tile level is one of the levels around its vertex")
 }
 
 fn required_edge(tile: &Tile, neighbor: &Tile, direction: Direction) -> EdgeKind {

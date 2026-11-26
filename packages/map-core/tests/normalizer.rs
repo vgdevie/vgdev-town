@@ -119,6 +119,64 @@ fn smooths_small_spikes_but_preserves_a_sharp_cliff() {
 }
 
 #[test]
+fn natural_terrain_has_only_flush_edges_or_cliffs() {
+    const NW: usize = 0;
+    const NE: usize = 1;
+    const SE: usize = 2;
+    const SW: usize = 3;
+    let fields: [fn(i32, i32) -> f64; 3] = [
+        noise,
+        |x, z| (x + z) as f64 * 1.3 * terrain::HEIGHT_STEP_METERS,
+        |x, z| ((x * 7 + z * 3) % 11) as f64 * 0.8 * terrain::HEIGHT_STEP_METERS,
+    ];
+    let directions = [
+        Direction::North,
+        Direction::East,
+        Direction::South,
+        Direction::West,
+    ];
+    for field in fields {
+        for (cx, cz) in [(0, 0), (-1, 2)] {
+            let chunk =
+                normalize(&samples_for(cx, cz, field), &NormalizeConfig::default()).unwrap();
+            validate_chunk(&chunk).unwrap();
+            for tile in &chunk.tiles {
+                for direction in directions {
+                    assert_ne!(tile.edge(direction), Some(EdgeKind::RetainingWall));
+                }
+            }
+            let pairs = |a: usize, b: usize, x: usize, z: usize| {
+                let (Some(own), Some(other)) = (chunk.tile(x, z), chunk.tile(a, b)) else {
+                    return Vec::new();
+                };
+                let joined: [(usize, usize); 2] = if a > x {
+                    [(NE, NW), (SE, SW)]
+                } else {
+                    [(NW, SW), (NE, SE)]
+                };
+                joined
+                    .into_iter()
+                    .map(|(o, n)| (i32::from(own.corners[o]) - i32::from(other.corners[n])).abs())
+                    .collect()
+            };
+            for z in 0..CHUNK_SIDE {
+                for x in 0..CHUNK_SIDE {
+                    for gap in pairs(x + 1, z, x, z)
+                        .into_iter()
+                        .chain(pairs(x, z + 1, x, z))
+                    {
+                        assert!(
+                            gap == 0 || gap >= terrain::NATURAL_CLIFF_MIN_STEPS,
+                            "tile {x},{z}: corner gap {gap}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn assigns_surfaces_from_height_and_slope() {
     let step = terrain::HEIGHT_STEP_METERS;
     for (height, expected) in [
