@@ -137,6 +137,13 @@ body {
   font: 0.875rem sans-serif;
 }
 
+.terrain-tools__summary {
+  padding-block: 0.5rem;
+  line-height: 1.75rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .terrain-tools__buttons,
 .terrain-tools__options {
   display: flex;

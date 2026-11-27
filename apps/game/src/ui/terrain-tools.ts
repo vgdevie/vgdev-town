@@ -61,6 +61,11 @@ export function createTerrainTools(
   const root = document.createElement("section");
   root.className = "terrain-tools";
   root.setAttribute("aria-label", strings.toolsTitle);
+  const details = document.createElement("details");
+  details.open = true;
+  const summary = document.createElement("summary");
+  summary.className = "terrain-tools__summary";
+  summary.textContent = `${strings.toolsTitle} — ${strings.toolNavigate}`;
   const toolbar = document.createElement("div");
   toolbar.className = "terrain-tools__buttons";
   const options = document.createElement("div");
@@ -70,7 +75,8 @@ export function createTerrainTools(
   const status = document.createElement("p");
   status.className = "terrain-tools__status";
   status.setAttribute("role", "status");
-  root.append(toolbar, options, hint, status);
+  details.append(summary, toolbar, options, hint, status);
+  root.append(details);
   container.append(root);
 
   let tool: Tool = "navigate";
@@ -84,6 +90,12 @@ export function createTerrainTools(
     preview = undefined;
     area = undefined;
   };
+  details.addEventListener("toggle", () => {
+    if (!details.open) {
+      activePointer = undefined;
+      clearPreview();
+    }
+  });
   const toolOptions: readonly [Tool, string][] = [
     ["navigate", strings.toolNavigate],
     ["raise", strings.toolRaise],
@@ -100,6 +112,7 @@ export function createTerrainTools(
     button.setAttribute("aria-pressed", String(value === tool));
     button.addEventListener("click", () => {
       tool = value;
+      summary.textContent = `${strings.toolsTitle} — ${label}`;
       activePointer = undefined;
       clearPreview();
       status.textContent = "";
