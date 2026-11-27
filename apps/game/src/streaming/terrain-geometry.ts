@@ -165,6 +165,7 @@ export function buildTerrainGeometry(
   const lightDirection = GAME_CONSTANTS.terrain.lightDirection;
   const lightLength = Math.hypot(...lightDirection);
   for (let tile = 0; tile < tileCount; tile++) {
+    const corners = readTile(heights, tile % side, Math.floor(tile / side));
     let nx = 0;
     let ny = 0;
     let nz = 0;
@@ -182,10 +183,15 @@ export function buildTerrainGeometry(
         nz * lightDirection[2]) /
         (normalLength * lightLength),
     );
-    lightingBands[tile] = Math.min(
+    const illuminationBand = Math.min(
       GAME_CONSTANTS.terrain.lightingLevels - 1,
       Math.floor(illumination * GAME_CONSTANTS.terrain.lightingLevels),
     );
+    const isSlope =
+      Math.max(...corners) - Math.min(...corners) > 0;
+    lightingBands[tile] = isSlope
+      ? Math.max(0, illuminationBand - 1)
+      : illuminationBand;
   }
 
   const haloTiles = GAME_CONSTANTS.terrain.surfaceHaloTiles;

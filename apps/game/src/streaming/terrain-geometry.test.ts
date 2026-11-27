@@ -26,6 +26,22 @@ const noNeighbor = () => undefined;
 const noNeighborSurface = () => undefined;
 
 describe("terrain geometry", () => {
+  it("darkens grass slopes in the palette even without shadow settings", () => {
+    const heights = chunk();
+    setTile(heights, 0, 0, [0, 0, 0, 0]);
+    setTile(heights, 1, 0, [0, 1, 0, 0]);
+    const geometry = buildTerrainGeometry(
+      heights,
+      surfaces(),
+      0,
+      0,
+      noNeighbor,
+      noNeighborSurface,
+    );
+    expect(geometry.lightingBands[1]).toBeLessThan(
+      geometry.lightingBands[0],
+    );
+  });
   it("triangulates every tile form with upward normals", () => {
     const meters = GAME_CONSTANTS.grid.metersPerTile;
     for (let mask = 0; mask < 16; mask++) {

@@ -213,13 +213,10 @@ impl Generator {
             .clamp(-p.plain_height_steps, p.plain_height_steps);
         let erosion = self.river_erosion_meters(x, z);
         if erosion > 0.0 {
-            return -erosion;
+            return 0.0;
         }
         if land <= 0.0 {
-            if p.profile == Profile::Valley {
-                return -terrain::HEIGHT_STEP_METERS;
-            }
-            return shore * terrain::HEIGHT_STEP_METERS - erosion;
+            return 0.0;
         }
         let flat_scale = f64::from(map_generator::FLATNESS_SCALE_TILES);
         let hill_scale = f64::from(map_generator::HILL_SCALE_TILES);

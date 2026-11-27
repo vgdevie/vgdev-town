@@ -94,10 +94,10 @@ fn presets_produce_distinct_terrain_profiles() {
     };
     for seed in [0, 42, u64::MAX] {
         let coast = Generator::new(seed, bounds, "coast", 0).unwrap();
-        assert!(average(&coast, 0, 4) < 0.0);
+        assert!(average(&coast, 0, 4) <= 0.0);
         assert!(average(&coast, 7, 4) > 0.0);
         let islands = Generator::new(seed, bounds, "islands", 0).unwrap();
-        assert!(average(&islands, 0, 0) < 0.0);
+        assert!(average(&islands, 0, 0) <= 0.0);
         assert!(average(&islands, 2, 4) > 0.0);
         let valley = Generator::new(seed, bounds, "river-valley", 0).unwrap();
         assert!(average(&valley, 4, 4) < average(&valley, 4, 0));
@@ -122,6 +122,24 @@ fn generated_water_mask_is_preserved_in_world_format() {
     assert!(dry.water_mask.iter().all(|byte| *byte == 0));
     let encoded = encode_chunk(&ChunkData::from(&wet)).unwrap();
     assert_eq!(decode_chunk(&encoded).unwrap().water_mask, wet.water_mask);
+    let interior = wet.tiles.iter().enumerate().find(|(index, tile)| {
+        let x = index % 16;
+        let z = index / 16;
+        if !(x >= 3 && x + 3 < 16 && z >= 3 && z + 3 < 16) {
+            return false;
+        }
+        [
+            z * 16 + x - 1,
+            z * 16 + x + 1,
+            (z - 1) * 16 + x,
+            (z + 1) * 16 + x,
+        ]
+        .into_iter()
+        .all(|neighbor| wet.water_mask[neighbor / 8] & (1 << (neighbor % 8)) != 0)
+            && tile.corners == [0; 4]
+            && tile.edge_flags == 0
+    });
+    assert!(interior.is_some(), "coastal water needs an interior tile");
 }
 
 #[test]
