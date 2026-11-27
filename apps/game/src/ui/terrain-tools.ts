@@ -8,6 +8,7 @@ import {
   type WorldBounds,
 } from "@vgdev/shared";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
+import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 
 type Tool =
@@ -62,10 +63,19 @@ export function createTerrainTools(
   root.className = "terrain-tools";
   root.setAttribute("aria-label", strings.toolsTitle);
   const details = document.createElement("details");
-  details.open = true;
   const summary = document.createElement("summary");
   summary.className = "terrain-tools__summary";
-  summary.textContent = `${strings.toolsTitle} — ${strings.toolNavigate}`;
+  const summaryLabel = document.createElement("span");
+  summaryLabel.textContent = strings.toolsTitle;
+  const activeToolLabel = document.createElement("span");
+  activeToolLabel.className = "terrain-tools__active-tool";
+  activeToolLabel.textContent = strings.toolNavigate;
+  summary.append(createIcon("terrain"), summaryLabel, activeToolLabel);
+  summary.setAttribute(
+    "aria-label",
+    `${strings.toolsTitle}: ${strings.toolNavigate}`,
+  );
+  summary.title = `${strings.toolsTitle}: ${strings.toolNavigate}`;
   const toolbar = document.createElement("div");
   toolbar.className = "terrain-tools__buttons";
   const options = document.createElement("div");
@@ -112,7 +122,9 @@ export function createTerrainTools(
     button.setAttribute("aria-pressed", String(value === tool));
     button.addEventListener("click", () => {
       tool = value;
-      summary.textContent = `${strings.toolsTitle} — ${label}`;
+      activeToolLabel.textContent = label;
+      summary.setAttribute("aria-label", `${strings.toolsTitle}: ${label}`);
+      summary.title = `${strings.toolsTitle}: ${label}`;
       activePointer = undefined;
       clearPreview();
       status.textContent = "";

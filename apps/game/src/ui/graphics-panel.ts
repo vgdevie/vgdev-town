@@ -4,6 +4,7 @@ import {
   needsReload,
   type GraphicsSettings,
 } from "../render/graphics-settings";
+import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 
 export interface GraphicsPanel {
@@ -45,7 +46,13 @@ export function createGraphicsPanel(
   root.setAttribute("aria-label", strings.graphicsTitle);
   const details = document.createElement("details");
   const summary = document.createElement("summary");
-  summary.textContent = strings.graphicsTitle;
+  summary.className = "graphics-panel__summary";
+  summary.setAttribute("aria-label", strings.graphicsTitle);
+  summary.title = strings.graphicsTitle;
+  const summaryLabel = document.createElement("span");
+  summaryLabel.className = "visually-hidden";
+  summaryLabel.textContent = strings.graphicsTitle;
+  summary.append(createIcon("settings"), summaryLabel);
   const form = document.createElement("div");
   form.className = "graphics-panel__form";
 

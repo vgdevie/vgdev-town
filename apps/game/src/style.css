@@ -71,6 +71,64 @@ body {
   touch-action: manipulation;
 }
 
+.mini-map {
+  position: absolute;
+  inset-block-start: 7rem;
+  inset-inline-start: 1rem;
+  color: #f3f5f4;
+  font: 0.875rem sans-serif;
+}
+
+.mini-map__toggle {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border: 0;
+  border-radius: 0.4rem;
+  color: inherit;
+  background: #263634;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mini-map__panel {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 3.25rem;
+  padding: 0.35rem;
+  background: #263634;
+  border-radius: 0.4rem;
+}
+
+.mini-map__viewport {
+  position: relative;
+  width: min(14rem, calc(100vw - 5rem));
+  aspect-ratio: 1;
+}
+
+.mini-map__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #d9c46c;
+  image-rendering: pixelated;
+}
+
+.mini-map__camera {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 0.55rem;
+  height: 0.55rem;
+  transform: translate(-50%, -50%);
+  border: 1px solid #263634;
+  border-radius: 50%;
+  background: #fff3a6;
+  box-shadow: 0 0 0 1px #fff3a6;
+  pointer-events: none;
+}
+
 .pwa-panel {
   position: absolute;
   inset-block-start: 4rem;
@@ -96,7 +154,7 @@ body {
   position: absolute;
   inset-block-start: 1rem;
   inset-inline-end: 1rem;
-  max-width: min(20rem, 80vw);
+  max-width: min(20rem, calc(100vw - 2rem));
   max-height: 70vh;
   overflow: auto;
   padding: 0.6rem;
@@ -104,6 +162,21 @@ body {
   background: #263634;
   font-family: sans-serif;
   font-size: 0.875rem;
+}
+
+.graphics-panel__summary {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  cursor: pointer;
+  list-style: none;
+  touch-action: manipulation;
+}
+
+.graphics-panel__summary::-webkit-details-marker,
+.terrain-tools__summary::-webkit-details-marker {
+  display: none;
 }
 
 .graphics-panel__form {
@@ -129,19 +202,39 @@ body {
 
 .terrain-tools {
   position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
+  inset-inline-start: 1rem;
+  inset-block-end: 1rem;
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 2rem));
   padding: 0.5rem;
   color: #f3f5f4;
   background: #263634;
   font: 0.875rem sans-serif;
+  border-radius: 0.4rem;
 }
 
 .terrain-tools__summary {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.5rem;
   padding-block: 0.5rem;
-  line-height: 1.75rem;
+  line-height: 1.5rem;
   cursor: pointer;
+  list-style: none;
   touch-action: manipulation;
+}
+
+.terrain-tools__active-tool {
+  color: #d9c46c;
+}
+
+.terrain-tools__summary:focus-visible,
+.graphics-panel__summary:focus-visible,
+.mini-map__toggle:focus-visible {
+  outline: 2px solid #fff3a6;
+  outline-offset: 2px;
 }
 
 .terrain-tools__buttons,
@@ -177,4 +270,16 @@ body {
 
 .terrain-tools__status:empty {
   display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

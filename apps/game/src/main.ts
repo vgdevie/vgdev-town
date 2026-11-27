@@ -23,6 +23,7 @@ import { loadTerrainArt } from "./render/terrain-material";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
 import { TerrainShadows } from "./render/terrain-shadows";
+import { createMiniMap } from "./ui/mini-map";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -293,8 +294,13 @@ async function startGame(): Promise<void> {
           meshQueue,
         )
       : undefined;
+  const miniMap =
+    meshes && isStreaming && testScene === null
+      ? createMiniMap(applicationRoot, meshes, worldBounds)
+      : undefined;
   disposeStreaming = () => {
     tools?.dispose();
+    miniMap?.dispose();
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
     shadows.dispose();
@@ -318,6 +324,7 @@ async function startGame(): Promise<void> {
     unsubscribeChunkData = client.onChunkData((message) => {
       try {
         streamer.receive(message);
+        miniMap?.refresh();
       } catch (error) {
         meshQueue?.dispose();
         reportMeshError(
@@ -452,6 +459,7 @@ async function startGame(): Promise<void> {
         width: camera.orthoRight - camera.orthoLeft,
         height: camera.orthoTop - camera.orthoBottom,
       });
+      miniMap?.updateCamera(globalX, globalZ);
       if (
         testScene === "chunk_streaming" &&
         streamer.isReady() &&

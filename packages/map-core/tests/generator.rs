@@ -117,7 +117,7 @@ fn generated_water_mask_is_preserved_in_world_format() {
     };
     let generator = Generator::new(42, bounds, "coast", 0).unwrap();
     let wet = generator.generate_chunk(0, 0).unwrap();
-    let mixed = generator.generate_chunk(7, 0).unwrap();
+    let mixed = generator.generate_chunk(2, 0).unwrap();
     assert!(wet.water_mask.iter().all(|byte| *byte == u8::MAX));
     assert!(mixed.water_mask.iter().any(|byte| *byte != 0));
     assert!(mixed.water_mask.iter().any(|byte| *byte != u8::MAX));
