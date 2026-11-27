@@ -27,7 +27,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0xef460adda480e00b);
+    assert_eq!(hash, 0x89c76353a18f5c89);
 }
 
 #[test]
@@ -159,11 +159,23 @@ fn generated_water_is_flat_at_shores_and_chunk_boundaries() {
                     for cx in 0..8 {
                         let chunk = generator.generate_chunk(cx, cz).unwrap();
                         for (index, tile) in chunk.tiles.iter().enumerate() {
-                            if chunk.water_mask[index / 8] & (1 << (index % 8)) != 0 {
-                                assert_eq!(
-                                    tile.corners, [7; 4],
-                                    "{id} seed={seed} erosion={erosion} chunk=({cx},{cz}) tile={index}"
+                            if chunk.water_mask[index / 8] & (1 << (index % 8)) == 0 {
+                                continue;
+                            }
+                            let context = format!(
+                                "{id} seed={seed} erosion={erosion} chunk=({cx},{cz}) tile={index}"
+                            );
+                            if erosion {
+                                // Rivers follow the terrain: never below the sea, at most one step of slope.
+                                let low = *tile.corners.iter().min().unwrap();
+                                let high = *tile.corners.iter().max().unwrap();
+                                assert!(
+                                    low >= 7 && high - low <= 1,
+                                    "{context}: {:?}",
+                                    tile.corners
                                 );
+                            } else {
+                                assert_eq!(tile.corners, [7; 4], "{context}");
                             }
                         }
                     }
@@ -358,12 +370,14 @@ fn city_metrics_cover_every_preset_seed_and_size() {
                                 water_count += usize::from(wet);
                                 let tile = &chunk.tiles[i];
                                 if wet {
-                                    assert_eq!(
-                                        tile.corners,
-                                        [0; 4],
-                                        "{id} {seed} {size}: non-flat water near {}, {}",
+                                    let low = *tile.corners.iter().min().unwrap();
+                                    let high = *tile.corners.iter().max().unwrap();
+                                    assert!(
+                                        low >= 0 && high - low <= 1,
+                                        "{id} {seed} {size}: steep water near {}, {}: {:?}",
                                         cx * side + x,
-                                        cz * side + z
+                                        cz * side + z,
+                                        tile.corners
                                     );
                                 }
                                 if !wet
@@ -450,7 +464,12 @@ fn city_metrics_cover_every_preset_seed_and_size() {
 
 #[test]
 fn erosion_toggle_preserves_b06_and_creates_contiguous_river() {
-    let bounds = BOUNDS;
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: 127,
+        max_z: 127,
+    };
     let side = (i64::from(bounds.max_x) - i64::from(bounds.min_x) + 1) as usize;
     let min_chunk_x = bounds.min_x.div_euclid(CHUNK_SIDE as i32);
     let min_chunk_z = bounds.min_z.div_euclid(CHUNK_SIDE as i32);

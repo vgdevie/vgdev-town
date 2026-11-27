@@ -165,17 +165,17 @@ test("the graphics shadow toggle applies without reload and is saved", async ({
   const graphics = page.getByRole("region", { name: "Graphics (technical)" });
   await graphics.locator("summary").click();
   const shadows = graphics.getByLabel("Terrain shadows", { exact: true });
-  await expect(shadows).toBeChecked();
-  await shadows.uncheck();
+  await expect(shadows).not.toBeChecked();
+  await shadows.check();
   const saved = () =>
     page.evaluate(() => {
       const raw = localStorage.getItem("vgdev.graphics-settings");
       if (!raw) throw new Error("Graphics settings were not saved");
       return JSON.parse(raw).shadows;
     });
-  await expect.poll(saved).toBe(false);
-  await shadows.check();
   await expect.poll(saved).toBe(true);
+  await shadows.uncheck();
+  await expect.poll(saved).toBe(false);
   const quality = graphics.getByLabel("Shadow quality (map resolution)");
   await quality.selectOption("2048");
   await expect

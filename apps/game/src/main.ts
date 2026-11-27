@@ -68,7 +68,10 @@ function generatedWorldParameters(): {
     throw new Error(`Invalid seed: ${seed}`);
   }
 
-  const preset = parameters.get("preset") ?? "plain";
+  // Test and preview scenes keep the small plain map so their goldens stay stable.
+  const preset =
+    parameters.get("preset") ??
+    (isTestMode || waterPreview ? "plain" : "coast");
   if (!mapPresets.includes(preset as (typeof mapPresets)[number])) {
     throw new Error(`Invalid preset: ${preset}`);
   }
@@ -76,7 +79,9 @@ function generatedWorldParameters(): {
   const mapParameter = parameters.get("map");
   const mapTiles =
     mapParameter === null
-      ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
+      ? isTestMode || waterPreview
+        ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
+        : GAME_CONSTANTS.streaming.stressMapTilesPerEdge
       : Number(mapParameter);
   if (
     mapTiles !== GAME_CONSTANTS.streaming.defaultMapTilesPerEdge &&

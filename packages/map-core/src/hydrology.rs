@@ -5,6 +5,7 @@ use std::mem::size_of;
 use crate::constants::map_generator;
 
 const SINK: u8 = 8;
+const NO_LIMIT: i16 = i16::MAX;
 const DIRECTIONS: [(i32, i32); 8] = [
     (-1, -1),
     (0, -1),
@@ -23,7 +24,8 @@ pub(crate) struct Hydrology {
     width: usize,
     height: usize,
     river_mask: Vec<u8>,
-    erosion_steps: Vec<u8>,
+    /// Water level of river tiles and the highest allowed ground of bank tiles, in height steps.
+    height_limits: Vec<i16>,
     #[cfg(test)]
     peak_working_bytes: usize,
 }
@@ -53,10 +55,12 @@ struct FlowFields {
     base_water: Vec<u8>,
     directions: Vec<u8>,
     accumulation: Vec<u32>,
+    /// Channel water level in height steps; meaningful only on river tiles.
+    levels: Vec<i32>,
+    /// Tiles that drain into one of the selected river mouths; `None` keeps every river.
+    selected_basins: Option<Vec<u8>>,
     #[cfg(test)]
     peak_working_bytes: usize,
-    #[cfg(test)]
-    filled: Vec<i32>,
 }
 
 #[derive(Clone, Copy)]
@@ -71,20 +75,24 @@ pub(crate) struct Grid {
 pub(crate) struct Parameters {
     pub(crate) threshold_fraction: f64,
     pub(crate) width_scale: f64,
-    pub(crate) erosion_strength_steps: f64,
-    pub(crate) erosion_iterations: u32,
+    /// Depth of the channel below the ground.
+    pub(crate) incision_steps: f64,
+    /// Number of river systems kept by mouth flow; zero keeps all of them.
+    pub(crate) river_count: u32,
     pub(crate) minimum_land_component_tiles: u32,
 }
 
 impl Hydrology {
-    pub(crate) fn build<Height, IsWater>(
+    pub(crate) fn build<Height, Bias, IsWater>(
         grid: Grid,
         parameters: Parameters,
-        height_steps: Height,
+        ground_substeps: Height,
+        routing_bias_substeps: Bias,
         is_base_water: IsWater,
     ) -> Result<Self, HydrologyError>
     where
         Height: Fn(i32, i32) -> i32,
+        Bias: Fn(i32, i32) -> i32,
         IsWater: Fn(i32, i32) -> bool,
     {
         if grid.width == 0 || grid.height == 0 {
@@ -113,17 +121,6 @@ impl Hydrology {
             return Err(HydrologyError::MapTooLarge);
         }
 
-        let flow = build_flow_fields(grid, height_steps, is_base_water)?;
-        let FlowFields {
-            base_water,
-            directions,
-            accumulation,
-            #[cfg(test)]
-                peak_working_bytes: flow_peak_working_bytes,
-            ..
-        } = flow;
-        let mut river_mask = allocate(bitset_len, 0u8)?;
-        let mut erosion_steps = allocate(tile_count, 0u8)?;
         let threshold = (parameters.threshold_fraction
             * f64::from(map_generator::REFERENCE_MAP_SIDE_TILES)
             * f64::from(map_generator::HYDROLOGY_ACCUMULATION_THRESHOLD_SCALE))
@@ -131,34 +128,64 @@ impl Hydrology {
         .max(f64::from(
             map_generator::HYDROLOGY_MINIMUM_ACCUMULATION_TILES,
         )) as u32;
+        let incision = parameters.incision_steps.floor().clamp(
+            0.0,
+            f64::from(map_generator::HYDROLOGY_MAX_EROSION_STRENGTH_STEPS),
+        ) as i32;
+        let flow = build_flow_fields(
+            grid,
+            ground_substeps,
+            routing_bias_substeps,
+            is_base_water,
+            threshold,
+            parameters.river_count,
+            incision,
+        )?;
+        let FlowFields {
+            base_water,
+            directions,
+            accumulation,
+            levels,
+            selected_basins,
+            #[cfg(test)]
+                peak_working_bytes: flow_peak_working_bytes,
+        } = flow;
+        let mut river_mask = allocate(bitset_len, 0u8)?;
+        let mut height_limits = allocate(tile_count, NO_LIMIT)?;
         for index in 0..tile_count {
             if parameters.width_scale <= 0.0
                 || bit_is_set(&base_water, index)
                 || accumulation[index] < threshold
+                || selected_basins
+                    .as_ref()
+                    .is_some_and(|selected| !bit_is_set(selected, index))
             {
                 continue;
             }
             let radius = channel_radius(accumulation[index], threshold, parameters.width_scale);
+            let level = levels[index].clamp(0, i32::from(NO_LIMIT) - 1) as i16;
             let x = index % grid.width;
             let z = index / grid.width;
             stamp_channel(
                 x,
                 z,
                 radius,
+                level,
                 grid.width,
                 grid.height,
-                parameters.erosion_strength_steps,
-                parameters.erosion_iterations,
                 &base_water,
                 &mut river_mask,
-                &mut erosion_steps,
+                &mut height_limits,
             );
             let direction = directions[index];
             if direction < SINK {
                 let (dx, dz) = DIRECTIONS[direction as usize];
                 if dx != 0 && dz != 0 {
                     let bridge_x = (x as i32 + dx) as usize;
-                    stamp_river_cell(bridge_x, z, grid.width, grid.height, &mut river_mask);
+                    if !bit_is_set(&base_water, z * grid.width + bridge_x) {
+                        stamp_river_cell(bridge_x, z, grid.width, grid.height, &mut river_mask);
+                        lower_limit(&mut height_limits, z * grid.width + bridge_x, level);
+                    }
                 }
             }
         }
@@ -167,23 +194,28 @@ impl Hydrology {
             buffer_bytes(&base_water)
                 + buffer_bytes(&directions)
                 + buffer_bytes(&accumulation)
+                + buffer_bytes(&levels)
+                + selected_basins.as_ref().map_or(0, buffer_bytes)
                 + buffer_bytes(&river_mask)
-                + buffer_bytes(&erosion_steps),
+                + buffer_bytes(&height_limits),
         );
         drop(directions);
         drop(accumulation);
+        drop(levels);
+        drop(selected_basins);
         let _component_scratch_bytes = remove_small_land_components(
             grid.width,
             grid.height,
             parameters.minimum_land_component_tiles as usize,
             &base_water,
             &mut river_mask,
+            &mut height_limits,
         )?;
         #[cfg(test)]
         let peak_working_bytes = peak_working_bytes.max(
             buffer_bytes(&base_water)
                 + buffer_bytes(&river_mask)
-                + buffer_bytes(&erosion_steps)
+                + buffer_bytes(&height_limits)
                 + _component_scratch_bytes,
         );
         Ok(Self {
@@ -192,20 +224,33 @@ impl Hydrology {
             width: grid.width,
             height: grid.height,
             river_mask,
-            erosion_steps,
+            height_limits,
             #[cfg(test)]
             peak_working_bytes,
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn river_at(&self, x: f64, z: f64) -> bool {
         self.index_at(x, z)
             .is_some_and(|index| bit_is_set(&self.river_mask, index))
     }
 
-    pub(crate) fn erosion_steps_at(&self, x: f64, z: f64) -> u8 {
+    /// Water level of a river tile in height steps above the sea.
+    pub(crate) fn river_level_at(&self, x: f64, z: f64) -> Option<i16> {
         self.index_at(x, z)
-            .map_or(0, |index| self.erosion_steps[index])
+            .filter(|index| bit_is_set(&self.river_mask, *index))
+            .map(|index| match self.height_limits[index] {
+                NO_LIMIT => 0,
+                level => level,
+            })
+    }
+
+    /// Highest ground allowed by a nearby channel, in height steps above the sea.
+    pub(crate) fn height_limit_at(&self, x: f64, z: f64) -> Option<i16> {
+        self.index_at(x, z)
+            .map(|index| self.height_limits[index])
+            .filter(|limit| *limit != NO_LIMIT)
     }
 
     fn index_at(&self, x: f64, z: f64) -> Option<usize> {
@@ -225,15 +270,21 @@ fn channel_radius(accumulation: u32, threshold: u32, width_scale: f64) -> f64 {
     (min_radius + ratio.ln() * width_scale).clamp(min_radius, max_radius)
 }
 
-fn build_flow_fields<Height, IsWater>(
+fn build_flow_fields<Height, Bias, IsWater>(
     grid: Grid,
-    height_steps: Height,
+    ground_substeps: Height,
+    routing_bias_substeps: Bias,
     is_base_water: IsWater,
+    river_threshold: u32,
+    river_count: u32,
+    incision_steps: i32,
 ) -> Result<FlowFields, HydrologyError>
 where
     Height: Fn(i32, i32) -> i32,
+    Bias: Fn(i32, i32) -> i32,
     IsWater: Fn(i32, i32) -> bool,
 {
+    let routing_height = |x: i32, z: i32| ground_substeps(x, z) + routing_bias_substeps(x, z);
     let width = grid.width;
     let height = grid.height;
     let tile_count = width
@@ -270,7 +321,7 @@ where
         for z in 0..height {
             for x in 0..width {
                 let (tx, tz) = world_coordinate(grid.origin_x, grid.origin_z, x, z);
-                let value = height_steps(tx, tz);
+                let value = routing_height(tx, tz);
                 if value < lowest.0 {
                     lowest = (value, z * width + x);
                 }
@@ -281,7 +332,7 @@ where
         queue.push(Reverse((lowest.0, lowest.1 as u32)));
     }
 
-    while let Some(Reverse((level, raw_index))) = queue.pop() {
+    while let Some(Reverse((_, raw_index))) = queue.pop() {
         let index = raw_index as usize;
         order.push(raw_index);
         let x = index % width;
@@ -301,54 +352,27 @@ where
             let ground = if bit_is_set(&base_water, neighbor) {
                 0
             } else {
-                height_steps(tx, tz)
+                routing_height(tx, tz)
             };
-            filled[neighbor] = level.max(ground);
+            // Carving Priority-Flood: the queue is ordered by the ground itself, so a pit drains
+            // along its floor through the lowest saddle instead of being filled flat.
+            filled[neighbor] = ground;
             parent[neighbor] = ((direction + DIRECTIONS.len() / 2) % DIRECTIONS.len()) as u8;
             queue.push(Reverse((filled[neighbor], neighbor as u32)));
         }
     }
 
-    let mut directions = allocate(tile_count, SINK)?;
-    for index in 0..tile_count {
-        if bit_is_set(&base_water, index) {
-            continue;
-        }
-        let x = index % width;
-        let z = index / width;
-        let mut best: Option<(u64, u8)> = None;
-        for (direction, (dx, dz)) in DIRECTIONS.iter().copied().enumerate() {
-            let nx = x as i32 + dx;
-            let nz = z as i32 + dz;
-            if nx < 0 || nz < 0 || nx >= width as i32 || nz >= height as i32 {
-                continue;
-            }
-            let neighbor = nz as usize * width + nx as usize;
-            let drop = filled[index] - filled[neighbor];
-            if drop <= 0 {
-                continue;
-            }
-            let distance_squared = if dx != 0 && dz != 0 { 2u64 } else { 1u64 };
-            let slope_squared = (drop as u64).pow(2) * (3 - distance_squared);
-            if best.is_none_or(|(best_slope, _)| slope_squared > best_slope) {
-                best = Some((slope_squared, direction as u8));
-            }
-        }
-        directions[index] = best.map_or(parent[index], |(_, direction)| direction);
-    }
+    // Each tile drains into the neighbour that flooded it; that neighbour was popped earlier.
+    let directions = parent;
     #[cfg(test)]
     let peak_working_bytes = buffer_bytes(&filled)
         + buffer_bytes(&visited)
         + buffer_bytes(&base_water)
-        + buffer_bytes(&parent)
+        + buffer_bytes(&directions)
         + buffer_bytes(&order)
-        + queue.capacity() * size_of::<Reverse<(i32, u32)>>()
-        + buffer_bytes(&directions);
-    drop(parent);
+        + queue.capacity() * size_of::<Reverse<(i32, u32)>>();
     drop(visited);
     drop(queue);
-    #[cfg(not(test))]
-    drop(filled);
 
     let mut accumulation = allocate(tile_count, 0u32)?;
     for (index, value) in accumulation.iter_mut().enumerate() {
@@ -359,6 +383,7 @@ where
     #[cfg(test)]
     let peak_working_bytes = peak_working_bytes.max(
         buffer_bytes(&base_water)
+            + buffer_bytes(&filled)
             + buffer_bytes(&order)
             + buffer_bytes(&directions)
             + buffer_bytes(&accumulation),
@@ -379,16 +404,84 @@ where
             .checked_add(accumulation[index])
             .ok_or(HydrologyError::AccumulationOverflow)?;
     }
+    let selected_basins = if river_count == 0 {
+        None
+    } else {
+        let downstream_of = |index: usize| {
+            let (dx, dz) = DIRECTIONS[directions[index] as usize];
+            let x = (index % width) as i32 + dx;
+            let z = (index / width) as i32 + dz;
+            z as usize * width + x as usize
+        };
+        let is_mouth = |index: usize| {
+            directions[index] == SINK || bit_is_set(&base_water, downstream_of(index))
+        };
+        let mut mouths = Vec::new();
+        for (index, &flow) in accumulation.iter().enumerate() {
+            if !bit_is_set(&base_water, index) && flow >= river_threshold && is_mouth(index) {
+                mouths.push((Reverse(flow), index));
+            }
+        }
+        mouths.sort_unstable();
+        mouths.truncate(river_count as usize);
+        let mut selected = allocate(bitset_len, 0u8)?;
+        for &(_, index) in &mouths {
+            set_bit(&mut selected, index);
+        }
+        // Priority-Flood order visits every downstream tile before the tiles draining into it.
+        for &raw_index in &order {
+            let index = raw_index as usize;
+            if bit_is_set(&base_water, index) || is_mouth(index) {
+                continue;
+            }
+            if bit_is_set(&selected, downstream_of(index)) {
+                set_bit(&mut selected, index);
+            }
+        }
+        Some(selected)
+    };
+    // Reuse the filled buffer for channel water levels in whole height steps. The
+    // level follows the real ground (without routing bias) and never rises downstream.
+    let mut levels = filled;
+    let substeps = map_generator::HYDROLOGY_HEIGHT_SUBSTEPS;
+    for &raw_index in &order {
+        let index = raw_index as usize;
+        if bit_is_set(&base_water, index)
+            || accumulation[index] < river_threshold
+            || selected_basins
+                .as_ref()
+                .is_some_and(|selected| !bit_is_set(selected, index))
+        {
+            continue;
+        }
+        let x = index % width;
+        let z = index / width;
+        let direction = directions[index];
+        let downstream_level = if direction == SINK {
+            0
+        } else {
+            let (dx, dz) = DIRECTIONS[direction as usize];
+            let downstream = (z as i32 + dz) as usize * width + (x as i32 + dx) as usize;
+            if bit_is_set(&base_water, downstream) {
+                0
+            } else {
+                levels[downstream]
+            }
+        };
+        let (tx, tz) = world_coordinate(grid.origin_x, grid.origin_z, x, z);
+        let ground = (ground_substeps(tx, tz) + substeps / 2).div_euclid(substeps);
+        levels[index] = downstream_level.max(ground - incision_steps).max(0);
+    }
     drop(order);
 
     Ok(FlowFields {
         base_water,
         directions,
         accumulation,
+        levels,
+        selected_basins,
         #[cfg(test)]
         peak_working_bytes,
-        #[cfg(test)]
-        filled,
     })
 }
 
@@ -397,15 +490,15 @@ fn stamp_channel(
     x: usize,
     z: usize,
     radius: f64,
+    level: i16,
     width: usize,
     height: usize,
-    erosion_strength_steps: f64,
-    erosion_iterations: u32,
     base_water: &[u8],
     river_mask: &mut [u8],
-    erosion_steps: &mut [u8],
+    height_limits: &mut [i16],
 ) {
     let bank_width = f64::from(map_generator::HYDROLOGY_EROSION_BANK_WIDTH_TILES);
+    let rise = f64::from(map_generator::HYDROLOGY_BANK_RISE_STEPS_PER_TILE);
     let erosion_radius = radius + bank_width;
     let reach = erosion_radius.ceil() as i32;
     for dz in -reach..=reach {
@@ -419,24 +512,25 @@ fn stamp_channel(
             if nx < 0 || nz < 0 || nx >= width as i32 || nz >= height as i32 {
                 continue;
             }
-            let bank_progress = ((distance - radius) / bank_width).clamp(0.0, 1.0);
-            let smoothed_progress = bank_progress * bank_progress * (3.0 - 2.0 * bank_progress);
-            let remaining = 1.0 - smoothed_progress;
-            let depth = (erosion_strength_steps
-                * remaining.powf(1.0 / f64::from(erosion_iterations.max(1))))
-            .floor()
-            .clamp(
-                0.0,
-                f64::from(map_generator::HYDROLOGY_MAX_EROSION_STRENGTH_STEPS),
-            ) as u8;
+            let index = nz as usize * width + nx as usize;
+            if bit_is_set(base_water, index) {
+                continue;
+            }
             if distance <= radius {
                 stamp_river_cell(nx as usize, nz as usize, width, height, river_mask);
-            } else if depth > 0 && !bit_is_set(base_water, nz as usize * width + nx as usize) {
-                let index = nz as usize * width + nx as usize;
-                erosion_steps[index] = erosion_steps[index].max(depth);
+                lower_limit(height_limits, index, level);
+            } else {
+                // Banks rise by at most one height step per tile toward the surrounding terrain.
+                let bank = (f64::from(level) + ((distance - radius) * rise).floor())
+                    .min(f64::from(NO_LIMIT - 1)) as i16;
+                lower_limit(height_limits, index, bank);
             }
         }
     }
+}
+
+fn lower_limit(height_limits: &mut [i16], index: usize, limit: i16) {
+    height_limits[index] = height_limits[index].min(limit);
 }
 
 fn stamp_river_cell(x: usize, z: usize, width: usize, height: usize, river_mask: &mut [u8]) {
@@ -453,6 +547,7 @@ fn remove_small_land_components(
     minimum_size: usize,
     base_water: &[u8],
     river_mask: &mut [u8],
+    height_limits: &mut [i16],
 ) -> Result<usize, HydrologyError> {
     let tile_count = width * height;
     let bitset_len = tile_count.div_ceil(u8::BITS as usize);
@@ -472,6 +567,7 @@ fn remove_small_land_components(
         component.push(start);
         set_bit(&mut visited, start);
         let mut cursor = 0;
+        let mut water_level = NO_LIMIT;
         while cursor < component.len() {
             let index = component[cursor];
             cursor += 1;
@@ -486,10 +582,15 @@ fn remove_small_land_components(
             .into_iter()
             .flatten()
             {
-                if bit_is_set(base_water, neighbor)
-                    || bit_is_set(river_mask, neighbor)
-                    || bit_is_set(&visited, neighbor)
-                {
+                if bit_is_set(base_water, neighbor) {
+                    water_level = 0;
+                    continue;
+                }
+                if bit_is_set(river_mask, neighbor) {
+                    water_level = water_level.min(height_limits[neighbor]);
+                    continue;
+                }
+                if bit_is_set(&visited, neighbor) {
                     continue;
                 }
                 set_bit(&mut visited, neighbor);
@@ -497,8 +598,14 @@ fn remove_small_land_components(
             }
         }
         if component.len() < minimum_size {
+            let water_level = if water_level == NO_LIMIT {
+                0
+            } else {
+                water_level
+            };
             for &index in &component {
                 set_bit(river_mask, index);
+                lower_limit(height_limits, index, water_level);
             }
         }
     }
@@ -546,13 +653,17 @@ mod tests {
                 height,
             },
             |x, z| heights[z as usize * width + x as usize],
+            |_, _| 0,
             |x, z| water[z as usize * width + x as usize],
+            u32::MAX,
+            0,
+            0,
         )
         .unwrap()
     }
 
     #[test]
-    fn priority_flood_fills_depressions_and_routes_flats_without_cycles() {
+    fn priority_flood_drains_pits_through_the_lowest_saddle_without_cycles() {
         let heights = [
             9, 8, 7, 6, 5, //
             8, 1, 1, 1, 4, //
@@ -564,13 +675,13 @@ mod tests {
         water[24] = true;
         let flow = make_flow(5, 5, &heights, &water);
 
-        let mut saw_filled_depression = false;
         for index in 0..heights.len() {
             if bit_is_set(&flow.base_water, index) {
                 continue;
             }
             let mut cursor = index;
             let mut steps = 0;
+            let mut pit_exit = None;
             while flow.directions[cursor] != SINK {
                 let direction = flow.directions[cursor] as usize;
                 let x = cursor % 5;
@@ -580,20 +691,19 @@ mod tests {
                 let next_z = (z as i32 + dz) as usize;
                 let next = next_z * 5 + next_x;
                 assert!(flow.accumulation[next] >= flow.accumulation[cursor]);
-                assert!(flow.filled[next] <= flow.filled[cursor]);
+                if heights[cursor] == 1 && heights[next] != 1 {
+                    pit_exit = Some(next);
+                }
                 cursor = next;
                 steps += 1;
                 assert!(steps <= heights.len(), "flow direction contains a cycle");
             }
             assert!(bit_is_set(&flow.base_water, cursor));
-            if heights[index] == 1
-                && flow.filled[index] > heights[index]
-                && flow.accumulation[index] > 1
-            {
-                saw_filled_depression = true;
+            if heights[index] == 1 {
+                let exit = pit_exit.expect("pit must drain out");
+                assert_eq!(heights[exit], 2, "pit must spill over its lowest saddle");
             }
         }
-        assert!(saw_filled_depression);
     }
 
     #[test]
@@ -633,13 +743,12 @@ mod tests {
                 center,
                 center,
                 radius,
+                0,
                 side,
                 side,
-                0.0,
-                map_generator::HYDROLOGY_MAX_EROSION_ITERATIONS as u32,
                 &vec![0; mask.len()],
                 &mut mask,
-                &mut vec![0; side * side],
+                &mut vec![NO_LIMIT; side * side],
             );
             (0..side)
                 .filter(|x| bit_is_set(&mask, center * side + x))
@@ -652,36 +761,92 @@ mod tests {
     }
 
     #[test]
-    fn river_bank_erosion_fades_without_multi_step_jumps() {
+    fn river_banks_rise_from_the_water_level_without_multi_step_jumps() {
         let side = crate::normalizer::CHUNK_SIDE * 2;
         let center = side / 2;
+        let level = 6;
         let mut river_mask = vec![0; (side * side).div_ceil(u8::BITS as usize)];
-        let mut erosion_steps = vec![0; side * side];
-        let preset: serde_json::Value =
-            serde_json::from_str(crate::generator::preset_json("river-valley").unwrap()).unwrap();
-        let first_bank_offset =
-            f64::from(map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES).ceil() as usize + 1;
+        let mut height_limits = vec![NO_LIMIT; side * side];
         stamp_channel(
             center,
             center,
             f64::from(map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES),
+            level,
             side,
             side,
-            preset["erosion_strength_steps"].as_f64().unwrap(),
-            preset["erosion_iterations"].as_u64().unwrap() as u32,
             &vec![0; river_mask.len()],
             &mut river_mask,
-            &mut erosion_steps,
+            &mut height_limits,
         );
 
-        let profile: Vec<_> = (0..=map_generator::HYDROLOGY_EROSION_BANK_WIDTH_TILES as usize)
-            .map(|offset| erosion_steps[center * side + center + first_bank_offset + offset])
+        assert_eq!(height_limits[center * side + center], level);
+        let reach = map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES as usize
+            + map_generator::HYDROLOGY_EROSION_BANK_WIDTH_TILES as usize;
+        let profile: Vec<_> = (0..=reach)
+            .map(|offset| height_limits[center * side + center + offset])
             .collect();
-        assert!(profile.windows(2).all(|pair| pair[0] >= pair[1]));
+        assert!(profile.iter().all(|limit| *limit >= level));
         assert!(
-            profile.windows(2).all(|pair| pair[0] - pair[1] <= 1),
-            "bank erosion must not create a multi-step jump: {profile:?}"
+            profile
+                .windows(2)
+                .all(|pair| (0..=1).contains(&(pair[1] - pair[0]))),
+            "banks must rise gradually: {profile:?}"
         );
+        assert!(profile[reach] > level);
+    }
+
+    #[test]
+    fn river_levels_follow_terrain_and_keep_the_largest_systems() {
+        // Two V-shaped valleys drain west into a sea column; the northern one is larger.
+        let (width, height) = (48usize, 40usize);
+        let valley_height = |x: i32, z: i32| x / 2 + (z - 8).abs().min((z - 26).abs());
+        let parameters = Parameters {
+            threshold_fraction: 0.0,
+            width_scale: 0.1,
+            incision_steps: 1.0,
+            river_count: 1,
+            minimum_land_component_tiles: 1,
+        };
+        let build = |parameters| {
+            Hydrology::build(
+                Grid {
+                    origin_x: 0,
+                    origin_z: 0,
+                    width,
+                    height,
+                },
+                parameters,
+                |x, z| valley_height(x, z) * map_generator::HYDROLOGY_HEIGHT_SUBSTEPS,
+                |_, _| 0,
+                |x, _| x == 0,
+            )
+            .unwrap()
+        };
+        let river = |hydrology: &Hydrology, x: i32, z: i32| {
+            hydrology.river_level_at(f64::from(x) + 0.5, f64::from(z) + 0.5)
+        };
+
+        let selected = build(parameters);
+        for x in 4..width as i32 {
+            assert_eq!(river(&selected, x, 8), None, "x={x}");
+        }
+        let mut previous = 0;
+        for x in 2..width as i32 - 2 {
+            let level = river(&selected, x, 26).expect("main valley must hold the river");
+            assert!(level >= previous, "levels must not drop upstream at x={x}");
+            assert!(
+                i32::from(level) >= valley_height(x, 26) - 3,
+                "x={x}: {level}"
+            );
+            previous = level;
+        }
+        assert!(previous > 0, "upstream river must stay above the sea level");
+
+        let all = build(Parameters {
+            river_count: 0,
+            ..parameters
+        });
+        assert!(river(&all, width as i32 / 2, 8).is_some());
     }
 
     #[test]
@@ -697,10 +862,11 @@ mod tests {
             Parameters {
                 threshold_fraction: 1.0,
                 width_scale: 0.0,
-                erosion_strength_steps: 0.0,
-                erosion_iterations: 1,
+                incision_steps: 0.0,
+                river_count: 0,
                 minimum_land_component_tiles: 16,
             },
+            |_, _| 0,
             |_, _| 0,
             |x, z| x == side as i32 - 1 && z == side as i32 - 1,
         )
@@ -725,10 +891,11 @@ mod tests {
                 Parameters {
                     threshold_fraction: 0.2,
                     width_scale: 0.2,
-                    erosion_strength_steps: 1.0,
-                    erosion_iterations: 1,
+                    incision_steps: 1.0,
+                    river_count: 0,
                     minimum_land_component_tiles: 16,
                 },
+                |_, _| 0,
                 |_, _| 0,
                 |_, _| false
             )

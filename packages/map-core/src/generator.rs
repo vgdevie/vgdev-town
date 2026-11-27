@@ -36,9 +36,9 @@ struct Preset {
     profile: Profile,
     erosion_enabled: bool,
     erosion_strength_steps: f64,
-    erosion_iterations: u32,
     river_threshold: f64,
     river_width: f64,
+    river_count: u32,
     water_width: f64,
     water_variation: f64,
     shoreline_warp: f64,
@@ -128,8 +128,6 @@ impl Generator {
             || !preset.erosion_strength_steps.is_finite()
             || !(0.0..=f64::from(map_generator::HYDROLOGY_MAX_EROSION_STRENGTH_STEPS))
                 .contains(&preset.erosion_strength_steps)
-            || preset.erosion_iterations == 0
-            || preset.erosion_iterations > map_generator::HYDROLOGY_MAX_EROSION_ITERATIONS as u32
             || !(0.0..=1.0).contains(&preset.river_threshold)
             || !(0.0..=1.0).contains(&preset.river_width)
             || !preset.shoreline_warp.is_finite()
@@ -191,14 +189,24 @@ impl Generator {
                 Parameters {
                     threshold_fraction: generator.preset.river_threshold,
                     width_scale: generator.preset.river_width,
-                    erosion_strength_steps: generator.preset.erosion_strength_steps,
-                    erosion_iterations: generator.preset.erosion_iterations,
+                    incision_steps: generator.preset.erosion_strength_steps,
+                    river_count: generator.preset.river_count,
                     minimum_land_component_tiles: generator.preset.min_land_component_tiles,
                 },
                 |x, z| {
                     (generator.base_height(f64::from(x) + 0.5, f64::from(z) + 0.5)
-                        / terrain::HEIGHT_STEP_METERS)
-                        .round() as i32
+                        / terrain::HEIGHT_STEP_METERS
+                        * f64::from(map_generator::HYDROLOGY_HEIGHT_SUBSTEPS))
+                    .round() as i32
+                },
+                |x, z| {
+                    let scale = f64::from(map_generator::HYDROLOGY_ROUTING_NOISE_SCALE_TILES);
+                    (fractal_noise(
+                        generator.seed ^ 0x2545f4914f6cdd1d,
+                        f64::from(x) / scale,
+                        f64::from(z) / scale,
+                    ) * f64::from(map_generator::HYDROLOGY_ROUTING_NOISE_SUBSTEPS))
+                    .round() as i32
                 },
                 |x, z| generator.base_is_water(f64::from(x) + 0.5, f64::from(z) + 0.5),
             )
@@ -220,23 +228,25 @@ impl Generator {
             return Err(GenerateError::ChunkOutsideBounds { cx, cz });
         }
         // Extend the water footprint by the normalizer's one-vertex smoothing radius.
-        // Every corner of a water tile must remain flat even at a shoreline.
+        // Every corner of a water tile is pinned to the lowest adjacent water level: sea and
+        // lakes stay at sea level, while rivers follow the terrain downstream.
         let water_side = INPUT_SIDE + 3;
-        let mut water = vec![false; water_side * water_side];
+        let mut water = vec![None; water_side * water_side];
         for z in 0..water_side {
             for x in 0..water_side {
                 let tx = (x0 + x as i64 - HALO_TILES as i64 - 2) as f64 + 0.5;
                 let tz = (z0 + z as i64 - HALO_TILES as i64 - 2) as f64 + 0.5;
-                water[z * water_side + x] = self.is_water(tx, tz);
+                water[z * water_side + x] = self.water_level(tx, tz);
             }
         }
-        let mut flat = [false; INPUT_SAMPLES];
+        let mut pinned: [Option<f64>; INPUT_SAMPLES] = [None; INPUT_SAMPLES];
         for z in 0..water_side {
             for x in 0..water_side {
-                if water[z * water_side + x] {
+                if let Some(level) = water[z * water_side + x] {
                     for vz in z.saturating_sub(3)..=z.min(INPUT_SIDE - 1) {
                         for vx in x.saturating_sub(3)..=x.min(INPUT_SIDE - 1) {
-                            flat[vz * INPUT_SIDE + vx] = true;
+                            let vertex = &mut pinned[vz * INPUT_SIDE + vx];
+                            *vertex = Some(vertex.map_or(level, |current: f64| current.min(level)));
                         }
                     }
                 }
@@ -246,12 +256,12 @@ impl Generator {
         for z in 0..INPUT_SIDE {
             for x in 0..INPUT_SIDE {
                 let index = z * INPUT_SIDE + x;
-                if !flat[index] {
-                    samples[index] = self.height(
+                samples[index] = pinned[index].unwrap_or_else(|| {
+                    self.height(
                         (x0 + x as i64 - HALO_TILES as i64) as f64,
                         (z0 + z as i64 - HALO_TILES as i64) as f64,
-                    );
-                }
+                    )
+                });
             }
         }
         let mut chunk = normalize(&samples, &self.config).map_err(GenerateError::Normalize)?;
@@ -263,7 +273,7 @@ impl Generator {
         for z in 0..CHUNK_SIDE {
             for x in 0..CHUNK_SIDE {
                 let index = z * CHUNK_SIDE + x;
-                if water[(z + HALO_TILES + 2) * water_side + x + HALO_TILES + 2] {
+                if water[(z + HALO_TILES + 2) * water_side + x + HALO_TILES + 2].is_some() {
                     chunk.water_mask[index / u8::BITS as usize] |= 1 << (index % u8::BITS as usize);
                 }
             }
@@ -275,25 +285,31 @@ impl Generator {
         self.erosion_enabled = enabled;
     }
 
-    fn is_water(&self, x: f64, z: f64) -> bool {
-        self.base_is_water(x, z)
-            || (self.erosion_enabled
-                && self
-                    .hydrology
-                    .as_ref()
-                    .is_some_and(|hydrology| hydrology.river_at(x, z)))
+    fn water_level(&self, x: f64, z: f64) -> Option<f64> {
+        if self.base_is_water(x, z) {
+            return Some(0.0);
+        }
+        if !self.erosion_enabled {
+            return None;
+        }
+        self.hydrology
+            .as_ref()
+            .and_then(|hydrology| hydrology.river_level_at(x, z))
+            .map(|level| f64::from(level) * terrain::HEIGHT_STEP_METERS)
     }
 
     fn height(&self, x: f64, z: f64) -> f64 {
         let base_height = self.base_height(x, z);
-        let erosion_steps = if self.erosion_enabled {
+        let limit = if self.erosion_enabled {
             self.hydrology
                 .as_ref()
-                .map_or(0, |hydrology| hydrology.erosion_steps_at(x, z))
+                .and_then(|hydrology| hydrology.height_limit_at(x, z))
         } else {
-            0
+            None
         };
-        (base_height - f64::from(erosion_steps) * terrain::HEIGHT_STEP_METERS).max(0.0)
+        limit.map_or(base_height, |limit| {
+            base_height.min(f64::from(limit) * terrain::HEIGHT_STEP_METERS)
+        })
     }
 
     fn base_height(&self, x: f64, z: f64) -> f64 {

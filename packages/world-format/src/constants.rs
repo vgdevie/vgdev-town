@@ -123,12 +123,15 @@ pub mod map_generator {
     pub const HYDROLOGY_MAX_MAP_SIDE_TILES: i32 = 1024;
     pub const HYDROLOGY_MAX_WORKING_BYTES: i32 = 25165824;
     pub const HYDROLOGY_MINIMUM_ACCUMULATION_TILES: i32 = 16;
+    pub const HYDROLOGY_HEIGHT_SUBSTEPS: i32 = 256;
+    pub const HYDROLOGY_ROUTING_NOISE_SCALE_TILES: i32 = 64;
+    pub const HYDROLOGY_ROUTING_NOISE_SUBSTEPS: i32 = 128;
     pub const HYDROLOGY_ACCUMULATION_THRESHOLD_SCALE: i32 = 16;
     pub const HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES: i32 = 1;
     pub const HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES: i32 = 8;
     pub const HYDROLOGY_EROSION_BANK_WIDTH_TILES: i32 = 8;
+    pub const HYDROLOGY_BANK_RISE_STEPS_PER_TILE: i32 = 1;
     pub const HYDROLOGY_MAX_EROSION_STRENGTH_STEPS: i32 = 3;
-    pub const HYDROLOGY_MAX_EROSION_ITERATIONS: i32 = 8;
     pub const NOISE_OCTAVES: i32 = 4;
     pub const NOISE_PERSISTENCE: f64 = 0.5;
     pub const NOISE_LACUNARITY: f64 = 1.91;
@@ -231,7 +234,6 @@ pub mod graphics {
     pub const HILL_SHADE_MAX: f64 = 1.2;
     pub const HILL_SHADE_STEP: f64 = 0.1;
     pub const RENDER_SCALE_OPTIONS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
-    pub const DEFAULT_RENDER_SCALE: i32 = 1;
     pub const ROTATION_SUPERSAMPLING_FACTOR: i32 = 2;
     pub const MAX_RENDER_PIXEL_RATIO: i32 = 3;
     pub const ANISOTROPY_LEVELS: [i32; 5] = [1, 2, 4, 8, 16];
