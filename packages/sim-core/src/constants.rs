@@ -211,6 +211,10 @@ pub mod streaming {
     pub const DEFAULT_MAP_TILES_PER_EDGE: i32 = 128;
     pub const STRESS_MAP_TILES_PER_EDGE: i32 = 1024;
     pub const PRELOAD_CHUNK_RINGS: i32 = 2;
+    pub const CHUNK_PRIORITY_VISIBLE: i32 = 0;
+    pub const CHUNK_PRIORITY_PRELOAD: i32 = 1;
+    pub const CHUNK_PRIORITY_BACKGROUND: i32 = 2;
+    pub const MINI_MAP_CHUNKS_PER_BATCH: i32 = 4;
     pub const ORIGIN_SHIFT_DISTANCE_METERS: i32 = 2000;
 }
 

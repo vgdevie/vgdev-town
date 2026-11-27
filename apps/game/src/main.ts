@@ -23,7 +23,7 @@ import { loadTerrainArt } from "./render/terrain-material";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
 import { TerrainShadows } from "./render/terrain-shadows";
-import { createMiniMap } from "./ui/mini-map";
+import { createMiniMap, type MiniMap } from "./ui/mini-map";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -254,9 +254,12 @@ async function startGame(): Promise<void> {
         )
       : undefined;
   let unsubscribeChunkData: (() => void) | undefined;
+  let miniMap: MiniMap | undefined;
   const reportMeshError = (error: Error) => {
     console.error(error);
     unsubscribeChunkData?.();
+    miniMap?.dispose();
+    miniMap = undefined;
     renderer.engine.stopRenderLoop();
     overlay.root.style.display = "";
     overlay.setError(error.message);
@@ -294,10 +297,23 @@ async function startGame(): Promise<void> {
           meshQueue,
         )
       : undefined;
-  const miniMap =
-    meshes && isStreaming && testScene === null
-      ? createMiniMap(applicationRoot, meshes, worldBounds)
+  miniMap =
+    meshes && streamer && testScene === null
+      ? createMiniMap(
+          applicationRoot,
+          worldBounds,
+          {
+            want: (list) => client.sendCommand({ t: "chunks.want", list }),
+            release: (list) => {
+              if (client.isReady())
+                client.sendCommand({ t: "chunks.release", list });
+            },
+            hasChunk: (cx, cz) => streamer.hasChunk(cx, cz),
+          },
+          reportMeshError,
+        )
       : undefined;
+  miniMap?.startScan();
   disposeStreaming = () => {
     tools?.dispose();
     miniMap?.dispose();
@@ -323,8 +339,11 @@ async function startGame(): Promise<void> {
   if (streamer) {
     unsubscribeChunkData = client.onChunkData((message) => {
       try {
+        const encoded = message.buffers[0];
+        if (miniMap && encoded instanceof ArrayBuffer) {
+          miniMap.receiveChunk(message, encoded.slice(0));
+        }
         streamer.receive(message);
-        miniMap?.refresh();
       } catch (error) {
         meshQueue?.dispose();
         reportMeshError(

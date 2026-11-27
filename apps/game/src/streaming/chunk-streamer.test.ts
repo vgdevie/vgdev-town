@@ -34,10 +34,12 @@ describe("chunk streaming", () => {
         dispose: vi.fn(),
       },
     );
+    expect(streamer.hasChunk(0, 0)).toBe(false);
     streamer.update(camera);
     const first = want.mock.calls[0]?.[0]?.[0];
     if (!first) throw new Error("Expected a chunk request.");
     const [cx, cz] = first;
+    expect(streamer.hasChunk(cx, cz)).toBe(true);
     const buffer = new ArrayBuffer(1);
     streamer.receive({
       t: "chunk.data",
@@ -49,6 +51,7 @@ describe("chunk streaming", () => {
     });
     expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer, true);
     streamer.update({ ...camera, x: 5000 });
+    expect(streamer.hasChunk(cx, cz)).toBe(false);
     expect(remove).toHaveBeenCalledWith(cx, cz);
     expect(release.mock.calls.flat(2)).toContainEqual([cx, cz]);
     streamer.receive({

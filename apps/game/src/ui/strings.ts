@@ -48,7 +48,8 @@ export const UI_STRINGS = {
     graphicsReload: "Reload",
     graphicsReset: "Reset to defaults",
     miniMapTitle: "Mini-map",
-    miniMapCanvasLabel: "Mini-map; blank areas are not loaded",
+    miniMapCanvasLabel:
+      "Full-map snapshot; terrain updates as chunks are visited",
     toolsTitle: "Terrain and water tools",
     toolNavigate: "Move camera",
     toolRaise: "Raise",

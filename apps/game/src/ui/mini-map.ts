@@ -1,19 +1,41 @@
-import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
-import type { ChunkMeshSet } from "../streaming/chunk-meshes";
+import {
+  GAME_CONSTANTS,
+  type ChunkCoordinate,
+  type ChunkDataMessage,
+  type WorldBounds,
+} from "@vgdev/shared";
 import { createIcon } from "./icons";
+import { decodeMiniMapChunk } from "./mini-map-data";
 import { UI_STRINGS } from "./strings";
+
+export interface MiniMapTransport {
+  want(list: readonly [cx: number, cz: number, priority: number][]): void;
+  release(list: readonly ChunkCoordinate[]): void;
+  hasChunk(cx: number, cz: number): boolean;
+}
 
 export interface MiniMap {
   root: HTMLElement;
+  startScan(): void;
+  receiveChunk(message: ChunkDataMessage, encoded: ArrayBuffer): void;
   updateCamera(globalX: number, globalZ: number): void;
   refresh(): void;
   dispose(): void;
 }
 
+interface ScanRequest {
+  received: boolean;
+}
+
+function chunkKey(cx: number, cz: number): string {
+  return `${cx},${cz}`;
+}
+
 export function createMiniMap(
   container: HTMLElement,
-  meshes: ChunkMeshSet,
   bounds: WorldBounds,
+  transport: MiniMapTransport,
+  onError: (error: Error) => void,
 ): MiniMap {
   const strings = UI_STRINGS.en;
   const width = bounds.maxX - bounds.minX + 1;
@@ -57,12 +79,33 @@ export function createMiniMap(
   if (!context) {
     throw new Error("Unable to create the mini-map canvas context.");
   }
+  const image = context.createImageData(width, height);
+  const bytesPerPixel = image.data.length / (width * height);
+  const background = [38, 54, 52, 255] as const;
+  for (
+    let offset = 0;
+    offset < image.data.length;
+    offset += background.length
+  ) {
+    image.data.set(background, offset);
+  }
+
   let drawRequest: number | undefined;
   let open = false;
+  let disposed = false;
+  let failed = false;
+  let scanStarted = false;
+  let nextScanIndex = 0;
+  const scanRequests = new Map<string, ScanRequest>();
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const minChunkX = Math.floor(bounds.minX / side);
+  const minChunkZ = Math.floor(bounds.minZ / side);
+  const chunksWide = Math.floor(bounds.maxX / side) - minChunkX + 1;
+  const chunksDeep = Math.floor(bounds.maxZ / side) - minChunkZ + 1;
+  const scanChunkCount = chunksWide * chunksDeep;
+
   const draw = () => {
-    context.fillStyle = "#263634";
-    context.fillRect(0, 0, width, height);
-    meshes.drawMiniMap(context, bounds);
+    context.putImageData(image, 0, 0);
     context.strokeStyle = "#d9c46c";
     context.lineWidth = 1;
     context.strokeRect(0, 0, width, height);
@@ -74,6 +117,44 @@ export function createMiniMap(
       if (open) draw();
     });
   };
+  const fail = (error: Error) => {
+    if (failed || disposed) return;
+    failed = true;
+    for (const key of scanRequests.keys()) {
+      const [cx, cz] = key.split(",").map(Number);
+      releaseScanChunk(cx, cz);
+    }
+    scanRequests.clear();
+    root.remove();
+    onError(error);
+  };
+  const pumpScan = () => {
+    if (disposed || failed) return;
+    const wanted: [number, number, number][] = [];
+    while (
+      nextScanIndex < scanChunkCount &&
+      scanRequests.size + wanted.length <
+        GAME_CONSTANTS.streaming.miniMapChunksPerBatch
+    ) {
+      const index = nextScanIndex++;
+      const cx = minChunkX + (index % chunksWide);
+      const cz = minChunkZ + Math.floor(index / chunksWide);
+      if (transport.hasChunk(cx, cz)) continue;
+      scanRequests.set(chunkKey(cx, cz), { received: false });
+      wanted.push([cx, cz, GAME_CONSTANTS.streaming.chunkPriorityBackground]);
+    }
+    if (wanted.length) {
+      try {
+        transport.want(wanted);
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+  };
+  const releaseScanChunk = (cx: number, cz: number) => {
+    if (!transport.hasChunk(cx, cz)) transport.release([[cx, cz]]);
+  };
+
   const onToggle = () => {
     open = !open;
     panel.hidden = !open;
@@ -84,6 +165,71 @@ export function createMiniMap(
 
   return {
     root,
+    startScan() {
+      if (scanStarted || disposed || failed) return;
+      scanStarted = true;
+      pumpScan();
+    },
+    receiveChunk(message, encoded) {
+      const scan = scanRequests.get(chunkKey(message.cx, message.cz));
+      const scanResponse = scan !== undefined && !scan.received;
+      if (scanResponse) scan.received = true;
+      void decodeMiniMapChunk(encoded)
+        .then(({ heights, waterMask }) => {
+          for (let z = 0; z < side; z++) {
+            const tileZ = message.cz * side + z;
+            if (tileZ < bounds.minZ || tileZ > bounds.maxZ) continue;
+            for (let x = 0; x < side; x++) {
+              const tileX = message.cx * side + x;
+              if (tileX < bounds.minX || tileX > bounds.maxX) continue;
+              const tile = z * side + x;
+              const pixel =
+                ((bounds.maxZ - tileZ) * width + tileX - bounds.minX) *
+                bytesPerPixel;
+              const water = (waterMask[tile >>> 3] >>> (tile % 8)) & 1;
+              if (water) {
+                image.data[pixel] = 57;
+                image.data[pixel + 1] = 127;
+                image.data[pixel + 2] = 156;
+              } else {
+                let elevationSteps = 0;
+                const firstCorner =
+                  tile * GAME_CONSTANTS.terrain.cornersPerTile;
+                for (
+                  let corner = 0;
+                  corner < GAME_CONSTANTS.terrain.cornersPerTile;
+                  corner++
+                ) {
+                  elevationSteps += heights[firstCorner + corner];
+                }
+                const elevationMeters =
+                  (elevationSteps / GAME_CONSTANTS.terrain.cornersPerTile) *
+                  GAME_CONSTANTS.terrain.heightStepMeters;
+                const relief =
+                  1 -
+                  Math.exp(
+                    -Math.max(0, elevationMeters) /
+                      GAME_CONSTANTS.grid.metersPerTile,
+                  );
+                image.data[pixel] = Math.round(65 + 105 * relief);
+                image.data[pixel + 1] = Math.round(104 + 58 * relief);
+                image.data[pixel + 2] = Math.round(67 + 28 * relief);
+              }
+              image.data[pixel + 3] = 255;
+            }
+          }
+          refresh();
+        })
+        .catch((error: unknown) => {
+          fail(error instanceof Error ? error : new Error(String(error)));
+        })
+        .finally(() => {
+          if (!scanResponse) return;
+          if (!scanRequests.delete(chunkKey(message.cx, message.cz))) return;
+          releaseScanChunk(message.cx, message.cz);
+          pumpScan();
+        });
+    },
     updateCamera(globalX, globalZ) {
       const metersPerTile = GAME_CONSTANTS.grid.metersPerTile;
       const tileX = globalX / metersPerTile;
@@ -95,8 +241,14 @@ export function createMiniMap(
     },
     refresh,
     dispose() {
+      disposed = true;
       if (drawRequest !== undefined) cancelAnimationFrame(drawRequest);
       toggle.removeEventListener("click", onToggle);
+      for (const key of scanRequests.keys()) {
+        const [cx, cz] = key.split(",").map(Number);
+        releaseScanChunk(cx, cz);
+      }
+      scanRequests.clear();
       root.remove();
     },
   };

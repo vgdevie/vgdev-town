@@ -99,7 +99,15 @@ export class ChunkStreamer {
         entry.render = render;
       } else {
         this.entries.set(id, { zone, render, state: "loading" });
-        wanted.push([zone.cx, zone.cz, zone.visible ? 0 : render ? 1 : 2]);
+        wanted.push([
+          zone.cx,
+          zone.cz,
+          zone.visible
+            ? GAME_CONSTANTS.streaming.chunkPriorityVisible
+            : render
+              ? GAME_CONSTANTS.streaming.chunkPriorityPreload
+              : GAME_CONSTANTS.streaming.chunkPriorityBackground,
+        ]);
       }
     }
     if (wanted.length) {
@@ -107,6 +115,10 @@ export class ChunkStreamer {
       this.transport.want(wanted);
     }
     this.meshes.updateCamera(camera);
+  }
+
+  hasChunk(cx: number, cz: number): boolean {
+    return this.entries.has(key(cx, cz));
   }
 
   receive(message: ChunkDataMessage): void {
@@ -138,7 +150,11 @@ export class ChunkStreamer {
       wanted.push([
         entry.zone.cx,
         entry.zone.cz,
-        entry.zone.visible ? 0 : entry.render ? 1 : 2,
+        entry.zone.visible
+          ? GAME_CONSTANTS.streaming.chunkPriorityVisible
+          : entry.render
+            ? GAME_CONSTANTS.streaming.chunkPriorityPreload
+            : GAME_CONSTANTS.streaming.chunkPriorityBackground,
       ]);
     }
     if (wanted.length) {

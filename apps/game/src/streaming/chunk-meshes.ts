@@ -16,7 +16,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   createChunkTerrainMaterial,
   createWallMaterial,
@@ -273,57 +273,6 @@ export class ChunkMeshSet {
     }
     points.push(points[0].clone());
     return points;
-  }
-
-  drawMiniMap(context: CanvasRenderingContext2D, bounds: WorldBounds): void {
-    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
-    const width = bounds.maxX - bounds.minX + 1;
-    const height = bounds.maxZ - bounds.minZ + 1;
-    if (context.canvas.width !== width || context.canvas.height !== height) {
-      throw new Error("Mini-map canvas dimensions do not match world bounds.");
-    }
-    for (const chunk of this.chunks.values()) {
-      const positions = chunk.ground.getVerticesData(VertexBuffer.PositionKind);
-      if (!(positions instanceof Float32Array)) {
-        throw new Error(
-          `Terrain positions are unavailable for ${chunk.cx},${chunk.cz}.`,
-        );
-      }
-      for (let z = 0; z < side; z++) {
-        const tz = chunk.cz * side + z;
-        if (tz < bounds.minZ || tz > bounds.maxZ) continue;
-        for (let x = 0; x < side; x++) {
-          const tx = chunk.cx * side + x;
-          if (tx < bounds.minX || tx > bounds.maxX) continue;
-          const tileIndex = z * side + x;
-          const bit =
-            (chunk.waterMask[tileIndex >>> 3] >>> (tileIndex % 8)) & 1;
-          if (bit) {
-            context.fillStyle = "#397f9c";
-          } else {
-            const firstVertex =
-              tileIndex * GAME_CONSTANTS.terrain.cornersPerTile * 3;
-            const elevationMeters =
-              (positions[firstVertex + 1] +
-                positions[firstVertex + 4] +
-                positions[firstVertex + 7] +
-                positions[firstVertex + 10]) /
-              GAME_CONSTANTS.terrain.cornersPerTile;
-            const relief =
-              1 -
-              Math.exp(
-                -Math.max(0, elevationMeters) /
-                  GAME_CONSTANTS.grid.metersPerTile,
-              );
-            const red = Math.round(65 + 105 * relief);
-            const green = Math.round(104 + 58 * relief);
-            const blue = Math.round(67 + 28 * relief);
-            context.fillStyle = `rgb(${red} ${green} ${blue})`;
-          }
-          context.fillRect(tx - bounds.minX, bounds.maxZ - tz, 1, 1);
-        }
-      }
-    }
   }
 
   private position(chunk: RenderedChunk): void {
