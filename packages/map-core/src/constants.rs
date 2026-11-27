@@ -90,8 +90,9 @@ pub mod water {
 }
 
 pub mod map_generator {
-    pub const ISLAND_CENTERS_X: [f64; 3] = [0.3, 0.7, 0.7];
-    pub const ISLAND_CENTERS_Z: [f64; 3] = [0.5, 0.7, 0.25];
+    pub const REFERENCE_MAP_SIDE_TILES: i32 = 128;
+    pub const ISLAND_CENTERS_X: [f64; 3] = [0.27, 0.73, 0.5];
+    pub const ISLAND_CENTERS_Z: [f64; 3] = [0.27, 0.27, 0.73];
     pub const LAKE_CENTER: f64 = 0.4;
     pub const LAKE_CENTER_VARIATION: f64 = 0.08;
     pub const MOUNTAIN_CENTER: f64 = 0.65;
@@ -101,6 +102,7 @@ pub mod map_generator {
     pub const MOUNTAIN_WARP_SCALE_TILES: i32 = 70;
     pub const MOUNTAIN_NOISE_SCALE_TILES: i32 = 180;
     pub const MOUNTAIN_NOISE_THRESHOLD: f64 = 0.62;
+    pub const ISLAND_CELL_JITTER_TILES: i32 = 4;
     pub const SHORE_DETAIL_SCALE_TILES: i32 = 64;
     pub const HILL_SCALE_TILES: i32 = 70;
     pub const FLATNESS_SCALE_TILES: i32 = 190;
@@ -122,9 +124,9 @@ pub mod map_generator {
     pub const HYDROLOGY_MAX_WORKING_BYTES: i32 = 25165824;
     pub const HYDROLOGY_MINIMUM_ACCUMULATION_TILES: i32 = 16;
     pub const HYDROLOGY_ACCUMULATION_THRESHOLD_SCALE: i32 = 16;
-    pub const HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES: f64 = 0.5;
+    pub const HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES: i32 = 1;
     pub const HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES: i32 = 8;
-    pub const HYDROLOGY_EROSION_BANK_WIDTH_TILES: i32 = 6;
+    pub const HYDROLOGY_EROSION_BANK_WIDTH_TILES: i32 = 8;
     pub const HYDROLOGY_MAX_EROSION_STRENGTH_STEPS: i32 = 3;
     pub const HYDROLOGY_MAX_EROSION_ITERATIONS: i32 = 8;
     pub const NOISE_OCTAVES: i32 = 4;

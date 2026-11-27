@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use map_core::generator::{preset_ids, preset_json, GenerateError, Generator};
-use map_core::normalizer::{validate_chunk, validate_seam, Direction, CHUNK_SIDE};
+use map_core::normalizer::{validate_chunk, validate_seam, Direction, EdgeKind, CHUNK_SIDE};
 use world_format::{decode_chunk, encode_chunk, ChunkData, MapBounds};
 
 const BOUNDS: MapBounds = MapBounds {
@@ -27,7 +27,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0xd0f19b2f51f9216f);
+    assert_eq!(hash, 0xef460adda480e00b);
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn presets_produce_distinct_terrain_profiles() {
         assert!(average(&coast, 7, 4) > 0.0);
         let islands = Generator::new(seed, bounds, "islands", 0).unwrap();
         assert!(average(&islands, 0, 0) <= 0.0);
-        assert!(average(&islands, 2, 4) > 0.0);
+        assert!(average(&islands, 4, 5) > 0.0);
         let valley = Generator::new(seed, bounds, "river-valley", 0).unwrap();
         assert!(average(&valley, 4, 4) < average(&valley, 4, 0));
         let plain = Generator::new(seed, bounds, "plain", 0).unwrap();
@@ -171,6 +171,64 @@ fn generated_water_is_flat_at_shores_and_chunk_boundaries() {
             }
         }
     }
+}
+
+#[test]
+fn river_water_edges_do_not_form_artificial_cliffs() {
+    let size = CHUNK_SIDE * 8;
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: size as i32 - 1,
+        max_z: size as i32 - 1,
+    };
+    let generator = Generator::new(42, bounds, "river-valley", 0).unwrap();
+    let mut water = vec![false; size * size];
+    let mut tiles = vec![None; size * size];
+    for cz in 0..size / CHUNK_SIDE {
+        for cx in 0..size / CHUNK_SIDE {
+            let chunk = generator.generate_chunk(cx as i32, cz as i32).unwrap();
+            for z in 0..CHUNK_SIDE {
+                for x in 0..CHUNK_SIDE {
+                    let chunk_index = z * CHUNK_SIDE + x;
+                    let map_index = (cz * CHUNK_SIDE + z) * size + cx * CHUNK_SIDE + x;
+                    water[map_index] = chunk.water_mask[chunk_index / u8::BITS as usize]
+                        & (1 << (chunk_index % u8::BITS as usize))
+                        != 0;
+                    tiles[map_index] = Some(chunk.tiles[chunk_index]);
+                }
+            }
+        }
+    }
+
+    let mut checked_bank_edges = 0;
+    for z in 0..size {
+        for x in 0..size {
+            let index = z * size + x;
+            for (dx, dz, direction, opposite) in [
+                (0isize, 1isize, Direction::North, Direction::South),
+                (1, 0, Direction::East, Direction::West),
+                (0, -1, Direction::South, Direction::North),
+                (-1, 0, Direction::West, Direction::East),
+            ] {
+                let nx = x as isize + dx;
+                let nz = z as isize + dz;
+                if nx < 0 || nz < 0 || nx >= size as isize || nz >= size as isize {
+                    continue;
+                }
+                let neighbor = nz as usize * size + nx as usize;
+                if water[index] == water[neighbor] {
+                    continue;
+                }
+                let own_edge = tiles[index].unwrap().edge(direction);
+                let neighbor_edge = tiles[neighbor].unwrap().edge(opposite);
+                assert_ne!(own_edge, Some(EdgeKind::Cliff), "tile=({x},{z})");
+                assert_ne!(neighbor_edge, Some(EdgeKind::Cliff), "tile=({nx},{nz})");
+                checked_bank_edges += 1;
+            }
+        }
+    }
+    assert!(checked_bank_edges > 0);
 }
 
 #[test]

@@ -285,6 +285,7 @@ impl Generator {
     }
 
     fn height(&self, x: f64, z: f64) -> f64 {
+        let base_height = self.base_height(x, z);
         let erosion_steps = if self.erosion_enabled {
             self.hydrology
                 .as_ref()
@@ -292,7 +293,7 @@ impl Generator {
         } else {
             0
         };
-        self.base_height(x, z) - f64::from(erosion_steps) * terrain::HEIGHT_STEP_METERS
+        (base_height - f64::from(erosion_steps) * terrain::HEIGHT_STEP_METERS).max(0.0)
     }
 
     fn base_height(&self, x: f64, z: f64) -> f64 {
@@ -329,8 +330,8 @@ impl Generator {
                 * lattice(self.seed ^ 0x589965cc75374cc3, 0, 0);
         let width = f64::from(self.bounds.max_x) - f64::from(self.bounds.min_x) + 1.0;
         let height = f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0;
-        let radius =
-            (p.mountain_radius * map_side).min(f64::from(map_generator::MOUNTAIN_MAX_RADIUS_TILES));
+        let radius = (p.mountain_radius * f64::from(map_generator::REFERENCE_MAP_SIDE_TILES))
+            .min(f64::from(map_generator::MOUNTAIN_MAX_RADIUS_TILES));
         let warp_scale = f64::from(map_generator::MOUNTAIN_WARP_SCALE_TILES);
         let warp = radius * map_generator::MOUNTAIN_WARP_FRACTION;
         let wx = relief_x
@@ -401,16 +402,18 @@ impl Generator {
         let (shore_x, shore_z) = self.shoreline_coordinates(x, z);
         let (nx, nz) = self.normalized_position(shore_x, shore_z);
         let p = &self.preset;
+        let map_side = self.map_side();
+        let reference_scale = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES) / map_side;
         let profile_distance = match p.profile {
             Profile::Coast => {
                 let broad_weight = map_generator::COAST_BROAD_WEIGHT;
+                let profile_cycles =
+                    f64::from(map_generator::COAST_PROFILE_CYCLES) / reference_scale;
                 nx - p.water_width
                     + p.water_variation
-                        * (value_noise(
-                            self.seed ^ 0x243f6a8885a308d3,
-                            0.0,
-                            nz * f64::from(map_generator::COAST_PROFILE_CYCLES),
-                        ) * broad_weight
+                        * reference_scale
+                        * (value_noise(self.seed ^ 0x243f6a8885a308d3, 0.0, nz * profile_cycles)
+                            * broad_weight
                             + value_noise(
                                 self.seed ^ 0xc0ac29b7c97c50dd,
                                 0.0,
@@ -420,40 +423,22 @@ impl Generator {
             Profile::Valley => {
                 let center = 0.5
                     + p.water_variation
+                        * reference_scale
                         * value_noise(
                             self.seed ^ 0x13198a2e03707344,
-                            nx * f64::from(map_generator::VALLEY_PROFILE_CYCLES),
+                            nx * f64::from(map_generator::VALLEY_PROFILE_CYCLES) / reference_scale,
                             0.0,
                         );
-                (nz - center).abs() - p.water_width
+                (nz - center).abs() - p.water_width * reference_scale
             }
-            Profile::Plain => {
-                let cx = map_generator::LAKE_CENTER
-                    + map_generator::LAKE_CENTER_VARIATION
-                        * lattice(self.seed ^ 0xa4093822299f31d0, 0, 0);
-                let cz = map_generator::LAKE_CENTER
-                    + map_generator::LAKE_CENTER_VARIATION
-                        * lattice(self.seed ^ 0x082efa98ec4e6c89, 0, 0);
-                -self.island_distance(nx - cx, nz - cz, p.water_width, p.water_variation, 0)
-            }
-            Profile::Islands => map_generator::ISLAND_CENTERS_X
-                .into_iter()
-                .zip(map_generator::ISLAND_CENTERS_Z)
-                .enumerate()
-                .map(|(i, (cx, cz))| {
-                    self.island_distance(
-                        nx - cx,
-                        nz - cz,
-                        p.water_width,
-                        p.water_variation,
-                        i as u64,
-                    )
-                })
-                .fold(f64::NEG_INFINITY, f64::max),
+            Profile::Plain => -self.lake_distance(shore_x, shore_z),
+            Profile::Islands => self.islands_distance(shore_x, shore_z),
         };
-        let field_scale = self.map_side() * map_generator::SHORELINE_FIELD_SCALE_FRACTION;
+        let field_scale = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES)
+            * map_generator::SHORELINE_FIELD_SCALE_FRACTION;
         profile_distance
             + p.shoreline_field
+                * reference_scale
                 * value_noise(
                     self.seed ^ 0x452821e638d01377,
                     shore_x / field_scale,
@@ -462,32 +447,97 @@ impl Generator {
     }
 
     fn shoreline_coordinates(&self, x: f64, z: f64) -> (f64, f64) {
-        let map_side = self.map_side();
-        let amplitude = (map_side * self.preset.shoreline_warp)
+        let reference_side = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES);
+        let amplitude = (reference_side * self.preset.shoreline_warp)
             .min(f64::from(map_generator::SHORELINE_WARP_MAX_TILES));
-        let scale = map_side * map_generator::SHORELINE_WARP_SCALE_FRACTION;
+        let scale = reference_side * map_generator::SHORELINE_WARP_SCALE_FRACTION;
         warp_coordinates(self.seed ^ 0xbe5466cf34e90c6c, x, z, amplitude, scale)
     }
 
     fn relief_coordinates(&self, x: f64, z: f64) -> (f64, f64) {
-        let map_side = self.map_side();
-        let amplitude = (map_side * self.preset.relief_warp)
+        let reference_side = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES);
+        let amplitude = (reference_side * self.preset.relief_warp)
             .min(f64::from(map_generator::RELIEF_WARP_MAX_TILES));
-        let scale = map_side * map_generator::RELIEF_WARP_SCALE_FRACTION;
+        let scale = reference_side * map_generator::RELIEF_WARP_SCALE_FRACTION;
         warp_coordinates(self.seed ^ 0xc0ac29b7c97c50dd, x, z, amplitude, scale)
     }
 
-    fn island_distance(&self, dx: f64, dz: f64, radius: f64, variation: f64, index: u64) -> f64 {
+    fn lake_distance(&self, x: f64, z: f64) -> f64 {
+        let reference_side = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES);
+        let (cell_x, cell_z, origin_x, origin_z) = self.feature_cell(x, z);
+        let (center_x, center_z) = self.lake_center(cell_x, cell_z, origin_x, origin_z);
+        self.island_distance(
+            x - center_x,
+            z - center_z,
+            self.preset.water_width * reference_side,
+            self.preset.water_variation,
+            self.feature_cell_seed(cell_x, cell_z, 0x452821e638d01377),
+        ) / self.map_side()
+    }
+
+    fn lake_center(&self, cell_x: i64, cell_z: i64, origin_x: f64, origin_z: f64) -> (f64, f64) {
+        let reference_side = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES);
+        let center_x_seed = self.feature_cell_seed(cell_x, cell_z, 0xa4093822299f31d0);
+        let center_z_seed = self.feature_cell_seed(cell_x, cell_z, 0x082efa98ec4e6c89);
+        let center_x = origin_x
+            + map_generator::LAKE_CENTER * reference_side
+            + map_generator::LAKE_CENTER_VARIATION * reference_side * lattice(center_x_seed, 0, 0);
+        let center_z = origin_z
+            + map_generator::LAKE_CENTER * reference_side
+            + map_generator::LAKE_CENTER_VARIATION * reference_side * lattice(center_z_seed, 0, 0);
+        (center_x, center_z)
+    }
+
+    fn islands_distance(&self, x: f64, z: f64) -> f64 {
+        let reference_side = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES);
+        let (cell_x, cell_z, origin_x, origin_z) = self.feature_cell(x, z);
+        let cell_jitter = f64::from(map_generator::ISLAND_CELL_JITTER_TILES);
+        let jitter_seed = self.feature_cell_seed(cell_x, cell_z, 0x452821e638d01377);
+        let jitter_x = lattice(jitter_seed ^ 0xbe5466cf34e90c6c, 0, 0) * cell_jitter;
+        let jitter_z = lattice(jitter_seed ^ 0xc0ac29b7c97c50dd, 0, 0) * cell_jitter;
+        map_generator::ISLAND_CENTERS_X
+            .into_iter()
+            .zip(map_generator::ISLAND_CENTERS_Z)
+            .enumerate()
+            .map(|(index, (center_x, center_z))| {
+                self.island_distance(
+                    x - origin_x - center_x * reference_side - jitter_x,
+                    z - origin_z - center_z * reference_side - jitter_z,
+                    self.preset.water_width * reference_side,
+                    self.preset.water_variation,
+                    self.seed ^ 0x452821e638d01377 ^ index as u64,
+                )
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+            / self.map_side()
+    }
+
+    fn feature_cell(&self, x: f64, z: f64) -> (i64, i64, f64, f64) {
+        let reference_side = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES);
+        let cell_x = ((x - f64::from(self.bounds.min_x)) / reference_side).floor() as i64;
+        let cell_z = ((z - f64::from(self.bounds.min_z)) / reference_side).floor() as i64;
+        (
+            cell_x,
+            cell_z,
+            f64::from(self.bounds.min_x) + cell_x as f64 * reference_side,
+            f64::from(self.bounds.min_z) + cell_z as f64 * reference_side,
+        )
+    }
+
+    fn feature_cell_seed(&self, cell_x: i64, cell_z: i64, salt: u64) -> u64 {
+        self.seed
+            ^ salt
+            ^ (cell_x as u64).wrapping_mul(0x9e3779b97f4a7c15)
+            ^ (cell_z as u64).wrapping_mul(0xbf58476d1ce4e5b9)
+    }
+
+    fn island_distance(&self, dx: f64, dz: f64, radius: f64, variation: f64, seed: u64) -> f64 {
         let distance = (dx * dx + dz * dz).sqrt();
         if distance == 0.0 {
             return radius;
         }
         let frequency = f64::from(map_generator::ISLAND_DETAIL_FREQUENCY);
-        let detail = value_noise(
-            self.seed ^ 0x452821e638d01377 ^ index,
-            dx / distance * frequency,
-            dz / distance * frequency,
-        );
+        let detail = value_noise(seed, dx / distance * frequency, dz / distance * frequency);
         radius * (1.0 + variation * detail) - distance
     }
 }
@@ -550,4 +600,123 @@ fn lattice(seed: u64, x: i64, z: i64) -> f64 {
     value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
     value ^= value >> 31;
     (value >> 11) as f64 / ((1u64 << 53) as f64) * 2.0 - 1.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bounds(side: i32) -> MapBounds {
+        MapBounds {
+            min_x: 0,
+            min_z: 0,
+            max_x: side - 1,
+            max_z: side - 1,
+        }
+    }
+
+    #[test]
+    fn local_lakes_and_islands_repeat_without_growing_with_map_size() {
+        let reference_side = map_generator::REFERENCE_MAP_SIDE_TILES;
+        let large_side = map_generator::HYDROLOGY_MAX_MAP_SIDE_TILES;
+        for id in ["plain", "mountains"] {
+            for side in [reference_side, large_side] {
+                let generator = Generator::new(42, bounds(side), id, 0).unwrap();
+                let cells_per_side = side / reference_side;
+                let mut lakes = 0;
+                for cell_z in 0..cells_per_side {
+                    for cell_x in 0..cells_per_side {
+                        let origin_x = f64::from(cell_x * reference_side);
+                        let origin_z = f64::from(cell_z * reference_side);
+                        let (center_x, center_z) = generator.lake_center(
+                            i64::from(cell_x),
+                            i64::from(cell_z),
+                            origin_x,
+                            origin_z,
+                        );
+                        assert!(generator.base_is_water(center_x, center_z), "{id} lake");
+                        let radius = generator.preset.water_width
+                            * f64::from(reference_side)
+                            * (1.0 + generator.preset.water_variation);
+                        let warp = f64::from(reference_side) * generator.preset.shoreline_warp;
+                        let field = f64::from(reference_side) * generator.preset.shoreline_field;
+                        assert!(
+                            !generator.base_is_water(center_x + radius + warp + field, center_z),
+                            "{id} lake grew beyond its local radius"
+                        );
+                        lakes += 1;
+                    }
+                }
+                assert_eq!(lakes, (cells_per_side * cells_per_side) as usize);
+            }
+        }
+
+        for side in [reference_side, large_side] {
+            let generator = Generator::new(42, bounds(side), "islands", 0).unwrap();
+            let cells_per_side = side / reference_side;
+            let mut islands = 0;
+            for cell_z in 0..cells_per_side {
+                for cell_x in 0..cells_per_side {
+                    let origin_x = f64::from(cell_x * reference_side);
+                    let origin_z = f64::from(cell_z * reference_side);
+                    for (center_x, center_z) in map_generator::ISLAND_CENTERS_X
+                        .into_iter()
+                        .zip(map_generator::ISLAND_CENTERS_Z)
+                    {
+                        assert!(
+                            !generator.base_is_water(
+                                origin_x + center_x * f64::from(reference_side),
+                                origin_z + center_z * f64::from(reference_side),
+                            ),
+                            "island feature must remain land"
+                        );
+                        islands += 1;
+                    }
+                }
+            }
+            assert_eq!(
+                islands,
+                (cells_per_side * cells_per_side) as usize * map_generator::ISLAND_CENTERS_X.len()
+            );
+        }
+    }
+
+    #[test]
+    fn large_maps_preserve_valley_width_and_grow_the_river_network() {
+        let reference_side = map_generator::REFERENCE_MAP_SIDE_TILES;
+        let large_side = map_generator::HYDROLOGY_MAX_MAP_SIDE_TILES;
+        let measurements = |side| {
+            let generator = Generator::new(42, bounds(side), "river-valley", 0).unwrap();
+            let hydrology = generator.hydrology.as_ref().unwrap();
+            let x = f64::from(side) * 0.5;
+            let mut river_tiles = 0;
+            let mut local_width = 0usize;
+            let mut current_width = 0usize;
+            for z in 0..side {
+                if generator.base_is_water(x, f64::from(z) + 0.5) {
+                    current_width += 1;
+                } else {
+                    local_width = local_width.max(current_width);
+                    current_width = 0;
+                }
+            }
+            local_width = local_width.max(current_width);
+            for z in 0..side {
+                for x in 0..side {
+                    river_tiles +=
+                        usize::from(hydrology.river_at(f64::from(x) + 0.5, f64::from(z) + 0.5));
+                }
+            }
+            (river_tiles, local_width)
+        };
+        let (reference_rivers, reference_width) = measurements(reference_side);
+        let (large_rivers, large_width) = measurements(large_side);
+        assert!(large_rivers > reference_rivers);
+        assert!(reference_width > 0 && large_width > 0);
+        assert!(
+            reference_width.abs_diff(large_width)
+                <= map_generator::HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES as usize,
+            "river widths at reference and maximum map sizes: {reference_width}, {large_width}"
+        );
+    }
 }

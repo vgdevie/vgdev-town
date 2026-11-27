@@ -124,15 +124,13 @@ impl Hydrology {
         } = flow;
         let mut river_mask = allocate(bitset_len, 0u8)?;
         let mut erosion_steps = allocate(tile_count, 0u8)?;
-        let side_scale = grid.width.min(grid.height) as f64;
         let threshold = (parameters.threshold_fraction
-            * side_scale
+            * f64::from(map_generator::REFERENCE_MAP_SIDE_TILES)
             * f64::from(map_generator::HYDROLOGY_ACCUMULATION_THRESHOLD_SCALE))
         .ceil()
         .max(f64::from(
             map_generator::HYDROLOGY_MINIMUM_ACCUMULATION_TILES,
         )) as u32;
-        let max_radius = f64::from(map_generator::HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES) / 2.0;
         for index in 0..tile_count {
             if parameters.width_scale <= 0.0
                 || bit_is_set(&base_water, index)
@@ -140,13 +138,7 @@ impl Hydrology {
             {
                 continue;
             }
-            let ratio = f64::from(accumulation[index]) / f64::from(threshold);
-            let radius = (map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES
-                + ratio.ln() * parameters.width_scale)
-                .clamp(
-                    map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES,
-                    max_radius,
-                );
+            let radius = channel_radius(accumulation[index], threshold, parameters.width_scale);
             let x = index % grid.width;
             let z = index / grid.width;
             stamp_channel(
@@ -224,6 +216,13 @@ impl Hydrology {
         }
         Some(tz as usize * self.width + tx as usize)
     }
+}
+
+fn channel_radius(accumulation: u32, threshold: u32, width_scale: f64) -> f64 {
+    let min_radius = f64::from(map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES);
+    let max_radius = f64::from(map_generator::HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES) / 2.0;
+    let ratio = f64::from(accumulation) / f64::from(threshold);
+    (min_radius + ratio.ln() * width_scale).clamp(min_radius, max_radius)
 }
 
 fn build_flow_fields<Height, IsWater>(
@@ -406,7 +405,8 @@ fn stamp_channel(
     river_mask: &mut [u8],
     erosion_steps: &mut [u8],
 ) {
-    let erosion_radius = radius + f64::from(map_generator::HYDROLOGY_EROSION_BANK_WIDTH_TILES);
+    let bank_width = f64::from(map_generator::HYDROLOGY_EROSION_BANK_WIDTH_TILES);
+    let erosion_radius = radius + bank_width;
     let reach = erosion_radius.ceil() as i32;
     for dz in -reach..=reach {
         for dx in -reach..=reach {
@@ -419,14 +419,16 @@ fn stamp_channel(
             if nx < 0 || nz < 0 || nx >= width as i32 || nz >= height as i32 {
                 continue;
             }
-            let distance_fraction = (distance / erosion_radius).clamp(0.0, 1.0);
-            let remaining = 1.0 - distance_fraction;
-            let depth = (erosion_strength_steps * remaining.powi(erosion_iterations as i32))
-                .ceil()
-                .clamp(
-                    0.0,
-                    f64::from(map_generator::HYDROLOGY_MAX_EROSION_STRENGTH_STEPS),
-                ) as u8;
+            let bank_progress = ((distance - radius) / bank_width).clamp(0.0, 1.0);
+            let smoothed_progress = bank_progress * bank_progress * (3.0 - 2.0 * bank_progress);
+            let remaining = 1.0 - smoothed_progress;
+            let depth = (erosion_strength_steps
+                * remaining.powf(1.0 / f64::from(erosion_iterations.max(1))))
+            .floor()
+            .clamp(
+                0.0,
+                f64::from(map_generator::HYDROLOGY_MAX_EROSION_STRENGTH_STEPS),
+            ) as u8;
             if distance <= radius {
                 stamp_river_cell(nx as usize, nz as usize, width, height, river_mask);
             } else if depth > 0 && !bit_is_set(base_water, nz as usize * width + nx as usize) {
@@ -606,6 +608,80 @@ mod tests {
             }
         }
         assert_eq!(flow.accumulation[4], 9);
+    }
+
+    #[test]
+    fn channels_start_at_two_tiles_and_widen_with_accumulation() {
+        let threshold = map_generator::HYDROLOGY_MINIMUM_ACCUMULATION_TILES as u32;
+        let width_scale = f64::from(map_generator::HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES);
+        let narrow_radius = channel_radius(threshold, threshold, width_scale);
+        let wide_radius = channel_radius(
+            threshold * map_generator::HYDROLOGY_ACCUMULATION_THRESHOLD_SCALE as u32,
+            threshold,
+            width_scale,
+        );
+        assert!(
+            wide_radius > narrow_radius,
+            "higher flow must produce a wider channel"
+        );
+
+        let side = crate::normalizer::CHUNK_SIDE * 2;
+        let center = side / 2;
+        let width_at = |radius| {
+            let mut mask = vec![0; (side * side).div_ceil(u8::BITS as usize)];
+            stamp_channel(
+                center,
+                center,
+                radius,
+                side,
+                side,
+                0.0,
+                map_generator::HYDROLOGY_MAX_EROSION_ITERATIONS as u32,
+                &vec![0; mask.len()],
+                &mut mask,
+                &mut vec![0; side * side],
+            );
+            (0..side)
+                .filter(|x| bit_is_set(&mask, center * side + x))
+                .count()
+        };
+        let narrow_width = width_at(narrow_radius);
+        let wide_width = width_at(wide_radius);
+        assert!(narrow_width >= 2);
+        assert!(wide_width > narrow_width);
+    }
+
+    #[test]
+    fn river_bank_erosion_fades_without_multi_step_jumps() {
+        let side = crate::normalizer::CHUNK_SIDE * 2;
+        let center = side / 2;
+        let mut river_mask = vec![0; (side * side).div_ceil(u8::BITS as usize)];
+        let mut erosion_steps = vec![0; side * side];
+        let preset: serde_json::Value =
+            serde_json::from_str(crate::generator::preset_json("river-valley").unwrap()).unwrap();
+        let first_bank_offset =
+            f64::from(map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES).ceil() as usize + 1;
+        stamp_channel(
+            center,
+            center,
+            f64::from(map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES),
+            side,
+            side,
+            preset["erosion_strength_steps"].as_f64().unwrap(),
+            preset["erosion_iterations"].as_u64().unwrap() as u32,
+            &vec![0; river_mask.len()],
+            &mut river_mask,
+            &mut erosion_steps,
+        );
+
+        let profile: Vec<_> = (0..=map_generator::HYDROLOGY_EROSION_BANK_WIDTH_TILES as usize)
+            .map(|offset| erosion_steps[center * side + center + first_bank_offset + offset])
+            .collect();
+        assert!(profile.windows(2).all(|pair| pair[0] >= pair[1]));
+        assert!(
+            profile.windows(2).all(|pair| pair[0] - pair[1] <= 1),
+            "bank erosion must not create a multi-step jump: {profile:?}"
+        );
     }
 
     #[test]

@@ -44,7 +44,7 @@ let hash = 0xcbf29ce484222325n;
 for (const byte of golden.generateChunk(-1, -1)) {
   hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
 }
-assert.equal(hash, 0xd0f19b2f51f9216fn);
+assert.equal(hash, 0xef460adda480e00bn);
 golden.free();
 const coast = new wasm.MapGenerator("42", "coast", 0, 0, 127, 127, 0);
 function waterMask(encoded) {

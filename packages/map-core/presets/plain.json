@@ -22,5 +22,5 @@
   "max_water_fraction": 0.05,
   "min_water_component_tiles": 16,
   "min_land_component_tiles": 16,
-  "min_largest_water_fraction": 0.99
+  "min_largest_water_fraction": 0.01
 }
