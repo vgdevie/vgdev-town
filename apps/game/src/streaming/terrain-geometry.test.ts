@@ -26,6 +26,29 @@ const noNeighbor = () => undefined;
 const noNeighborSurface = () => undefined;
 
 describe("terrain geometry", () => {
+  it("preserves terrain surfaces in the tile halo", () => {
+    const tileSurfaces = surfaces();
+    tileSurfaces[0] = GAME_CONSTANTS.terrain.surfaceSand;
+    tileSurfaces[1] = GAME_CONSTANTS.terrain.surfaceRock;
+    const geometry = buildTerrainGeometry(
+      chunk(),
+      tileSurfaces,
+      0,
+      0,
+      noNeighbor,
+      noNeighborSurface,
+    );
+    const haloWidth = side + GAME_CONSTANTS.terrain.surfaceHaloTiles * 2;
+    const haloOffset = GAME_CONSTANTS.terrain.surfaceHaloTiles;
+
+    expect(geometry.surfaceHalo[haloOffset * haloWidth + haloOffset]).toBe(
+      GAME_CONSTANTS.terrain.surfaceSand,
+    );
+    expect(geometry.surfaceHalo[haloOffset * haloWidth + haloOffset + 1]).toBe(
+      GAME_CONSTANTS.terrain.surfaceRock,
+    );
+  });
+
   it("darkens grass slopes in the palette even without shadow settings", () => {
     const heights = chunk();
     setTile(heights, 0, 0, [0, 0, 0, 0]);
@@ -38,9 +61,7 @@ describe("terrain geometry", () => {
       noNeighbor,
       noNeighborSurface,
     );
-    expect(geometry.lightingBands[1]).toBeLessThan(
-      geometry.lightingBands[0],
-    );
+    expect(geometry.lightingBands[1]).toBeLessThan(geometry.lightingBands[0]);
   });
   it("triangulates every tile form with upward normals", () => {
     const meters = GAME_CONSTANTS.grid.metersPerTile;

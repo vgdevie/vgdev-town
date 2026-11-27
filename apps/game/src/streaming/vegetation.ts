@@ -23,12 +23,15 @@ export function generateTreePlacements(
   cz: number,
   terrainPositions: Float32Array,
   waterMask: Uint8Array,
+  surfaceHalo: Uint8Array,
   densityPercent: number,
 ): TreePlacement[] {
   const { vegetation, grid, terrain } = GAME_CONSTANTS;
+  const haloWidth = side + terrain.surfaceHaloTiles * 2;
   if (
     terrainPositions.length !== side * side * cornersPerTile * 3 ||
     waterMask.length !== Math.ceil((side * side) / 8) ||
+    surfaceHalo.length !== haloWidth * haloWidth ||
     !Number.isSafeInteger(cx) ||
     !Number.isSafeInteger(cz) ||
     !Number.isInteger(densityPercent) ||
@@ -51,6 +54,17 @@ export function generateTreePlacements(
     for (let tileX = 0; tileX < side; tileX++) {
       const tileIndex = tileZ * side + tileX;
       if (isWater(waterMask, tileIndex)) continue;
+      const surfaceIndex =
+        (tileZ + terrain.surfaceHaloTiles) * haloWidth +
+        tileX +
+        terrain.surfaceHaloTiles;
+      const surface = surfaceHalo[surfaceIndex];
+      if (
+        surface !== GAME_CONSTANTS.terrain.surfaceGrass &&
+        surface !== GAME_CONSTANTS.terrain.surfaceDirt
+      ) {
+        continue;
+      }
 
       const cornerStart = tileIndex * cornersPerTile * 3;
       const cornerHeights = Array.from(
@@ -72,7 +86,7 @@ export function generateTreePlacements(
           tx + 0.5,
           tz + 0.5,
           vegetation.moistureScaleTiles,
-          0,
+          vegetation.moistureScaleSalt,
         ) +
           valueNoise(
             seedLow,
@@ -80,16 +94,36 @@ export function generateTreePlacements(
             tx + 0.5,
             tz + 0.5,
             vegetation.moistureDetailScaleTiles,
-            1,
+            vegetation.moistureDetailScaleSalt,
           )) /
         2;
+      const macroCoverage = valueNoise(
+        seedLow,
+        seedHigh,
+        tx + 0.5,
+        tz + 0.5,
+        vegetation.coverageMacroScaleTiles,
+        vegetation.coverageMacroSalt,
+      );
+      const detailCoverage = valueNoise(
+        seedLow,
+        seedHigh,
+        tx + 0.5,
+        tz + 0.5,
+        vegetation.coverageDetailScaleTiles,
+        vegetation.coverageDetailSalt,
+      );
+      const coverageNoise =
+        moisture * vegetation.coverageMoistureWeight +
+        macroCoverage * vegetation.coverageMacroWeight +
+        detailCoverage * vegetation.coverageDetailWeight;
       const cluster =
         Math.max(
           0,
           Math.min(
             1,
-            (moisture - vegetation.moistureClusterThreshold) /
-              vegetation.moistureClusterRange,
+            (coverageNoise - vegetation.coverageThreshold) /
+              vegetation.coverageRange,
           ),
         ) * density;
       const expectedCount = cluster * vegetation.maxTreesPerTile;

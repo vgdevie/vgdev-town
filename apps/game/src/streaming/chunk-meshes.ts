@@ -39,6 +39,7 @@ interface RenderedChunk {
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
+  surfaceHalo: Uint8Array;
   waterMask: Uint8Array;
 }
 
@@ -84,6 +85,7 @@ export class ChunkMeshSet {
       this.replaceTerrainMaterial(existing, geometry);
       this.applyWater(existing, water);
       this.applyWalls(existing, geometry.walls);
+      existing.surfaceHalo = geometry.surfaceHalo;
       existing.waterMask = water.waterMask;
       this.applyTrees(existing, geometry, water.waterMask);
       return;
@@ -129,6 +131,7 @@ export class ChunkMeshSet {
       border,
       material,
       texture,
+      surfaceHalo: geometry.surfaceHalo,
       waterMask: water.waterMask,
     };
     this.chunks.set(id, chunk);
@@ -215,7 +218,11 @@ export class ChunkMeshSet {
           `Terrain positions are unavailable for ${chunk.cx},${chunk.cz}.`,
         );
       }
-      this.applyTrees(chunk, { positions }, chunk.waterMask);
+      this.applyTrees(
+        chunk,
+        { positions, surfaceHalo: chunk.surfaceHalo },
+        chunk.waterMask,
+      );
     }
   }
 
@@ -281,7 +288,7 @@ export class ChunkMeshSet {
 
   private applyTrees(
     chunk: RenderedChunk,
-    geometry: Pick<TerrainGeometry, "positions">,
+    geometry: Pick<TerrainGeometry, "positions" | "surfaceHalo">,
     waterMask: Uint8Array,
   ): void {
     chunk.trees?.dispose();
@@ -292,6 +299,7 @@ export class ChunkMeshSet {
       chunk.cz,
       geometry.positions,
       waterMask,
+      geometry.surfaceHalo,
       this.treeDensityPercent,
     );
     if (placements.length === 0) return;

@@ -9,6 +9,13 @@ function flatTerrain(): Float32Array {
   return new Float32Array(side * side * corners * 3);
 }
 
+function surfaceMap(
+  surface: number = GAME_CONSTANTS.terrain.surfaceGrass,
+): Uint8Array {
+  const width = side + GAME_CONSTANTS.terrain.surfaceHaloTiles * 2;
+  return new Uint8Array(width * width).fill(surface);
+}
+
 function setTileHeights(
   positions: Float32Array,
   tileX: number,
@@ -31,16 +38,18 @@ describe("procedural vegetation", () => {
   it("is deterministic across repeated chunk requests and uses clustered placement", () => {
     const terrain = flatTerrain();
     const water = new Uint8Array(Math.ceil((side * side) / 8));
+    const surfaces = surfaceMap();
     const options = [
       42n,
       -1,
       -1,
       terrain,
       water,
+      surfaces,
       GAME_CONSTANTS.vegetation.defaultDensityPercent,
     ] as const;
     const first = generateTreePlacements(...options);
-    generateTreePlacements(42n, 0, 0, terrain, water, 100);
+    generateTreePlacements(42n, 0, 0, terrain, water, surfaces, 100);
     const repeated = generateTreePlacements(...options);
 
     expect(first).toEqual(repeated);
@@ -73,6 +82,7 @@ describe("procedural vegetation", () => {
       0,
       terrain,
       water,
+      surfaceMap(),
       GAME_CONSTANTS.vegetation.densityMaxPercent,
     );
 
@@ -95,7 +105,10 @@ describe("procedural vegetation", () => {
   it("respects density and per-tile instance limits", () => {
     const terrain = flatTerrain();
     const water = new Uint8Array(Math.ceil((side * side) / 8));
-    expect(generateTreePlacements(42n, 0, 0, terrain, water, 0)).toEqual([]);
+    const surfaces = surfaceMap();
+    expect(
+      generateTreePlacements(42n, 0, 0, terrain, water, surfaces, 0),
+    ).toEqual([]);
 
     const placements = generateTreePlacements(
       42n,
@@ -103,6 +116,7 @@ describe("procedural vegetation", () => {
       0,
       terrain,
       water,
+      surfaces,
       GAME_CONSTANTS.vegetation.densityMaxPercent,
     );
     const counts = new Map<string, number>();
@@ -110,10 +124,57 @@ describe("procedural vegetation", () => {
       const tile = `${Math.floor(tree.x / GAME_CONSTANTS.grid.metersPerTile)},${Math.floor(tree.z / GAME_CONSTANTS.grid.metersPerTile)}`;
       counts.set(tile, (counts.get(tile) ?? 0) + 1);
     }
+    expect(Math.max(...counts.values())).toBeGreaterThanOrEqual(3);
+    expect(new Set(counts.values()).size).toBeGreaterThan(1);
     expect(
       [...counts.values()].every(
         (count) => count <= GAME_CONSTANTS.vegetation.maxTreesPerTile,
       ),
     ).toBe(true);
+
+    const sparsePlacements = generateTreePlacements(
+      42n,
+      0,
+      0,
+      terrain,
+      water,
+      surfaces,
+      GAME_CONSTANTS.vegetation.defaultDensityPercent,
+    );
+    expect(sparsePlacements.length).toBeLessThan(placements.length);
+  });
+
+  it("does not grow ordinary trees on sand, rock, or pavement", () => {
+    const terrain = flatTerrain();
+    const water = new Uint8Array(Math.ceil((side * side) / 8));
+    for (const surface of [
+      GAME_CONSTANTS.terrain.surfaceSand,
+      GAME_CONSTANTS.terrain.surfaceRock,
+      GAME_CONSTANTS.terrain.surfacePavement,
+    ]) {
+      expect(
+        generateTreePlacements(
+          42n,
+          0,
+          0,
+          terrain,
+          water,
+          surfaceMap(surface),
+          GAME_CONSTANTS.vegetation.densityMaxPercent,
+        ),
+      ).toEqual([]);
+    }
+
+    expect(
+      generateTreePlacements(
+        42n,
+        0,
+        0,
+        terrain,
+        water,
+        surfaceMap(GAME_CONSTANTS.terrain.surfaceDirt),
+        GAME_CONSTANTS.vegetation.densityMaxPercent,
+      ),
+    ).not.toEqual([]);
   });
 });
