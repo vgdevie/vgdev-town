@@ -50,6 +50,16 @@ struct Preset {
     mountain_height_steps: f64,
     mountain_radius: f64,
     ridge_scale_tiles: f64,
+    #[serde(default)]
+    coastal_ridge_height_steps: f64,
+    #[serde(default)]
+    coastal_ridge_peak_radius_tiles: f64,
+    #[serde(default)]
+    coastal_ridge_peak_spacing_tiles: f64,
+    #[serde(default)]
+    coastal_ridge_peak_jitter_tiles: f64,
+    #[serde(default)]
+    coastal_ridge_peak_count: u32,
     min_buildable_fraction: f64,
     min_water_fraction: f64,
     max_water_fraction: f64,
@@ -102,6 +112,7 @@ pub struct Generator {
     seed: u64,
     bounds: MapBounds,
     preset: Preset,
+    coastal_ridge_peaks: Vec<(f64, f64)>,
     sea_level_steps: i16,
     erosion_enabled: bool,
     hydrology: Option<Arc<Hydrology>>,
@@ -149,6 +160,18 @@ impl Generator {
             || preset.mountain_radius == 0.0
             || !preset.ridge_scale_tiles.is_finite()
             || preset.ridge_scale_tiles <= 0.0
+            || !preset.coastal_ridge_height_steps.is_finite()
+            || preset.coastal_ridge_height_steps < 0.0
+            || !preset.coastal_ridge_peak_radius_tiles.is_finite()
+            || preset.coastal_ridge_peak_radius_tiles < 0.0
+            || !preset.coastal_ridge_peak_spacing_tiles.is_finite()
+            || preset.coastal_ridge_peak_spacing_tiles < 0.0
+            || !preset.coastal_ridge_peak_jitter_tiles.is_finite()
+            || preset.coastal_ridge_peak_jitter_tiles < 0.0
+            || (preset.coastal_ridge_height_steps > 0.0) != (preset.coastal_ridge_peak_count > 0)
+            || (preset.coastal_ridge_peak_count > 0
+                && (preset.coastal_ridge_peak_radius_tiles == 0.0
+                    || preset.coastal_ridge_peak_spacing_tiles == 0.0))
             || !(0.0..=1.0).contains(&preset.min_buildable_fraction)
             || !(0.0..=1.0).contains(&preset.min_water_fraction)
             || !(preset.min_water_fraction..=1.0).contains(&preset.max_water_fraction)
@@ -159,10 +182,39 @@ impl Generator {
             return Err(GenerateError::InvalidPreset(preset_id.to_owned()));
         }
         let erosion_enabled = preset.erosion_enabled;
+        let coastal_ridge_peaks = if preset.coastal_ridge_peak_count > 0 {
+            let width = f64::from(bounds.max_x) - f64::from(bounds.min_x) + 1.0;
+            let height = f64::from(bounds.max_z) - f64::from(bounds.min_z) + 1.0;
+            let mx = map_generator::MOUNTAIN_CENTER
+                + map_generator::MOUNTAIN_CENTER_VARIATION
+                    * lattice(seed ^ 0x8ebc6af09c88c6e3, 0, 0);
+            let mz = map_generator::MOUNTAIN_CENTER
+                + map_generator::MOUNTAIN_CENTER_VARIATION
+                    * lattice(seed ^ 0x589965cc75374cc3, 0, 0);
+            let center_x = f64::from(bounds.min_x) + mx * width;
+            let center_z = f64::from(bounds.min_z) + mz * height;
+            (0..preset.coastal_ridge_peak_count)
+                .map(|index| {
+                    let offset = f64::from(index) - f64::from(preset.coastal_ridge_peak_count / 2);
+                    let peak_seed = seed ^ 0x6a09e667f3bcc909 ^ u64::from(index);
+                    (
+                        center_x
+                            + lattice(peak_seed, 0, 0) * preset.coastal_ridge_peak_jitter_tiles,
+                        center_z
+                            + offset * preset.coastal_ridge_peak_spacing_tiles
+                            + lattice(peak_seed ^ 0xbb67ae8584caa73b, 0, 0)
+                                * preset.coastal_ridge_peak_jitter_tiles,
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut generator = Self {
             seed,
             bounds,
             preset,
+            coastal_ridge_peaks,
             sea_level_steps,
             erosion_enabled,
             hydrology: None,
@@ -390,8 +442,23 @@ impl Generator {
         let ridge = 1.0 + roundness - (ridge_noise * ridge_noise + roundness * roundness).sqrt();
         let shore_fade = (shore / p.plain_height_steps).clamp(0.0, 1.0);
         let ridge_weight = map_generator::MOUNTAIN_RIDGE_BASE_WEIGHT;
+        let coastal_ridge = if p.coastal_ridge_height_steps > 0.0 {
+            let peak_envelope = self
+                .coastal_ridge_peaks
+                .iter()
+                .map(|(peak_x, peak_z)| {
+                    let across = (wx - peak_x) / p.coastal_ridge_peak_radius_tiles;
+                    let along = (wz - peak_z) / p.coastal_ridge_peak_radius_tiles;
+                    smoothstep((1.0 - across.hypot(along)).clamp(0.0, 1.0))
+                })
+                .fold(0.0, f64::max);
+            p.coastal_ridge_height_steps * peak_envelope * ridge
+        } else {
+            0.0
+        };
         let relief =
-            p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge);
+            p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge)
+                + coastal_ridge;
         (shore + shore_fade * (hills + relief)) * terrain::HEIGHT_STEP_METERS
     }
 
@@ -694,6 +761,25 @@ mod tests {
                 islands,
                 (cells_per_side * cells_per_side) as usize * map_generator::ISLAND_CENTERS_X.len()
             );
+        }
+    }
+
+    #[test]
+    fn coastal_preset_has_several_distinct_inland_ridge_peaks() {
+        let side = map_generator::REFERENCE_MAP_SIDE_TILES;
+        for seed in [0, 42, u64::MAX] {
+            let generator = Generator::new(seed, bounds(side), "coast", 0).unwrap();
+            let peak_centers = &generator.coastal_ridge_peaks;
+            let height_steps = |(x, z)| generator.base_height(x, z) / terrain::HEIGHT_STEP_METERS;
+            for pair in peak_centers.windows(2) {
+                let peak_height = height_steps(pair[0]).min(height_steps(pair[1]));
+                let saddle =
+                    height_steps(((pair[0].0 + pair[1].0) * 0.5, (pair[0].1 + pair[1].1) * 0.5));
+                assert!(
+                    peak_height > saddle + 2.0,
+                    "seed={seed}: neighboring coastal peaks should rise above their saddle"
+                );
+            }
         }
     }
 

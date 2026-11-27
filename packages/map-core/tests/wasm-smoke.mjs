@@ -59,7 +59,9 @@ function waterMask(encoded) {
   throw new Error("water section missing");
 }
 assert.ok(waterMask(coast.generateChunk(0, 0)).every((byte) => byte === 255));
-assert.ok(waterMask(coast.generateChunk(7, 0)).every((byte) => byte === 0));
+const inlandMask = waterMask(coast.generateChunk(7, 0));
+assert.ok(inlandMask.some((byte) => byte !== 0));
+assert.ok(inlandMask.some((byte) => byte !== 255));
 coast.free();
 assert.throws(
   () => new wasm.MapGenerator("18446744073709551616", "plain", 0, 0, 1, 1, 0),

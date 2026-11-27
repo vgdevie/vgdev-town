@@ -117,11 +117,14 @@ fn generated_water_mask_is_preserved_in_world_format() {
     };
     let generator = Generator::new(42, bounds, "coast", 0).unwrap();
     let wet = generator.generate_chunk(0, 0).unwrap();
-    let dry = generator.generate_chunk(7, 0).unwrap();
+    let mixed = generator.generate_chunk(7, 0).unwrap();
     assert!(wet.water_mask.iter().all(|byte| *byte == u8::MAX));
-    assert!(dry.water_mask.iter().all(|byte| *byte == 0));
-    let encoded = encode_chunk(&ChunkData::from(&wet)).unwrap();
-    assert_eq!(decode_chunk(&encoded).unwrap().water_mask, wet.water_mask);
+    assert!(mixed.water_mask.iter().any(|byte| *byte != 0));
+    assert!(mixed.water_mask.iter().any(|byte| *byte != u8::MAX));
+    for chunk in [&wet, &mixed] {
+        let encoded = encode_chunk(&ChunkData::from(chunk)).unwrap();
+        assert_eq!(decode_chunk(&encoded).unwrap().water_mask, chunk.water_mask);
+    }
     let interior = wet.tiles.iter().enumerate().find(|(index, tile)| {
         let x = index % 16;
         let z = index / 16;
