@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use map_core::generator::{preset_ids, preset_json, GenerateError, Generator};
-use map_core::normalizer::{validate_chunk, validate_seam, Direction};
+use map_core::normalizer::{validate_chunk, validate_seam, Direction, CHUNK_SIDE};
 use world_format::{decode_chunk, encode_chunk, ChunkData, MapBounds};
 
 const BOUNDS: MapBounds = MapBounds {
@@ -392,22 +392,48 @@ fn city_metrics_cover_every_preset_seed_and_size() {
 
 #[test]
 fn erosion_toggle_preserves_b06_and_creates_contiguous_river() {
-    let bounds = MapBounds {
-        min_x: 0,
-        min_z: 0,
-        max_x: 127,
-        max_z: 127,
-    };
+    let bounds = BOUNDS;
+    let side = (i64::from(bounds.max_x) - i64::from(bounds.min_x) + 1) as usize;
+    let min_chunk_x = bounds.min_x.div_euclid(CHUNK_SIDE as i32);
+    let min_chunk_z = bounds.min_z.div_euclid(CHUNK_SIDE as i32);
+    let max_chunk_x = bounds.max_x.div_euclid(CHUNK_SIDE as i32);
+    let max_chunk_z = bounds.max_z.div_euclid(CHUNK_SIDE as i32);
     let enabled = Generator::new(42, bounds, "river-valley", 0).unwrap();
     let mut disabled = enabled.clone();
     disabled.set_erosion_enabled(false);
 
     let mut enabled_water_tiles = 0;
     let mut disabled_water_tiles = 0;
-    for cz in 0..8 {
-        for cx in 0..8 {
+    let mut enabled_water = vec![false; side * side];
+    let mut disabled_water = vec![false; side * side];
+    let mut eroded_dry_tiles = 0;
+    for cz in min_chunk_z..=max_chunk_z {
+        for cx in min_chunk_x..=max_chunk_x {
             let enabled_chunk = enabled.generate_chunk(cx, cz).unwrap();
             let disabled_chunk = disabled.generate_chunk(cx, cz).unwrap();
+            for z in 0..CHUNK_SIDE {
+                for x in 0..CHUNK_SIDE {
+                    let chunk_index = z * CHUNK_SIDE + x;
+                    let map_index = (((cz - min_chunk_z) as usize * CHUNK_SIDE + z) * side)
+                        + (cx - min_chunk_x) as usize * CHUNK_SIDE
+                        + x;
+                    let enabled_wet = enabled_chunk.water_mask[chunk_index / u8::BITS as usize]
+                        & (1 << (chunk_index % u8::BITS as usize))
+                        != 0;
+                    let disabled_wet = disabled_chunk.water_mask[chunk_index / u8::BITS as usize]
+                        & (1 << (chunk_index % u8::BITS as usize))
+                        != 0;
+                    enabled_water[map_index] = enabled_wet;
+                    disabled_water[map_index] = disabled_wet;
+                    if !enabled_wet
+                        && !disabled_wet
+                        && enabled_chunk.tiles[chunk_index].corners
+                            != disabled_chunk.tiles[chunk_index].corners
+                    {
+                        eroded_dry_tiles += 1;
+                    }
+                }
+            }
             enabled_water_tiles += enabled_chunk
                 .water_mask
                 .iter()
@@ -421,4 +447,66 @@ fn erosion_toggle_preserves_b06_and_creates_contiguous_river() {
         }
     }
     assert!(enabled_water_tiles > disabled_water_tiles);
+    assert!(
+        eroded_dry_tiles > 0,
+        "erosion must alter dry channel terrain"
+    );
+    let river_crosses_chunk_seam = (0..side).any(|z| {
+        (CHUNK_SIDE - 1..side - 1).step_by(CHUNK_SIDE).any(|x| {
+            let left = z * side + x;
+            let right = left + 1;
+            enabled_water[left]
+                && enabled_water[right]
+                && (enabled_water[left] != disabled_water[left]
+                    || enabled_water[right] != disabled_water[right])
+        })
+    }) || (CHUNK_SIDE - 1..side - 1).step_by(CHUNK_SIDE).any(|z| {
+        (0..side).any(|x| {
+            let top = z * side + x;
+            let bottom = top + side;
+            enabled_water[top]
+                && enabled_water[bottom]
+                && (enabled_water[top] != disabled_water[top]
+                    || enabled_water[bottom] != disabled_water[bottom])
+        })
+    });
+    assert!(
+        river_crosses_chunk_seam,
+        "generated rivers must cross chunk seams"
+    );
+
+    let mut reached = vec![false; enabled_water.len()];
+    let mut queue = VecDeque::new();
+    for (index, water) in disabled_water.iter().enumerate() {
+        if *water {
+            reached[index] = true;
+            queue.push_back(index);
+        }
+    }
+    while let Some(index) = queue.pop_front() {
+        let x = index % side;
+        let z = index / side;
+        for neighbor in [
+            x.checked_sub(1).map(|nx| z * side + nx),
+            (x + 1 < side).then_some(index + 1),
+            z.checked_sub(1).map(|nz| nz * side + x),
+            (z + 1 < side).then_some(index + side),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if enabled_water[neighbor] && !reached[neighbor] {
+                reached[neighbor] = true;
+                queue.push_back(neighbor);
+            }
+        }
+    }
+    assert!(
+        enabled_water
+            .iter()
+            .zip(disabled_water.iter())
+            .zip(reached.iter())
+            .all(|((enabled, base), reached)| !enabled || *base || *reached),
+        "every added river tile must connect to an existing water body"
+    );
 }
