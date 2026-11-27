@@ -1,4 +1,9 @@
 export type ChunkCoordinate = readonly [cx: number, cz: number];
+export interface SavedChunk {
+  cx: number;
+  cz: number;
+  buffer: ArrayBuffer;
+}
 export type TileCoordinate = readonly [tx: number, tz: number];
 export type QuarterTurn = 0 | 90 | 180 | 270;
 export type TerrainEditOperation = "raise" | "lower" | "flatten" | "smooth";
@@ -64,7 +69,8 @@ export type SimWorkerCommand =
     }
   | { t: "chunks.release"; list: readonly ChunkCoordinate[] }
   | { t: "undo" }
-  | { t: "redo" };
+  | { t: "redo" }
+  | { t: "world.export"; requestId: number };
 
 export interface PingMessage {
   t: "system.ping";
@@ -95,6 +101,7 @@ export interface WorldInitMessage {
         seed: string;
         preset: string;
         seaLevelSteps: number;
+        savedChunks?: readonly SavedChunk[];
       };
 }
 
@@ -113,6 +120,13 @@ export type MainToSimWorkerMessage =
 export interface WorldReadyMessage {
   t: "world.ready";
   worldId: number;
+}
+
+export interface WorldExportMessage {
+  t: "world.export-result";
+  worldId: number;
+  requestId: number;
+  chunks: readonly SavedChunk[];
 }
 
 export interface WorkerReadyMessage {
@@ -184,6 +198,7 @@ export type WorkerToMainMessage =
   | WorldDeltaMessage
   | PreviewMessage
   | VehicleFrameMessage
+  | WorldExportMessage
   | ErrorMessage;
 
 export type SimWorkerMessage = MainToSimWorkerMessage | WorkerToMainMessage;

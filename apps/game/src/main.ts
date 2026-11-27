@@ -24,6 +24,19 @@ import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
+import {
+  createMainMenuButton,
+  createNewGameMenu,
+  MAP_PRESETS,
+  type NewGameMenu,
+  type NewWorldOptions,
+} from "./ui/new-game-menu";
+import {
+  AUTOSAVE_GENERATOR_FINGERPRINT,
+  loadAutosave,
+  saveAutosave,
+  type SavedWorldMetadata,
+} from "./ui/autosave";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -39,22 +52,16 @@ app.append(canvas);
 const overlay = createDebugOverlay(app);
 const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
-const mapPresets = [
-  "plain",
-  "coast",
-  "islands",
-  "river-valley",
-  "mountains",
-] as const;
+const mapPresets = MAP_PRESETS;
 
-function generatedWorldParameters(): {
+function generatedWorldParameters(options?: NewWorldOptions): {
   seed: string;
   preset: (typeof mapPresets)[number];
   mapTiles: number;
   seaLevelSteps: number;
   treeDensityPercent: number;
 } {
-  const seed = parameters.get("seed") ?? "0";
+  const seed = options?.seed ?? parameters.get("seed") ?? "0";
   if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
     throw new Error(`Invalid seed: ${seed}`);
   }
@@ -71,6 +78,7 @@ function generatedWorldParameters(): {
 
   // Test and preview scenes keep the small plain map so their goldens stay stable.
   const preset =
+    options?.preset ??
     parameters.get("preset") ??
     (isTestMode || waterPreview ? "plain" : "coast");
   if (!mapPresets.includes(preset as (typeof mapPresets)[number])) {
@@ -79,11 +87,12 @@ function generatedWorldParameters(): {
 
   const mapParameter = parameters.get("map");
   const mapTiles =
-    mapParameter === null
+    options?.mapTiles ??
+    (mapParameter === null
       ? isTestMode || waterPreview
         ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
         : GAME_CONSTANTS.streaming.stressMapTilesPerEdge
-      : Number(mapParameter);
+      : Number(mapParameter));
   if (
     mapTiles !== GAME_CONSTANTS.streaming.defaultMapTilesPerEdge &&
     mapTiles !== GAME_CONSTANTS.streaming.stressMapTilesPerEdge
@@ -93,9 +102,10 @@ function generatedWorldParameters(): {
 
   const seaLevelParameter = parameters.get("sea");
   const seaLevelSteps =
-    seaLevelParameter === null
+    options?.seaLevelSteps ??
+    (seaLevelParameter === null
       ? GAME_CONSTANTS.terrain.seaLevelSteps
-      : Number(seaLevelParameter);
+      : Number(seaLevelParameter));
   const treeDensityParameter = parameters.get("trees");
   const treeDensityPercent =
     treeDensityParameter === null
@@ -165,8 +175,65 @@ const graphicsPanel: GraphicsPanel | undefined =
 overlay.rendererValue.textContent = UI_STRINGS.en.rendererStarting;
 let simulationClient: SimulationClient | undefined;
 let disposeStreaming: (() => void) | undefined;
+let activeRenderer: Awaited<ReturnType<typeof createRenderer>> | undefined;
+let mainMenuButton: ReturnType<typeof createMainMenuButton> | undefined;
+let newGameMenu: NewGameMenu | undefined;
+let savedSlot: SavedWorldMetadata | undefined;
+let autosaveTimer: number | undefined;
+let activeWorldParameters:
+  | {
+      seed: string;
+      preset: (typeof mapPresets)[number];
+      mapTiles: number;
+      seaLevelSteps: number;
+    }
+  | undefined;
 
-async function startGame(): Promise<void> {
+function stopCurrentGame(): void {
+  disposeStreaming?.();
+  disposeStreaming = undefined;
+  simulationClient?.dispose();
+  simulationClient = undefined;
+  mainMenuButton?.dispose();
+  mainMenuButton = undefined;
+  activeRenderer?.engine.stopRenderLoop();
+  activeRenderer?.engine.dispose();
+  activeRenderer = undefined;
+  canvas.hidden = true;
+  applicationRoot.dataset.worldStatus = "menu";
+}
+
+async function flushAutosave(): Promise<void> {
+  if (!simulationClient || !activeWorldParameters) return;
+  if (isTestMode || waterPreview) return;
+  try {
+    const chunks = await simulationClient.exportWorld();
+    const { seed, preset, mapTiles, seaLevelSteps } = activeWorldParameters;
+    const halfMap = mapTiles / 2;
+    await saveAutosave({
+      generatorFingerprint: AUTOSAVE_GENERATOR_FINGERPRINT,
+      worldJson: {
+        version: 1,
+        type: "finite",
+        bounds: {
+          min_x: -halfMap,
+          min_z: -halfMap,
+          max_x: halfMap - 1,
+          max_z: halfMap - 1,
+        },
+        sea_level: seaLevelSteps,
+        source: { kind: "generated", seed, preset },
+      },
+      chunks,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("Autosave failed.", error);
+    overlay.setError(`Autosave: ${message}`);
+  }
+}
+
+async function startGame(options?: NewWorldOptions): Promise<void> {
   const testScene = parameters.get("test");
   const waterScene =
     previewScene ?? waterScenes.find((scene) => scene === testScene);
@@ -180,9 +247,10 @@ async function startGame(): Promise<void> {
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
   }
-  const worldParameters = generatedWorldParameters();
+  const worldParameters = generatedWorldParameters(options);
   const { seed, preset, mapTiles, seaLevelSteps, treeDensityPercent } =
     worldParameters;
+  activeWorldParameters = { seed, preset, mapTiles, seaLevelSteps };
   graphicsSettings.decorationDensityPercent = treeDensityPercent;
   graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
@@ -209,10 +277,24 @@ async function startGame(): Promise<void> {
       seed,
       preset,
       seaLevelSteps,
+      savedChunks: options?.savedChunks,
     },
   });
   applicationRoot.dataset.worldStatus = "ready";
   overlay.setStatus("Generated world ready");
+
+  if (testScene === null && !waterPreview) {
+    const scheduleAutosave = () => {
+      if (autosaveTimer !== undefined) window.clearTimeout(autosaveTimer);
+      autosaveTimer = window.setTimeout(() => {
+        autosaveTimer = undefined;
+        void flushAutosave();
+      }, GAME_CONSTANTS.autosave.debounceMs);
+    };
+    const client = simulationClient;
+    client.onWorldDelta(scheduleAutosave);
+    void flushAutosave();
+  }
 
   const terrainArt = await loadTerrainArt();
   const isFixture =
@@ -222,6 +304,8 @@ async function startGame(): Promise<void> {
   const isStreaming =
     !isFixture && (testScene === null || testScene === "chunk_streaming");
   const renderer = await createRenderer(canvas, graphicsSettings);
+  activeRenderer = renderer;
+  canvas.hidden = false;
   const { scene, ground, gridTexture } = createGameScene(
     renderer.engine,
     isStreaming
@@ -421,6 +505,13 @@ async function startGame(): Promise<void> {
     () => tools?.isNavigating() ?? true,
   );
   overlay.setRenderer(renderer);
+  if (testScene === null && !waterPreview) {
+    mainMenuButton?.dispose();
+    mainMenuButton = createMainMenuButton(applicationRoot, () => {
+      stopCurrentGame();
+      newGameMenu?.show();
+    });
+  }
 
   if (testScene === "grid_basic") {
     scene.executeWhenReady(() => {
@@ -504,6 +595,11 @@ async function startGame(): Promise<void> {
 window.addEventListener(
   "pagehide",
   () => {
+    if (autosaveTimer !== undefined) {
+      window.clearTimeout(autosaveTimer);
+      autosaveTimer = undefined;
+    }
+    void flushAutosave();
     disposeStreaming?.();
     simulationClient?.dispose();
   },
@@ -512,11 +608,82 @@ window.addEventListener(
   },
 );
 
-void startGame().catch((error: unknown) => {
+function reportStartError(error: unknown): void {
   simulationClient?.dispose();
   const message = error instanceof Error ? error.message : String(error);
   console.error(error);
   applicationRoot.dataset.worldStatus = "error";
   overlay.root.style.display = "";
   overlay.setError(message);
-});
+}
+
+const shouldStartDirectly =
+  isTestMode ||
+  waterPreview ||
+  parameters.has("map") ||
+  parameters.has("preset") ||
+  parameters.has("seed") ||
+  parameters.has("sea") ||
+  parameters.has("trees");
+
+if (shouldStartDirectly) {
+  void startGame().catch(reportStartError);
+} else {
+  canvas.hidden = true;
+  void loadAutosave()
+    .then((slot) => {
+      savedSlot = slot;
+      const hasContinue =
+        slot !== undefined &&
+        slot.generatorFingerprint === AUTOSAVE_GENERATOR_FINGERPRINT;
+      if (slot && !hasContinue) {
+        overlay.root.style.display = "";
+        overlay.setError(
+          navigator.language.toLowerCase().startsWith("ru")
+            ? UI_STRINGS.ru.autosaveMismatch
+            : UI_STRINGS.en.autosaveMismatch,
+        );
+      }
+      newGameMenu = createNewGameMenu(
+        applicationRoot,
+        (options) => {
+          stopCurrentGame();
+          newGameMenu?.hide();
+          void startGame(options).catch(reportStartError);
+        },
+        () => {
+          if (!savedSlot) return;
+          const world = savedSlot.worldJson;
+          const options: NewWorldOptions = {
+            seed: world.source.seed,
+            preset: world.source.preset as NewWorldOptions["preset"],
+            mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
+            savedChunks: savedSlot.chunks,
+            seaLevelSteps: world.sea_level,
+          };
+          stopCurrentGame();
+          newGameMenu?.hide();
+          void startGame(options).catch(reportStartError);
+        },
+        hasContinue,
+      );
+      newGameMenu.show();
+    })
+    .catch((error: unknown) => {
+      const message =
+        error instanceof Error ? error.message : "Unable to read the autosave.";
+      overlay.root.style.display = "";
+      overlay.setError(message);
+      newGameMenu = createNewGameMenu(
+        applicationRoot,
+        (options) => {
+          stopCurrentGame();
+          newGameMenu?.hide();
+          void startGame(options).catch(reportStartError);
+        },
+        () => undefined,
+        false,
+      );
+      newGameMenu.show();
+    });
+}

@@ -209,6 +209,9 @@ export const GAME_CONSTANTS = {
     miniMapChunksPerBatch: 4,
     originShiftDistanceMeters: 2000,
   },
+  autosave: {
+    debounceMs: 500,
+  },
   pwa: {
     immutableMaxAgeSeconds: 31536000,
     updateCheckIntervalMs: 30000,

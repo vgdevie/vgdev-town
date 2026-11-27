@@ -202,7 +202,7 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = putChunk)]
     pub fn put_chunk(&mut self, cx: i32, cz: i32, data: Vec<u8>) -> Result<(), JsValue> {
         self.world
-            .put(cx, cz, data)
+            .put_generated_if_changed(cx, cz, data)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
@@ -266,6 +266,15 @@ impl GeneratedWorld {
             .redo()
             .map(flatten_chunks)
             .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = modifiedChunks)]
+    pub fn modified_chunks(&self) -> Vec<i32> {
+        self.world
+            .modified_chunks()
+            .into_iter()
+            .flat_map(|(cx, cz, _)| [cx, cz])
+            .collect()
     }
 }
 

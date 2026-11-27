@@ -218,6 +218,10 @@ pub mod streaming {
     pub const ORIGIN_SHIFT_DISTANCE_METERS: i32 = 2000;
 }
 
+pub mod autosave {
+    pub const DEBOUNCE_MS: i32 = 500;
+}
+
 pub mod pwa {
     pub const IMMUTABLE_MAX_AGE_SECONDS: i32 = 31536000;
     pub const UPDATE_CHECK_INTERVAL_MS: i32 = 30000;

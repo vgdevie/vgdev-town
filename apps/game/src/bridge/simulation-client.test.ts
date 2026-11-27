@@ -229,6 +229,32 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("requests and receives a world export", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+
+    const exporting = client.exportWorld();
+    await vi.waitFor(() => {
+      expect(worker.postedMessages).toContainEqual({
+        t: "world.command",
+        worldId: 0,
+        command: { t: "world.export", requestId: 0 },
+      });
+    });
+    const buffer = new Uint8Array([1, 2, 3]).buffer;
+    worker.send({
+      t: "world.export-result",
+      worldId: 0,
+      requestId: 0,
+      chunks: [{ cx: 2, cz: -1, buffer }],
+    });
+    await expect(exporting).resolves.toEqual([{ cx: 2, cz: -1, buffer }]);
+    client.dispose();
+  });
+
   it("rejects stale world responses and reports loss on worker restart", async () => {
     const workers: FakeWorker[] = [];
     const client = new SimulationClient(() => {

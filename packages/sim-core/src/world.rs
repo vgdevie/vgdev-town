@@ -212,6 +212,37 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(())
     }
 
+    pub fn put_generated_if_changed(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        encoded: Vec<u8>,
+    ) -> Result<(), WorldError> {
+        if !self.bounds.contains_chunk(cx, cz) {
+            return Err(WorldError::OutsideWorld(cx, cz));
+        }
+        let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        TerrainChunk::from_chunk_data(data)
+            .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
+        if self.source.load(cx, cz)? == encoded {
+            self.modified.remove(&(cx, cz));
+        } else {
+            self.modified.insert((cx, cz), encoded.clone());
+        }
+        self.resident.insert((cx, cz), encoded);
+        Ok(())
+    }
+
+    pub fn modified_chunks(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        let mut chunks: Vec<_> = self
+            .modified
+            .iter()
+            .map(|((cx, cz), data)| (*cx, *cz, data.clone()))
+            .collect();
+        chunks.sort_by_key(|(cx, cz, _)| (*cx, *cz));
+        chunks
+    }
+
     pub fn release(&mut self, cx: i32, cz: i32) {
         self.resident.remove(&(cx, cz));
     }

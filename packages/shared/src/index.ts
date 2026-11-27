@@ -6,6 +6,7 @@ export type {
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,
+  SavedChunk,
   SimWorkerCommand,
   SimWorkerMessage,
   WorldBounds,

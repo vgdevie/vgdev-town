@@ -4,6 +4,7 @@ import type {
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,
+  SavedChunk,
   SimWorkerCommand,
   WorkerToMainMessage,
   WorldDeltaMessage,
@@ -35,6 +36,11 @@ type PendingRequest =
   | {
       kind: "transfer";
       resolve: (message: BufferTransferResultMessage) => void;
+      reject: (error: Error) => void;
+    }
+  | {
+      kind: "export";
+      resolve: (chunks: readonly SavedChunk[]) => void;
       reject: (error: Error) => void;
     };
 
@@ -179,6 +185,27 @@ export class SimulationClient {
     );
   }
 
+  async exportWorld(): Promise<readonly SavedChunk[]> {
+    await this.waitUntilReady();
+    if (!this.isReady()) {
+      throw new Error("Simulation world is not ready.");
+    }
+    const requestId = this.nextRequestId++;
+    const worldId = this.currentWorldId;
+    if (worldId === undefined) {
+      throw new Error("Simulation world is not initialized.");
+    }
+    const worker = this.getWorker();
+    return new Promise<readonly SavedChunk[]>((resolve, reject) => {
+      this.pending.set(requestId, { kind: "export", resolve, reject });
+      worker.postMessage({
+        t: "world.command",
+        worldId,
+        command: { t: "world.export", requestId },
+      });
+    });
+  }
+
   sendCommand(message: SimWorkerCommand): void {
     if (!this.isReady() || this.currentWorldId === undefined) {
       throw new Error("Simulation world is not ready.");
@@ -276,6 +303,16 @@ export class SimulationClient {
       if (pending?.kind === "transfer") {
         this.pending.delete(message.requestId);
         pending.resolve(message);
+      }
+      return;
+    }
+
+    if (message.t === "world.export-result") {
+      if (message.worldId !== this.currentWorldId) return;
+      const pending = this.pending.get(message.requestId);
+      if (pending?.kind === "export") {
+        this.pending.delete(message.requestId);
+        pending.resolve(message.chunks);
       }
       return;
     }

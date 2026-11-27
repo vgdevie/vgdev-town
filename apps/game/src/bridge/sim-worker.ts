@@ -316,6 +316,21 @@ async function handleMessage(input: unknown): Promise<void> {
               source.seaLevelSteps,
             )
           : new FlatWorld(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
+      if (source?.kind === "generated" && Array.isArray(source.savedChunks)) {
+        for (const saved of source.savedChunks) {
+          if (
+            !isRecord(saved) ||
+            typeof saved.cx !== "number" ||
+            !Number.isInteger(saved.cx) ||
+            typeof saved.cz !== "number" ||
+            !Number.isInteger(saved.cz) ||
+            !(saved.buffer instanceof ArrayBuffer)
+          ) {
+            throw new Error("Invalid saved chunk.");
+          }
+          nextWorld.putChunk(saved.cx, saved.cz, new Uint8Array(saved.buffer));
+        }
+      }
     } catch (error) {
       const code =
         error instanceof WebAssembly.RuntimeError
@@ -341,6 +356,56 @@ async function handleMessage(input: unknown): Promise<void> {
     activeWorldId = input.worldId;
     residentChunks.clear();
     workerScope.postMessage({ t: "world.ready", worldId: activeWorldId });
+    return;
+  }
+
+  if (
+    isRecord(input) &&
+    input.t === "world.command" &&
+    typeof input.worldId === "number" &&
+    isRecord(input.command) &&
+    input.command.t === "world.export" &&
+    typeof input.command.requestId === "number"
+  ) {
+    if (
+      !world ||
+      activeWorldId === undefined ||
+      input.worldId !== activeWorldId
+    ) {
+      postError({
+        t: "error",
+        code: "WORLD_NOT_READY",
+        message: "World is not ready for export.",
+        worldId: input.worldId,
+      });
+      return;
+    }
+    if (!(world instanceof GeneratedWorld)) {
+      workerScope.postMessage({
+        t: "world.export-result",
+        worldId: activeWorldId,
+        requestId: input.command.requestId,
+        chunks: [],
+      });
+      return;
+    }
+    const coordinates = world.modifiedChunks();
+    const chunks = [];
+    for (let index = 0; index < coordinates.length; index += 2) {
+      const cx = coordinates[index];
+      const cz = coordinates[index + 1];
+      const buffer = getChunk(world, cx, cz).slice().buffer;
+      chunks.push({ cx, cz, buffer });
+    }
+    workerScope.postMessage(
+      {
+        t: "world.export-result",
+        worldId: activeWorldId,
+        requestId: input.command.requestId,
+        chunks,
+      },
+      chunks.map((chunk) => chunk.buffer),
+    );
     return;
   }
 
