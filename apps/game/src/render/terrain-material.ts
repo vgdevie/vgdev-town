@@ -50,6 +50,31 @@ export interface ChunkTerrainTexture {
   height: number;
 }
 
+export function surfaceTintShadeOffset(
+  seed: bigint,
+  tx: number,
+  tz: number,
+): number {
+  const wordBits = GAME_CONSTANTS.coordinates.tileCoordinateBits;
+  const seedLow = Number(BigInt.asUintN(wordBits, seed));
+  const seedHigh = Number(BigInt.asUintN(wordBits, seed >> BigInt(wordBits)));
+  const tint = GAME_CONSTANTS.terrain;
+  let hash =
+    seedLow ^
+    seedHigh ^
+    Math.imul(tx, tint.surfaceTintHashTxMultiplier) ^
+    Math.imul(tz, tint.surfaceTintHashTzMultiplier);
+  hash = Math.imul(
+    hash ^ (hash >>> tint.surfaceTintHashMixShift),
+    tint.surfaceTintHashMixMultiplier,
+  );
+  hash ^= hash >>> tint.surfaceTintHashFinalShift;
+  const offsets = tint.surfaceTintShadeOffsets;
+  return (
+    offsets[(hash >>> 0) % offsets.length] - tint.surfaceTintShadeOffsetCenter
+  );
+}
+
 function assertImageSize(
   image: ImageData,
   width: number,
@@ -182,6 +207,7 @@ export function composeChunkTerrainTexture(
   geometry: TerrainGeometry,
   cx: number,
   cz: number,
+  seed: bigint = 0n,
 ): ChunkTerrainTexture {
   if (!Number.isSafeInteger(cx) || !Number.isSafeInteger(cz)) {
     throw new RangeError("Invalid terrain chunk coordinates.");
@@ -211,6 +237,11 @@ export function composeChunkTerrainTexture(
       ) {
         throw new RangeError(`Invalid terrain data at tile ${tileX},${tileZ}.`);
       }
+      const tintOffset = surfaceTintShadeOffset(
+        seed,
+        cx * side + tileX,
+        cz * side + tileZ,
+      );
       const neighbors: { surface: number; dx: number; dz: number }[] = [];
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) {
@@ -273,7 +304,10 @@ export function composeChunkTerrainTexture(
             paletteWidth - 1,
             Math.max(
               0,
-              selectedTexture[sourceIndex] + lightingBand - paletteOffset,
+              selectedTexture[sourceIndex] +
+                lightingBand -
+                paletteOffset +
+                tintOffset,
             ),
           );
           const paletteIndex = selectedSurface * paletteWidth + shade;
@@ -303,12 +337,14 @@ export function createChunkTerrainMaterial(
   cz: number,
   filter: "pixel" | "smooth",
   anisotropy: number,
+  seed: bigint = 0n,
 ): { material: StandardMaterial; texture: RawTexture } {
   const { pixels, width, height } = composeChunkTerrainTexture(
     art,
     geometry,
     cx,
     cz,
+    seed,
   );
   const samplingMode =
     filter === "pixel"

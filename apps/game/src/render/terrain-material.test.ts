@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   composeChunkTerrainTexture,
+  surfaceTintShadeOffset,
   type TerrainArt,
 } from "./terrain-material";
 import type { TerrainGeometry } from "../streaming/terrain-geometry";
@@ -62,6 +63,14 @@ function colorAt(
   return [...texture.pixels.subarray(offset, offset + 4)];
 }
 
+function surfaceAt(
+  texture: ReturnType<typeof composeChunkTerrainTexture>,
+  x: number,
+  y: number,
+): number {
+  return Math.floor(colorAt(texture, x, y)[0] / paletteWidth);
+}
+
 describe("terrain material composition", () => {
   it("uses a 4x4 Bayer transition between neighboring surface textures", () => {
     const terrain = geometry();
@@ -69,19 +78,16 @@ describe("terrain material composition", () => {
     terrain.surfaceHalo[center - 1] = GAME_CONSTANTS.terrain.surfaceDirt;
 
     const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
-    const grassPaletteIndex =
-      GAME_CONSTANTS.terrain.surfaceGrass * paletteWidth + sourceShade;
-    const dirtPaletteIndex =
-      GAME_CONSTANTS.terrain.surfaceDirt * paletteWidth + sourceShade;
-
-    expect(colorAt(texture, 0, tilePixels / 2)[0]).toBe(dirtPaletteIndex);
+    expect(surfaceAt(texture, 0, tilePixels / 2)).toBe(
+      GAME_CONSTANTS.terrain.surfaceDirt,
+    );
     expect(
-      colorAt(
+      surfaceAt(
         texture,
         GAME_CONSTANTS.terrain.surfaceTransitionBandPixels,
         tilePixels / 2,
-      )[0],
-    ).toBe(grassPaletteIndex);
+      ),
+    ).toBe(GAME_CONSTANTS.terrain.surfaceGrass);
   });
 
   it("blends a seam symmetrically without swapping whole edge pixels", () => {
@@ -89,17 +95,14 @@ describe("terrain material composition", () => {
     const center = halo * haloWidth + halo;
     terrain.surfaceHalo[center + 1] = GAME_CONSTANTS.terrain.surfaceDirt;
     const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
-    const grass =
-      GAME_CONSTANTS.terrain.surfaceGrass * paletteWidth + sourceShade;
-    const dirt =
-      GAME_CONSTANTS.terrain.surfaceDirt * paletteWidth + sourceShade;
+    const grass = GAME_CONSTANTS.terrain.surfaceGrass;
+    const dirt = GAME_CONSTANTS.terrain.surfaceDirt;
     const band = GAME_CONSTANTS.terrain.surfaceTransitionBandPixels;
     // Middle rows only: the dirt tile's other edges also blend into grass.
     const rows = tilePixels / 2;
     const share = (x: number, surface: number) =>
-      Array.from(
-        { length: rows },
-        (_, y) => colorAt(texture, x, y + rows / 2)[0],
+      Array.from({ length: rows }, (_, y) =>
+        surfaceAt(texture, x, y + rows / 2),
       ).filter((value) => value === surface).length / rows;
 
     let ownTotal = 0;
@@ -121,9 +124,7 @@ describe("terrain material composition", () => {
     terrain.surfaceHalo[center - haloWidth - 1] =
       GAME_CONSTANTS.terrain.surfaceDirt;
     const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
-    const dirt =
-      GAME_CONSTANTS.terrain.surfaceDirt * paletteWidth + sourceShade;
-    expect(colorAt(texture, 0, 0)[0]).toBe(dirt);
+    expect(surfaceAt(texture, 0, 0)).toBe(GAME_CONSTANTS.terrain.surfaceDirt);
   });
 
   it("rejects incomplete per-chunk surface data", () => {
@@ -131,6 +132,27 @@ describe("terrain material composition", () => {
     terrain.surfaceHalo = new Uint8Array(1);
     expect(() => composeChunkTerrainTexture(art(), terrain, 0, 0)).toThrow(
       "Invalid terrain surface or lighting data.",
+    );
+  });
+
+  it("applies deterministic tile tint without changing terrain data", () => {
+    const terrain = geometry();
+    const surfaces = terrain.surfaceHalo.slice();
+    const lightingBands = terrain.lightingBands.slice();
+    const first = composeChunkTerrainTexture(art(), terrain, -1, -1, 42n);
+    const repeated = composeChunkTerrainTexture(art(), terrain, -1, -1, 42n);
+    const otherSeed = composeChunkTerrainTexture(art(), terrain, -1, -1, 43n);
+    const tileOffsets = Array.from({ length: side }, (_, tileX) =>
+      surfaceTintShadeOffset(42n, tileX - side, -side),
+    );
+
+    expect(first.pixels).toEqual(repeated.pixels);
+    expect(first.pixels).not.toEqual(otherSeed.pixels);
+    expect(terrain.surfaceHalo).toEqual(surfaces);
+    expect(terrain.lightingBands).toEqual(lightingBands);
+    expect(new Set(tileOffsets).size).toBeGreaterThan(1);
+    expect(tileOffsets.every((offset) => offset >= -1 && offset <= 1)).toBe(
+      true,
     );
   });
 });

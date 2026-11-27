@@ -49,6 +49,7 @@ export class ChunkMeshSet {
     template: Mesh,
     private readonly art: TerrainArt,
     private readonly shadows?: ShadowCasters,
+    private readonly seed: bigint = 0n,
   ) {
     template.setEnabled(false);
     this.waterArt = createWaterMaterial(scene, art);
@@ -81,6 +82,7 @@ export class ChunkMeshSet {
       cz,
       this.textureFilter,
       this.anisotropy,
+      this.seed,
     );
     ground.material = material;
     const half = GAME_CONSTANTS.grid.metersPerChunkEdge / 2;
@@ -312,6 +314,7 @@ export class ChunkMeshSet {
       chunk.cz,
       this.textureFilter,
       this.anisotropy,
+      this.seed,
     );
     chunk.ground.material = material;
     chunk.material.dispose();

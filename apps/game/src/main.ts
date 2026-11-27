@@ -219,7 +219,7 @@ async function startGame(): Promise<void> {
   const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
   const meshes =
     isStreaming || isFixture
-      ? new ChunkMeshSet(scene, ground, terrainArt, shadows)
+      ? new ChunkMeshSet(scene, ground, terrainArt, shadows, BigInt(seed))
       : undefined;
   let unsubscribeChunkData: (() => void) | undefined;
   const reportMeshError = (error: Error) => {

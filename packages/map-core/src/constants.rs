@@ -51,6 +51,13 @@ pub mod terrain {
     pub const SURFACE_PAVEMENT: i32 = 4;
     pub const SURFACE_TRANSITION_BAND_PIXELS: i32 = 4;
     pub const SURFACE_HALO_TILES: i32 = 1;
+    pub const SURFACE_TINT_SHADE_OFFSETS: [i32; 4] = [1, 2, 2, 3];
+    pub const SURFACE_TINT_SHADE_OFFSET_CENTER: i32 = 2;
+    pub const SURFACE_TINT_HASH_TX_MULTIPLIER: i32 = 73856093;
+    pub const SURFACE_TINT_HASH_TZ_MULTIPLIER: i32 = 19349663;
+    pub const SURFACE_TINT_HASH_MIX_MULTIPLIER: i32 = 83492791;
+    pub const SURFACE_TINT_HASH_MIX_SHIFT: i32 = 16;
+    pub const SURFACE_TINT_HASH_FINAL_SHIFT: i32 = 13;
     pub const LIGHTING_LEVELS: i32 = 4;
     pub const LIGHT_DIRECTION: [f64; 3] = [0.65, 0.4, 0.65];
     pub const BAYER4X4: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -97,15 +104,25 @@ pub mod map_generator {
     pub const SHORE_DETAIL_SCALE_TILES: i32 = 64;
     pub const HILL_SCALE_TILES: i32 = 70;
     pub const FLATNESS_SCALE_TILES: i32 = 190;
+    pub const SHORELINE_WARP_SCALE_FRACTION: f64 = 0.35;
+    pub const SHORELINE_WARP_MAX_TILES: i32 = 28;
+    pub const MAX_SHORELINE_WARP_FRACTION: f64 = 0.08;
+    pub const MAX_SHORELINE_FIELD_STRENGTH: f64 = 0.04;
+    pub const SHORELINE_FIELD_SCALE_FRACTION: f64 = 0.4;
+    pub const RELIEF_WARP_SCALE_FRACTION: f64 = 0.3;
+    pub const RELIEF_WARP_MAX_TILES: i32 = 24;
+    pub const MAX_RELIEF_WARP_FRACTION: f64 = 0.08;
     pub const ISLAND_DETAIL_FREQUENCY: i32 = 2;
     pub const COAST_PROFILE_CYCLES: i32 = 3;
     pub const COAST_BROAD_WEIGHT: f64 = 0.7;
     pub const VALLEY_PROFILE_CYCLES: i32 = 3;
     pub const MOUNTAIN_RIDGE_BASE_WEIGHT: f64 = 0.4;
     pub const MOUNTAIN_RIDGE_ROUNDNESS: f64 = 0.35;
-    pub const NOISE_OCTAVES: i32 = 3;
+    pub const NOISE_OCTAVES: i32 = 4;
     pub const NOISE_PERSISTENCE: f64 = 0.5;
-    pub const NOISE_LACUNARITY: i32 = 2;
+    pub const NOISE_LACUNARITY: f64 = 1.91;
+    pub const NOISE_OCTAVE_SEED_STRIDE: i32 = 1013904223;
+    pub const NOISE_OCTAVE_SEED_INDEX_OFFSET: i32 = 1;
 }
 
 pub mod world_format {
