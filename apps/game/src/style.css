@@ -103,11 +103,18 @@ body {
 
 .mini-map__viewport {
   position: relative;
+  display: block;
   width: min(14rem, calc(100vw - 5rem));
   aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
 .mini-map__canvas {
+  box-sizing: border-box;
   display: block;
   width: 100%;
   height: 100%;
@@ -232,7 +239,8 @@ body {
 
 .terrain-tools__summary:focus-visible,
 .graphics-panel__summary:focus-visible,
-.mini-map__toggle:focus-visible {
+.mini-map__toggle:focus-visible,
+.mini-map__viewport:focus-visible {
   outline: 2px solid #fff3a6;
   outline-offset: 2px;
 }
@@ -294,15 +302,34 @@ body {
   color: #263634;
   background: #b5c3c0;
   font-family: sans-serif;
+  box-sizing: border-box;
+  touch-action: pan-y;
 }
 
 .new-game-menu[hidden] {
   display: none;
 }
 
+.world-loading {
+  position: absolute;
+  z-index: 110;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #f3f5f4;
+  background: #263634;
+  font: 1.25rem sans-serif;
+}
+
+.world-loading[hidden] {
+  display: none;
+}
+
 .new-game-menu__panel {
-  width: min(34rem, calc(100vw - 2rem));
-  max-height: calc(100vh - 2rem);
+  box-sizing: border-box;
+  width: min(34rem, 100%);
+  max-width: 100%;
+  max-height: 100%;
   overflow: auto;
   padding: 1.25rem;
   border: 2px solid #263634;
@@ -356,13 +383,27 @@ body {
 .new-game-menu select,
 .new-game-menu button,
 .main-menu-button {
+  box-sizing: border-box;
   min-height: 2.75rem;
   border: 1px solid #263634;
   border-radius: 0.35rem;
   color: #263634;
   background: #fff;
   font: 1rem sans-serif;
-  touch-action: manipulation;
+  touch-action: pan-y;
+}
+
+.new-game-menu__presets {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.new-game-menu__presets label {
+  box-sizing: border-box;
+}
+
+.new-game-menu__seed-row input {
+  width: 100%;
 }
 
 .new-game-menu__seed-row {

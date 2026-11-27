@@ -1,4 +1,20 @@
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
+
+export function miniMapPositionToWorld(
+  bounds: WorldBounds,
+  x: number,
+  y: number,
+): [number, number] {
+  const width = bounds.maxX - bounds.minX + 1;
+  const height = bounds.maxZ - bounds.minZ + 1;
+  const column = Math.min(width - 1, Math.max(0, Math.floor(x * width)));
+  const row = Math.min(height - 1, Math.max(0, Math.floor(y * height)));
+  const size = GAME_CONSTANTS.grid.metersPerTile;
+  return [
+    (bounds.minX + column + 0.5) * size,
+    (bounds.maxZ - row + 0.5) * size,
+  ];
+}
 
 export interface MiniMapChunkData {
   heights: Int16Array;

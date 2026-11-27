@@ -50,6 +50,7 @@ export const UI_STRINGS = {
     miniMapTitle: "Mini-map",
     miniMapCanvasLabel:
       "Full-map snapshot; terrain updates as chunks are visited",
+    miniMapNavigate: "Move camera on the mini-map. Use arrow keys to navigate.",
     toolsTitle: "Terrain and water tools",
     toolNavigate: "Move camera",
     toolRaise: "Raise",
@@ -66,6 +67,7 @@ export const UI_STRINGS = {
       "Choose a tool, touch the ground and release to apply. Move camera to navigate.",
     brushUnavailable: "Terrain is still loading or outside the map.",
     newGameTitle: "New game",
+    worldLoading: "Generating world…",
     newGamePreset: "Map preset",
     presetPlain: "Plain",
     presetCoast: "Coast",
@@ -137,6 +139,7 @@ export const UI_STRINGS = {
     miniMapTitle: "Мини-карта",
     miniMapCanvasLabel:
       "Снимок всей карты; рельеф обновляется при посещении чанков",
+    miniMapNavigate: "Переместить камеру по мини-карте. Используйте стрелки.",
     toolsTitle: "Инструменты рельефа и воды",
     toolNavigate: "Переместить камеру",
     toolRaise: "Поднять",
@@ -153,6 +156,7 @@ export const UI_STRINGS = {
       "Выберите инструмент, коснитесь земли и отпустите для применения.",
     brushUnavailable: "Рельеф загружается или находится за пределами карты.",
     newGameTitle: "Новая игра",
+    worldLoading: "Генерация мира…",
     newGamePreset: "Пресет карты",
     presetPlain: "Равнина",
     presetCoast: "Побережье",

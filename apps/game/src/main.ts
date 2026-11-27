@@ -93,10 +93,9 @@ function generatedWorldParameters(options?: NewWorldOptions): {
         ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
         : GAME_CONSTANTS.streaming.stressMapTilesPerEdge
       : Number(mapParameter));
-  if (
-    mapTiles !== GAME_CONSTANTS.streaming.defaultMapTilesPerEdge &&
-    mapTiles !== GAME_CONSTANTS.streaming.stressMapTilesPerEdge
-  ) {
+  const mapSizeOptions: readonly number[] =
+    GAME_CONSTANTS.streaming.mapSizeOptions;
+  if (!mapSizeOptions.includes(mapTiles)) {
     throw new Error(`Invalid map size: ${mapParameter}`);
   }
 
@@ -189,6 +188,16 @@ let activeWorldParameters:
     }
   | undefined;
 
+const loadingScreen = document.createElement("section");
+loadingScreen.className = "world-loading";
+loadingScreen.hidden = true;
+loadingScreen.setAttribute("role", "status");
+loadingScreen.setAttribute("aria-live", "polite");
+loadingScreen.textContent = navigator.language.toLowerCase().startsWith("ru")
+  ? UI_STRINGS.ru.worldLoading
+  : UI_STRINGS.en.worldLoading;
+app.append(loadingScreen);
+
 function stopCurrentGame(): void {
   disposeStreaming?.();
   disposeStreaming = undefined;
@@ -234,6 +243,7 @@ async function flushAutosave(): Promise<void> {
 }
 
 async function startGame(options?: NewWorldOptions): Promise<void> {
+  if (!isTestMode && !waterPreview) loadingScreen.hidden = false;
   const testScene = parameters.get("test");
   const waterScene =
     previewScene ?? waterScenes.find((scene) => scene === testScene);
@@ -341,6 +351,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   let miniMap: MiniMap | undefined;
   const reportMeshError = (error: Error) => {
     console.error(error);
+    loadingScreen.hidden = true;
     unsubscribeChunkData?.();
     miniMap?.dispose();
     miniMap = undefined;
@@ -395,6 +406,26 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             hasChunk: (cx, cz) => streamer.hasChunk(cx, cz),
           },
           reportMeshError,
+          (globalX, globalZ) => {
+            tools?.clearPreview();
+            const nextOrigin = shiftedOrigin(
+              globalX,
+              globalZ,
+              originX,
+              originZ,
+            );
+            if (nextOrigin) {
+              [originX, originZ] = nextOrigin;
+              meshes.setOrigin(originX, originZ);
+              const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+              client.sendCommand({
+                t: "origin.set",
+                chunk: [originX / size, originZ / size],
+              });
+            }
+            camera.target.x = globalX - originX;
+            camera.target.z = globalZ - originZ;
+          },
         )
       : undefined;
   miniMap?.startScan();
@@ -570,6 +601,9 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         height: camera.orthoTop - camera.orthoBottom,
       });
       miniMap?.updateCamera(globalX, globalZ);
+      if (!loadingScreen.hidden && streamer.isReady() && scene.isReady()) {
+        loadingScreen.hidden = true;
+      }
       if (
         testScene === "chunk_streaming" &&
         streamer.isReady() &&
@@ -609,6 +643,7 @@ window.addEventListener(
 );
 
 function reportStartError(error: unknown): void {
+  loadingScreen.hidden = true;
   simulationClient?.dispose();
   const message = error instanceof Error ? error.message : String(error);
   console.error(error);

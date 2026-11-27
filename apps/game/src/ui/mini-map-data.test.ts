@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { encodeChunkFixture } from "../streaming/chunk-fixture";
-import { decodeMiniMapChunk } from "./mini-map-data";
+import { decodeMiniMapChunk, miniMapPositionToWorld } from "./mini-map-data";
+
+describe("mini-map navigation", () => {
+  it("maps screen corners and centre to tile centres, clamping outside clicks", () => {
+    const bounds = { minX: -64, minZ: -64, maxX: 63, maxZ: 63 };
+    expect(miniMapPositionToWorld(bounds, 0, 0)).toEqual([-635, 635]);
+    expect(miniMapPositionToWorld(bounds, 1, 1)).toEqual([635, -635]);
+    expect(miniMapPositionToWorld(bounds, 0.5, 0.5)).toEqual([5, -5]);
+    expect(miniMapPositionToWorld(bounds, -1, 2)).toEqual([-635, -635]);
+  });
+});
 
 describe("decodeMiniMapChunk", () => {
   it("decodes terrain heights and the water mask", async () => {

@@ -202,6 +202,7 @@ export const GAME_CONSTANTS = {
   streaming: {
     defaultMapTilesPerEdge: 128,
     stressMapTilesPerEdge: 1024,
+    mapSizeOptions: [128, 256, 512, 1024],
     preloadChunkRings: 2,
     chunkPriorityVisible: 0,
     chunkPriorityPreload: 1,

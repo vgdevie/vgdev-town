@@ -61,6 +61,11 @@ export function createNewGameMenu(
   root.id = "new-game-menu";
   root.className = "new-game-menu";
   root.setAttribute("aria-label", strings.newGameTitle);
+  const preventPinch = (event: TouchEvent) => {
+    if (event.touches.length > 1) event.preventDefault();
+  };
+  root.addEventListener("touchstart", preventPinch, { passive: false });
+  root.addEventListener("touchmove", preventPinch, { passive: false });
 
   const panel = document.createElement("section");
   panel.className = "new-game-menu__panel";
@@ -68,6 +73,7 @@ export function createNewGameMenu(
 
   const title = document.createElement("h1");
   title.id = "new-game-title";
+  title.tabIndex = -1;
   title.textContent = strings.newGameTitle;
 
   const form = document.createElement("form");
@@ -131,10 +137,7 @@ export function createNewGameMenu(
   const sizeSelect = document.createElement("select");
   sizeSelect.id = "map-size";
   sizeSelect.name = "map-size";
-  for (const size of [
-    GAME_CONSTANTS.streaming.defaultMapTilesPerEdge,
-    GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
-  ]) {
+  for (const size of GAME_CONSTANTS.streaming.mapSizeOptions) {
     const option = document.createElement("option");
     option.value = String(size);
     option.textContent = `${size}×${size}`;
@@ -192,12 +195,14 @@ export function createNewGameMenu(
     root,
     show() {
       root.hidden = false;
-      seedInput.focus();
+      title.focus({ preventScroll: true });
     },
     hide() {
       root.hidden = true;
     },
     dispose() {
+      root.removeEventListener("touchstart", preventPinch);
+      root.removeEventListener("touchmove", preventPinch);
       root.remove();
     },
   };

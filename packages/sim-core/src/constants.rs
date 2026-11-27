@@ -210,6 +210,7 @@ pub mod camera {
 pub mod streaming {
     pub const DEFAULT_MAP_TILES_PER_EDGE: i32 = 128;
     pub const STRESS_MAP_TILES_PER_EDGE: i32 = 1024;
+    pub const MAP_SIZE_OPTIONS: [i32; 4] = [128, 256, 512, 1024];
     pub const PRELOAD_CHUNK_RINGS: i32 = 2;
     pub const CHUNK_PRIORITY_VISIBLE: i32 = 0;
     pub const CHUNK_PRIORITY_PRELOAD: i32 = 1;

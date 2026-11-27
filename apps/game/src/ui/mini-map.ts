@@ -5,7 +5,7 @@ import {
   type WorldBounds,
 } from "@vgdev/shared";
 import { createIcon } from "./icons";
-import { decodeMiniMapChunk } from "./mini-map-data";
+import { decodeMiniMapChunk, miniMapPositionToWorld } from "./mini-map-data";
 import { UI_STRINGS } from "./strings";
 
 export interface MiniMapTransport {
@@ -36,8 +36,11 @@ export function createMiniMap(
   bounds: WorldBounds,
   transport: MiniMapTransport,
   onError: (error: Error) => void,
+  onNavigate: (globalX: number, globalZ: number) => void,
 ): MiniMap {
-  const strings = UI_STRINGS.en;
+  const strings = navigator.language.toLowerCase().startsWith("ru")
+    ? UI_STRINGS.ru
+    : UI_STRINGS.en;
   const width = bounds.maxX - bounds.minX + 1;
   const height = bounds.maxZ - bounds.minZ + 1;
   const root = document.createElement("section");
@@ -60,8 +63,10 @@ export function createMiniMap(
   panel.className = "mini-map__panel";
   panel.id = "game-mini-map";
   panel.hidden = true;
-  const viewport = document.createElement("div");
+  const viewport = document.createElement("button");
   viewport.className = "mini-map__viewport";
+  viewport.type = "button";
+  viewport.setAttribute("aria-label", strings.miniMapNavigate);
   const canvas = document.createElement("canvas");
   canvas.className = "mini-map__canvas";
   canvas.width = width;
@@ -95,6 +100,8 @@ export function createMiniMap(
   let disposed = false;
   let failed = false;
   let scanStarted = false;
+  let cameraX = 0.5;
+  let cameraY = 0.5;
   let nextScanIndex = 0;
   const scanRequests = new Map<string, ScanRequest>();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
@@ -162,6 +169,38 @@ export function createMiniMap(
     if (open) draw();
   };
   toggle.addEventListener("click", onToggle);
+  viewport.addEventListener("click", (event) => {
+    if (event.detail === 0) {
+      onNavigate(...miniMapPositionToWorld(bounds, cameraX, cameraY));
+      return;
+    }
+    const rect = viewport.getBoundingClientRect();
+    onNavigate(
+      ...miniMapPositionToWorld(
+        bounds,
+        (event.clientX - rect.left) / rect.width,
+        (event.clientY - rect.top) / rect.height,
+      ),
+    );
+  });
+  viewport.addEventListener("keydown", (event) => {
+    const directions: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    onNavigate(
+      ...miniMapPositionToWorld(
+        bounds,
+        cameraX + (direction[0] * side) / width,
+        cameraY + (direction[1] * side) / height,
+      ),
+    );
+  });
 
   return {
     root,
@@ -235,7 +274,9 @@ export function createMiniMap(
       const tileX = globalX / metersPerTile;
       const tileZ = globalZ / metersPerTile;
       const x = Math.min(1, Math.max(0, (tileX - bounds.minX) / width));
-      const y = Math.min(1, Math.max(0, (bounds.maxZ - tileZ) / height));
+      const y = Math.min(1, Math.max(0, (bounds.maxZ + 1 - tileZ) / height));
+      cameraX = x;
+      cameraY = y;
       marker.style.left = `${x * 100}%`;
       marker.style.top = `${y * 100}%`;
     },
