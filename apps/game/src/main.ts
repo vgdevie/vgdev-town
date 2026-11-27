@@ -51,6 +51,7 @@ function generatedWorldParameters(): {
   preset: (typeof mapPresets)[number];
   mapTiles: number;
   seaLevelSteps: number;
+  treeDensityPercent: number;
 } {
   const seed = parameters.get("seed") ?? "0";
   if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
@@ -89,6 +90,11 @@ function generatedWorldParameters(): {
     seaLevelParameter === null
       ? GAME_CONSTANTS.terrain.seaLevelSteps
       : Number(seaLevelParameter);
+  const treeDensityParameter = parameters.get("trees");
+  const treeDensityPercent =
+    treeDensityParameter === null
+      ? graphicsSettings.decorationDensityPercent
+      : Number(treeDensityParameter);
   const heightLimit = 2 ** (GAME_CONSTANTS.terrain.storedHeightBits - 1);
   if (
     !Number.isInteger(seaLevelSteps) ||
@@ -97,12 +103,20 @@ function generatedWorldParameters(): {
   ) {
     throw new Error(`Invalid sea level: ${seaLevelParameter}`);
   }
+  if (
+    !Number.isInteger(treeDensityPercent) ||
+    treeDensityPercent < GAME_CONSTANTS.vegetation.densityMinPercent ||
+    treeDensityPercent > GAME_CONSTANTS.vegetation.densityMaxPercent
+  ) {
+    throw new Error(`Invalid tree density: ${treeDensityParameter}`);
+  }
 
   return {
     seed,
     preset: preset as (typeof mapPresets)[number],
     mapTiles,
     seaLevelSteps,
+    treeDensityPercent,
   };
 }
 const waterScenes: readonly WaterFixture[] = [
@@ -161,7 +175,10 @@ async function startGame(): Promise<void> {
     throw new Error(`Unknown test scene: ${testScene}`);
   }
   const worldParameters = generatedWorldParameters();
-  const { seed, preset, mapTiles, seaLevelSteps } = worldParameters;
+  const { seed, preset, mapTiles, seaLevelSteps, treeDensityPercent } =
+    worldParameters;
+  graphicsSettings.decorationDensityPercent = treeDensityPercent;
+  graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
   simulationClient = new SimulationClient();
   await simulationClient.waitUntilReady();
@@ -219,7 +236,16 @@ async function startGame(): Promise<void> {
   const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
   const meshes =
     isStreaming || isFixture
-      ? new ChunkMeshSet(scene, ground, terrainArt, shadows, BigInt(seed))
+      ? new ChunkMeshSet(
+          scene,
+          ground,
+          terrainArt,
+          shadows,
+          BigInt(seed),
+          isFixture
+            ? GAME_CONSTANTS.vegetation.densityMinPercent
+            : treeDensityPercent,
+        )
       : undefined;
   let unsubscribeChunkData: (() => void) | undefined;
   const reportMeshError = (error: Error) => {
@@ -319,8 +345,13 @@ async function startGame(): Promise<void> {
   );
   const showPixelRatio = () =>
     graphicsPanel?.setRenderPixelRatio(graphics.getRenderPixelRatio());
+  let activeTreeDensity = treeDensityPercent;
   graphicsPanel?.onChange((settings) => {
     graphics.apply(settings);
+    if (settings.decorationDensityPercent !== activeTreeDensity) {
+      meshes?.setTreeDensityPercent(settings.decorationDensityPercent);
+      activeTreeDensity = settings.decorationDensityPercent;
+    }
     showPixelRatio();
   });
   window.addEventListener("resize", () => {

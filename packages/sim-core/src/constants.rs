@@ -134,6 +134,41 @@ pub mod map_generator {
     pub const NOISE_OCTAVE_SEED_INDEX_OFFSET: i32 = 1;
 }
 
+pub mod vegetation {
+    pub const DENSITY_MIN_PERCENT: i32 = 0;
+    pub const DENSITY_MAX_PERCENT: i32 = 100;
+    pub const DENSITY_CONTROL_STEP_PERCENT: i32 = 5;
+    pub const DEFAULT_DENSITY_PERCENT: i32 = 85;
+    pub const MAX_TREES_PER_TILE: i32 = 2;
+    pub const MAX_SLOPE_STEPS: i32 = 1;
+    pub const MOISTURE_SCALE_TILES: i32 = 12;
+    pub const MOISTURE_DETAIL_SCALE_TILES: i32 = 4;
+    pub const MOISTURE_CLUSTER_THRESHOLD: f64 = 0.43;
+    pub const MOISTURE_CLUSTER_RANGE: f64 = 0.5;
+    pub const MIN_SCALE: f64 = 0.75;
+    pub const MAX_SCALE: f64 = 1.3;
+    pub const MIN_TINT: f64 = 0.82;
+    pub const MAX_TINT: f64 = 1.08;
+    pub const TREE_HEIGHT_METERS: i32 = 5;
+    pub const TRUNK_HEIGHT_METERS: f64 = 1.7;
+    pub const TRUNK_RADIUS_METERS: f64 = 0.16;
+    pub const LOWER_CANOPY_RADIUS_METERS: f64 = 1.15;
+    pub const LOWER_CANOPY_BASE_HEIGHT_FRACTION: f64 = 0.18;
+    pub const LOWER_CANOPY_TIP_HEIGHT_FRACTION: f64 = 0.78;
+    pub const UPPER_CANOPY_BASE_HEIGHT_FRACTION: f64 = 0.43;
+    pub const UPPER_CANOPY_RADIUS_FRACTION: f64 = 0.68;
+    pub const TREE_SIDES: i32 = 6;
+    pub const TRUNK_SIDES: i32 = 5;
+    pub const FULL_ROTATION_RADIANS: f64 = 6.283185307179586;
+    pub const HASH_X_MULTIPLIER: i32 = 73856093;
+    pub const HASH_Z_MULTIPLIER: i32 = 19349663;
+    pub const HASH_MIX_MULTIPLIER: i32 = 83492791;
+    pub const HASH_SALT_MULTIPLIER: i32 = 1597334677;
+    pub const LOWER_LEAF_COLOR: [f64; 3] = [0.31, 0.45, 0.27];
+    pub const UPPER_LEAF_COLOR: [f64; 3] = [0.38, 0.52, 0.3];
+    pub const TRUNK_COLOR: [f64; 3] = [0.42, 0.29, 0.18];
+}
+
 pub mod world_format {
     pub const VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;

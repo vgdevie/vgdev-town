@@ -18,6 +18,7 @@ export interface GraphicsSettings {
   chunkBorders: boolean;
   shadows: boolean;
   shadowMapSize: number;
+  decorationDensityPercent: number;
 }
 
 export const RELOAD_REQUIRED_SETTINGS = [
@@ -39,6 +40,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     chunkBorders: true,
     shadows: true,
     shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
+    decorationDensityPercent: GAME_CONSTANTS.vegetation.defaultDensityPercent,
   });
 
 const RENDER_SCALES: readonly number[] =
@@ -65,9 +67,14 @@ const validators: {
   shadows: (value) => typeof value === "boolean",
   shadowMapSize: (value) =>
     typeof value === "number" &&
-    (GAME_CONSTANTS.graphics.shadowMapSizeOptions as readonly number[]).includes(
-      value,
-    ),
+    (
+      GAME_CONSTANTS.graphics.shadowMapSizeOptions as readonly number[]
+    ).includes(value),
+  decorationDensityPercent: (value) =>
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= GAME_CONSTANTS.vegetation.densityMinPercent &&
+    value <= GAME_CONSTANTS.vegetation.densityMaxPercent,
 };
 
 export interface ParsedGraphicsSettings {

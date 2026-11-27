@@ -57,6 +57,7 @@ describe("water geometry", () => {
         0,
         bounds,
       );
+      expect(mesh.waterMask[0] & 1).toBe(1);
       expect([...mesh.indices]).toEqual([...ground.indices.slice(0, 6)]);
       for (let vertex = 0; vertex < corners; vertex++) {
         expect(mesh.positions[vertex * 3]).toBe(ground.positions[vertex * 3]);

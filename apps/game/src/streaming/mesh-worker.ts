@@ -117,6 +117,7 @@ async function handle(message: MeshRequest): Promise<void> {
         water.uvs.buffer,
         water.colors.buffer,
         water.indices.buffer,
+        water.waterMask.buffer,
       ],
     );
   } catch (error) {

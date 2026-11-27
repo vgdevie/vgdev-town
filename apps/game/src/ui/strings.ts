@@ -42,6 +42,7 @@ export const UI_STRINGS = {
     graphicsChunkBorders: "Chunk borders",
     graphicsShadows: "Terrain shadows",
     graphicsShadowQuality: "Shadow quality (map resolution)",
+    graphicsDecorationDensity: "Decoration density",
     graphicsActivePixelRatio: "Render pixel ratio",
     graphicsReloadRequired: "Some changes apply after reload.",
     graphicsReload: "Reload",

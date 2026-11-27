@@ -50,6 +50,24 @@ describe("parseGraphicsSettings", () => {
       parseGraphicsSettings({ shadows: false }).settings.shadowMapSize,
     ).toBe(DEFAULT_GRAPHICS_SETTINGS.shadowMapSize);
   });
+
+  it("accepts bounded integer decoration density only", () => {
+    const density = GAME_CONSTANTS.vegetation.densityMaxPercent;
+    expect(
+      parseGraphicsSettings({ decorationDensityPercent: density }).settings
+        .decorationDensityPercent,
+    ).toBe(density);
+    expect(
+      parseGraphicsSettings({
+        decorationDensityPercent: density + 1,
+      }).invalidKeys,
+    ).toEqual(["decorationDensityPercent"]);
+    expect(
+      parseGraphicsSettings({
+        decorationDensityPercent: density / 2 + 0.5,
+      }).invalidKeys,
+    ).toEqual(["decorationDensityPercent"]);
+  });
 });
 
 describe("getRenderPixelRatio", () => {

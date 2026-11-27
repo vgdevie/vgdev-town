@@ -1,5 +1,10 @@
+import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import {
+  Matrix,
+  Quaternion,
+  Vector3,
+} from "@babylonjs/core/Maths/math.vector.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
@@ -19,6 +24,7 @@ import {
 } from "../render/terrain-material";
 import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
+import { createTreeTemplate, generateTreePlacements } from "./vegetation";
 import type { WaterGeometry } from "./water-geometry";
 import type { WallGeometry } from "./wall-geometry";
 import type { ShadowCasters } from "../render/terrain-shadows";
@@ -29,9 +35,11 @@ interface RenderedChunk {
   ground: Mesh;
   water: Mesh | undefined;
   walls: Mesh | undefined;
+  trees: Mesh | undefined;
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
+  waterMask: Uint8Array;
 }
 
 export class ChunkMeshSet {
@@ -43,6 +51,8 @@ export class ChunkMeshSet {
   private anisotropy: number = GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
   private readonly waterArt: ReturnType<typeof createWaterMaterial>;
   private readonly wallArt: ReturnType<typeof createWallMaterial>;
+  private readonly treeTemplate: Mesh;
+  private treeDensityPercent: number;
 
   constructor(
     private readonly scene: Scene,
@@ -50,10 +60,15 @@ export class ChunkMeshSet {
     private readonly art: TerrainArt,
     private readonly shadows?: ShadowCasters,
     private readonly seed: bigint = 0n,
+    treeDensityPercent: number = GAME_CONSTANTS.vegetation
+      .defaultDensityPercent,
   ) {
+    this.validateTreeDensity(treeDensityPercent);
+    this.treeDensityPercent = treeDensityPercent;
     template.setEnabled(false);
     this.waterArt = createWaterMaterial(scene, art);
     this.wallArt = createWallMaterial(scene, art);
+    this.treeTemplate = createTreeTemplate(scene);
   }
 
   set(
@@ -69,6 +84,8 @@ export class ChunkMeshSet {
       this.replaceTerrainMaterial(existing, geometry);
       this.applyWater(existing, water);
       this.applyWalls(existing, geometry.walls);
+      existing.waterMask = water.waterMask;
+      this.applyTrees(existing, geometry, water.waterMask);
       return;
     }
     const ground = new Mesh(`chunk-${id}`, this.scene);
@@ -108,14 +125,17 @@ export class ChunkMeshSet {
       ground,
       water: undefined,
       walls: undefined,
+      trees: undefined,
       border,
       material,
       texture,
+      waterMask: water.waterMask,
     };
     this.chunks.set(id, chunk);
     this.shadows?.add(ground);
     this.applyWater(chunk, water);
     this.applyWalls(chunk, geometry.walls);
+    this.applyTrees(chunk, geometry, water.waterMask);
     this.position(chunk);
   }
 
@@ -128,6 +148,7 @@ export class ChunkMeshSet {
     chunk.border.dispose();
     this.shadows?.remove(chunk.ground);
     if (chunk.walls) this.shadows?.remove(chunk.walls);
+    chunk.trees?.dispose();
     chunk.ground.dispose();
     chunk.water?.dispose();
     chunk.walls?.dispose();
@@ -183,6 +204,21 @@ export class ChunkMeshSet {
     );
   }
 
+  setTreeDensityPercent(percent: number): void {
+    this.validateTreeDensity(percent);
+    if (percent === this.treeDensityPercent) return;
+    this.treeDensityPercent = percent;
+    for (const chunk of this.chunks.values()) {
+      const positions = chunk.ground.getVerticesData(VertexBuffer.PositionKind);
+      if (!(positions instanceof Float32Array)) {
+        throw new Error(
+          `Terrain positions are unavailable for ${chunk.cx},${chunk.cz}.`,
+        );
+      }
+      this.applyTrees(chunk, { positions }, chunk.waterMask);
+    }
+  }
+
   dispose(): void {
     for (const { cx, cz } of [...this.chunks.values()]) {
       this.remove(cx, cz);
@@ -191,6 +227,7 @@ export class ChunkMeshSet {
     this.waterArt.texture.dispose();
     this.wallArt.material.dispose();
     this.wallArt.texture.dispose();
+    this.treeTemplate.dispose(false, true);
   }
 
   isGround(mesh: AbstractMesh): boolean {
@@ -238,7 +275,59 @@ export class ChunkMeshSet {
     chunk.ground.position.set(x, 0, z);
     chunk.water?.position.set(x, 0, z);
     chunk.walls?.position.set(x, 0, z);
+    chunk.trees?.position.set(x, 0, z);
     chunk.border.position.set(x + size / 2, 0, z + size / 2);
+  }
+
+  private applyTrees(
+    chunk: RenderedChunk,
+    geometry: Pick<TerrainGeometry, "positions">,
+    waterMask: Uint8Array,
+  ): void {
+    chunk.trees?.dispose();
+    chunk.trees = undefined;
+    const placements = generateTreePlacements(
+      this.seed,
+      chunk.cx,
+      chunk.cz,
+      geometry.positions,
+      waterMask,
+      this.treeDensityPercent,
+    );
+    if (placements.length === 0) return;
+
+    const matrices = new Float32Array(placements.length * 16);
+    const colors = new Float32Array(placements.length * 4);
+    placements.forEach((placement, index) => {
+      Matrix.Compose(
+        new Vector3(placement.scale, placement.scale, placement.scale),
+        Quaternion.RotationAxis(Vector3.Up(), placement.rotation),
+        new Vector3(placement.x, placement.y, placement.z),
+      ).copyToArray(matrices, index * 16);
+      colors.set([...placement.tint, 1], index * 4);
+    });
+
+    const trees = this.treeTemplate.clone(`trees-${chunk.cx},${chunk.cz}`);
+    if (!trees) throw new Error("Unable to create a chunk tree mesh.");
+    trees.makeGeometryUnique();
+    trees.setEnabled(true);
+    trees.isVisible = true;
+    trees.isPickable = false;
+    trees.material = this.treeTemplate.material;
+    trees.thinInstanceSetBuffer("matrix", matrices, 16, true);
+    trees.thinInstanceSetBuffer("color", colors, 4, true);
+    trees.thinInstanceRefreshBoundingInfo(true);
+    chunk.trees = trees;
+  }
+
+  private validateTreeDensity(percent: number): void {
+    if (
+      !Number.isInteger(percent) ||
+      percent < GAME_CONSTANTS.vegetation.densityMinPercent ||
+      percent > GAME_CONSTANTS.vegetation.densityMaxPercent
+    ) {
+      throw new RangeError("Tree density is outside its configured range.");
+    }
   }
 
   private applyGeometry(mesh: Mesh, geometry: TerrainGeometry): void {

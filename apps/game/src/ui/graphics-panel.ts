@@ -11,6 +11,7 @@ export interface GraphicsPanel {
   /** Receives every change after it is saved. */
   onChange(listener: (settings: GraphicsSettings) => void): void;
   setRenderPixelRatio(ratio: number): void;
+  setDecorationDensityPercent(percent: number): void;
 }
 
 interface Option {
@@ -162,6 +163,31 @@ export function createGraphicsPanel(
     (value) => Number(value),
   );
 
+  const densityInput = document.createElement("input");
+  densityInput.type = "range";
+  densityInput.min = String(GAME_CONSTANTS.vegetation.densityMinPercent);
+  densityInput.max = String(GAME_CONSTANTS.vegetation.densityMaxPercent);
+  densityInput.step = String(
+    GAME_CONSTANTS.vegetation.densityControlStepPercent,
+  );
+  const densityValue = document.createElement("output");
+  const densityControl = document.createElement("span");
+  densityControl.append(densityInput, densityValue);
+  refreshers.push(() => {
+    densityInput.value = String(pending.decorationDensityPercent);
+    densityValue.value = `${pending.decorationDensityPercent}%`;
+  });
+  densityInput.addEventListener("input", () => {
+    densityValue.value = `${densityInput.value}%`;
+  });
+  densityInput.addEventListener("change", () => {
+    commit({
+      ...pending,
+      decorationDensityPercent: Number(densityInput.value),
+    });
+  });
+  addRow(strings.graphicsDecorationDensity, densityControl);
+
   const pixelRatio = document.createElement("p");
   const reloadNotice = document.createElement("p");
   reloadNotice.setAttribute("role", "status");
@@ -194,6 +220,10 @@ export function createGraphicsPanel(
     },
     setRenderPixelRatio(ratio) {
       pixelRatio.textContent = `${strings.graphicsActivePixelRatio}: ${ratio.toFixed(2)}`;
+    },
+    setDecorationDensityPercent(percent) {
+      pending = { ...pending, decorationDensityPercent: percent };
+      for (const refresh of refreshers) refresh();
     },
   };
 }

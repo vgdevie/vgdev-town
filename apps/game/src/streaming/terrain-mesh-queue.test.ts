@@ -58,6 +58,13 @@ const water = {
   uvs: new Float32Array(),
   colors: new Float32Array(),
   indices: new Uint16Array(),
+  waterMask: new Uint8Array(
+    Math.ceil(
+      (GAME_CONSTANTS.grid.tilesPerChunkEdge *
+        GAME_CONSTANTS.grid.tilesPerChunkEdge) /
+        8,
+    ),
+  ),
 };
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 const singleChunk = { minX: 0, minZ: 0, maxX: side - 1, maxZ: side - 1 };

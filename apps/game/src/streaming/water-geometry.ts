@@ -31,6 +31,7 @@ export interface WaterGeometry {
   uvs: Float32Array;
   colors: Float32Array;
   indices: Uint16Array;
+  waterMask: Uint8Array;
 }
 
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
@@ -144,6 +145,7 @@ export function buildWaterGeometry(
   const uvs: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
+  const waterMask = new Uint8Array(Math.ceil((side * side) / 8));
   const meters = GAME_CONSTANTS.grid.metersPerTile;
   const heightStep = GAME_CONSTANTS.terrain.heightStepMeters;
   const offset = GAME_CONSTANTS.water.surfaceOffsetMeters;
@@ -179,6 +181,7 @@ export function buildWaterGeometry(
     const z = tile.z - originZ;
     if (x < 0 || x >= side || z < 0 || z >= side) continue;
     const tileIndex = z * side + x;
+    waterMask[Math.floor(tileIndex / 8)] |= 1 << (tileIndex % 8);
     const terrainBase = tileIndex * cornersPerTile;
     const waterBase = positions.length / 3;
     let adjacentDepths = 0;
@@ -328,5 +331,6 @@ export function buildWaterGeometry(
     uvs: Float32Array.from(uvs),
     colors: Float32Array.from(colors),
     indices: Uint16Array.from(indices),
+    waterMask,
   };
 }

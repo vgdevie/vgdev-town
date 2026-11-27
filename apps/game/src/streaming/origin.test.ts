@@ -84,12 +84,28 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   const dry = buildWaterGeometry(terrain, new Int32Array(), 0, 0, bounds);
   meshes.set(0, 0, terrain, wet);
   const water = scene.getMeshByName("water-0,0");
+  const trees = scene.getMeshByName("trees-0,0");
   expect(water).not.toBeNull();
+  expect(trees).toBeInstanceOf(Mesh);
+  if (!(trees instanceof Mesh))
+    throw new Error("Tree instance mesh is missing.");
+  expect(trees.thinInstanceCount).toBeGreaterThan(0);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  expect(trees?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  meshes.set(0, 0, terrain, wet);
+  expect(scene.meshes.filter((mesh) => mesh.name === "trees-0,0")).toHaveLength(
+    1,
+  );
   meshes.set(0, 0, terrain, dry);
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   meshes.set(0, 0, terrain, wet);
+  meshes.remove(0, 0);
+  expect(scene.getMeshByName("trees-0,0")).toBeNull();
+  meshes.set(0, 0, terrain, wet);
+  expect(scene.meshes.filter((mesh) => mesh.name === "trees-0,0")).toHaveLength(
+    1,
+  );
   meshes.dispose();
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   expect(scene.getMeshByName("chunk-0,0")).toBeNull();
@@ -140,6 +156,7 @@ it("rebuilds wall shadow casters and rebases them with the chunk", () => {
     uvs: new Float32Array(),
     colors: new Float32Array(),
     indices: new Uint16Array(),
+    waterMask: new Uint8Array(Math.ceil((side * side) / 8)),
   };
   meshes.set(0, 0, make(true), dry);
   shadows.setEnabled(true);
