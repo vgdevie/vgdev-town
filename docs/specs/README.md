@@ -39,6 +39,7 @@
 | `10-world/12-water.md` | Вода по тайлам и локальные визуальные эффекты |
 | `10-world/13-map-generation.md` | Генерация, нормализатор, формат мира |
 | `10-world/14-chunks-streaming.md` | Чанки, загрузка/выгрузка, плавающее начало координат |
+| `10-world/15-current-world-generation.md` | Текущие принципы генерации мира и ограничения |
 | `20-roads-traffic/20-road-network-model.md` | Тайловая модель дорог |
 | `20-roads-traffic/21-road-tool-ux.md` | Инструмент дорог |
 | `20-roads-traffic/22-road-mesh.md` | Меши дорог |

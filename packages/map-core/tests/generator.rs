@@ -27,7 +27,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0x468cfbd2f4dd044c);
+    assert_eq!(hash, 0x4edcfa5b9ec74d78);
 }
 
 #[test]
@@ -143,6 +143,69 @@ fn generated_water_mask_is_preserved_in_world_format() {
 }
 
 #[test]
+fn generated_water_is_flat_at_shores_and_chunk_boundaries() {
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: 127,
+        max_z: 127,
+    };
+    for id in preset_ids() {
+        for seed in [0, 42, u64::MAX] {
+            for erosion in [false, true] {
+                let mut generator = Generator::new(seed, bounds, id, 7).unwrap();
+                generator.set_erosion_enabled(erosion);
+                for cz in 0..8 {
+                    for cx in 0..8 {
+                        let chunk = generator.generate_chunk(cx, cz).unwrap();
+                        for (index, tile) in chunk.tiles.iter().enumerate() {
+                            if chunk.water_mask[index / 8] & (1 << (index % 8)) != 0 {
+                                assert_eq!(
+                                    tile.corners, [7; 4],
+                                    "{id} seed={seed} erosion={erosion} chunk=({cx},{cz}) tile={index}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn mountains_have_sloped_high_ground_instead_of_flat_terraces() {
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: 127,
+        max_z: 127,
+    };
+    for seed in [0, 42, u64::MAX] {
+        let generator = Generator::new(seed, bounds, "mountains", 0).unwrap();
+        let mut high = 0;
+        let mut slopes = 0;
+        for cz in 0..8 {
+            for cx in 0..8 {
+                let chunk = generator.generate_chunk(cx, cz).unwrap();
+                for tile in chunk.tiles {
+                    if tile.corners.iter().all(|height| *height >= 10) {
+                        high += 1;
+                        if tile.corners.iter().any(|height| *height != tile.corners[0]) {
+                            slopes += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            high > 0 && slopes * 4 > high,
+            "seed={seed}: {slopes}/{high}"
+        );
+    }
+}
+
+#[test]
 fn extreme_sea_levels_do_not_overflow() {
     for sea in [i16::MIN, i16::MAX] {
         let generator = Generator::new(0, BOUNDS, "mountains", sea).unwrap();
@@ -237,10 +300,10 @@ fn city_metrics_cover_every_preset_seed_and_size() {
                                 water_count += usize::from(wet);
                                 let tile = &chunk.tiles[i];
                                 if wet {
-                                    assert!(
-                                        tile.corners.iter().map(|h| i32::from(*h)).sum::<i32>()
-                                            <= tile.corners.len() as i32,
-                                        "{id} {seed} {size}: water above sea near {}, {}",
+                                    assert_eq!(
+                                        tile.corners,
+                                        [0; 4],
+                                        "{id} {seed} {size}: non-flat water near {}, {}",
                                         cx * side + x,
                                         cz * side + z
                                     );

@@ -98,8 +98,6 @@ export const GAME_CONSTANTS = {
     valleyProfileCycles: 3,
     mountainRidgeBaseWeight: 0.4,
     mountainRidgeRoundness: 0.35,
-    mountainTerraceSteps: 5,
-    mountainTerraceRampFraction: 0.1,
     noiseOctaves: 3,
     noisePersistence: 0.5,
     noiseLacunarity: 2,

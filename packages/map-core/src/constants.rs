@@ -103,8 +103,6 @@ pub mod map_generator {
     pub const VALLEY_PROFILE_CYCLES: i32 = 3;
     pub const MOUNTAIN_RIDGE_BASE_WEIGHT: f64 = 0.4;
     pub const MOUNTAIN_RIDGE_ROUNDNESS: f64 = 0.35;
-    pub const MOUNTAIN_TERRACE_STEPS: i32 = 5;
-    pub const MOUNTAIN_TERRACE_RAMP_FRACTION: f64 = 0.1;
     pub const NOISE_OCTAVES: i32 = 3;
     pub const NOISE_PERSISTENCE: f64 = 0.5;
     pub const NOISE_LACUNARITY: i32 = 2;

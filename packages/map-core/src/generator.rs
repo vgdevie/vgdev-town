@@ -171,13 +171,39 @@ impl Generator {
         {
             return Err(GenerateError::ChunkOutsideBounds { cx, cz });
         }
+        // Extend the water footprint by the normalizer's one-vertex smoothing radius.
+        // Every corner of a water tile must remain flat even at a shoreline.
+        let water_side = INPUT_SIDE + 3;
+        let mut water = vec![false; water_side * water_side];
+        for z in 0..water_side {
+            for x in 0..water_side {
+                let tx = (x0 + x as i64 - HALO_TILES as i64 - 2) as f64 + 0.5;
+                let tz = (z0 + z as i64 - HALO_TILES as i64 - 2) as f64 + 0.5;
+                water[z * water_side + x] = self.is_water(tx, tz);
+            }
+        }
+        let mut flat = [false; INPUT_SAMPLES];
+        for z in 0..water_side {
+            for x in 0..water_side {
+                if water[z * water_side + x] {
+                    for vz in z.saturating_sub(3)..=z.min(INPUT_SIDE - 1) {
+                        for vx in x.saturating_sub(3)..=x.min(INPUT_SIDE - 1) {
+                            flat[vz * INPUT_SIDE + vx] = true;
+                        }
+                    }
+                }
+            }
+        }
         let mut samples = [0.0; INPUT_SAMPLES];
         for z in 0..INPUT_SIDE {
             for x in 0..INPUT_SIDE {
-                samples[z * INPUT_SIDE + x] = self.height(
-                    (x0 + x as i64 - HALO_TILES as i64) as f64,
-                    (z0 + z as i64 - HALO_TILES as i64) as f64,
-                );
+                let index = z * INPUT_SIDE + x;
+                if !flat[index] {
+                    samples[index] = self.height(
+                        (x0 + x as i64 - HALO_TILES as i64) as f64,
+                        (z0 + z as i64 - HALO_TILES as i64) as f64,
+                    );
+                }
             }
         }
         let mut chunk = normalize(&samples, &self.config).map_err(GenerateError::Normalize)?;
@@ -189,11 +215,7 @@ impl Generator {
         for z in 0..CHUNK_SIDE {
             for x in 0..CHUNK_SIDE {
                 let index = z * CHUNK_SIDE + x;
-                if self.land_distance(x0 as f64 + x as f64 + 0.5, z0 as f64 + z as f64 + 0.5) < 0.0
-                {
-                    chunk.water_mask[index / u8::BITS as usize] |= 1 << (index % u8::BITS as usize);
-                }
-                if self.river_mask_at(x0 as f64 + x as f64 + 0.5, z0 as f64 + z as f64 + 0.5) {
+                if water[(z + HALO_TILES + 2) * water_side + x + HALO_TILES + 2] {
                     chunk.water_mask[index / u8::BITS as usize] |= 1 << (index % u8::BITS as usize);
                 }
             }
@@ -203,6 +225,10 @@ impl Generator {
 
     pub fn set_erosion_enabled(&mut self, enabled: bool) {
         self.erosion_enabled = enabled;
+    }
+
+    fn is_water(&self, x: f64, z: f64) -> bool {
+        self.land_distance(x, z) < 0.0 || self.river_mask_at(x, z)
     }
 
     fn height(&self, x: f64, z: f64) -> f64 {
@@ -279,14 +305,13 @@ impl Generator {
             wx / p.ridge_scale_tiles,
             wz / p.ridge_scale_tiles,
         );
-        // A smooth absolute value keeps crests wider than one terrace ledge.
+        // A smooth absolute value avoids needle-like crests.
         let roundness = map_generator::MOUNTAIN_RIDGE_ROUNDNESS;
         let ridge = 1.0 + roundness - (ridge_noise * ridge_noise + roundness * roundness).sqrt();
         let shore_fade = (shore / p.plain_height_steps).clamp(0.0, 1.0);
         let ridge_weight = map_generator::MOUNTAIN_RIDGE_BASE_WEIGHT;
-        let relief = terrace(
-            p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge),
-        );
+        let relief =
+            p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge);
         (shore + shore_fade * (hills + relief)) * terrain::HEIGHT_STEP_METERS - erosion
     }
 
@@ -418,16 +443,6 @@ impl Generator {
         );
         radius * (1.0 + variation * detail) - distance
     }
-}
-
-/// Turns mountain relief into wide ledges joined by short risers, so steep slopes become
-/// continuous cliff lines instead of a tile-by-tile mix of slopes and cliffs.
-fn terrace(steps: f64) -> f64 {
-    let height = f64::from(map_generator::MOUNTAIN_TERRACE_STEPS);
-    let ramp = map_generator::MOUNTAIN_TERRACE_RAMP_FRACTION;
-    let level = (steps / height).floor();
-    let rise = ((steps / height - level - (1.0 - ramp)) / ramp).clamp(0.0, 1.0);
-    (level + smoothstep(rise)) * height
 }
 
 fn smoothstep(t: f64) -> f64 {
