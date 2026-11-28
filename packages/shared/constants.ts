@@ -81,7 +81,6 @@ export const GAME_CONSTANTS = {
     foamPaletteShade: 14,
     rapidPaletteShade: 11,
     waterfallPaletteShade: 8,
-    transitionBandPixels: 4,
     foamBandPixels: 3,
     wavePeriodPixels: 8,
     waveWidthPixels: 2,

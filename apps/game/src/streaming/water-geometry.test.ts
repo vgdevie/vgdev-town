@@ -161,6 +161,100 @@ describe("water geometry", () => {
     expect(Math.floor(packed / base ** 2) % base).toBe(2);
   });
 
+  it("shares the same averaged corner depth across four chunks", () => {
+    const height = [0, 0, 0, 0];
+    const x = side - 1;
+    const data = Int32Array.from([
+      ...waterTile(x, x, height, 1),
+      ...waterTile(x + 1, x, height, 2),
+      ...waterTile(x, x + 1, height, 3),
+      ...waterTile(x + 1, x + 1, height, 3),
+    ]);
+    const wideBounds = {
+      minX: 0,
+      minZ: 0,
+      maxX: side * 2 - 1,
+      maxZ: side * 2 - 1,
+    };
+    const meters = GAME_CONSTANTS.grid.metersPerTile;
+    for (const [cx, cz] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ]) {
+      const mesh = buildWaterGeometry(terrain([]), data, cx, cz, wideBounds);
+      const depths: number[] = [];
+      for (let vertex = 0; vertex < mesh.positions.length / 3; vertex++) {
+        if (
+          mesh.colors[vertex * 4] > 0 &&
+          mesh.positions[vertex * 3] + cx * side * meters === side * meters &&
+          mesh.positions[vertex * 3 + 2] + cz * side * meters === side * meters
+        )
+          depths.push(mesh.colors[vertex * 4]);
+      }
+      expect(depths).toEqual([2.25]);
+    }
+  });
+
+  it("spreads a depth transition across both tiles even at the map edge", () => {
+    const height = [0, 0, 0, 0];
+    const mesh = buildWaterGeometry(
+      terrain([]),
+      Int32Array.from([
+        ...waterTile(0, 0, height, 1),
+        ...waterTile(1, 0, height, 3),
+      ]),
+      0,
+      0,
+      bounds,
+    );
+    const depths = Array.from(
+      { length: 8 },
+      (_, vertex) => mesh.colors[vertex * 4],
+    );
+    expect(depths).toEqual([1, 2, 2, 1, 2, 3, 3, 2]);
+  });
+
+  it("does not blend corner depths across drops or diagonal-only contact", () => {
+    const high = [2, 2, 2, 2];
+    const low = [0, 0, 0, 0];
+    const waterfall = [1, 0, 1, 0, 1, 1, 1, 1, 1];
+    const mesh = buildWaterGeometry(
+      terrain([
+        [0, 0, high],
+        [1, 0, low],
+      ]),
+      Int32Array.from([
+        ...waterTile(0, 0, high, 1, waterfall),
+        ...waterTile(1, 0, low, 3),
+      ]),
+      0,
+      0,
+      bounds,
+    );
+    const depths: number[] = [];
+    for (let vertex = 0; vertex < mesh.positions.length / 3; vertex++) {
+      if (
+        mesh.colors[vertex * 4] > 0 &&
+        mesh.positions[vertex * 3] === GAME_CONSTANTS.grid.metersPerTile &&
+        mesh.positions[vertex * 3 + 2] === 0
+      )
+        depths.push(mesh.colors[vertex * 4]);
+    }
+    expect(depths).toEqual([1, 3]);
+
+    const diagonal = buildWaterGeometry(
+      terrain([]),
+      Int32Array.from([...waterTile(0, 0, low, 1), ...waterTile(1, 1, low, 3)]),
+      0,
+      0,
+      bounds,
+    );
+    expect(diagonal.colors[4]).toBe(1);
+    expect(diagonal.colors[(4 + 3) * 4]).toBe(3);
+  });
+
   it("splits crossing drops without inverted faces and adds spray to waterfalls", () => {
     const own = [0, 1, 0, 0];
     const other = [0, 0, 0, 1];

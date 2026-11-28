@@ -84,7 +84,6 @@ pub mod water {
     pub const FOAM_PALETTE_SHADE: i32 = 14;
     pub const RAPID_PALETTE_SHADE: i32 = 11;
     pub const WATERFALL_PALETTE_SHADE: i32 = 8;
-    pub const TRANSITION_BAND_PIXELS: i32 = 4;
     pub const FOAM_BAND_PIXELS: i32 = 3;
     pub const WAVE_PERIOD_PIXELS: i32 = 8;
     pub const WAVE_WIDTH_PIXELS: i32 = 2;

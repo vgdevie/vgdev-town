@@ -196,6 +196,52 @@ export function buildWaterGeometry(
     indices.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
   };
 
+  const cornerDepth = (tile: WaterTile, corner: number): number => {
+    const vertexX = tile.x + (corner === 1 || corner === 2 ? 1 : 0);
+    const vertexZ = tile.z + (corner < 2 ? 1 : 0);
+    const samples = [
+      [vertexX - 1, vertexZ - 1],
+      [vertexX, vertexZ - 1],
+      [vertexX - 1, vertexZ],
+      [vertexX, vertexZ],
+    ].map(([x, z]) =>
+      tiles.get(
+        key(
+          Math.max(bounds.minX, Math.min(bounds.maxX, x)),
+          Math.max(bounds.minZ, Math.min(bounds.maxZ, z)),
+        ),
+      ),
+    );
+    const start = [1, 0, 2, 3][corner];
+    // Each corner averages only its edge-connected water component.
+    let visited = 1 << start;
+    const pending = [start];
+    while (pending.length > 0) {
+      const index = pending.pop()!;
+      const own = samples[index]!;
+      for (const next of [index ^ 1, index ^ 2]) {
+        const other = samples[next];
+        if (
+          !other ||
+          (visited & (1 << next)) !== 0 ||
+          (other !== own && hasDrop(own, other))
+        )
+          continue;
+        visited |= 1 << next;
+        pending.push(next);
+      }
+    }
+    let sum = 0;
+    let count = 0;
+    for (let index = 0; index < samples.length; index++) {
+      if ((visited & (1 << index)) !== 0) {
+        sum += samples[index]!.depth;
+        count++;
+      }
+    }
+    return sum / count;
+  };
+
   for (const tile of tiles.values()) {
     const x = tile.x - originX;
     const z = tile.z - originZ;
@@ -243,12 +289,6 @@ export function buildWaterGeometry(
           adjacentDepths += depthBase ** (neighbors.length + index);
       }
     });
-    const color: [number, number, number, number] = [
-      tile.depth,
-      tile.flowX,
-      tile.flowZ,
-      adjacentDepths,
-    ];
     const localCorners = [
       [x, z + 1],
       [x + 1, z + 1],
@@ -264,7 +304,7 @@ export function buildWaterGeometry(
         terrain.positions[source + 2],
         u,
         v,
-        color,
+        [cornerDepth(tile, corner), tile.flowX, tile.flowZ, adjacentDepths],
       );
     }
     for (let index = 0; index < 6; index++) {

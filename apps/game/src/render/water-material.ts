@@ -67,9 +67,8 @@ void main(void) {
     vec2 local = floor(fract(vUV) * ${f(grid.texturePixelsPerTile)});
     vec2 bp = mod(pixel, ${f(bayerSide)});
     float dither = bayer[int(bp.y * ${f(bayerSide)} + bp.x)];
-    float depth = floor(vColor.x + 0.5);
-    float nearest = ${f(water.transitionBandPixels)};
-    float adjacent = depth;
+    float depth = vColor.x;
+    float nearest = ${f(water.foamBandPixels)};
     float packed = floor(vColor.w + 0.5);
     float overlayFlags = floor(packed / ${f(shoreFlagBase)});
     bool adjacentOverlay = false;
@@ -79,26 +78,24 @@ void main(void) {
       bool overlay = mod(overlayFlags, ${f(depthBase)}) > 0.5;
       overlayFlags = floor(overlayFlags / ${f(depthBase)});
       float distance = i == 0 ? local.x : i == 1 ? ${f(grid.texturePixelsPerTile - 1)} - local.x : i == 2 ? local.y : ${f(grid.texturePixelsPerTile - 1)} - local.y;
-      if (distance < nearest && neighbor != depth) {
+      if (distance < nearest && neighbor == 0.0) {
         nearest = distance;
-        adjacent = neighbor;
         adjacentOverlay = overlay;
       }
     }
-    bool foam = adjacent == 0.0 && !adjacentOverlay && nearest < ${f(water.foamBandPixels)} &&
+    bool foam = !adjacentOverlay && nearest < ${f(water.foamBandPixels)} &&
       dither < ${f(terrain.bayer4x4.length)} * (${f(water.foamBandPixels)} - nearest) / ${f(water.foamBandPixels)};
-    if (adjacent > 0.0 && nearest < ${f(water.transitionBandPixels)} &&
-        dither < ${f(terrain.bayer4x4.length / 2)} * (${f(water.transitionBandPixels)} - nearest) / ${f(water.transitionBandPixels)}) {
-      depth = adjacent;
-    }
-    shade = depth < 1.5 ? ${f(water.depthPaletteShades[0])} : depth < 2.5 ? ${f(water.depthPaletteShades[1])} : ${f(water.depthPaletteShades[2])};
-    shade += dither < ${f(terrain.bayer4x4.length / 2)} ? 1.0 : 0.0;
+    shade = depth <= 2.0
+      ? mix(${f(water.depthPaletteShades[0])}, ${f(water.depthPaletteShades[1])}, clamp(depth - 1.0, 0.0, 1.0))
+      : mix(${f(water.depthPaletteShades[1])}, ${f(water.depthPaletteShades[2])}, clamp(depth - 2.0, 0.0, 1.0));
+    shade += 0.5;
     if (abs(vColor.y) + abs(vColor.z) > 0.5) {
       float wave = mod(dot(pixel, vColor.yz) - floor(waterTime), ${f(water.wavePeriodPixels)});
       if (wave < ${f(water.waveWidthPixels)}) shade += 1.0;
     } else if (mod(pixel.x + 3.0 * pixel.y, ${f(water.wavePeriodPixels * 2)}) == 0.0) {
       shade += 1.0;
     }
+    shade = floor(shade) + (dither < fract(shade) * ${f(terrain.bayer4x4.length)} ? 1.0 : 0.0);
     if (foam) shade = ${f(water.foamPaletteShade)};
   } else if (vColor.x > -2.5) {
     shade = vColor.x < -1.5 ? ${f(water.waterfallPaletteShade)} : ${f(water.rapidPaletteShade)};
@@ -166,9 +163,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let bz = modulo(pixel.y, ${f(bayerSide)});
     var pattern = array<f32, ${terrain.bayer4x4.length}>(${bayer});
     let dither = pattern[u32(bz * ${f(bayerSide)} + bx)];
-    var depth = floor(input.vColor.x + 0.5);
-    var nearest = ${f(water.transitionBandPixels)};
-    var adjacent = depth;
+    let depth = input.vColor.x;
+    var nearest = ${f(water.foamBandPixels)};
     var packed = floor(input.vColor.w + 0.5);
     var overlayFlags = floor(packed / ${f(shoreFlagBase)});
     var adjacentOverlay = false;
@@ -181,28 +177,26 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       if (i == 1) { distance = ${f(grid.texturePixelsPerTile - 1)} - local.x; }
       if (i == 2) { distance = local.y; }
       if (i == 3) { distance = ${f(grid.texturePixelsPerTile - 1)} - local.y; }
-      if (distance < nearest && neighbor != depth) {
+      if (distance < nearest && neighbor == 0.0) {
         nearest = distance;
-        adjacent = neighbor;
         adjacentOverlay = overlay;
       }
     }
-    let foam = adjacent == 0.0 && !adjacentOverlay && nearest < ${f(water.foamBandPixels)} &&
+    let foam = !adjacentOverlay && nearest < ${f(water.foamBandPixels)} &&
       dither < ${f(terrain.bayer4x4.length)} * (${f(water.foamBandPixels)} - nearest) / ${f(water.foamBandPixels)};
-    if (adjacent > 0.0 && nearest < ${f(water.transitionBandPixels)} &&
-        dither < ${f(terrain.bayer4x4.length / 2)} * (${f(water.transitionBandPixels)} - nearest) / ${f(water.transitionBandPixels)}) {
-      depth = adjacent;
+    if (depth <= 2.0) {
+      shade = mix(${f(water.depthPaletteShades[0])}, ${f(water.depthPaletteShades[1])}, clamp(depth - 1.0, 0.0, 1.0));
+    } else {
+      shade = mix(${f(water.depthPaletteShades[1])}, ${f(water.depthPaletteShades[2])}, clamp(depth - 2.0, 0.0, 1.0));
     }
-    if (depth < 1.5) { shade = ${f(water.depthPaletteShades[0])}; }
-    else if (depth < 2.5) { shade = ${f(water.depthPaletteShades[1])}; }
-    else { shade = ${f(water.depthPaletteShades[2])}; }
-    if (dither < ${f(terrain.bayer4x4.length / 2)}) { shade += 1.0; }
+    shade += 0.5;
     if (abs(input.vColor.y) + abs(input.vColor.z) > 0.5) {
       let wave = modulo(dot(pixel, input.vColor.yz) - floor(uniforms.waterTime), ${f(water.wavePeriodPixels)});
       if (wave < ${f(water.waveWidthPixels)}) { shade += 1.0; }
     } else if (modulo(pixel.x + 3.0 * pixel.y, ${f(water.wavePeriodPixels * 2)}) == 0.0) {
       shade += 1.0;
     }
+    shade = floor(shade) + select(0.0, 1.0, dither < fract(shade) * ${f(terrain.bayer4x4.length)});
     if (foam) { shade = ${f(water.foamPaletteShade)}; }
   } else if (input.vColor.x > -2.5) {
     if (input.vColor.x < -1.5) { shade = ${f(water.waterfallPaletteShade)}; }
