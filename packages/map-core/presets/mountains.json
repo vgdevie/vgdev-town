@@ -14,6 +14,8 @@
   "shore_slope_steps": 0.11,
   "plain_height_steps": 2.5,
   "hill_height_steps": 1,
+  "mouth_width_multiplier": 1,
+  "mouth_fork_chance": 0,
   "mountains": { "cell_tiles": 60, "feature_chance": 0.85, "massif_chance": 0.35, "volcano_chance": 0.1, "height_steps": 14, "length_tiles": 44 },
   "min_buildable_fraction": 0.55,
   "min_water_fraction": 0.015,

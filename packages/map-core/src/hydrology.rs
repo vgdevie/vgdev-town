@@ -57,6 +57,7 @@ struct FlowFields {
     accumulation: Vec<u32>,
     /// Channel water level in height steps; meaningful only on river tiles.
     levels: Vec<i32>,
+    mouths: Vec<(usize, u8)>,
     /// Tiles that drain into one of the selected river mouths; `None` keeps every river.
     selected_basins: Option<Vec<u8>>,
     #[cfg(test)]
@@ -79,6 +80,9 @@ pub(crate) struct Parameters {
     pub(crate) incision_steps: f64,
     /// Number of river systems kept by mouth flow; zero keeps all of them.
     pub(crate) river_count: u32,
+    pub(crate) mouth_width_multiplier: f64,
+    pub(crate) mouth_fork_chance: f64,
+    pub(crate) seed: u64,
     pub(crate) minimum_land_component_tiles: u32,
 }
 
@@ -146,6 +150,7 @@ impl Hydrology {
             directions,
             accumulation,
             levels,
+            mouths,
             selected_basins,
             #[cfg(test)]
                 peak_working_bytes: flow_peak_working_bytes,
@@ -189,12 +194,48 @@ impl Hydrology {
                 }
             }
         }
+        for &(index, direction) in &mouths {
+            let x = index % grid.width;
+            let z = index / grid.width;
+            let level = levels[index].clamp(0, i32::from(NO_LIMIT) - 1) as i16;
+            let radius = (channel_radius(accumulation[index], threshold, parameters.width_scale)
+                * parameters.mouth_width_multiplier)
+                .min(f64::from(
+                    map_generator::HYDROLOGY_MAXIMUM_MOUTH_RADIUS_TILES,
+                ));
+            stamp_channel(
+                x,
+                z,
+                radius,
+                level,
+                grid.width,
+                grid.height,
+                &base_water,
+                &mut river_mask,
+                &mut height_limits,
+            );
+            if mouth_fork_roll(parameters.seed, grid, index) < parameters.mouth_fork_chance {
+                stamp_estuary_fork(
+                    x,
+                    z,
+                    direction,
+                    level,
+                    grid,
+                    &base_water,
+                    &directions,
+                    &accumulation,
+                    &mut river_mask,
+                    &mut height_limits,
+                );
+            }
+        }
         #[cfg(test)]
         let peak_working_bytes = flow_peak_working_bytes.max(
             buffer_bytes(&base_water)
                 + buffer_bytes(&directions)
                 + buffer_bytes(&accumulation)
                 + buffer_bytes(&levels)
+                + buffer_bytes(&mouths)
                 + selected_basins.as_ref().map_or(0, buffer_bytes)
                 + buffer_bytes(&river_mask)
                 + buffer_bytes(&height_limits),
@@ -202,6 +243,7 @@ impl Hydrology {
         drop(directions);
         drop(accumulation);
         drop(levels);
+        drop(mouths);
         drop(selected_basins);
         let _component_scratch_bytes = remove_small_land_components(
             grid.width,
@@ -268,6 +310,136 @@ fn channel_radius(accumulation: u32, threshold: u32, width_scale: f64) -> f64 {
     let max_radius = f64::from(map_generator::HYDROLOGY_MAXIMUM_CHANNEL_WIDTH_TILES) / 2.0;
     let ratio = f64::from(accumulation) / f64::from(threshold);
     (min_radius + ratio.ln() * width_scale).clamp(min_radius, max_radius)
+}
+
+fn mouth_fork_roll(seed: u64, grid: Grid, index: usize) -> f64 {
+    let x = i64::from(grid.origin_x) + (index % grid.width) as i64;
+    let z = i64::from(grid.origin_z) + (index / grid.width) as i64;
+    (crate::generator::lattice(seed ^ 0x6a09e667f3bcc909, x, z) + 1.0) * 0.5
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stamp_estuary_fork(
+    mouth_x: usize,
+    mouth_z: usize,
+    direction: u8,
+    level: i16,
+    grid: Grid,
+    base_water: &[u8],
+    directions: &[u8],
+    accumulation: &[u32],
+    river_mask: &mut [u8],
+    height_limits: &mut [i16],
+) {
+    if direction >= SINK {
+        return;
+    }
+    let (dx, dz) = DIRECTIONS[direction as usize];
+    let (perpendicular_x, perpendicular_z) = (-dz, dx);
+    let mut junction = (mouth_x as i32, mouth_z as i32);
+    for _ in 0..map_generator::HYDROLOGY_ESTUARY_FORK_UPSTREAM_TILES {
+        let mut upstream = None;
+        for (incoming_direction, (incoming_dx, incoming_dz)) in
+            DIRECTIONS.iter().copied().enumerate()
+        {
+            let candidate_x = junction.0 - incoming_dx;
+            let candidate_z = junction.1 - incoming_dz;
+            if candidate_x < 0
+                || candidate_z < 0
+                || candidate_x >= grid.width as i32
+                || candidate_z >= grid.height as i32
+            {
+                continue;
+            }
+            let candidate = candidate_z as usize * grid.width + candidate_x as usize;
+            if directions[candidate] == incoming_direction as u8
+                && upstream.is_none_or(|(_, best_flow)| accumulation[candidate] > best_flow)
+            {
+                upstream = Some((candidate, accumulation[candidate]));
+            }
+        }
+        let Some((upstream_index, _)) = upstream else {
+            break;
+        };
+        junction = (
+            (upstream_index % grid.width) as i32,
+            (upstream_index / grid.width) as i32,
+        );
+    }
+
+    let spread = map_generator::HYDROLOGY_ESTUARY_FORK_SPREAD_TILES;
+    let fork_radius = f64::from(map_generator::HYDROLOGY_MINIMUM_CHANNEL_RADIUS_TILES);
+    for side in [-1, 1] {
+        let start_x = mouth_x as i32 + perpendicular_x * spread * side;
+        let start_z = mouth_z as i32 + perpendicular_z * spread * side;
+        let mut outlet = None;
+        for downstream_steps in 0..=map_generator::HYDROLOGY_ESTUARY_FORK_UPSTREAM_TILES {
+            let candidate_x = start_x + dx * downstream_steps;
+            let candidate_z = start_z + dz * downstream_steps;
+            if candidate_x < 0
+                || candidate_z < 0
+                || candidate_x >= grid.width as i32
+                || candidate_z >= grid.height as i32
+            {
+                break;
+            }
+            let candidate = candidate_z as usize * grid.width + candidate_x as usize;
+            if bit_is_set(base_water, candidate) {
+                if downstream_steps > 0 {
+                    outlet = Some((candidate_x - dx, candidate_z - dz));
+                }
+                break;
+            }
+        }
+        let Some((outlet_x, outlet_z)) = outlet else {
+            continue;
+        };
+        stamp_channel_line(
+            junction,
+            (outlet_x, outlet_z),
+            fork_radius,
+            level,
+            grid,
+            base_water,
+            river_mask,
+            height_limits,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stamp_channel_line(
+    start: (i32, i32),
+    end: (i32, i32),
+    radius: f64,
+    level: i16,
+    grid: Grid,
+    base_water: &[u8],
+    river_mask: &mut [u8],
+    height_limits: &mut [i16],
+) {
+    let span_x = (end.0 - start.0).abs();
+    let span_z = (end.1 - start.1).abs();
+    let steps = span_x.max(span_z);
+    if steps == 0 {
+        return;
+    }
+    for step in 0..=steps {
+        let progress = f64::from(step) / f64::from(steps);
+        let x = (f64::from(start.0) + f64::from(end.0 - start.0) * progress).round() as usize;
+        let z = (f64::from(start.1) + f64::from(end.1 - start.1) * progress).round() as usize;
+        stamp_channel(
+            x,
+            z,
+            radius,
+            level,
+            grid.width,
+            grid.height,
+            base_water,
+            river_mask,
+            height_limits,
+        );
+    }
 }
 
 fn build_flow_fields<Height, Bias, IsWater>(
@@ -404,6 +576,7 @@ where
             .checked_add(accumulation[index])
             .ok_or(HydrologyError::AccumulationOverflow)?;
     }
+    let mut selected_mouths = Vec::new();
     let selected_basins = if river_count == 0 {
         None
     } else {
@@ -416,16 +589,21 @@ where
         let is_mouth = |index: usize| {
             directions[index] == SINK || bit_is_set(&base_water, downstream_of(index))
         };
-        let mut mouths = Vec::new();
+        let mut candidates = Vec::new();
         for (index, &flow) in accumulation.iter().enumerate() {
             if !bit_is_set(&base_water, index) && flow >= river_threshold && is_mouth(index) {
-                mouths.push((Reverse(flow), index));
+                candidates.push((Reverse(flow), index));
             }
         }
-        mouths.sort_unstable();
-        mouths.truncate(river_count as usize);
+        candidates.sort_unstable();
+        candidates.truncate(river_count as usize);
+        selected_mouths.extend(
+            candidates
+                .iter()
+                .map(|&(_, index)| (index, directions[index])),
+        );
         let mut selected = allocate(bitset_len, 0u8)?;
-        for &(_, index) in &mouths {
+        for &(_, index) in &candidates {
             set_bit(&mut selected, index);
         }
         // Priority-Flood order visits every downstream tile before the tiles draining into it.
@@ -479,6 +657,7 @@ where
         directions,
         accumulation,
         levels,
+        mouths: selected_mouths,
         selected_basins,
         #[cfg(test)]
         peak_working_bytes,
@@ -805,6 +984,9 @@ mod tests {
             width_scale: 0.1,
             incision_steps: 1.0,
             river_count: 1,
+            mouth_width_multiplier: 1.0,
+            mouth_fork_chance: 0.0,
+            seed: 0,
             minimum_land_component_tiles: 1,
         };
         let build = |parameters| {
@@ -847,6 +1029,25 @@ mod tests {
             ..parameters
         });
         assert!(river(&all, width as i32 / 2, 8).is_some());
+
+        let delta = build(Parameters {
+            mouth_width_multiplier: 2.0,
+            mouth_fork_chance: 1.0,
+            ..parameters
+        });
+        let channel_width = |hydrology: &Hydrology, x: i32, center_z: i32| {
+            (-10..=10)
+                .filter(|offset| {
+                    hydrology.river_at(f64::from(x) + 0.5, f64::from(center_z + offset) + 0.5)
+                })
+                .count()
+        };
+        assert!(
+            channel_width(&delta, 1, 26) > channel_width(&delta, 8, 26),
+            "estuary must be wider than its upstream channel"
+        );
+        assert!(delta.river_at(1.5, 16.5), "southern distributary");
+        assert!(delta.river_at(1.5, 25.5), "northern distributary");
     }
 
     #[test]
@@ -864,6 +1065,9 @@ mod tests {
                 width_scale: 0.0,
                 incision_steps: 0.0,
                 river_count: 0,
+                mouth_width_multiplier: 1.0,
+                mouth_fork_chance: 0.0,
+                seed: 0,
                 minimum_land_component_tiles: 16,
             },
             |_, _| 0,
@@ -893,6 +1097,9 @@ mod tests {
                     width_scale: 0.2,
                     incision_steps: 1.0,
                     river_count: 0,
+                    mouth_width_multiplier: 1.0,
+                    mouth_fork_chance: 0.0,
+                    seed: 0,
                     minimum_land_component_tiles: 16,
                 },
                 |_, _| 0,

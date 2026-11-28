@@ -41,6 +41,8 @@ struct Preset {
     river_threshold: f64,
     river_width: f64,
     river_count: u32,
+    mouth_width_multiplier: f64,
+    mouth_fork_chance: f64,
     water_width: f64,
     water_variation: f64,
     shoreline_warp: f64,
@@ -133,6 +135,11 @@ impl Generator {
                 .contains(&preset.erosion_strength_steps)
             || !(0.0..=1.0).contains(&preset.river_threshold)
             || !(0.0..=1.0).contains(&preset.river_width)
+            || !preset.mouth_width_multiplier.is_finite()
+            || !(1.0..=f64::from(map_generator::HYDROLOGY_MAXIMUM_MOUTH_WIDTH_MULTIPLIER))
+                .contains(&preset.mouth_width_multiplier)
+            || !preset.mouth_fork_chance.is_finite()
+            || !(0.0..=1.0).contains(&preset.mouth_fork_chance)
             || !preset.shoreline_warp.is_finite()
             || !(0.0..=map_generator::MAX_SHORELINE_WARP_FRACTION).contains(&preset.shoreline_warp)
             || !preset.shoreline_field.is_finite()
@@ -205,6 +212,9 @@ impl Generator {
                     width_scale: generator.preset.river_width,
                     incision_steps: generator.preset.erosion_strength_steps,
                     river_count: generator.preset.river_count,
+                    mouth_width_multiplier: generator.preset.mouth_width_multiplier,
+                    mouth_fork_chance: generator.preset.mouth_fork_chance,
+                    seed,
                     minimum_land_component_tiles: generator.preset.min_land_component_tiles,
                 },
                 |x, z| {
@@ -423,7 +433,9 @@ impl Generator {
                 let broad_weight = map_generator::COAST_BROAD_WEIGHT;
                 let profile_cycles =
                     f64::from(map_generator::COAST_PROFILE_CYCLES) / reference_scale;
-                nx - p.water_width
+                let water_width =
+                    p.water_width * reference_scale.powf(map_generator::COAST_WATER_WIDTH_EXPONENT);
+                nx - water_width
                     + p.water_variation
                         * reference_scale
                         * (value_noise(self.seed ^ 0x243f6a8885a308d3, 0.0, nz * profile_cycles)
@@ -621,6 +633,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::constants::grid;
     use crate::mountains::MountainKind;
 
     fn bounds(side: i32) -> MapBounds {
@@ -696,6 +709,50 @@ mod tests {
                 (cells_per_side * cells_per_side) as usize * map_generator::ISLAND_CENTERS_X.len()
             );
         }
+    }
+
+    #[test]
+    fn coast_ocean_scales_sublinearly_and_has_large_shoreline_features() {
+        let sizes = [
+            map_generator::REFERENCE_MAP_SIDE_TILES,
+            map_generator::REFERENCE_MAP_SIDE_TILES * 2,
+            map_generator::REFERENCE_MAP_SIDE_TILES * 4,
+            map_generator::HYDROLOGY_MAX_MAP_SIDE_TILES,
+        ];
+        let mut previous_width = 0.0;
+        let mut large_shoreline = None;
+        for side in sizes {
+            let generator = Generator::new(42, bounds(side), "coast", 0).unwrap();
+            let mut widths = Vec::new();
+            let mut shore_positions = Vec::new();
+            for z in (0..side).step_by((side / map_generator::REFERENCE_MAP_SIDE_TILES) as usize) {
+                let shore = (0..side)
+                    .find(|x| !generator.base_is_water(f64::from(*x) + 0.5, f64::from(z) + 0.5))
+                    .expect("coastal land must remain on the map");
+                widths.push(shore as f64);
+                shore_positions.push(shore);
+            }
+            let average_width = widths.iter().sum::<f64>() / widths.len() as f64;
+            assert!(
+                average_width >= f64::from(grid::TILES_PER_OPENING_BLOCK_EDGE),
+                "ocean must span several chunks on {side}x{side}"
+            );
+            assert!(average_width > previous_width);
+            assert!(
+                average_width < f64::from(side) / 3.0,
+                "ocean occupies too much of {side}x{side}: {average_width}"
+            );
+            previous_width = average_width;
+            if side == map_generator::HYDROLOGY_MAX_MAP_SIDE_TILES {
+                let range =
+                    shore_positions.iter().max().unwrap() - shore_positions.iter().min().unwrap();
+                large_shoreline = Some(range);
+            }
+        }
+        assert!(
+            large_shoreline.unwrap() >= map_generator::COAST_MIN_SHORELINE_RANGE_TILES,
+            "large map needs multi-chunk bays and peninsulas"
+        );
     }
 
     fn mountain_peak_steps(generator: &Generator) -> f64 {
