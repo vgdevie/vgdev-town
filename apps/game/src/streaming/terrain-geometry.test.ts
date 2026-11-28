@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { buildTerrainGeometry } from "./terrain-geometry";
+import { buildTerrainGeometry, displaySurface } from "./terrain-geometry";
 
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 const corners = GAME_CONSTANTS.terrain.cornersPerTile;
@@ -25,6 +25,74 @@ function setTile(
 const noNeighbor = () => undefined;
 const noNeighborSurface = () => undefined;
 
+describe("display surfaces", () => {
+  const terrain = GAME_CONSTANTS.terrain;
+  const sea = 3;
+
+  it("caps high ground with snow over a bare alpine rock belt", () => {
+    const snow = sea + terrain.snowLineSteps;
+    const alpine = sea + terrain.alpineRockSteps;
+    expect(
+      displaySurface(terrain.surfaceGrass, [snow, snow, snow + 1, snow], sea),
+    ).toBe(terrain.displaySurfaceSnow);
+    expect(
+      displaySurface(
+        terrain.surfaceGrass,
+        [alpine, alpine + 1, alpine, alpine],
+        sea,
+      ),
+    ).toBe(terrain.surfaceRock);
+    expect(
+      displaySurface(
+        terrain.surfaceDirt,
+        [alpine, alpine, alpine, alpine],
+        sea,
+      ),
+    ).toBe(terrain.surfaceRock);
+    expect(
+      displaySurface(
+        terrain.surfaceGrass,
+        [alpine - 1, alpine, alpine, alpine],
+        sea,
+      ),
+    ).toBe(terrain.surfaceGrass);
+    expect(
+      displaySurface(terrain.surfaceGrass, [snow - 1, snow, snow, snow], sea),
+    ).toBe(terrain.surfaceRock);
+  });
+
+  it("keeps built and low surfaces and works only with a known sea level", () => {
+    const snow = sea + terrain.snowLineSteps;
+    const high = [snow, snow, snow, snow] as const;
+    expect(displaySurface(terrain.surfacePavement, high, sea)).toBe(
+      terrain.surfacePavement,
+    );
+    expect(displaySurface(terrain.surfaceGrass, high, undefined)).toBe(
+      terrain.surfaceGrass,
+    );
+    expect(displaySurface(terrain.surfaceGrass, [0, 0, 1, 0], sea)).toBe(
+      terrain.surfaceGrass,
+    );
+  });
+
+  it("applies to the chunk and its halo", () => {
+    const heights = chunk().fill(sea + terrain.snowLineSteps);
+    const geometry = buildTerrainGeometry(
+      heights,
+      surfaces(),
+      0,
+      0,
+      noNeighbor,
+      noNeighborSurface,
+      sea,
+    );
+    expect(
+      geometry.surfaceHalo.every(
+        (surface) => surface === terrain.displaySurfaceSnow,
+      ),
+    ).toBe(true);
+  });
+});
 describe("terrain geometry", () => {
   it("preserves terrain surfaces in the tile halo", () => {
     const tileSurfaces = surfaces();

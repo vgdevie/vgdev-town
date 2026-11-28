@@ -57,11 +57,11 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
   const art = {
-    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCountMin * 4).fill(
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4).fill(
       255,
     ),
     textureIndices: Array.from(
-      { length: GAME_CONSTANTS.terrain.surfacePavement + 1 },
+      { length: GAME_CONSTANTS.terrain.displaySurfaceSnow + 1 },
       () => new Uint8Array(pixels * pixels),
     ),
   };
@@ -157,11 +157,11 @@ it("rebuilds wall shadow casters and rebases them with the chunk", () => {
   );
   const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
   const art = {
-    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCountMin * 4).fill(
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4).fill(
       255,
     ),
     textureIndices: Array.from(
-      { length: GAME_CONSTANTS.terrain.surfacePavement + 1 },
+      { length: GAME_CONSTANTS.terrain.displaySurfaceSnow + 1 },
       () => new Uint8Array(pixels * pixels),
     ),
   };

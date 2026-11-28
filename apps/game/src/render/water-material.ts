@@ -7,7 +7,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { TerrainArt } from "./terrain-material";
 
 const { water, grid, terrain, palette } = GAME_CONSTANTS;
-const paletteWidth = palette.coreColorCountMin / palette.coreRampCount;
+const paletteWidth = palette.coreColorCount / palette.coreRampCount;
 const f = (value: number) =>
   Number.isInteger(value) ? `${value}.0` : `${value}`;
 const bayer = terrain.bayer4x4.map(f).join(", ");
@@ -169,7 +169,7 @@ export function createWaterMaterial(
   scene: Scene,
   art: TerrainArt,
 ): { material: ShaderMaterial; texture: RawTexture } {
-  const start = (palette.coreColorCountMin - paletteWidth) * 4;
+  const start = (palette.coreColorCount - paletteWidth) * 4;
   const colors = art.palette.slice(start);
   if (colors.length !== paletteWidth * 4) {
     throw new RangeError("Invalid water palette.");

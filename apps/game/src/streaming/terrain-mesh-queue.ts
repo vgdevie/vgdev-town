@@ -62,6 +62,7 @@ export class TerrainMeshQueue {
       new URL("./mesh-worker.ts", import.meta.url),
       { type: "module", name: "mesh-worker" },
     ),
+    seaLevelSteps?: number,
   ) {
     worker.addEventListener("message", (event) => this.receive(event.data));
     worker.addEventListener("error", (event) =>
@@ -70,7 +71,7 @@ export class TerrainMeshQueue {
     worker.addEventListener("messageerror", () =>
       this.fail(new Error("Mesh worker sent an unreadable message.")),
     );
-    worker.postMessage({ t: "configure", bounds });
+    worker.postMessage({ t: "configure", bounds, seaLevelSteps });
   }
 
   setChunk(cx: number, cz: number, buffer: ArrayBuffer, render = true): void {

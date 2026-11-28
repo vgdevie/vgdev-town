@@ -7,10 +7,12 @@ use world_format::MapBounds;
 
 use crate::constants::{map_generator, terrain};
 use crate::hydrology::{Grid, Hydrology, Parameters};
+use crate::mountains::{MountainPreset, Mountains};
 use crate::normalizer::{
     normalize, NormalizeConfig, NormalizeError, NormalizedChunk, CHUNK_SIDE, HALO_TILES,
     INPUT_SAMPLES, INPUT_SIDE,
 };
+use crate::relief::ReliefGrid;
 
 const PRESETS: [(&str, &str); 5] = [
     ("plain", include_str!("../presets/plain.json")),
@@ -27,35 +29,6 @@ enum Profile {
     Coast,
     Islands,
     Valley,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum CoastalRidgeAxis {
-    EastWest,
-    NorthSouth,
-    Diagonal,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CoastalRidgePreset {
-    center_x_fraction: f64,
-    center_z_fraction: f64,
-    axis: CoastalRidgeAxis,
-    peak_count: u32,
-    peak_radius_tiles: f64,
-    peak_spacing_tiles: f64,
-    peak_height_steps: f64,
-    peak_jitter_tiles: f64,
-}
-
-#[derive(Clone, Copy)]
-struct CoastalRidgePeak {
-    x: f64,
-    z: f64,
-    radius_tiles: f64,
-    height_steps: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -76,11 +49,7 @@ struct Preset {
     shore_slope_steps: f64,
     plain_height_steps: f64,
     hill_height_steps: f64,
-    mountain_height_steps: f64,
-    mountain_radius: f64,
-    ridge_scale_tiles: f64,
-    #[serde(default)]
-    coastal_ridges: Vec<CoastalRidgePreset>,
+    mountains: MountainPreset,
     min_buildable_fraction: f64,
     min_water_fraction: f64,
     max_water_fraction: f64,
@@ -133,7 +102,9 @@ pub struct Generator {
     seed: u64,
     bounds: MapBounds,
     preset: Preset,
-    coastal_ridges: Vec<Vec<CoastalRidgePeak>>,
+    mountains: Arc<Mountains>,
+    relief: Option<Arc<ReliefGrid>>,
+    eroded_relief: Option<Arc<ReliefGrid>>,
     sea_level_steps: i16,
     erosion_enabled: bool,
     hydrology: Option<Arc<Hydrology>>,
@@ -175,26 +146,7 @@ impl Generator {
             || preset.plain_height_steps <= 0.0
             || !preset.hill_height_steps.is_finite()
             || preset.hill_height_steps < 0.0
-            || !preset.mountain_height_steps.is_finite()
-            || preset.mountain_height_steps < 0.0
-            || !(0.0..=1.0).contains(&preset.mountain_radius)
-            || preset.mountain_radius == 0.0
-            || !preset.ridge_scale_tiles.is_finite()
-            || preset.ridge_scale_tiles <= 0.0
-            || (!preset.coastal_ridges.is_empty() && preset.profile != Profile::Coast)
-            || preset.coastal_ridges.iter().any(|ridge| {
-                !(0.0..=1.0).contains(&ridge.center_x_fraction)
-                    || !(0.0..=1.0).contains(&ridge.center_z_fraction)
-                    || ridge.peak_count < 2
-                    || !ridge.peak_radius_tiles.is_finite()
-                    || ridge.peak_radius_tiles <= 0.0
-                    || !ridge.peak_spacing_tiles.is_finite()
-                    || ridge.peak_spacing_tiles <= 0.0
-                    || !ridge.peak_height_steps.is_finite()
-                    || ridge.peak_height_steps <= 0.0
-                    || !ridge.peak_jitter_tiles.is_finite()
-                    || ridge.peak_jitter_tiles < 0.0
-            })
+            || !preset.mountains.is_valid()
             || !(0.0..=1.0).contains(&preset.min_buildable_fraction)
             || !(0.0..=1.0).contains(&preset.min_water_fraction)
             || !(preset.min_water_fraction..=1.0).contains(&preset.max_water_fraction)
@@ -205,48 +157,13 @@ impl Generator {
             return Err(GenerateError::InvalidPreset(preset_id.to_owned()));
         }
         let erosion_enabled = preset.erosion_enabled;
-        let width = f64::from(bounds.max_x) - f64::from(bounds.min_x) + 1.0;
-        let height = f64::from(bounds.max_z) - f64::from(bounds.min_z) + 1.0;
-        let coastal_ridges = preset
-            .coastal_ridges
-            .iter()
-            .enumerate()
-            .map(|(ridge_index, ridge)| {
-                let center_x = f64::from(bounds.min_x) + ridge.center_x_fraction * width;
-                let center_z = f64::from(bounds.min_z) + ridge.center_z_fraction * height;
-                let (axis_x, axis_z) = match ridge.axis {
-                    CoastalRidgeAxis::EastWest => (1.0, 0.0),
-                    CoastalRidgeAxis::NorthSouth => (0.0, 1.0),
-                    CoastalRidgeAxis::Diagonal => (
-                        std::f64::consts::FRAC_1_SQRT_2,
-                        std::f64::consts::FRAC_1_SQRT_2,
-                    ),
-                };
-                let ridge_seed = seed ^ 0x6a09e667f3bcc909 ^ ridge_index as u64;
-                (0..ridge.peak_count)
-                    .map(|index| {
-                        let offset = f64::from(index) - (f64::from(ridge.peak_count) - 1.0) * 0.5;
-                        let peak_seed = ridge_seed ^ u64::from(index);
-                        CoastalRidgePeak {
-                            x: center_x
-                                + axis_x * offset * ridge.peak_spacing_tiles
-                                + lattice(peak_seed, 0, 0) * ridge.peak_jitter_tiles,
-                            z: center_z
-                                + axis_z * offset * ridge.peak_spacing_tiles
-                                + lattice(peak_seed ^ 0xbb67ae8584caa73b, 0, 0)
-                                    * ridge.peak_jitter_tiles,
-                            radius_tiles: ridge.peak_radius_tiles,
-                            height_steps: ridge.peak_height_steps,
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
         let mut generator = Self {
             seed,
             bounds,
             preset,
-            coastal_ridges,
+            mountains: Arc::new(Mountains::none()),
+            relief: None,
+            eroded_relief: None,
             sea_level_steps,
             erosion_enabled,
             hydrology: None,
@@ -258,6 +175,19 @@ impl Generator {
                 ..NormalizeConfig::default()
             },
         };
+        let map_side = generator.map_side();
+        generator.mountains = Arc::new(Mountains::new(
+            seed,
+            bounds,
+            &generator.preset.mountains,
+            |x, z| generator.land_distance(x, z) * map_side,
+        ));
+        generator.relief = ReliefGrid::build(
+            bounds,
+            |x, z| generator.base_height(x, z) / terrain::HEIGHT_STEP_METERS,
+            |x, z| generator.base_is_water(x, z),
+        )
+        .map(Arc::new);
         if erosion_enabled
             || (generator.preset.river_threshold > 0.0 && generator.preset.river_width > 0.0)
         {
@@ -278,8 +208,7 @@ impl Generator {
                     minimum_land_component_tiles: generator.preset.min_land_component_tiles,
                 },
                 |x, z| {
-                    (generator.base_height(f64::from(x) + 0.5, f64::from(z) + 0.5)
-                        / terrain::HEIGHT_STEP_METERS
+                    (generator.relief_tile_center_steps(x, z)
                         * f64::from(map_generator::HYDROLOGY_HEIGHT_SUBSTEPS))
                     .round() as i32
                 },
@@ -295,6 +224,19 @@ impl Generator {
                 |x, z| generator.base_is_water(f64::from(x) + 0.5, f64::from(z) + 0.5),
             )
             .map_err(|error| GenerateError::Hydrology(error.to_string()))?;
+            generator.eroded_relief = generator.relief.as_ref().map(|relief| {
+                Arc::new(relief.capped(|x, z| {
+                    // Chunk generation pins vertex v to the lowest river tile in [v - 2, v + 1].
+                    let river = (z - 2..=z + 1)
+                        .flat_map(|tz| (x - 2..=x + 1).map(move |tx| (tx, tz)))
+                        .filter_map(|(tx, tz)| {
+                            hydrology.river_level_at(tx as f64 + 0.5, tz as f64 + 0.5)
+                        })
+                        .min();
+                    let limit = hydrology.height_limit_at(x as f64, z as f64);
+                    river.into_iter().chain(limit).min().map(f32::from)
+                }))
+            });
             generator.hydrology = Some(Arc::new(hydrology));
         }
         Ok(generator)
@@ -340,12 +282,17 @@ impl Generator {
         for z in 0..INPUT_SIDE {
             for x in 0..INPUT_SIDE {
                 let index = z * INPUT_SIDE + x;
-                samples[index] = pinned[index].unwrap_or_else(|| {
-                    self.height(
-                        (x0 + x as i64 - HALO_TILES as i64) as f64,
-                        (z0 + z as i64 - HALO_TILES as i64) as f64,
-                    )
-                });
+                let vertex_x = (x0 + x as i64 - HALO_TILES as i64) as f64;
+                let vertex_z = (z0 + z as i64 - HALO_TILES as i64) as f64;
+                samples[index] = match pinned[index] {
+                    // Steep river reaches would otherwise reintroduce cliffs that the
+                    // slope-limited relief has already smoothed out.
+                    Some(level) if self.erosion_enabled && self.eroded_relief.is_some() => {
+                        level.min(self.height(vertex_x, vertex_z))
+                    }
+                    Some(level) => level,
+                    None => self.height(vertex_x, vertex_z),
+                };
             }
         }
         let mut chunk = normalize(&samples, &self.config).map_err(GenerateError::Normalize)?;
@@ -382,8 +329,28 @@ impl Generator {
             .map(|level| f64::from(level) * terrain::HEIGHT_STEP_METERS)
     }
 
+    /// Slope-limited relief at an integer vertex, in meters.
+    fn relief_height(&self, x: f64, z: f64) -> f64 {
+        let eroded = self.eroded_relief.as_ref().filter(|_| self.erosion_enabled);
+        eroded.or(self.relief.as_ref()).map_or_else(
+            || self.base_height(x, z),
+            |relief| f64::from(relief.at(x as i64, z as i64)) * terrain::HEIGHT_STEP_METERS,
+        )
+    }
+
+    fn relief_tile_center_steps(&self, x: i32, z: i32) -> f64 {
+        let (x, z) = (f64::from(x), f64::from(z));
+        let Some(relief) = self.relief.as_ref() else {
+            return self.base_height(x + 0.5, z + 0.5) / terrain::HEIGHT_STEP_METERS;
+        };
+        let (x, z) = (x as i64, z as i64);
+        let sum =
+            relief.at(x, z) + relief.at(x + 1, z) + relief.at(x, z + 1) + relief.at(x + 1, z + 1);
+        f64::from(sum) * 0.25
+    }
+
     fn height(&self, x: f64, z: f64) -> f64 {
-        let base_height = self.base_height(x, z);
+        let base_height = self.relief_height(x, z);
         let limit = if self.erosion_enabled {
             self.hydrology
                 .as_ref()
@@ -422,75 +389,10 @@ impl Generator {
             * 0.5
             * p.hill_height_steps
             * flatness;
-        let mx = map_generator::MOUNTAIN_CENTER
-            + map_generator::MOUNTAIN_CENTER_VARIATION
-                * lattice(self.seed ^ 0x8ebc6af09c88c6e3, 0, 0);
-        let mz = map_generator::MOUNTAIN_CENTER
-            + map_generator::MOUNTAIN_CENTER_VARIATION
-                * lattice(self.seed ^ 0x589965cc75374cc3, 0, 0);
-        let width = f64::from(self.bounds.max_x) - f64::from(self.bounds.min_x) + 1.0;
-        let height = f64::from(self.bounds.max_z) - f64::from(self.bounds.min_z) + 1.0;
-        let radius = (p.mountain_radius * f64::from(map_generator::REFERENCE_MAP_SIDE_TILES))
-            .min(f64::from(map_generator::MOUNTAIN_MAX_RADIUS_TILES));
-        let warp_scale = f64::from(map_generator::MOUNTAIN_WARP_SCALE_TILES);
-        let warp = radius * map_generator::MOUNTAIN_WARP_FRACTION;
-        let wx = relief_x
-            + warp
-                * value_noise(
-                    self.seed ^ 0x1d8e4e27c47d124f,
-                    relief_x / warp_scale,
-                    relief_z / warp_scale,
-                );
-        let wz = relief_z
-            + warp
-                * value_noise(
-                    self.seed ^ 0xeb44accab455d165,
-                    relief_x / warp_scale,
-                    relief_z / warp_scale,
-                );
-        let distance = ((wx - f64::from(self.bounds.min_x) - mx * width).powi(2)
-            + (wz - f64::from(self.bounds.min_z) - mz * height).powi(2))
-        .sqrt()
-            / radius;
-        let anchor = smoothstep((1.0 - distance).clamp(0.0, 1.0));
-        let macro_scale = f64::from(map_generator::MOUNTAIN_NOISE_SCALE_TILES);
-        let macro_noise = (value_noise(
-            self.seed ^ 0x3c6ef372fe94f82b,
-            relief_x / macro_scale,
-            relief_z / macro_scale,
-        ) + 1.0)
-            * 0.5;
-        let threshold = map_generator::MOUNTAIN_NOISE_THRESHOLD;
-        let mountain = anchor.max(smoothstep(
-            ((macro_noise - threshold) / (1.0 - threshold)).clamp(0.0, 1.0),
-        ));
-        let ridge_noise = fractal_noise(
-            self.seed ^ 0x9e3779b97f4a7c15,
-            wx / p.ridge_scale_tiles,
-            wz / p.ridge_scale_tiles,
-        );
-        // A smooth absolute value avoids needle-like crests.
-        let roundness = map_generator::MOUNTAIN_RIDGE_ROUNDNESS;
-        let ridge = 1.0 + roundness - (ridge_noise * ridge_noise + roundness * roundness).sqrt();
         let shore_fade = (shore / p.plain_height_steps).clamp(0.0, 1.0);
-        let ridge_weight = map_generator::MOUNTAIN_RIDGE_BASE_WEIGHT;
-        let coastal_ridge = self
-            .coastal_ridges
-            .iter()
-            .flat_map(|ridge| ridge.iter())
-            .map(|peak| {
-                let across = (wx - peak.x) / peak.radius_tiles;
-                let along = (wz - peak.z) / peak.radius_tiles;
-                peak.height_steps * smoothstep((1.0 - across.hypot(along)).clamp(0.0, 1.0))
-            })
-            .fold(0.0, f64::max)
-            * (ridge_weight + (1.0 - ridge_weight) * ridge);
-        let relief =
-            p.mountain_height_steps * mountain * (ridge_weight + (1.0 - ridge_weight) * ridge)
-                + coastal_ridge;
-        (shore + shore_fade * (hills + relief)) * terrain::HEIGHT_STEP_METERS
+        let mountains = self.mountains.height_steps(x, z);
+        (shore + shore_fade * hills + mountains) * terrain::HEIGHT_STEP_METERS
     }
-
     fn base_is_water(&self, x: f64, z: f64) -> bool {
         self.land_distance(x, z) < 0.0
     }
@@ -654,11 +556,11 @@ impl Generator {
     }
 }
 
-fn smoothstep(t: f64) -> f64 {
+pub(crate) fn smoothstep(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn fractal_noise(seed: u64, x: f64, z: f64) -> f64 {
+pub(crate) fn fractal_noise(seed: u64, x: f64, z: f64) -> f64 {
     let mut frequency = 1.0;
     let mut amplitude = 1.0;
     let mut sum = 0.0;
@@ -704,7 +606,7 @@ fn value_noise(seed: u64, x: f64, z: f64) -> f64 {
     lerp(south, north, smooth(tz))
 }
 
-fn lattice(seed: u64, x: i64, z: i64) -> f64 {
+pub(crate) fn lattice(seed: u64, x: i64, z: i64) -> f64 {
     let mut value = seed
         ^ (x as u64).wrapping_mul(0x9e3779b97f4a7c15)
         ^ (z as u64).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -716,7 +618,10 @@ fn lattice(seed: u64, x: i64, z: i64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+    use crate::mountains::MountainKind;
 
     fn bounds(side: i32) -> MapBounds {
         MapBounds {
@@ -793,58 +698,100 @@ mod tests {
         }
     }
 
+    fn mountain_peak_steps(generator: &Generator) -> f64 {
+        let side = generator.map_side() as i64;
+        let relief = generator.relief.as_ref().unwrap();
+        (0..=side)
+            .flat_map(|z| (0..=side).map(move |x| (x, z)))
+            .map(|(x, z)| f64::from(relief.at(x, z)))
+            .fold(0.0, f64::max)
+    }
+
     #[test]
-    fn coastal_preset_has_scattered_ridges_with_distinct_peaks() {
-        let side = map_generator::REFERENCE_MAP_SIDE_TILES;
+    fn mountains_grow_with_map_size_and_keep_their_variety() {
+        let reference_side = map_generator::REFERENCE_MAP_SIDE_TILES;
+        let large_side = map_generator::HYDROLOGY_MAX_MAP_SIDE_TILES;
+        let mut kinds = BTreeSet::new();
         for seed in [0, 42, u64::MAX] {
-            let generator = Generator::new(seed, bounds(side), "coast", 0).unwrap();
-            assert_eq!(generator.coastal_ridges.len(), 3);
-            assert_ne!(
-                generator.coastal_ridges[0][0].radius_tiles,
-                generator.coastal_ridges[1][0].radius_tiles
+            let small = Generator::new(seed, bounds(reference_side), "coast", 0).unwrap();
+            let large = Generator::new(seed, bounds(large_side), "coast", 0).unwrap();
+            assert!(large.mountains.features.len() > small.mountains.features.len());
+            let small_peak = mountain_peak_steps(&small);
+            let large_peak = mountain_peak_steps(&large);
+            assert!(
+                large_peak >= small_peak * 1.5,
+                "seed={seed}: {small_peak} -> {large_peak}"
             );
-            let mut baseline = generator.clone();
-            baseline.coastal_ridges.clear();
-            let ridge_steps = |x, z| {
-                (generator.base_height(x, z) - baseline.base_height(x, z))
-                    / terrain::HEIGHT_STEP_METERS
-            };
-            for ridge in &generator.coastal_ridges {
-                for peak in ridge {
-                    assert!(
-                        !generator.base_is_water(peak.x, peak.z),
-                        "seed={seed}: coastal ridge peak must be on land"
-                    );
-                    assert!(
-                        ridge_steps(peak.x, peak.z) > 2.0,
-                        "seed={seed}: coastal ridge peak should rise above the surrounding terrain"
-                    );
+            assert!(
+                large_peak >= f64::from(terrain::SNOW_LINE_STEPS),
+                "seed={seed}: large maps reach the snow line"
+            );
+            kinds.extend(
+                large
+                    .mountains
+                    .features
+                    .iter()
+                    .map(|feature| format!("{:?}", feature.kind)),
+            );
+        }
+        assert_eq!(kinds.len(), 3, "ranges, massifs and volcanoes: {kinds:?}");
+    }
+
+    #[test]
+    fn ranges_are_elongated_with_saddles_and_volcanoes_have_craters() {
+        let generator = Generator::new(
+            42,
+            bounds(map_generator::HYDROLOGY_MAX_MAP_SIDE_TILES),
+            "coast",
+            0,
+        )
+        .unwrap();
+        let mountains = &generator.mountains;
+        let mut volcanoes = 0;
+        for feature in &mountains.features {
+            match feature.kind {
+                MountainKind::Range => {
+                    let nodes = &feature.ridges[0];
+                    let (first, last) = (nodes[0], nodes[nodes.len() - 1]);
+                    let span = (last.x - first.x).hypot(last.z - first.z);
+                    let crest = nodes
+                        .iter()
+                        .map(|node| node.crest_steps)
+                        .fold(0.0, f64::max);
+                    // Flank width on each side is crest / slope; the range must be longer.
+                    assert!(span > crest / map_generator::MOUNTAIN_FLANK_SLOPE_STEPS);
+                    let inner = &nodes[1..nodes.len() - 1];
+                    assert!(inner.iter().any(|node| node.crest_steps < crest));
                 }
-            }
-            let centers: Vec<_> = generator
-                .coastal_ridges
-                .iter()
-                .map(|ridge| {
-                    let length = ridge.len() as f64;
-                    (
-                        ridge.iter().map(|peak| peak.x).sum::<f64>() / length,
-                        ridge.iter().map(|peak| peak.z).sum::<f64>() / length,
-                    )
-                })
-                .collect();
-            for first in 0..centers.len() {
-                for second in first + 1..centers.len() {
-                    assert!(
-                        (centers[first].0 - centers[second].0)
-                            .hypot(centers[first].1 - centers[second].1)
-                            > 20.0,
-                        "seed={seed}: coastal ridges should be scattered apart"
-                    );
+                MountainKind::Massif => assert!(feature.ridges.len() >= 3),
+                MountainKind::Volcano => {
+                    let volcano = feature.volcano.unwrap();
+                    let rim =
+                        mountains.height_steps(volcano.x + volcano.rim_radius_tiles, volcano.z);
+                    let crater = mountains.height_steps(volcano.x, volcano.z);
+                    assert!(crater < rim - 1.0, "crater {crater} below rim {rim}");
+                    volcanoes += 1;
                 }
             }
         }
+        assert!(volcanoes > 0);
     }
 
+    #[test]
+    fn relief_is_deterministic_for_a_seed() {
+        let side = map_generator::REFERENCE_MAP_SIDE_TILES;
+        let first = Generator::new(7, bounds(side), "coast", 0).unwrap();
+        let second = Generator::new(7, bounds(side), "coast", 0).unwrap();
+        let other = Generator::new(8, bounds(side), "coast", 0).unwrap();
+        let heights = |generator: &Generator| {
+            (0..=side as i64)
+                .flat_map(|z| (0..=side as i64).map(move |x| (x, z)))
+                .map(|(x, z)| generator.relief.as_ref().unwrap().at(x, z).to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(heights(&first), heights(&second));
+        assert_ne!(heights(&first), heights(&other));
+    }
     #[test]
     fn large_maps_preserve_valley_width_and_grow_the_river_network() {
         let reference_side = map_generator::REFERENCE_MAP_SIDE_TILES;

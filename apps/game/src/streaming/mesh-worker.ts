@@ -23,6 +23,7 @@ const key = (cx: number, cz: number) => `${cx},${cz}`;
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 let waterWorld: WaterRenderWorld | undefined;
 let bounds: Extract<MeshRequest, { t: "configure" }>["bounds"] | undefined;
+let seaLevelSteps: number | undefined;
 
 scope.addEventListener("message", (event) => {
   void handle(event.data);
@@ -34,6 +35,7 @@ async function handle(message: MeshRequest): Promise<void> {
     if (message.t === "configure") {
       if (waterWorld) throw new Error("Mesh worker was already configured.");
       bounds = message.bounds;
+      seaLevelSteps = message.seaLevelSteps;
       waterWorld = new WaterRenderWorld(
         bounds.minX,
         bounds.minZ,
@@ -92,6 +94,7 @@ async function handle(message: MeshRequest): Promise<void> {
         const localZ = z - dz * side;
         return adjacent.surfaces[localZ * side + localX];
       },
+      seaLevelSteps,
     );
     const water = buildWaterGeometry(
       geometry,

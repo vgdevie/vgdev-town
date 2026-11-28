@@ -30,7 +30,7 @@ const DATABASE_NAME = "vgdev-town";
 const STORE_NAME = "world-slot";
 const SLOT_KEY = "autosave";
 export const AUTOSAVE_GENERATOR_FINGERPRINT =
-  "vgdev-town-generator-b13-2026-11-27";
+  "vgdev-town-generator-b14-2026-11-28";
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

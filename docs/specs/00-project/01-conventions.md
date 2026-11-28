@@ -40,4 +40,4 @@
 - Правостороннее движение.
 - ID ассетов: `namespace:category/name_vNN`; моды: `author.modname`.
 - TS — camelCase, Rust — snake_case, файлы — kebab-case.
-- Палитра: `assets/palette/core.png` (96–128 цветов).
+- Палитра: `assets/palette/core.png` (96–128 цветов; сейчас 112 — 7 рамп по 16: трава, грунт, песок, скала, мостовая, снег, вода).

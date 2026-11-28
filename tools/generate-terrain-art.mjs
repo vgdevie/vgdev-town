@@ -18,9 +18,9 @@ function readSharedNumber(name) {
   return Number(matches[0][1]);
 }
 const paletteWidth =
-  readSharedNumber("coreColorCountMin") / readSharedNumber("coreRampCount");
+  readSharedNumber("coreColorCount") / readSharedNumber("coreRampCount");
 const paletteHeight = readSharedNumber("coreRampCount");
-const paletteSize = readSharedNumber("coreColorCountMin");
+const paletteSize = readSharedNumber("coreColorCount");
 const tileSize = readSharedNumber("texturePixelsPerTile");
 if (!Number.isInteger(paletteWidth)) {
   throw new Error("The shared palette size must divide evenly into its ramps.");
@@ -31,6 +31,8 @@ const surfaces = [
   { name: "sand", hue: 45, saturation: 33, lightness: [38, 76] },
   { name: "rock", hue: 42, saturation: 11, lightness: [29, 65] },
   { name: "pavement", hue: 164, saturation: 8, lightness: [27, 62] },
+  // Display-only surface for peaks above the snow line (B-14); cold blue shadows.
+  { name: "snow", hue: 214, saturation: 20, lightness: [58, 92] },
 ];
 
 const crcTable = new Uint32Array(256);
@@ -161,6 +163,10 @@ function textureShade(surface, x, y) {
     const strata = Math.floor((y + Math.floor(x / 5)) / 5) % 4;
     const crack = x % 9 === Math.floor(y / 4) % 9;
     return (crack ? 5 : 6 + strata) + speckle;
+  }
+  if (surface === 5) {
+    const drift = Math.floor((x * 2 + y + (noise % 3)) / 9) % 3;
+    return 10 + drift + (noise % 11 === 0 ? -2 : 0);
   }
   const joint = x % 8 === 0 || y % 8 === 0;
   const chipped = (noise & 31) === 0;

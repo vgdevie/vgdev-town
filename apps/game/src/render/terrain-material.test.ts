@@ -12,22 +12,18 @@ const halo = GAME_CONSTANTS.terrain.surfaceHaloTiles;
 const haloWidth = side + halo * 2;
 const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
 const paletteRows = GAME_CONSTANTS.palette.coreRampCount;
-const paletteWidth = GAME_CONSTANTS.palette.coreColorCountMin / paletteRows;
+const paletteWidth = GAME_CONSTANTS.palette.coreColorCount / paletteRows;
 const sourceShade = Math.floor(paletteWidth / 2);
 
 function art(): TerrainArt {
-  const palette = new Uint8Array(GAME_CONSTANTS.palette.coreColorCountMin * 4);
-  for (
-    let index = 0;
-    index < GAME_CONSTANTS.palette.coreColorCountMin;
-    index++
-  ) {
+  const palette = new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4);
+  for (let index = 0; index < GAME_CONSTANTS.palette.coreColorCount; index++) {
     palette.set([index, 255 - index, index * 2, 255], index * 4);
   }
   return {
     palette,
     textureIndices: Array.from(
-      { length: GAME_CONSTANTS.terrain.surfacePavement + 1 },
+      { length: GAME_CONSTANTS.terrain.displaySurfaceSnow + 1 },
       () => new Uint8Array(tilePixels * tilePixels).fill(sourceShade),
     ),
   };

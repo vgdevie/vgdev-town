@@ -65,6 +65,25 @@ describe("procedural vegetation", () => {
     }
   });
 
+  it("keeps snow and alpine rock free of trees", () => {
+    const water = new Uint8Array(Math.ceil((side * side) / 8));
+    for (const surface of [
+      GAME_CONSTANTS.terrain.displaySurfaceSnow,
+      GAME_CONSTANTS.terrain.surfaceRock,
+    ]) {
+      expect(
+        generateTreePlacements(
+          42n,
+          0,
+          0,
+          flatTerrain(),
+          water,
+          surfaceMap(surface),
+          GAME_CONSTANTS.vegetation.densityMaxPercent,
+        ),
+      ).toEqual([]);
+    }
+  });
   it("excludes water and slopes over the configured limit", () => {
     const terrain = flatTerrain();
     const water = new Uint8Array(Math.ceil((side * side) / 8));

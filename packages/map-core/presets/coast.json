@@ -14,41 +14,7 @@
   "shore_slope_steps": 0.11,
   "plain_height_steps": 2,
   "hill_height_steps": 0.75,
-  "mountain_height_steps": 0,
-  "mountain_radius": 0.24,
-  "ridge_scale_tiles": 9,
-  "coastal_ridges": [
-    {
-      "center_x_fraction": 0.72,
-      "center_z_fraction": 0.22,
-      "axis": "east-west",
-      "peak_count": 2,
-      "peak_radius_tiles": 9,
-      "peak_spacing_tiles": 18,
-      "peak_height_steps": 14,
-      "peak_jitter_tiles": 3
-    },
-    {
-      "center_x_fraction": 0.78,
-      "center_z_fraction": 0.53,
-      "axis": "north-south",
-      "peak_count": 3,
-      "peak_radius_tiles": 12,
-      "peak_spacing_tiles": 20,
-      "peak_height_steps": 18,
-      "peak_jitter_tiles": 5
-    },
-    {
-      "center_x_fraction": 0.7,
-      "center_z_fraction": 0.84,
-      "axis": "diagonal",
-      "peak_count": 2,
-      "peak_radius_tiles": 7,
-      "peak_spacing_tiles": 16,
-      "peak_height_steps": 12,
-      "peak_jitter_tiles": 3
-    }
-  ],
+  "mountains": { "cell_tiles": 64, "feature_chance": 0.8, "massif_chance": 0.3, "volcano_chance": 0.12, "height_steps": 14, "length_tiles": 40 },
   "min_buildable_fraction": 0.75,
   "min_water_fraction": 0.2,
   "max_water_fraction": 0.45,

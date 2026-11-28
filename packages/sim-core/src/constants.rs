@@ -49,6 +49,9 @@ pub mod terrain {
     pub const SURFACE_SAND: i32 = 2;
     pub const SURFACE_ROCK: i32 = 3;
     pub const SURFACE_PAVEMENT: i32 = 4;
+    pub const DISPLAY_SURFACE_SNOW: i32 = 5;
+    pub const SNOW_LINE_STEPS: i32 = 22;
+    pub const ALPINE_ROCK_STEPS: i32 = 13;
     pub const SURFACE_TRANSITION_BAND_PIXELS: i32 = 4;
     pub const SURFACE_HALO_TILES: i32 = 1;
     pub const SURFACE_TINT_SHADE_OFFSETS: [i32; 4] = [1, 2, 2, 3];
@@ -95,13 +98,37 @@ pub mod map_generator {
     pub const ISLAND_CENTERS_Z: [f64; 3] = [0.27, 0.27, 0.73];
     pub const LAKE_CENTER: f64 = 0.4;
     pub const LAKE_CENTER_VARIATION: f64 = 0.08;
-    pub const MOUNTAIN_CENTER: f64 = 0.65;
-    pub const MOUNTAIN_CENTER_VARIATION: f64 = 0.1;
-    pub const MOUNTAIN_MAX_RADIUS_TILES: i32 = 72;
-    pub const MOUNTAIN_WARP_FRACTION: f64 = 0.12;
-    pub const MOUNTAIN_WARP_SCALE_TILES: i32 = 70;
-    pub const MOUNTAIN_NOISE_SCALE_TILES: i32 = 180;
-    pub const MOUNTAIN_NOISE_THRESHOLD: f64 = 0.62;
+    pub const MOUNTAIN_SIZE_EXPONENT: f64 = 0.5;
+    pub const MOUNTAIN_HEIGHT_EXPONENT: f64 = 0.35;
+    pub const MOUNTAIN_MAX_SIZE_SCALE: i32 = 4;
+    pub const MOUNTAIN_CELL_JITTER_FRACTION: f64 = 0.25;
+    pub const MOUNTAIN_MAX_FEATURE_CHANCE: i32 = 1;
+    pub const MOUNTAIN_MAX_HEIGHT_STEPS: i32 = 48;
+    pub const MOUNTAIN_MAX_LENGTH_TILES: i32 = 160;
+    pub const MOUNTAIN_MIN_CELL_TILES: i32 = 32;
+    pub const MOUNTAIN_FLANK_SLOPE_STEPS: f64 = 0.62;
+    pub const MOUNTAIN_CREST_ROUNDNESS_TILES: f64 = 2.5;
+    pub const MOUNTAIN_RANGE_NODES: i32 = 6;
+    pub const MOUNTAIN_RANGE_TURN_RADIANS: f64 = 0.45;
+    pub const MOUNTAIN_RANGE_LENGTH_VARIATION: f64 = 0.3;
+    pub const MOUNTAIN_RANGE_END_CREST_FRACTION: f64 = 0.3;
+    pub const MOUNTAIN_NODE_CREST_MIN_FRACTION: f64 = 0.6;
+    pub const MOUNTAIN_MAIN_PEAK_FRACTION: f64 = 1.2;
+    pub const MOUNTAIN_MASSIF_ARMS_MIN: i32 = 3;
+    pub const MOUNTAIN_MASSIF_ARMS_MAX: i32 = 5;
+    pub const MOUNTAIN_MASSIF_ARM_LENGTH_FRACTION: f64 = 0.4;
+    pub const MOUNTAIN_MASSIF_CENTER_FRACTION: f64 = 1.1;
+    pub const MOUNTAIN_MASSIF_MID_FRACTION: f64 = 0.7;
+    pub const MOUNTAIN_VOLCANO_HEIGHT_FRACTION: f64 = 1.3;
+    pub const MOUNTAIN_VOLCANO_SLOPE_FRACTION: f64 = 0.85;
+    pub const MOUNTAIN_VOLCANO_RIM_RADIUS_TILES: i32 = 4;
+    pub const MOUNTAIN_VOLCANO_CRATER_DEPTH_FRACTION: f64 = 0.35;
+    pub const MOUNTAIN_GULLY_SCALE_TILES: i32 = 7;
+    pub const MOUNTAIN_GULLY_STRENGTH: f64 = 1.4;
+    pub const MOUNTAIN_SHORE_FADE_TILES: i32 = 10;
+    pub const RELIEF_MAX_SLOPE_STEPS_PER_TILE: f64 = 0.67;
+    pub const RELIEF_MAX_DIAGONAL_SLOPE_STEPS: f64 = 0.95;
+    pub const RELIEF_MAX_MAP_SIDE_TILES: i32 = 1024;
     pub const ISLAND_CELL_JITTER_TILES: i32 = 4;
     pub const SHORE_DETAIL_SCALE_TILES: i32 = 64;
     pub const HILL_SCALE_TILES: i32 = 70;
@@ -118,8 +145,6 @@ pub mod map_generator {
     pub const COAST_PROFILE_CYCLES: i32 = 3;
     pub const COAST_BROAD_WEIGHT: f64 = 0.7;
     pub const VALLEY_PROFILE_CYCLES: i32 = 3;
-    pub const MOUNTAIN_RIDGE_BASE_WEIGHT: f64 = 0.4;
-    pub const MOUNTAIN_RIDGE_ROUNDNESS: f64 = 0.35;
     pub const HYDROLOGY_MAX_MAP_SIDE_TILES: i32 = 1024;
     pub const HYDROLOGY_MAX_WORKING_BYTES: i32 = 25165824;
     pub const HYDROLOGY_MINIMUM_ACCUMULATION_TILES: i32 = 16;
@@ -270,7 +295,8 @@ pub mod building {
 pub mod palette {
     pub const CORE_COLOR_COUNT_MIN: i32 = 96;
     pub const CORE_COLOR_COUNT_MAX: i32 = 128;
-    pub const CORE_RAMP_COUNT: i32 = 6;
+    pub const CORE_COLOR_COUNT: i32 = 112;
+    pub const CORE_RAMP_COUNT: i32 = 7;
 }
 
 pub mod debug {

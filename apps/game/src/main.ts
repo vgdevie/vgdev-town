@@ -371,6 +371,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
               maxZ: GAME_CONSTANTS.grid.tilesPerChunkEdge - 1,
             }
           : worldBounds,
+        undefined,
+        isFixture ? undefined : seaLevelSteps,
       )
     : undefined;
   client.onError(reportMeshError);

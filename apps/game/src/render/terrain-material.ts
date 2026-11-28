@@ -13,13 +13,14 @@ const surfaces = [
   { id: GAME_CONSTANTS.terrain.surfaceSand, name: "sand" },
   { id: GAME_CONSTANTS.terrain.surfaceRock, name: "rock" },
   { id: GAME_CONSTANTS.terrain.surfacePavement, name: "pavement" },
+  { id: GAME_CONSTANTS.terrain.displaySurfaceSnow, name: "snow" },
 ] as const;
 const surfaceNames = surfaces.map(({ name }) => name);
 const surfaceIndexById = new Map<number, number>(
   surfaces.map(({ id }, index) => [id, index] as const),
 );
 const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
-const paletteSize = GAME_CONSTANTS.palette.coreColorCountMin;
+const paletteSize = GAME_CONSTANTS.palette.coreColorCount;
 const paletteHeight = GAME_CONSTANTS.palette.coreRampCount;
 const paletteWidth = paletteSize / paletteHeight;
 if (
@@ -119,6 +120,7 @@ const textureUrls = [
   new URL("../../../../assets/terrain/sand.png", import.meta.url),
   new URL("../../../../assets/terrain/rock.png", import.meta.url),
   new URL("../../../../assets/terrain/pavement.png", import.meta.url),
+  new URL("../../../../assets/terrain/snow.png", import.meta.url),
 ];
 
 export async function loadTerrainArt(): Promise<TerrainArt> {
@@ -231,10 +233,7 @@ export function composeChunkTerrainTexture(
       const haloIndex = (tileZ + haloTiles) * haloWidth + tileX + haloTiles;
       const surface = geometry.surfaceHalo[haloIndex];
       const lightingBand = geometry.lightingBands[tileIndex];
-      if (
-        surface > GAME_CONSTANTS.terrain.surfacePavement ||
-        lightingBand >= levels
-      ) {
+      if (!surfaceIndexById.has(surface) || lightingBand >= levels) {
         throw new RangeError(`Invalid terrain data at tile ${tileX},${tileZ}.`);
       }
       const tintOffset = surfaceTintShadeOffset(

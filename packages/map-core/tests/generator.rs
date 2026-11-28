@@ -27,7 +27,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0x89c76353a18f5c89);
+    assert_eq!(hash, 0xc979f5b581e6d861);
 }
 
 #[test]
@@ -362,6 +362,7 @@ fn city_metrics_cover_every_preset_seed_and_size() {
                 let mut water = vec![false; size * size];
                 let mut buildable = 0usize;
                 let mut water_count = 0usize;
+                let mut cliffs = 0usize;
                 for cz in 0..size / side {
                     for cx in 0..size / side {
                         let chunk = generator.generate_chunk(cx as i32, cz as i32).unwrap();
@@ -382,6 +383,18 @@ fn city_metrics_cover_every_preset_seed_and_size() {
                                         cz * side + z,
                                         tile.corners
                                     );
+                                }
+                                if !wet
+                                    && [
+                                        Direction::North,
+                                        Direction::East,
+                                        Direction::South,
+                                        Direction::West,
+                                    ]
+                                    .into_iter()
+                                    .any(|d| tile.edge(d) == Some(EdgeKind::Cliff))
+                                {
+                                    cliffs += 1;
                                 }
                                 if !wet
                                     && tile.corners.iter().all(|h| *h == tile.corners[0])
@@ -432,7 +445,9 @@ fn city_metrics_cover_every_preset_seed_and_size() {
                 let buildable_fraction = buildable as f64 / (water.len() - water_count) as f64;
                 let largest_water =
                     *water_components.iter().max().unwrap_or(&0) as f64 / water_count as f64;
-                eprintln!("{id} {seed} {size}: buildable={buildable_fraction:.3} water={water_fraction:.3} largest={largest_water:.3}");
+                eprintln!("{id} {seed} {size}: buildable={buildable_fraction:.3} water={water_fraction:.3} largest={largest_water:.3} cliffs={cliffs}");
+                // B-14: the slope-limited relief leaves no natural cliffs on dry land.
+                assert_eq!(cliffs, 0, "{id} {seed} {size}: dry tiles with cliffs");
                 assert!(
                     buildable_fraction >= preset["min_buildable_fraction"].as_f64().unwrap(),
                     "{id} {seed} {size}: {buildable_fraction}"

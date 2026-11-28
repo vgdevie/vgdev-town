@@ -93,6 +93,33 @@ function diagonal(
   return score[1] < score[0] ? 1 : 0;
 }
 
+/**
+ * Display-only surface for natural ground high above the sea (B-14): snow caps
+ * above the snow line and a bare rock belt below it. Chunk data is unchanged.
+ */
+export function displaySurface(
+  surface: number,
+  corners: Corners,
+  seaLevelSteps: number | undefined,
+): number {
+  const terrain = GAME_CONSTANTS.terrain;
+  if (
+    seaLevelSteps === undefined ||
+    (surface !== terrain.surfaceGrass && surface !== terrain.surfaceDirt)
+  ) {
+    return surface;
+  }
+  const low = Math.min(...corners);
+  const altitude = low - seaLevelSteps;
+  if (altitude >= terrain.snowLineSteps) {
+    return terrain.displaySurfaceSnow;
+  }
+  if (altitude >= terrain.alpineRockSteps) {
+    return terrain.surfaceRock;
+  }
+  return surface;
+}
+
 export function buildTerrainGeometry(
   heights: Int16Array,
   surfaces: Uint8Array,
@@ -100,6 +127,7 @@ export function buildTerrainGeometry(
   cz: number,
   neighbor: NeighborTile,
   neighborSurface: NeighborSurface,
+  seaLevelSteps?: number,
 ): TerrainGeometry {
   if (
     heights.length !== side * side * cornersPerTile ||
@@ -187,8 +215,7 @@ export function buildTerrainGeometry(
       GAME_CONSTANTS.terrain.lightingLevels - 1,
       Math.floor(illumination * GAME_CONSTANTS.terrain.lightingLevels),
     );
-    const isSlope =
-      Math.max(...corners) - Math.min(...corners) > 0;
+    const isSlope = Math.max(...corners) - Math.min(...corners) > 0;
     lightingBands[tile] = isSlope
       ? Math.max(0, illuminationBand - 1)
       : illuminationBand;
@@ -211,7 +238,12 @@ export function buildTerrainGeometry(
       ) {
         throw new RangeError(`Invalid terrain surface at tile ${x},${z}.`);
       }
-      surfaceHalo[(z + haloTiles) * haloWidth + x + haloTiles] = value;
+      const corners = getTile(x, z) ?? readTile(heights, edgeX, edgeZ);
+      surfaceHalo[(z + haloTiles) * haloWidth + x + haloTiles] = displaySurface(
+        value,
+        corners,
+        seaLevelSteps,
+      );
     }
   }
 

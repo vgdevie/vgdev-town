@@ -3,7 +3,7 @@ import type { TerrainGeometry } from "./terrain-geometry";
 import type { WaterGeometry } from "./water-geometry";
 
 export type MeshRequest =
-  | { t: "configure"; bounds: WorldBounds }
+  | { t: "configure"; bounds: WorldBounds; seaLevelSteps?: number }
   | { t: "store"; cx: number; cz: number; buffer: ArrayBuffer }
   | { t: "remove"; cx: number; cz: number }
   | { t: "build"; cx: number; cz: number; requestId: number };

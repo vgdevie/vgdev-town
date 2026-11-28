@@ -3,8 +3,9 @@ use std::fs::{create_dir_all, File};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
+use map_core::constants::terrain;
 use map_core::generator::{preset_ids, Generator};
-use map_core::normalizer::CHUNK_SIDE;
+use map_core::normalizer::{Direction, EdgeKind, CHUNK_SIDE};
 use world_format::MapBounds;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -41,17 +42,38 @@ fn main() -> Result<(), Box<dyn Error>> {
                     for z in 0..CHUNK_SIDE {
                         for x in 0..CHUNK_SIDE {
                             let index = z * CHUNK_SIDE + x;
-                            let height = i32::from(chunk.tiles[index].corners[0]);
+                            let tile = &chunk.tiles[index];
+                            let height = i32::from(*tile.corners.iter().min().unwrap());
                             let wet = chunk.water_mask[index / 8] & (1 << (index % 8)) != 0;
+                            let cliff = [
+                                Direction::North,
+                                Direction::East,
+                                Direction::South,
+                                Direction::West,
+                            ]
+                            .into_iter()
+                            .any(|direction| tile.edge(direction) == Some(EdgeKind::Cliff));
+                            // Light from the north-west: brighter where the tile rises toward it.
+                            let shade = 1.0
+                                + 0.12
+                                    * f64::from(
+                                        i32::from(tile.corners[0]) - i32::from(tile.corners[3]),
+                                    );
+                            let tint = |color: [u8; 3]| {
+                                color.map(|c| (f64::from(c) * shade).clamp(0.0, 255.0) as u8)
+                            };
                             let color = if wet {
                                 [32, 99, 155]
+                            } else if cliff {
+                                [210, 40, 40]
                             } else if height <= 1 {
-                                [205, 190, 133]
-                            } else if height < 12 {
-                                [87 + (height * 3) as u8, 150 + (height * 2) as u8, 75]
+                                tint([205, 190, 133])
+                            } else if height >= terrain::SNOW_LINE_STEPS {
+                                tint([232, 238, 245])
+                            } else if height >= terrain::ALPINE_ROCK_STEPS {
+                                tint([140, 136, 128])
                             } else {
-                                let shade = (110 + height * 2).clamp(110, 235) as u8;
-                                [shade, shade, shade]
+                                tint([87 + (height * 5) as u8, 150 + (height * 3) as u8, 75])
                             };
                             let px = cx * CHUNK_SIDE + x;
                             let pz = CHUNK_SIDE - 1 - z;
