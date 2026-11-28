@@ -7,6 +7,10 @@ test("new game menu renders and validates seed", async ({ page }) => {
   await expect(menu).toBeVisible();
   await expect(page.locator("#seed-input")).toHaveValue("0");
   await expect(page.locator("#map-size")).toBeVisible();
+  await expect(page.locator('input[name="preset"]')).toHaveCount(4);
+  await expect(
+    page.locator('input[name="preset"][value="mountains"]'),
+  ).toHaveCount(0);
 
   await page.locator("#seed-input").fill("-1");
   await page.locator("#create-world").click();

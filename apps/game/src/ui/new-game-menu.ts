@@ -6,7 +6,6 @@ export const MAP_PRESETS = [
   "coast",
   "islands",
   "river-valley",
-  "mountains",
 ] as const;
 
 export type MapPreset = (typeof MAP_PRESETS)[number];
@@ -90,7 +89,6 @@ export function createNewGameMenu(
     coast: strings.presetCoast,
     islands: strings.presetIslands,
     "river-valley": strings.presetRiverValley,
-    mountains: strings.presetMountains,
   };
   for (const preset of MAP_PRESETS) {
     const label = document.createElement("label");

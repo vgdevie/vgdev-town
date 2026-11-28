@@ -18,13 +18,12 @@ describe("new game seed", () => {
     }
   });
 
-  it("exposes the five supported presets", () => {
+  it("exposes the visible presets", () => {
     expect(MAP_PRESETS).toEqual([
       "plain",
       "coast",
       "islands",
       "river-valley",
-      "mountains",
     ]);
   });
 });
