@@ -43,6 +43,7 @@
 | [B-14](B-maps/B-14.md)      | Горные хребты без разрывов, масштаб гор и снежные вершины | B     | agent       | B-06, B-10, B-11, B-13, M1-04           | done        |
 | [B-15](B-maps/B-15.md)      | Морское побережье и эстуарии                             | B     | agent       | B-06, B-10, B-11, B-13, B-14            | done        |
 | [B-16](B-maps/B-16.md)      | Визуальное сглаживание берегов                           | B     | agent       | M1-07, B-15                             | review |
+| [B-17](B-maps/B-17.md)      | Скругление границ поверхностей                           | B     | agent       | M1-04, B-14, B-16                       | review |
 | [M3-01](A-engine/M3-01.md)  | Нативная сборка Android через Capacitor                  | A     | agent+human | —                                       | todo   |
 | [M3-02](A-engine/M3-02.md)  | Проверка прототипа на Android-устройстве                 | A     | agent+human | M3-01                                   | todo   |
 | [M3-03](A-engine/M3-03.md)  | Бенчмарк-оверлей и отчёты на устройстве                  | A     | agent+human | M3-01                                   | todo   |

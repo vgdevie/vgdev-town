@@ -251,6 +251,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene !== null &&
     testScene !== "grid_basic" &&
     testScene !== "chunk_seams" &&
+    testScene !== "surface_smoothing" &&
     testScene !== "chunk_streaming" &&
     testScene !== "cliff_corners" &&
     waterScene === undefined
@@ -309,6 +310,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   const terrainArt = await loadTerrainArt();
   const isFixture =
     testScene === "chunk_seams" ||
+    testScene === "surface_smoothing" ||
     testScene === "cliff_corners" ||
     waterScene !== undefined;
   const isStreaming =
@@ -372,7 +374,9 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             }
           : worldBounds,
         undefined,
-        isFixture ? undefined : seaLevelSteps,
+        isFixture && testScene !== "surface_smoothing"
+          ? undefined
+          : seaLevelSteps,
       )
     : undefined;
   client.onError(reportMeshError);
@@ -445,9 +449,11 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         ).waterFixture(waterScene)
       : testScene === "cliff_corners"
         ? await (await import("./streaming/wall-fixture")).wallFixture()
-        : await (
-            await import("./streaming/chunk-seams-fixture")
-          ).chunkSeamsFixture();
+        : testScene === "surface_smoothing"
+          ? await (await import("./streaming/surface-fixture")).surfaceFixture()
+          : await (
+              await import("./streaming/chunk-seams-fixture")
+            ).chunkSeamsFixture();
     for (const { cx, cz, buffer } of chunks) {
       meshQueue.setChunk(cx, cz, buffer);
     }

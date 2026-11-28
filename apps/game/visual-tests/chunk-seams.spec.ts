@@ -13,6 +13,18 @@ test("chunk_seams visual regression", async ({ page }) => {
   );
 });
 
+test("rounded terrain surfaces visual regression", async ({ page }) => {
+  await page.goto("/?test=surface_smoothing");
+  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await page.mouse.move(400, 300);
+  await page.mouse.wheel(0, 250);
+  await page.waitForTimeout(500);
+  await expect(page.locator(".game-canvas")).toHaveScreenshot(
+    "surface-smoothing.png",
+    { animations: "disabled", threshold: 0, maxDiffPixels: 0 },
+  );
+});
+
 test("edited terrain meshes stay seamless across chunk corners", async ({
   page,
 }) => {

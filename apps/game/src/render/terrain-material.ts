@@ -241,58 +241,59 @@ export function composeChunkTerrainTexture(
         cx * side + tileX,
         cz * side + tileZ,
       );
-      const neighbors: { surface: number; dx: number; dz: number }[] = [];
+      let hasDifferentNeighbor = false;
+      const neighborIndices: number[] = [];
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) {
           const neighbor =
             geometry.surfaceHalo[haloIndex + dz * haloWidth + dx];
+          neighborIndices.push(surfaceTextureIndex(neighbor));
           if ((dx !== 0 || dz !== 0) && neighbor !== surface) {
-            neighbors.push({ surface: neighbor, dx, dz });
+            hasDifferentNeighbor = true;
           }
         }
       }
       const tileOriginX = (cx * side + tileX) * tilePixels;
       const tileOriginZ = (cz * side + tileZ) * tilePixels;
+      const weights = new Float64Array(surfaces.length);
 
       for (let pixelZ = 0; pixelZ < tilePixels; pixelZ++) {
         for (let pixelX = 0; pixelX < tilePixels; pixelX++) {
-          // Both tiles of a seam blend from 50% at the shared edge to 0% at
-          // the band end, so their dither bands meet instead of overlapping.
-          let neighborSurface = surface;
-          let nearestDistance: number = transitionWidth;
-          const centerX = pixelX + 0.5;
-          const centerZ = pixelZ + 0.5;
-          for (const neighbor of neighbors) {
-            const gapX =
-              neighbor.dx < 0
-                ? centerX
-                : neighbor.dx > 0
-                  ? tilePixels - centerX
-                  : 0;
-            const gapZ =
-              neighbor.dz < 0
-                ? centerZ
-                : neighbor.dz > 0
-                  ? tilePixels - centerZ
-                  : 0;
-            const distance = Math.hypot(gapX, gapZ);
-            if (distance < nearestDistance) {
-              nearestDistance = distance;
-              neighborSurface = neighbor.surface;
-            }
-          }
           let selectedSurface = surface;
-          if (nearestDistance < transitionWidth) {
+          if (hasDifferentNeighbor) {
+            // Accumulate bilinear weights by material; stable order resolves ties.
+            const dx = pixelX < tilePixels / 2 ? -1 : 1;
+            const dz = pixelZ < tilePixels / 2 ? -1 : 1;
+            const x = Math.abs((pixelX + 0.5) / tilePixels - 0.5);
+            const z = Math.abs((pixelZ + 0.5) / tilePixels - 0.5);
+            weights.fill(0);
+            weights[neighborIndices[4]] += (1 - x) * (1 - z);
+            weights[neighborIndices[4 + dx]] += x * (1 - z);
+            weights[neighborIndices[4 + dz * 3]] += (1 - x) * z;
+            weights[neighborIndices[4 + dz * 3 + dx]] += x * z;
+            let best = -1;
+            let second = -1;
+            for (let candidate = 0; candidate < weights.length; candidate++) {
+              if (best < 0 || weights[candidate] > weights[best]) {
+                second = best;
+                best = candidate;
+              } else if (second < 0 || weights[candidate] > weights[second]) {
+                second = candidate;
+              }
+            }
+            selectedSurface = surfaces[best].id;
+            const difference = weights[best] - weights[second];
+            const transitionRange = (2 * transitionWidth) / tilePixels;
             const worldX = tileOriginX + pixelX;
             const worldZ = tileOriginZ + pixelZ;
             const bayerX = ((worldX % bayerSide) + bayerSide) % bayerSide;
             const bayerZ = ((worldZ % bayerSide) + bayerSide) % bayerSide;
             const bayerIndex = bayerZ * bayerSide + bayerX;
             const threshold =
-              ((transitionWidth - nearestDistance) * bayer.length) /
-              (2 * transitionWidth);
+              (Math.max(0, transitionRange - difference) * bayer.length) /
+              (2 * transitionRange);
             if (bayer[bayerIndex] < threshold) {
-              selectedSurface = neighborSurface;
+              selectedSurface = surfaces[second].id;
             }
           }
 

@@ -88,8 +88,12 @@ describe("terrain material composition", () => {
 
   it("blends a seam symmetrically without swapping whole edge pixels", () => {
     const terrain = geometry();
-    const center = halo * haloWidth + halo;
-    terrain.surfaceHalo[center + 1] = GAME_CONSTANTS.terrain.surfaceDirt;
+    for (let z = 0; z < haloWidth; z++) {
+      for (let x = halo + 1; x < haloWidth; x++) {
+        terrain.surfaceHalo[z * haloWidth + x] =
+          GAME_CONSTANTS.terrain.surfaceDirt;
+      }
+    }
     const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
     const grass = GAME_CONSTANTS.terrain.surfaceGrass;
     const dirt = GAME_CONSTANTS.terrain.surfaceDirt;
@@ -114,13 +118,79 @@ describe("terrain material composition", () => {
     expect(share(tilePixels - 1 - band, dirt)).toBe(0);
   });
 
-  it("blends toward a surface that only touches a tile corner", () => {
+  it("rounds a corner toward each neighboring material without erasing the tile center", () => {
+    for (
+      let neighbor = GAME_CONSTANTS.terrain.surfaceDirt;
+      neighbor <= GAME_CONSTANTS.terrain.displaySurfaceSnow;
+      neighbor++
+    ) {
+      const terrain = geometry();
+      const center = halo * haloWidth + halo;
+      terrain.surfaceHalo[center - 1] = neighbor;
+      terrain.surfaceHalo[center - haloWidth] = neighbor;
+      terrain.surfaceHalo[center - haloWidth - 1] = neighbor;
+      const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
+      expect(surfaceAt(texture, 2, 2)).toBe(neighbor);
+      expect(surfaceAt(texture, tilePixels / 2, tilePixels / 2)).toBe(
+        GAME_CONSTANTS.terrain.surfaceGrass,
+      );
+    }
+  });
+
+  it("does not extend a diagonally isolated surface through two other tiles", () => {
     const terrain = geometry();
     const center = halo * haloWidth + halo;
     terrain.surfaceHalo[center - haloWidth - 1] =
       GAME_CONSTANTS.terrain.surfaceDirt;
     const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
-    expect(surfaceAt(texture, 0, 0)).toBe(GAME_CONSTANTS.terrain.surfaceDirt);
+    expect(surfaceAt(texture, 0, 0)).toBe(GAME_CONSTANTS.terrain.surfaceGrass);
+  });
+
+  it("only uses participating materials at a three-surface junction", () => {
+    const terrain = geometry();
+    const center = halo * haloWidth + halo;
+    terrain.surfaceHalo[center - 1] = GAME_CONSTANTS.terrain.surfaceSand;
+    terrain.surfaceHalo[center - haloWidth] =
+      GAME_CONSTANTS.terrain.displaySurfaceSnow;
+    const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
+    const found = new Set<number>();
+    for (let z = 0; z < tilePixels; z++) {
+      for (let x = 0; x < tilePixels; x++) {
+        found.add(surfaceAt(texture, x, z));
+      }
+    }
+    expect(found).toEqual(
+      new Set([
+        GAME_CONSTANTS.terrain.surfaceGrass,
+        GAME_CONSTANTS.terrain.surfaceSand,
+        GAME_CONSTANTS.terrain.displaySurfaceSnow,
+      ]),
+    );
+  });
+
+  it("produces the same rounded boundary at negative chunk coordinates as inside a chunk", () => {
+    const make = (cx: number, boundary: number) => {
+      const terrain = geometry();
+      for (let z = -halo; z < side + halo; z++) {
+        for (let x = -halo; x < side + halo; x++) {
+          terrain.surfaceHalo[(z + halo) * haloWidth + x + halo] =
+            cx * side + x >= boundary && z >= 8
+              ? GAME_CONSTANTS.terrain.surfaceSand
+              : GAME_CONSTANTS.terrain.surfaceGrass;
+        }
+      }
+      return composeChunkTerrainTexture(art(), terrain, cx, 0);
+    };
+    const left = make(-1, 0);
+    const right = make(0, 0);
+    const interior = make(0, 8);
+    for (let z = 7 * tilePixels; z < 9 * tilePixels; z++) {
+      for (let x = -tilePixels; x < tilePixels; x++) {
+        const actual =
+          x < 0 ? surfaceAt(left, left.width + x, z) : surfaceAt(right, x, z);
+        expect(actual).toBe(surfaceAt(interior, 8 * tilePixels + x, z));
+      }
+    }
   });
 
   it("rejects incomplete per-chunk surface data", () => {
