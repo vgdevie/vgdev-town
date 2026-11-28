@@ -4,6 +4,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
 import { shiftedOrigin } from "./chunk-plan";
@@ -85,23 +86,57 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   meshes.set(0, 0, terrain, wet);
   const water = scene.getMeshByName("water-0,0");
   const trees = scene.getMeshByName("trees-0,0");
+  const treesLod = scene.getMeshByName("trees-lod-0,0");
   expect(water).not.toBeNull();
   expect(trees).toBeInstanceOf(Mesh);
-  if (!(trees instanceof Mesh))
-    throw new Error("Tree instance mesh is missing.");
+  if (!(trees instanceof Mesh) || !(treesLod instanceof Mesh))
+    throw new Error("Tree instance meshes are missing.");
   expect(trees.thinInstanceCount).toBeGreaterThan(0);
+  expect(treesLod.thinInstanceCount).toBe(trees.thinInstanceCount);
+  expect(treesLod.getTotalIndices() / 3).toBe(12);
+  expect(trees.getTotalIndices() / 3).toBe(22);
+  expect(
+    treesLod.getVertexBuffer(VertexBuffer.ColorInstanceKind)?.getData(),
+  ).toEqual(trees.getVertexBuffer(VertexBuffer.ColorInstanceKind)?.getData());
+  expect(
+    treesLod.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
+  ).toEqual(
+    trees.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
+  );
+  expect(trees.isEnabled()).toBe(true);
+  expect(treesLod.isEnabled()).toBe(false);
+  const threshold = GAME_CONSTANTS.vegetation.lodViewHeightMeters;
+  const returnThreshold =
+    threshold * (1 - GAME_CONSTANTS.vegetation.lodHysteresisFraction);
+  meshes.setTreeLodViewHeight(threshold);
+  expect(trees.isEnabled()).toBe(false);
+  expect(treesLod.isEnabled()).toBe(true);
+  meshes.setTreeLodViewHeight((threshold + returnThreshold) / 2);
+  expect(treesLod.isEnabled()).toBe(true);
+  meshes.setTreeLodViewHeight(returnThreshold - 1);
+  expect(trees.isEnabled()).toBe(true);
+  expect(treesLod.isEnabled()).toBe(false);
+  meshes.setTreeLodViewHeight(threshold);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   expect(trees?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  expect(treesLod.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   meshes.set(0, 0, terrain, wet);
   expect(scene.meshes.filter((mesh) => mesh.name === "trees-0,0")).toHaveLength(
     1,
   );
+  expect(scene.getMeshByName("trees-lod-0,0")?.isEnabled()).toBe(true);
+  expect(scene.getMeshByName("trees-0,0")?.isEnabled()).toBe(false);
+  meshes.setTreeDensityPercent(0);
+  expect(scene.getMeshByName("trees-lod-0,0")).toBeNull();
+  meshes.setTreeDensityPercent(GAME_CONSTANTS.vegetation.defaultDensityPercent);
+  expect(scene.getMeshByName("trees-lod-0,0")?.isEnabled()).toBe(true);
   meshes.set(0, 0, terrain, dry);
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   meshes.set(0, 0, terrain, wet);
   meshes.remove(0, 0);
   expect(scene.getMeshByName("trees-0,0")).toBeNull();
+  expect(scene.getMeshByName("trees-lod-0,0")).toBeNull();
   meshes.set(0, 0, terrain, wet);
   expect(scene.meshes.filter((mesh) => mesh.name === "trees-0,0")).toHaveLength(
     1,

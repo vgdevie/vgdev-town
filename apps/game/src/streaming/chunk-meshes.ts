@@ -36,6 +36,7 @@ interface RenderedChunk {
   water: Mesh | undefined;
   walls: Mesh | undefined;
   trees: Mesh | undefined;
+  treesLod: Mesh | undefined;
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
@@ -53,6 +54,8 @@ export class ChunkMeshSet {
   private readonly waterArt: ReturnType<typeof createWaterMaterial>;
   private readonly wallArt: ReturnType<typeof createWallMaterial>;
   private readonly treeTemplate: Mesh;
+  private readonly treeLodTemplate: Mesh;
+  private treeLodEnabled = false;
   private treeDensityPercent: number;
 
   constructor(
@@ -70,6 +73,11 @@ export class ChunkMeshSet {
     this.waterArt = createWaterMaterial(scene, art);
     this.wallArt = createWallMaterial(scene, art);
     this.treeTemplate = createTreeTemplate(scene);
+    this.treeLodTemplate = createTreeTemplate(
+      scene,
+      true,
+      this.treeTemplate.material,
+    );
   }
 
   set(
@@ -128,6 +136,7 @@ export class ChunkMeshSet {
       water: undefined,
       walls: undefined,
       trees: undefined,
+      treesLod: undefined,
       border,
       material,
       texture,
@@ -152,6 +161,7 @@ export class ChunkMeshSet {
     this.shadows?.remove(chunk.ground);
     if (chunk.walls) this.shadows?.remove(chunk.walls);
     chunk.trees?.dispose();
+    chunk.treesLod?.dispose();
     chunk.ground.dispose();
     chunk.water?.dispose();
     chunk.walls?.dispose();
@@ -207,6 +217,23 @@ export class ChunkMeshSet {
     );
   }
 
+  setTreeLodViewHeight(viewHeight: number): void {
+    if (!Number.isFinite(viewHeight) || viewHeight <= 0) {
+      throw new RangeError("Tree LOD view height must be finite and positive.");
+    }
+    const { lodViewHeightMeters, lodHysteresisFraction } =
+      GAME_CONSTANTS.vegetation;
+    const next = this.treeLodEnabled
+      ? viewHeight >= lodViewHeightMeters * (1 - lodHysteresisFraction)
+      : viewHeight >= lodViewHeightMeters;
+    if (next === this.treeLodEnabled) return;
+    this.treeLodEnabled = next;
+    for (const chunk of this.chunks.values()) {
+      chunk.trees?.setEnabled(!next);
+      chunk.treesLod?.setEnabled(next);
+    }
+  }
+
   setTreeDensityPercent(percent: number): void {
     this.validateTreeDensity(percent);
     if (percent === this.treeDensityPercent) return;
@@ -234,6 +261,7 @@ export class ChunkMeshSet {
     this.waterArt.texture.dispose();
     this.wallArt.material.dispose();
     this.wallArt.texture.dispose();
+    this.treeLodTemplate.dispose();
     this.treeTemplate.dispose(false, true);
   }
 
@@ -283,6 +311,7 @@ export class ChunkMeshSet {
     chunk.water?.position.set(x, 0, z);
     chunk.walls?.position.set(x, 0, z);
     chunk.trees?.position.set(x, 0, z);
+    chunk.treesLod?.position.set(x, 0, z);
     chunk.border.position.set(x + size / 2, 0, z + size / 2);
   }
 
@@ -292,7 +321,9 @@ export class ChunkMeshSet {
     waterMask: Uint8Array,
   ): void {
     chunk.trees?.dispose();
+    chunk.treesLod?.dispose();
     chunk.trees = undefined;
+    chunk.treesLod = undefined;
     const placements = generateTreePlacements(
       this.seed,
       chunk.cx,
@@ -315,17 +346,34 @@ export class ChunkMeshSet {
       colors.set([...placement.tint, 1], index * 4);
     });
 
-    const trees = this.treeTemplate.clone(`trees-${chunk.cx},${chunk.cz}`);
-    if (!trees) throw new Error("Unable to create a chunk tree mesh.");
-    trees.makeGeometryUnique();
-    trees.setEnabled(true);
-    trees.isVisible = true;
-    trees.isPickable = false;
-    trees.material = this.treeTemplate.material;
-    trees.thinInstanceSetBuffer("matrix", matrices, 16, true);
-    trees.thinInstanceSetBuffer("color", colors, 4, true);
-    trees.thinInstanceRefreshBoundingInfo(true);
-    chunk.trees = trees;
+    const createInstances = (
+      template: Mesh,
+      name: string,
+      enabled: boolean,
+    ) => {
+      const trees = template.clone(name);
+      if (!trees) throw new Error("Unable to create a chunk tree mesh.");
+      trees.makeGeometryUnique();
+      trees.setEnabled(enabled);
+      trees.isVisible = true;
+      trees.isPickable = false;
+      trees.material = template.material;
+      trees.thinInstanceSetBuffer("matrix", matrices, 16, true);
+      trees.thinInstanceSetBuffer("color", colors, 4, true);
+      trees.thinInstanceRefreshBoundingInfo(true);
+      return trees;
+    };
+    chunk.trees = createInstances(
+      this.treeTemplate,
+      `trees-${chunk.cx},${chunk.cz}`,
+      !this.treeLodEnabled,
+    );
+    chunk.treesLod = createInstances(
+      this.treeLodTemplate,
+      `trees-lod-${chunk.cx},${chunk.cz}`,
+      this.treeLodEnabled,
+    );
+    this.position(chunk);
   }
 
   private validateTreeDensity(percent: number): void {

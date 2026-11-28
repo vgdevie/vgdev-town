@@ -554,6 +554,9 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   let lastOverlayUpdate = 0;
   const animationStart = performance.now();
   renderer.engine.runRenderLoop(() => {
+    if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
+      meshes.setTreeLodViewHeight(camera.orthoTop - camera.orthoBottom);
+    }
     meshes?.setWaterTime(
       scene.animationsEnabled ? performance.now() - animationStart : 0,
     );

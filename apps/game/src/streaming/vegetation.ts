@@ -2,6 +2,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import type { Material } from "@babylonjs/core/Materials/material.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 
@@ -184,7 +185,11 @@ export function generateTreePlacements(
   return result;
 }
 
-export function createTreeTemplate(scene: Scene): Mesh {
+export function createTreeTemplate(
+  scene: Scene,
+  simplified = false,
+  sharedMaterial?: Material | null,
+): Mesh {
   const { vegetation } = GAME_CONSTANTS;
   const positions: number[] = [];
   const indices: number[] = [];
@@ -197,7 +202,7 @@ export function createTreeTemplate(scene: Scene): Mesh {
     vegetation.trunkRadiusMeters * 0.8,
     0,
     vegetation.trunkHeightMeters,
-    vegetation.trunkSides,
+    simplified ? vegetation.lodTrunkSides : vegetation.trunkSides,
     [...vegetation.trunkColor, 1],
   );
   addCone(
@@ -206,22 +211,28 @@ export function createTreeTemplate(scene: Scene): Mesh {
     colors,
     vegetation.lowerCanopyRadiusMeters,
     vegetation.treeHeightMeters * vegetation.lowerCanopyBaseHeightFraction,
-    vegetation.treeHeightMeters * vegetation.lowerCanopyTipHeightFraction,
-    vegetation.treeSides,
+    vegetation.treeHeightMeters *
+      (simplified ? 1 : vegetation.lowerCanopyTipHeightFraction),
+    simplified ? vegetation.lodTreeSides : vegetation.treeSides,
     [...vegetation.lowerLeafColor, 1],
   );
-  addCone(
-    positions,
-    indices,
-    colors,
-    vegetation.lowerCanopyRadiusMeters * vegetation.upperCanopyRadiusFraction,
-    vegetation.treeHeightMeters * vegetation.upperCanopyBaseHeightFraction,
-    vegetation.treeHeightMeters,
-    vegetation.treeSides,
-    [...vegetation.upperLeafColor, 1],
-  );
+  if (!simplified) {
+    addCone(
+      positions,
+      indices,
+      colors,
+      vegetation.lowerCanopyRadiusMeters * vegetation.upperCanopyRadiusFraction,
+      vegetation.treeHeightMeters * vegetation.upperCanopyBaseHeightFraction,
+      vegetation.treeHeightMeters,
+      vegetation.treeSides,
+      [...vegetation.upperLeafColor, 1],
+    );
+  }
 
-  const mesh = new Mesh("tree-template", scene);
+  const mesh = new Mesh(
+    simplified ? "tree-lod-template" : "tree-template",
+    scene,
+  );
   const vertexData = new VertexData();
   vertexData.positions = positions;
   vertexData.indices = indices;
@@ -229,14 +240,18 @@ export function createTreeTemplate(scene: Scene): Mesh {
   vertexData.normals = new Float32Array(positions.length);
   VertexData.ComputeNormals(positions, indices, vertexData.normals);
   vertexData.applyToMesh(mesh);
-  const material = new StandardMaterial("trees-material", scene);
-  material.diffuseColor = Color3.White();
-  material.specularColor = new Color3(
-    GAME_CONSTANTS.vegetation.trunkColor[0],
-    GAME_CONSTANTS.vegetation.trunkColor[1],
-    GAME_CONSTANTS.vegetation.trunkColor[2],
-  );
-  material.backFaceCulling = false;
+  let material = sharedMaterial ?? null;
+  if (!sharedMaterial) {
+    const treeMaterial = new StandardMaterial("trees-material", scene);
+    treeMaterial.diffuseColor = Color3.White();
+    treeMaterial.specularColor = new Color3(
+      vegetation.trunkColor[0],
+      vegetation.trunkColor[1],
+      vegetation.trunkColor[2],
+    );
+    treeMaterial.backFaceCulling = false;
+    material = treeMaterial;
+  }
   mesh.useVertexColors = true;
   mesh.material = material;
   mesh.isVisible = false;

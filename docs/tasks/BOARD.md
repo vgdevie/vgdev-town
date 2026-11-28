@@ -26,6 +26,7 @@
 | [M1-07](A-engine/M1-07.md)  | Отрисовка воды                                           | A     | agent+human | M1-06, M1-04                            | done   |
 | [M1-08](A-engine/M1-08.md)  | Отладочные инструменты рельефа и воды                    | A     | agent+human | M1-02, M1-06                            | done   |
 | [M1-09](A-engine/M1-09.md)  | Инициализация мира и доступ к чанкам в Sim Worker        | A     | agent       | M0-05, M1-01, B-02                      | done   |
+| [M1-10](A-engine/M1-10.md)  | LOD процедурных деревьев                                 | A     | agent       | B-12, M0-03                             | review |
 | [B-01](B-maps/B-01.md)      | Нормализатор map-core                                    | B     | agent       | M0-01, M0-02                            | done   |
 | [B-02](B-maps/B-02.md)      | Формат мира                                              | B     | agent       | M0-01                                   | done   |
 | [B-03](B-maps/B-03.md)      | Импорт PNG карты высот (CLI)                             | B     | agent       | B-01, B-02                              | done   |

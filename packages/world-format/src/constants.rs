@@ -173,6 +173,10 @@ pub mod vegetation {
     pub const UPPER_CANOPY_RADIUS_FRACTION: f64 = 0.68;
     pub const TREE_SIDES: i32 = 6;
     pub const TRUNK_SIDES: i32 = 5;
+    pub const LOD_TREE_SIDES: i32 = 4;
+    pub const LOD_TRUNK_SIDES: i32 = 4;
+    pub const LOD_VIEW_HEIGHT_METERS: i32 = 320;
+    pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
     pub const FULL_ROTATION_RADIANS: f64 = 6.283185307179586;
     pub const HASH_X_MULTIPLIER: i32 = 73856093;
     pub const HASH_Z_MULTIPLIER: i32 = 19349663;
