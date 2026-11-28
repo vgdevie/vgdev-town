@@ -1,5 +1,5 @@
 import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
-import type { TerrainGeometry } from "./terrain-geometry";
+import type { NeighborTile, TerrainGeometry } from "./terrain-geometry";
 
 type Corners = readonly [number, number, number, number];
 
@@ -139,6 +139,8 @@ export function buildWaterGeometry(
   cx: number,
   cz: number,
   bounds: WorldBounds,
+  allowShoreOverlay: (x: number, z: number) => boolean = () => true,
+  neighborTerrain: NeighborTile = () => undefined,
 ): WaterGeometry {
   const tiles = parseWaterTiles(data);
   const positions: number[] = [];
@@ -158,6 +160,24 @@ export function buildWaterGeometry(
     [1, 0],
     [0, -1],
     [0, 1],
+  ] as const;
+  const edgeCorners = [
+    [
+      [0, 3],
+      [1, 2],
+    ],
+    [
+      [1, 2],
+      [0, 3],
+    ],
+    [
+      [3, 2],
+      [0, 1],
+    ],
+    [
+      [0, 1],
+      [3, 2],
+    ],
   ] as const;
 
   const addVertex = (
@@ -200,6 +220,28 @@ export function buildWaterGeometry(
           ? neighbor.depth
           : 0;
       adjacentDepths += depth * depthBase ** index;
+      if (!outside && !neighbor && allowShoreOverlay(nx, nz)) {
+        const lx = nx - originX;
+        const lz = nz - originZ;
+        const neighborCorners =
+          lx >= 0 && lx < side && lz >= 0 && lz < side
+            ? Array.from(
+                { length: cornersPerTile },
+                (_, corner) =>
+                  terrain.positions[
+                    ((lz * side + lx) * cornersPerTile + corner) * 3 + 1
+                  ] / heightStep,
+              )
+            : neighborTerrain(lx, lz);
+        const [own, other] = edgeCorners[index];
+        if (
+          neighborCorners &&
+          own.every(
+            (corner, i) => tile.corners[corner] === neighborCorners[other[i]],
+          )
+        )
+          adjacentDepths += depthBase ** (neighbors.length + index);
+      }
     });
     const color: [number, number, number, number] = [
       tile.depth,
@@ -321,6 +363,72 @@ export function buildWaterGeometry(
           addVertex(px + size / 2, py, pz + size / 2, 1, 1, spray);
           addQuad(particleBase);
         }
+      }
+    }
+  }
+  const shoreNeighbors = [
+    [-1, 0, [0, 3], [1, 2]],
+    [1, 0, [1, 2], [0, 3]],
+    [0, -1, [3, 2], [0, 1]],
+    [0, 1, [0, 1], [3, 2]],
+    [-1, -1, [3], [1]],
+    [1, -1, [2], [0]],
+    [-1, 1, [0], [2]],
+    [1, 1, [1], [3]],
+  ] as const;
+  for (let z = 0; z < side; z++) {
+    for (let x = 0; x < side; x++) {
+      const tx = originX + x;
+      const tz = originZ + z;
+      if (
+        tx < bounds.minX ||
+        tx > bounds.maxX ||
+        tz < bounds.minZ ||
+        tz > bounds.maxZ ||
+        tiles.has(key(tx, tz)) ||
+        !allowShoreOverlay(tx, tz)
+      )
+        continue;
+      const tileIndex = z * side + x;
+      const terrainBase = tileIndex * cornersPerTile;
+      let mask = 0;
+      for (let i = 0; i < shoreNeighbors.length; i++) {
+        const [dx, dz, ownCorners, otherCorners] = shoreNeighbors[i];
+        const neighbor = tiles.get(key(tx + dx, tz + dz));
+        if (
+          neighbor &&
+          ownCorners.every(
+            (corner, index) =>
+              terrain.positions[(terrainBase + corner) * 3 + 1] ===
+              neighbor.corners[otherCorners[index]] * heightStep,
+          )
+        )
+          mask |= 1 << i;
+      }
+      if (mask === 0) continue;
+      const base = positions.length / 3;
+      const localCorners = [
+        [x, z + 1],
+        [x + 1, z + 1],
+        [x + 1, z],
+        [x, z],
+      ];
+      for (let corner = 0; corner < cornersPerTile; corner++) {
+        const source = (terrainBase + corner) * 3;
+        const [u, v] = localCorners[corner];
+        addVertex(
+          terrain.positions[source],
+          terrain.positions[source + 1] + offset,
+          terrain.positions[source + 2],
+          u,
+          v,
+          [0, mask, 0, 0],
+        );
+      }
+      for (let index = 0; index < 6; index++) {
+        indices.push(
+          base + terrain.indices[tileIndex * 6 + index] - terrainBase,
+        );
       }
     }
   }

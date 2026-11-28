@@ -58,7 +58,9 @@ describe("water geometry", () => {
         bounds,
       );
       expect(mesh.waterMask[0] & 1).toBe(1);
-      expect([...mesh.indices]).toEqual([...ground.indices.slice(0, 6)]);
+      expect([...mesh.indices.slice(0, 6)]).toEqual([
+        ...ground.indices.slice(0, 6),
+      ]);
       for (let vertex = 0; vertex < corners; vertex++) {
         expect(mesh.positions[vertex * 3]).toBe(ground.positions[vertex * 3]);
         expect(mesh.positions[vertex * 3 + 1]).toBeCloseTo(
@@ -70,6 +72,74 @@ describe("water geometry", () => {
         );
       }
     }
+  });
+
+  it("adds a display-only overlay on matching dry terrain and supports opting out", () => {
+    const height = [0, 0, 0, 0];
+    const ground = terrain([[0, 0, height]]);
+    const data = Int32Array.from(waterTile(0, 0, height));
+    const mesh = buildWaterGeometry(ground, data, 0, 0, bounds);
+    const overlays = [...mesh.colors].filter(
+      (_, index) => index % 4 === 0 && mesh.colors[index] === 0,
+    );
+    expect(overlays.length).toBeGreaterThan(0);
+    expect(mesh.waterMask[0]).toBe(1);
+    const disabled = buildWaterGeometry(
+      ground,
+      data,
+      0,
+      0,
+      bounds,
+      () => false,
+    );
+    expect(disabled.positions).toHaveLength(corners * 3);
+    expect(disabled.waterMask).toEqual(mesh.waterMask);
+    const base = GAME_CONSTANTS.water.depthPaletteShades.length + 1;
+    expect(Math.floor(mesh.colors[3] / base ** (4 + 1)) % base).toBe(1);
+    expect(Math.floor(disabled.colors[3] / base ** (4 + 1)) % base).toBe(0);
+  });
+
+  it("overlays every stored terrain surface without changing the mask", () => {
+    const height = [0, 0, 0, 0];
+    const data = Int32Array.from(waterTile(0, 0, height));
+    for (
+      let surface = 0;
+      surface <= GAME_CONSTANTS.terrain.surfacePavement;
+      surface++
+    ) {
+      const ground = buildTerrainGeometry(
+        new Int16Array(side * side * corners),
+        new Uint8Array(side * side).fill(surface),
+        0,
+        0,
+        () => undefined,
+        () => undefined,
+      );
+      const mesh = buildWaterGeometry(ground, data, 0, 0, bounds);
+      expect(mesh.positions.length).toBeGreaterThan(corners * 3);
+      expect(mesh.waterMask[0]).toBe(1);
+    }
+  });
+
+  it("uses halo water across chunk boundaries but not across a height discontinuity", () => {
+    const flat = [0, 0, 0, 0];
+    const raised = [2, 2, 2, 2];
+    const data = Int32Array.from(waterTile(side, 0, flat));
+    const wideBounds = { ...bounds, maxX: side * 2 - 1 };
+    const mesh = buildWaterGeometry(terrain([]), data, 0, 0, wideBounds);
+    expect(mesh.positions.length).toBeGreaterThan(0);
+    expect(mesh.waterMask.every((value) => value === 0)).toBe(true);
+    const cliff = buildWaterGeometry(
+      terrain([
+        [side - 1, 0, raised],
+        [side - 1, 1, raised],
+      ]),
+      data,
+      0,
+      0,
+      wideBounds,
+    );
+    expect(cliff.positions).toHaveLength(0);
   });
 
   it("uses neighbor depths across a chunk seam and does not invent a shore outside the map", () => {

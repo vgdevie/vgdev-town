@@ -75,6 +75,8 @@ export const GAME_CONSTANTS = {
     waterfallMinSteps: 2,
     surfaceOffsetMeters: 0.03125,
     renderHaloTiles: 1,
+    shoreOverlayThreshold: 0.35,
+    shoreOverlayFoamWidth: 0.04,
     depthPaletteShades: [10, 7, 4],
     foamPaletteShade: 14,
     rapidPaletteShade: 11,

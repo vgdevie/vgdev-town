@@ -4,7 +4,7 @@ import init, {
   WaterRenderWorld,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { buildTerrainGeometry } from "./terrain-geometry";
+import { buildTerrainGeometry, type NeighborTile } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 
@@ -64,27 +64,28 @@ async function handle(message: MeshRequest): Promise<void> {
     if (!chunk) {
       throw new Error(`Terrain chunk ${message.cx},${message.cz} is missing.`);
     }
+    const neighborTerrain: NeighborTile = (x, z) => {
+      const dx = Math.floor(x / side);
+      const dz = Math.floor(z / side);
+      const adjacent = chunks.get(key(message.cx + dx, message.cz + dz));
+      if (!adjacent) return undefined;
+      const localX = x - dx * side;
+      const localZ = z - dz * side;
+      const start =
+        (localZ * side + localX) * GAME_CONSTANTS.terrain.cornersPerTile;
+      return [
+        adjacent.heights[start],
+        adjacent.heights[start + 1],
+        adjacent.heights[start + 2],
+        adjacent.heights[start + 3],
+      ];
+    };
     const geometry = buildTerrainGeometry(
       chunk.heights,
       chunk.surfaces,
       message.cx,
       message.cz,
-      (x, z) => {
-        const dx = Math.floor(x / side);
-        const dz = Math.floor(z / side);
-        const adjacent = chunks.get(key(message.cx + dx, message.cz + dz));
-        if (!adjacent) return undefined;
-        const localX = x - dx * side;
-        const localZ = z - dz * side;
-        const start =
-          (localZ * side + localX) * GAME_CONSTANTS.terrain.cornersPerTile;
-        return [
-          adjacent.heights[start],
-          adjacent.heights[start + 1],
-          adjacent.heights[start + 2],
-          adjacent.heights[start + 3],
-        ];
-      },
+      neighborTerrain,
       (x, z) => {
         const dx = Math.floor(x / side);
         const dz = Math.floor(z / side);
@@ -102,6 +103,8 @@ async function handle(message: MeshRequest): Promise<void> {
       message.cx,
       message.cz,
       bounds,
+      undefined,
+      neighborTerrain,
     );
     scope.postMessage(
       { t: "mesh", requestId: message.requestId, geometry, water },

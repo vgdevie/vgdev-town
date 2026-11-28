@@ -14,6 +14,8 @@ const bayer = terrain.bayer4x4.map(f).join(", ");
 const bayerSide = Math.sqrt(terrain.bayer4x4.length);
 const sprayRise = water.sprayRisePixels * grid.metersPerPixel;
 const sprayDrift = water.spraySizePixels * grid.metersPerPixel;
+const depthBase = water.depthPaletteShades.length + 1;
+const shoreFlagBase = depthBase ** terrain.cornersPerTile;
 
 const glslVertex = `
 precision highp float;
@@ -45,7 +47,22 @@ uniform sampler2D waterPalette;
 const float bayer[${terrain.bayer4x4.length}] = float[${terrain.bayer4x4.length}](${bayer});
 void main(void) {
   float shade = ${f(water.foamPaletteShade)};
-  if (vColor.x > 0.5) {
+  if (vColor.x > -0.5 && vColor.x < 0.5) {
+    vec2 local = fract(vUV);
+    vec2 weight = abs(local - 0.5);
+    float mask = floor(vColor.y + 0.5);
+    float horizontal = local.x < 0.5 ? 0.0 : 1.0;
+    float vertical = local.y < 0.5 ? 2.0 : 3.0;
+    float diagonal = 4.0 + horizontal + (vertical - 2.0) * 2.0;
+    float h = mod(floor(mask / exp2(horizontal)), 2.0);
+    float v = mod(floor(mask / exp2(vertical)), 2.0);
+    float d = mod(floor(mask / exp2(diagonal)), 2.0);
+    float coverage = h * weight.x * (1.0 - weight.y) +
+      v * weight.y * (1.0 - weight.x) + d * weight.x * weight.y;
+    if (coverage < ${f(water.shoreOverlayThreshold)}) discard;
+    shade = coverage < ${f(water.shoreOverlayThreshold + water.shoreOverlayFoamWidth)}
+      ? ${f(water.foamPaletteShade)} : ${f(water.depthPaletteShades[0])};
+  } else if (vColor.x > 0.5) {
     vec2 pixel = floor(vUV * ${f(grid.texturePixelsPerTile)});
     vec2 local = floor(fract(vUV) * ${f(grid.texturePixelsPerTile)});
     vec2 bp = mod(pixel, ${f(bayerSide)});
@@ -54,16 +71,21 @@ void main(void) {
     float nearest = ${f(water.transitionBandPixels)};
     float adjacent = depth;
     float packed = floor(vColor.w + 0.5);
+    float overlayFlags = floor(packed / ${f(shoreFlagBase)});
+    bool adjacentOverlay = false;
     for (int i = 0; i < 4; i++) {
       float neighbor = mod(packed, 4.0);
       packed = floor(packed / 4.0);
+      bool overlay = mod(overlayFlags, ${f(depthBase)}) > 0.5;
+      overlayFlags = floor(overlayFlags / ${f(depthBase)});
       float distance = i == 0 ? local.x : i == 1 ? ${f(grid.texturePixelsPerTile - 1)} - local.x : i == 2 ? local.y : ${f(grid.texturePixelsPerTile - 1)} - local.y;
       if (distance < nearest && neighbor != depth) {
         nearest = distance;
         adjacent = neighbor;
+        adjacentOverlay = overlay;
       }
     }
-    bool foam = adjacent == 0.0 && nearest < ${f(water.foamBandPixels)} &&
+    bool foam = adjacent == 0.0 && !adjacentOverlay && nearest < ${f(water.foamBandPixels)} &&
       dither < ${f(terrain.bayer4x4.length)} * (${f(water.foamBandPixels)} - nearest) / ${f(water.foamBandPixels)};
     if (adjacent > 0.0 && nearest < ${f(water.transitionBandPixels)} &&
         dither < ${f(terrain.bayer4x4.length / 2)} * (${f(water.transitionBandPixels)} - nearest) / ${f(water.transitionBandPixels)}) {
@@ -117,7 +139,27 @@ fn modulo(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
   var shade = ${f(water.foamPaletteShade)};
-  if (input.vColor.x > 0.5) {
+  if (input.vColor.x > -0.5 && input.vColor.x < 0.5) {
+    let local = fract(input.vUV);
+    let weight = abs(local - vec2f(0.5));
+    let mask = floor(input.vColor.y + 0.5);
+    var horizontal = 1.0;
+    var vertical = 3.0;
+    if (local.x < 0.5) { horizontal = 0.0; }
+    if (local.y < 0.5) { vertical = 2.0; }
+    let diagonal = 4.0 + horizontal + (vertical - 2.0) * 2.0;
+    let h = modulo(floor(mask / exp2(horizontal)), 2.0);
+    let v = modulo(floor(mask / exp2(vertical)), 2.0);
+    let d = modulo(floor(mask / exp2(diagonal)), 2.0);
+    let coverage = h * weight.x * (1.0 - weight.y) +
+      v * weight.y * (1.0 - weight.x) + d * weight.x * weight.y;
+    if (coverage < ${f(water.shoreOverlayThreshold)}) { discard; }
+    if (coverage < ${f(water.shoreOverlayThreshold + water.shoreOverlayFoamWidth)}) {
+      shade = ${f(water.foamPaletteShade)};
+    } else {
+      shade = ${f(water.depthPaletteShades[0])};
+    }
+  } else if (input.vColor.x > 0.5) {
     let pixel = floor(input.vUV * ${f(grid.texturePixelsPerTile)});
     let local = floor(fract(input.vUV) * ${f(grid.texturePixelsPerTile)});
     let bx = modulo(pixel.x, ${f(bayerSide)});
@@ -128,9 +170,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     var nearest = ${f(water.transitionBandPixels)};
     var adjacent = depth;
     var packed = floor(input.vColor.w + 0.5);
+    var overlayFlags = floor(packed / ${f(shoreFlagBase)});
+    var adjacentOverlay = false;
     for (var i = 0; i < 4; i++) {
       let neighbor = modulo(packed, 4.0);
       packed = floor(packed / 4.0);
+      let overlay = modulo(overlayFlags, ${f(depthBase)}) > 0.5;
+      overlayFlags = floor(overlayFlags / ${f(depthBase)});
       var distance = local.x;
       if (i == 1) { distance = ${f(grid.texturePixelsPerTile - 1)} - local.x; }
       if (i == 2) { distance = local.y; }
@@ -138,9 +184,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       if (distance < nearest && neighbor != depth) {
         nearest = distance;
         adjacent = neighbor;
+        adjacentOverlay = overlay;
       }
     }
-    let foam = adjacent == 0.0 && nearest < ${f(water.foamBandPixels)} &&
+    let foam = adjacent == 0.0 && !adjacentOverlay && nearest < ${f(water.foamBandPixels)} &&
       dither < ${f(terrain.bayer4x4.length)} * (${f(water.foamBandPixels)} - nearest) / ${f(water.foamBandPixels)};
     if (adjacent > 0.0 && nearest < ${f(water.transitionBandPixels)} &&
         dither < ${f(terrain.bayer4x4.length / 2)} * (${f(water.transitionBandPixels)} - nearest) / ${f(water.transitionBandPixels)}) {

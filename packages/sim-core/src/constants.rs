@@ -78,6 +78,8 @@ pub mod water {
     pub const WATERFALL_MIN_STEPS: i32 = 2;
     pub const SURFACE_OFFSET_METERS: f64 = 0.03125;
     pub const RENDER_HALO_TILES: i32 = 1;
+    pub const SHORE_OVERLAY_THRESHOLD: f64 = 0.35;
+    pub const SHORE_OVERLAY_FOAM_WIDTH: f64 = 0.04;
     pub const DEPTH_PALETTE_SHADES: [i32; 3] = [10, 7, 4];
     pub const FOAM_PALETTE_SHADE: i32 = 14;
     pub const RAPID_PALETTE_SHADE: i32 = 11;
