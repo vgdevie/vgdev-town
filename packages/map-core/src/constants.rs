@@ -77,6 +77,7 @@ pub mod roads {
     pub const TURN_CORNER_SPEED_KMH: i32 = 15;
     pub const AUX_LANE_WARN_TILES: i32 = 3;
     pub const BRIDGE_CLEARANCE_STEPS: i32 = 2;
+    pub const MAX_BRIDGE_LEVELS: i32 = 2;
     pub const BRIDGE_PIER_SPACING_TILES: i32 = 3;
     pub const BRIDGE_MAX_SPAN_TILES: i32 = 5;
     pub const TRANSITION_LENGTH_TILES: i32 = 2;

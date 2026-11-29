@@ -94,6 +94,12 @@ describe("chunk streaming", () => {
     streamer.receive(message);
     streamer.receive(message);
     expect(setChunk).toHaveBeenCalledTimes(2);
+    streamer.receive({ ...message, kinds: ["roads"] });
+    streamer.receive({ ...message, kinds: ["terrain", "roads"] });
+    expect(setChunk).toHaveBeenCalledTimes(4);
+    expect(() =>
+      streamer.receive({ ...message, kinds: ["roads", "roads"] }),
+    ).toThrow("Invalid terrain chunk data.");
     expect(() => streamer.receive({ ...message, buffers: [] })).toThrow(
       "Invalid terrain chunk data.",
     );

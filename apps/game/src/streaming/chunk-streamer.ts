@@ -128,8 +128,9 @@ export class ChunkStreamer {
     }
     if (
       !Array.isArray(message.kinds) ||
-      message.kinds.length !== 1 ||
-      message.kinds[0] !== "terrain" ||
+      message.kinds.length === 0 ||
+      message.kinds.some((kind) => kind !== "terrain" && kind !== "roads") ||
+      new Set(message.kinds).size !== message.kinds.length ||
       message.buffers.length !== 1 ||
       !(message.buffers[0] instanceof ArrayBuffer)
     ) {

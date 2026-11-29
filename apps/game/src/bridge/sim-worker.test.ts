@@ -1,14 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { WorkerToMainMessage } from "@vgdev/shared";
 
-const source = vi.hoisted(() => ({ fail: false }));
+const source = vi.hoisted(() => ({
+  fail: false,
+  onewayCalls: [] as { tiles: number[]; reversed: boolean }[],
+}));
 vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
   coreVersion: () => "test",
   FlatWorld: class {
     private readonly chunks = new Map<string, number>();
-    private readonly undoStack: number[][] = [];
-    private readonly redoStack: number[][] = [];
+    private readonly undoStack: { changed: number[]; kind: number }[] = [];
+    private readonly redoStack: { changed: number[]; kind: number }[] = [];
     getChunk(cx: number, cz: number) {
       if (source.fail) throw new Error("source unavailable");
       return new Uint8Array([this.chunks.get(`${cx},${cz}`) ?? 0]);
@@ -19,7 +22,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const cx = Math.floor(minX / 16);
       const cz = Math.floor(minZ / 16);
       const changed = [cx - 1, cz, cx, cz];
-      this.undoStack.push(changed);
+      this.undoStack.push({ changed, kind: 1 });
       this.redoStack.length = 0;
       return this.shift(changed, 1);
     }
@@ -28,21 +31,43 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const cx = Math.floor(tiles[0] / 16);
       const cz = Math.floor(tiles[1] / 16);
       const changed = [cx - 1, cz, cx, cz];
-      this.undoStack.push(changed);
+      this.undoStack.push({ changed, kind: 1 });
       this.redoStack.length = 0;
       return this.shift(changed, add ? 1 : -1);
     }
-    undo() {
-      const changed = this.undoStack.pop();
-      if (!changed) return new Int32Array();
-      this.redoStack.push(changed);
-      return this.shift(changed, -1);
-    }
-    redo() {
-      const changed = this.redoStack.pop();
-      if (!changed) return new Int32Array();
-      this.undoStack.push(changed);
+    buildRoads(tiles: Int32Array) {
+      const cx = Math.floor(tiles[0] / 16);
+      const cz = Math.floor(tiles[1] / 16);
+      const changed = [cx, cz];
+      this.undoStack.push({ changed, kind: 2 });
+      this.redoStack.length = 0;
       return this.shift(changed, 1);
+    }
+    setRoadOnewayAtTiles(tiles: Int32Array, reversed: boolean) {
+      source.onewayCalls.push({ tiles: [...tiles], reversed });
+      const changed = [Math.floor(tiles[0] / 16), Math.floor(tiles[1] / 16)];
+      this.undoStack.push({ changed, kind: 2 });
+      this.redoStack.length = 0;
+      return this.shift(changed, 1);
+    }
+    undoWithKinds() {
+      const edit = this.undoStack.pop();
+      if (!edit) return new Int32Array();
+      this.redoStack.push(edit);
+      return this.tag(this.shift(edit.changed, -1), edit.kind);
+    }
+    redoWithKinds() {
+      const edit = this.redoStack.pop();
+      if (!edit) return new Int32Array();
+      this.undoStack.push(edit);
+      return this.tag(this.shift(edit.changed, 1), edit.kind);
+    }
+    private tag(changed: Int32Array, kind: number) {
+      const result: number[] = [];
+      for (let index = 0; index < changed.length; index += 2) {
+        result.push(changed[index], changed[index + 1], kind);
+      }
+      return Int32Array.from(result);
     }
     private shift(changed: number[], delta: number) {
       for (let index = 0; index < changed.length; index += 2) {
@@ -86,10 +111,10 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     paintWater() {
       return new Int32Array();
     }
-    undo() {
+    undoWithKinds() {
       return new Int32Array();
     }
-    redo() {
+    redoWithKinds() {
       return new Int32Array();
     }
     putChunk() {}
@@ -100,8 +125,72 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
 
 afterEach(() => {
   source.fail = false;
+  source.onewayCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it("reports road-only undo and redo as road deltas", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({ t: "chunks.want", list: [[0, 0, 0]] });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "chunk.data")).toBe(true),
+  );
+  command({
+    t: "road.build",
+    path: [[0, 0]],
+    profile: "local_2",
+    heightMode: "follow",
+    level: 0,
+  });
+  command({ t: "undo" });
+  command({ t: "redo" });
+  command({ t: "road.setOneway", tiles: [[0, 0]], reversed: true });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "world.delta"),
+    ).toHaveLength(4),
+  );
+  const deltas = messages.filter((message) => message.t === "world.delta");
+  expect(deltas.map((message) => message.chunks)).toEqual([
+    [[0, 0, ["roads"]]],
+    [[0, 0, ["roads"]]],
+    [[0, 0, ["roads"]]],
+    [[0, 0, ["roads"]]],
+  ]);
+  expect(
+    messages
+      .filter((message) => message.t === "chunk.data")
+      .slice(1)
+      .map((message) => message.kinds),
+  ).toEqual([["roads"], ["roads"], ["roads"], ["roads"]]);
+  expect(source.onewayCalls).toEqual([{ tiles: [0, 0], reversed: true }]);
 });
 
 it("initializes generated worlds and rejects invalid generation parameters", async () => {

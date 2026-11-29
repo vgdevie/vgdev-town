@@ -15,10 +15,56 @@ pub mod world;
 use terrain::TerrainChunk;
 use terrain_edit::{TerrainEditOperation, TileArea};
 use water::{DropKind, WaterSurface, WaterTile};
-use world::{ChunkSource, ChunkWorld, FlatSource, GeneratedSource, WorldBounds, WorldError};
+use world::{
+    ChunkSource, ChunkWorld, FlatSource, GeneratedSource, HistoryDelta, WorldBounds, WorldError,
+};
 
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
     chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
+}
+
+fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
+    let mut chunks = std::collections::BTreeMap::new();
+    for chunk in delta.terrain {
+        *chunks.entry(chunk).or_insert(0) |= 1;
+    }
+    for chunk in delta.roads {
+        *chunks.entry(chunk).or_insert(0) |= 2;
+    }
+    chunks
+        .into_iter()
+        .flat_map(|((cx, cz), kinds)| [cx, cz, kinds])
+        .collect()
+}
+
+fn place_named_roads<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    placements: &str,
+) -> Result<Vec<i32>, JsValue> {
+    let placements: Vec<roads::PlacedRoad> = serde_json::from_str(placements)
+        .map_err(|error| JsValue::from_str(&format!("invalid road pieces: {error}")))?;
+    world
+        .place_road_pieces(&placements)
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+fn set_oneway_at_tiles<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: Vec<i32>,
+    reversed: bool,
+) -> Result<Vec<i32>, JsValue> {
+    if tiles.len() % 2 != 0 {
+        return Err(JsValue::from_str("road tile coordinates must be pairs"));
+    }
+    let tiles: Vec<_> = tiles
+        .chunks_exact(2)
+        .map(|pair| (pair[0], pair[1]))
+        .collect();
+    world
+        .set_road_oneway_at_tiles(&tiles, reversed)
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 fn flatten_water_tile(tile: WaterTile) -> Vec<i32> {
@@ -146,6 +192,11 @@ impl FlatWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = placeRoadPieces)]
+    pub fn place_road_pieces(&mut self, placements: &str) -> Result<Vec<i32>, JsValue> {
+        place_named_roads(&mut self.world, placements)
+    }
+
     #[wasm_bindgen(js_name = removeRoads)]
     pub fn remove_roads(&mut self, tiles: Vec<i32>) -> Result<Vec<i32>, JsValue> {
         if tiles.len() % 2 != 0 {
@@ -181,6 +232,15 @@ impl FlatWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = setRoadOnewayAtTiles)]
+    pub fn set_road_oneway_at_tiles(
+        &mut self,
+        tiles: Vec<i32>,
+        reversed: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        set_oneway_at_tiles(&mut self.world, tiles, reversed)
+    }
+
     /// Returns an empty array for dry tiles; wet tile data is documented in 12-water.md.
     #[wasm_bindgen(js_name = getWaterTile)]
     pub fn get_water_tile(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
@@ -205,6 +265,22 @@ impl FlatWorld {
         self.world
             .redo()
             .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = undoWithKinds)]
+    pub fn undo_with_kinds(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .undo_detailed()
+            .map(flatten_history)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = redoWithKinds)]
+    pub fn redo_with_kinds(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .redo_detailed()
+            .map(flatten_history)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 }
@@ -322,6 +398,11 @@ impl GeneratedWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = placeRoadPieces)]
+    pub fn place_road_pieces(&mut self, placements: &str) -> Result<Vec<i32>, JsValue> {
+        place_named_roads(&mut self.world, placements)
+    }
+
     #[wasm_bindgen(js_name = removeRoads)]
     pub fn remove_roads(&mut self, tiles: Vec<i32>) -> Result<Vec<i32>, JsValue> {
         if tiles.len() % 2 != 0 {
@@ -357,6 +438,15 @@ impl GeneratedWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = setRoadOnewayAtTiles)]
+    pub fn set_road_oneway_at_tiles(
+        &mut self,
+        tiles: Vec<i32>,
+        reversed: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        set_oneway_at_tiles(&mut self.world, tiles, reversed)
+    }
+
     pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {
         self.world
             .undo()
@@ -368,6 +458,22 @@ impl GeneratedWorld {
         self.world
             .redo()
             .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = undoWithKinds)]
+    pub fn undo_with_kinds(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .undo_detailed()
+            .map(flatten_history)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = redoWithKinds)]
+    pub fn redo_with_kinds(&mut self) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .redo_detailed()
+            .map(flatten_history)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 

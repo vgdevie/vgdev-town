@@ -74,6 +74,7 @@ export const GAME_CONSTANTS = {
     turnCornerSpeedKmh: 15,
     auxLaneWarnTiles: 3,
     bridgeClearanceSteps: 2,
+    maxBridgeLevels: 2,
     bridgePierSpacingTiles: 3,
     bridgeMaxSpanTiles: 5,
     transitionLengthTiles: 2,

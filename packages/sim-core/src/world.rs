@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 use map_core::generator::Generator;
@@ -48,13 +48,18 @@ impl fmt::Display for WorldError {
             Self::OutsideWorld(cx, cz) => write!(f, "chunk ({cx}, {cz}) is outside the world"),
             Self::Source(message) => write!(f, "chunk source failed: {message}"),
             Self::InvalidChunk(message) => write!(f, "invalid chunk: {message}"),
-            Self::InvalidEdit(message) => write!(f, "invalid terrain edit: {message}"),
+            Self::InvalidEdit(message) => write!(f, "invalid edit: {message}"),
         }
     }
 }
 
 pub trait ChunkSource {
     fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError>;
+
+    /// Guarantees that unloaded chunks only reference the built-in road catalog.
+    fn roads_use_builtin_catalog(&self) -> bool {
+        false
+    }
 }
 
 pub struct FlatSource {
@@ -74,6 +79,10 @@ impl FlatSource {
 impl ChunkSource for FlatSource {
     fn load(&self, _cx: i32, _cz: i32) -> Result<Vec<u8>, WorldError> {
         Ok(self.encoded.clone())
+    }
+
+    fn roads_use_builtin_catalog(&self) -> bool {
+        true
     }
 }
 
@@ -109,6 +118,10 @@ impl ChunkSource for GeneratedSource {
         world_format::encode_chunk(&world_format::ChunkData::from(&chunk))
             .map_err(|error| WorldError::Source(error.to_string()))
     }
+
+    fn roads_use_builtin_catalog(&self) -> bool {
+        true
+    }
 }
 
 pub struct ChunkWorld<S: ChunkSource> {
@@ -118,6 +131,18 @@ pub struct ChunkWorld<S: ChunkSource> {
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
     undo: Vec<Vec<ChunkEdit>>,
     redo: Vec<Vec<ChunkEdit>>,
+}
+
+#[derive(Default)]
+pub(crate) struct HistoryDelta {
+    pub(crate) terrain: BTreeSet<(i32, i32)>,
+    pub(crate) roads: BTreeSet<(i32, i32)>,
+}
+
+impl HistoryDelta {
+    fn chunks(self) -> Vec<(i32, i32)> {
+        self.terrain.union(&self.roads).copied().collect()
+    }
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
@@ -146,23 +171,47 @@ impl<S: ChunkSource> ChunkWorld<S> {
 
     /// Reverts the latest edit; returns the chunks it changed (empty if none).
     pub fn undo(&mut self) -> Result<Vec<(i32, i32)>, WorldError> {
-        self.step_history(true)
+        self.undo_detailed().map(HistoryDelta::chunks)
     }
 
     pub fn redo(&mut self) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.redo_detailed().map(HistoryDelta::chunks)
+    }
+
+    pub(crate) fn undo_detailed(&mut self) -> Result<HistoryDelta, WorldError> {
+        self.step_history(true)
+    }
+
+    pub(crate) fn redo_detailed(&mut self) -> Result<HistoryDelta, WorldError> {
         self.step_history(false)
     }
 
-    fn step_history(&mut self, undo: bool) -> Result<Vec<(i32, i32)>, WorldError> {
+    fn step_history(&mut self, undo: bool) -> Result<HistoryDelta, WorldError> {
         let edits = if undo {
             self.undo.last()
         } else {
             self.redo.last()
         };
         let Some(edits) = edits.cloned() else {
-            return Ok(Vec::new());
+            return Ok(HistoryDelta::default());
         };
-        let changed = prepare_changes(self, &edits, !undo)?;
+        let mut changed = HistoryDelta {
+            terrain: prepare_changes(self, &edits, !undo)?.into_iter().collect(),
+            roads: BTreeSet::new(),
+        };
+        for edit in &edits {
+            let before = decode_chunk(&edit.before)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let after = decode_chunk(&edit.after)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            changed.roads.extend(crate::roads::changed_road_chunks(
+                self.bounds,
+                edit.cx,
+                edit.cz,
+                &before,
+                &after,
+            )?);
+        }
         for edit in &edits {
             let data = if undo { &edit.before } else { &edit.after };
             let was_resident = self.is_resident(edit.cx, edit.cz);
@@ -185,6 +234,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.bounds
     }
 
+    pub(crate) fn require_road_catalog(&self) -> Result<(), WorldError> {
+        if self.source.roads_use_builtin_catalog() {
+            Ok(())
+        } else {
+            Err(WorldError::InvalidEdit(
+                "chunk source cannot guarantee a complete road catalog".into(),
+            ))
+        }
+    }
+
     pub fn get(&mut self, cx: i32, cz: i32) -> Result<&[u8], WorldError> {
         if !self.bounds.contains_chunk(cx, cz) {
             return Err(WorldError::OutsideWorld(cx, cz));
@@ -205,6 +264,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::OutsideWorld(cx, cz));
         }
         let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        crate::roads::validate_loaded_roads(&data)?;
         TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
         self.modified.insert((cx, cz), encoded.clone());
@@ -222,6 +282,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::OutsideWorld(cx, cz));
         }
         let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        crate::roads::validate_loaded_roads(&data)?;
         TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
         if self.source.load(cx, cz)? == encoded {

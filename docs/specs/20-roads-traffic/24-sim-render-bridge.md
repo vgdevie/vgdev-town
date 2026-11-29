@@ -39,6 +39,10 @@
 отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
 содержит `load`, `selected_vehicle_route` и/или `counters`.
 
+Изменено: до решения Q43 `road.remove` и `road.setOneway` явно отклоняют
+тайл с несколькими дорожными уровнями, чтобы не изменять невыбранные дороги.
+Для единственного куска `road.setOneway` действует на его фактической высоте.
+
 Коды причин `preview` — `ROAD_PREVIEW_REASON_CODES` в `packages/shared`:
 `outside_world`, `footprint_occupied`, `connector_mismatch`,
 `height_mismatch`, `grade_too_steep`, `intersection_not_allowed`,

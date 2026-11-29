@@ -87,17 +87,12 @@ function postError(message: ErrorMessage): void {
 }
 
 /** Sends data for changed chunks the client holds and a delta for all of them. */
-function postChangedChunks(
-  changed: Int32Array,
-  kind: "terrain" | "roads" = "terrain",
+function postChunkDeltas(
+  chunks: [number, number, ("terrain" | "roads")[]][],
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
-  const chunks: [number, number, ("terrain" | "roads")[]][] = [];
-  for (let index = 0; index < changed.length; index += 2) {
-    const cx = changed[index];
-    const cz = changed[index + 1];
-    chunks.push([cx, cz, [kind]]);
+  for (const [cx, cz, kinds] of chunks) {
     if (!residentChunks.has(`${cx},${cz}`)) continue;
     const buffer = new Uint8Array(getChunk(world, cx, cz));
     workerScope.postMessage(
@@ -106,7 +101,7 @@ function postChangedChunks(
         worldId: activeWorldId,
         cx,
         cz,
-        kinds: [kind],
+        kinds,
         buffers: [buffer.buffer],
       },
       [buffer.buffer],
@@ -119,6 +114,32 @@ function postChangedChunks(
       chunks,
     });
   }
+}
+
+function postChangedChunks(
+  changed: Int32Array,
+  kinds: ("terrain" | "roads")[] = ["terrain"],
+): void {
+  if (changed.length % 2 !== 0) throw new Error("Invalid chunk change list.");
+  const chunks: [number, number, ("terrain" | "roads")[]][] = [];
+  for (let index = 0; index < changed.length; index += 2) {
+    chunks.push([changed[index], changed[index + 1], kinds]);
+  }
+  postChunkDeltas(chunks);
+}
+
+function postHistoryChanges(changed: Int32Array): void {
+  if (changed.length % 3 !== 0) throw new Error("Invalid history change list.");
+  const chunks: [number, number, ("terrain" | "roads")[]][] = [];
+  for (let index = 0; index < changed.length; index += 3) {
+    const mask = changed[index + 2];
+    if (mask < 1 || mask > 3) throw new Error("Invalid history change kind.");
+    const kinds: ("terrain" | "roads")[] = [];
+    if ((mask & 1) !== 0) kinds.push("terrain");
+    if ((mask & 2) !== 0) kinds.push("roads");
+    chunks.push([changed[index], changed[index + 1], kinds]);
+  }
+  postChunkDeltas(chunks);
 }
 
 function getWasmErrorCode(error: unknown): ErrorMessage["code"] {
@@ -661,9 +682,11 @@ async function handleMessage(input: unknown): Promise<void> {
   if (input.t === "undo" || input.t === "redo") {
     const currentWorld = world;
     const changed = changeWorld(() =>
-      input.t === "undo" ? currentWorld.undo() : currentWorld.redo(),
+      input.t === "undo"
+        ? currentWorld.undoWithKinds()
+        : currentWorld.redoWithKinds(),
     );
-    postChangedChunks(changed);
+    postHistoryChanges(changed);
     return;
   }
 
@@ -710,7 +733,7 @@ async function handleMessage(input: unknown): Promise<void> {
       const changed = changeWorld(() =>
         currentWorld.buildRoads(tiles, input.level),
       );
-      postChangedChunks(changed, "roads");
+      postChangedChunks(changed, ["roads"]);
       return;
     }
     if (input.t === "road.remove") {
@@ -735,7 +758,7 @@ async function handleMessage(input: unknown): Promise<void> {
       const currentWorld = world;
       const tiles = Int32Array.from(input.tiles.flat());
       const changed = changeWorld(() => currentWorld.removeRoads(tiles));
-      postChangedChunks(changed, "roads");
+      postChangedChunks(changed, ["roads"]);
       return;
     }
     if (input.t === "road.setOneway") {
@@ -760,9 +783,9 @@ async function handleMessage(input: unknown): Promise<void> {
       const currentWorld = world;
       const tiles = Int32Array.from(input.tiles.flat());
       const changed = changeWorld(() =>
-        currentWorld.setRoadOneway(tiles, 0, input.reversed),
+        currentWorld.setRoadOnewayAtTiles(tiles, input.reversed),
       );
-      postChangedChunks(changed, "roads");
+      postChangedChunks(changed, ["roads"]);
       return;
     }
     postError({
