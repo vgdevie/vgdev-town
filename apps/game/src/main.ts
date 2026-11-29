@@ -20,6 +20,7 @@ import {
 } from "./render/graphics-settings";
 import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
 import { loadTerrainArt } from "./render/terrain-material";
+import { createRoadCatalogPreview } from "./render/road-catalog-preview";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
 import { TerrainShadows } from "./render/terrain-shadows";
@@ -37,6 +38,7 @@ import {
   saveAutosave,
   type SavedWorldMetadata,
 } from "./ui/autosave";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -243,8 +245,12 @@ async function flushAutosave(): Promise<void> {
 }
 
 async function startGame(options?: NewWorldOptions): Promise<void> {
-  if (!isTestMode && !waterPreview) loadingScreen.hidden = false;
   const testScene = parameters.get("test");
+  if (testScene === "road_catalog") {
+    await startRoadCatalogPreview();
+    return;
+  }
+  if (!isTestMode && !waterPreview) loadingScreen.hidden = false;
   const waterScene =
     previewScene ?? waterScenes.find((scene) => scene === testScene);
   if (
@@ -254,6 +260,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene !== "surface_smoothing" &&
     testScene !== "chunk_streaming" &&
     testScene !== "cliff_corners" &&
+    testScene !== "road_catalog" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -634,6 +641,48 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     }
     lastOverlayUpdate = now;
     overlay.update(renderer.engine.getFps(), renderer.engine.getDeltaTime());
+  });
+}
+
+async function startRoadCatalogPreview(): Promise<void> {
+  const renderer = await createRenderer(canvas, graphicsSettings);
+  activeRenderer = renderer;
+  canvas.hidden = false;
+  overlay.root.style.display = "none";
+  const { scene, ground } = createGameScene(
+    renderer.engine,
+    GAME_CONSTANTS.debug.roadCatalogPaddingTiles,
+  );
+  ground.isVisible = false;
+  scene.animationsEnabled = false;
+  const layout = createRoadCatalogPreview(scene);
+  const camera = createCamera("road-catalog-camera", scene, canvas);
+  camera.alpha = 0;
+  camera.beta = 0.001;
+  camera.lowerBetaLimit = camera.beta;
+  camera.upperBetaLimit = camera.beta;
+  camera.target = Vector3.Zero();
+  scene.activeCamera = camera;
+
+  const resize = () => {
+    renderer.engine.resize();
+    const aspectRatio = canvas.clientWidth / canvas.clientHeight;
+    const viewHeight =
+      Math.max(layout.heightMeters, layout.widthMeters / aspectRatio) * 1.08;
+    const viewWidth = viewHeight * aspectRatio;
+    camera.orthoLeft = -viewWidth / 2;
+    camera.orthoRight = viewWidth / 2;
+    camera.orthoTop = viewHeight / 2;
+    camera.orthoBottom = -viewHeight / 2;
+    camera.radius = Math.max(layout.widthMeters, layout.heightMeters);
+  };
+  resize();
+  window.addEventListener("resize", resize);
+  disposeStreaming = () => window.removeEventListener("resize", resize);
+  applicationRoot.dataset.worldStatus = "ready";
+  renderer.engine.runRenderLoop(() => scene.render());
+  scene.executeWhenReady(() => {
+    applicationRoot.dataset.testReady = "true";
   });
 }
 

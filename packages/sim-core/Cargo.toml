@@ -9,6 +9,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 console_error_panic_hook.workspace = true
 wasm-bindgen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 world-format = { path = "../world-format" }
 map-core = { path = "../map-core" }
 

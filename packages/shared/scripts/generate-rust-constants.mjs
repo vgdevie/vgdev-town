@@ -11,6 +11,10 @@ const outputPaths = [
   resolve(repositoryRoot, "packages/map-core/src/constants.rs"),
   resolve(repositoryRoot, "packages/world-format/src/constants.rs"),
 ];
+const roadProfileOutputPath = resolve(
+  repositoryRoot,
+  "assets/roads/profiles.json",
+);
 const generatedHeader =
   "// Generated from packages/shared/constants.ts. Do not edit by hand.\n\n";
 
@@ -71,6 +75,42 @@ function findConstantsObject(sourceText) {
     throw new Error("GAME_CONSTANTS must be an object literal.");
   }
   return initializer;
+}
+
+function findProperty(objectLiteral, name) {
+  const property = objectLiteral.properties.find(
+    (candidate) =>
+      ts.isPropertyAssignment(candidate) &&
+      ts.isIdentifier(candidate.name) &&
+      candidate.name.text === name,
+  );
+  if (
+    !property?.initializer ||
+    !ts.isObjectLiteralExpression(property.initializer)
+  ) {
+    throw new Error(`Could not find object property ${name}.`);
+  }
+  return property.initializer;
+}
+
+function toJsonValue(expression) {
+  if (ts.isNumericLiteral(expression)) {
+    return parseNumericLiteral(expression);
+  }
+  if (!ts.isObjectLiteralExpression(expression)) {
+    throw new Error(
+      "Road profile data must contain only numeric values and objects.",
+    );
+  }
+  return Object.fromEntries(
+    expression.properties.map((property) => {
+      const name = getPropertyName(property);
+      if (!property.initializer) {
+        throw new Error(`Missing value for constant ${name}.`);
+      }
+      return [name, toJsonValue(property.initializer)];
+    }),
+  );
 }
 
 function parseNumericLiteral(expression) {
@@ -139,6 +179,75 @@ function renderModule(objectLiteral, indentation = "") {
 const sourceText = readFileSync(sourcePath, "utf8");
 const constantsObject = findConstantsObject(sourceText);
 const generatedText = `${generatedHeader}${renderModule(constantsObject).join("\n")}\n`;
+const roadsObject = findProperty(constantsObject, "roads");
+const profileObject = findProperty(roadsObject, "profiles");
+const profileIds = {
+  local2: "local_2",
+  local2Oneway: "local_2_oneway",
+  avenue4: "avenue_4",
+  highway4: "highway_4",
+  highway6: "highway_6",
+  ramp1: "ramp_1",
+};
+const generatedRoadProfiles = {
+  schemaVersion: 1,
+  tilePixels: toJsonValue(
+    findProperty(constantsObject, "grid").properties.find(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === "texturePixelsPerTile",
+    ).initializer,
+  ),
+  metersPerPixel: toJsonValue(
+    findProperty(constantsObject, "grid").properties.find(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === "metersPerPixel",
+    ).initializer,
+  ),
+  maxRoadRiseStepsPerTile: toJsonValue(
+    findProperty(constantsObject, "terrain").properties.find(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === "maxRoadRiseStepsPerTile",
+    ).initializer,
+  ),
+  curveValidationSubdivisions: toJsonValue(
+    findProperty(constantsObject, "debug").properties.find(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === "roadCatalogValidationCurveSamples",
+    ).initializer,
+  ),
+  roadCurveContinuityToleranceMeters: toJsonValue(
+    findProperty(constantsObject, "debug").properties.find(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isIdentifier(property.name) &&
+        property.name.text === "roadCurveContinuityToleranceMeters",
+    ).initializer,
+  ),
+  roads: toJsonValue(roadsObject),
+  profiles: Object.fromEntries(
+    Object.entries(profileIds).map(([sourceName, id]) => {
+      const property = profileObject.properties.find(
+        (candidate) =>
+          ts.isPropertyAssignment(candidate) &&
+          ts.isIdentifier(candidate.name) &&
+          candidate.name.text === sourceName,
+      );
+      if (!property?.initializer) {
+        throw new Error(`Could not find road profile ${sourceName}.`);
+      }
+      return [id, toJsonValue(property.initializer)];
+    }),
+  ),
+};
+const generatedRoadProfilesText = `${JSON.stringify(generatedRoadProfiles, null, 2)}\n`;
 const checkOnly = process.argv.includes("--check");
 const unknownArguments = process.argv
   .slice(2)
@@ -163,6 +272,21 @@ for (const outputPath of outputPaths) {
     writeFileSync(outputPath, generatedText, "utf8");
     console.log(`Generated ${relative(repositoryRoot, outputPath)}`);
   }
+}
+
+if (checkOnly) {
+  const relativePath = relative(repositoryRoot, roadProfileOutputPath);
+  const actualText = existsSync(roadProfileOutputPath)
+    ? readFileSync(roadProfileOutputPath, "utf8").replace(/\r\n/g, "\n")
+    : "";
+  if (actualText !== generatedRoadProfilesText) {
+    console.error(`${relativePath} is out of date; run "pnpm codegen".`);
+    isOutOfDate = true;
+  }
+} else {
+  mkdirSync(dirname(roadProfileOutputPath), { recursive: true });
+  writeFileSync(roadProfileOutputPath, generatedRoadProfilesText, "utf8");
+  console.log(`Generated ${relative(repositoryRoot, roadProfileOutputPath)}`);
 }
 
 if (checkOnly && isOutOfDate) {

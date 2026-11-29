@@ -1,0 +1,356 @@
+{
+  "schemaVersion": 1,
+  "id": "core:highway_4/curve_5x5",
+  "profile": "highway_4",
+  "shape": "curve",
+  "footprint": {
+    "widthTiles": 5,
+    "heightTiles": 5,
+    "mask": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        0
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        4,
+        1
+      ],
+      [
+        4,
+        2
+      ],
+      [
+        4,
+        3
+      ],
+      [
+        4,
+        4
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "north",
+      "side": "north",
+      "offsetPx": 80,
+      "signature": {
+        "profile": "highway_4",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": -21
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": -11
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 11
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 21
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "east",
+      "side": "east",
+      "offsetPx": 80,
+      "signature": {
+        "profile": "highway_4",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -21
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -11
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 11
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 21
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 59,
+            "z": 0
+          },
+          "control1": {
+            "x": 59,
+            "z": 32
+          },
+          "control2": {
+            "x": 128,
+            "z": 59
+          },
+          "end": {
+            "x": 160,
+            "z": 59
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 59,
+            "z": 0
+          },
+          "control1": {
+            "x": 59,
+            "z": 32
+          },
+          "control2": {
+            "x": 128,
+            "z": 69
+          },
+          "end": {
+            "x": 160,
+            "z": 69
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_2",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 69,
+            "z": 0
+          },
+          "control1": {
+            "x": 69,
+            "z": 32
+          },
+          "control2": {
+            "x": 128,
+            "z": 59
+          },
+          "end": {
+            "x": 160,
+            "z": 59
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_3",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 69,
+            "z": 0
+          },
+          "control1": {
+            "x": 69,
+            "z": 32
+          },
+          "control2": {
+            "x": 128,
+            "z": 69
+          },
+          "end": {
+            "x": 160,
+            "z": 69
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_4",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 160,
+            "z": 91
+          },
+          "control1": {
+            "x": 128,
+            "z": 91
+          },
+          "control2": {
+            "x": 91,
+            "z": 32
+          },
+          "end": {
+            "x": 91,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_5",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 160,
+            "z": 91
+          },
+          "control1": {
+            "x": 128,
+            "z": 91
+          },
+          "control2": {
+            "x": 101,
+            "z": 32
+          },
+          "end": {
+            "x": 101,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_6",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 160,
+            "z": 101
+          },
+          "control1": {
+            "x": 128,
+            "z": 101
+          },
+          "control2": {
+            "x": 91,
+            "z": 32
+          },
+          "end": {
+            "x": 91,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_7",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 110,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 160,
+            "z": 101
+          },
+          "control1": {
+            "x": 128,
+            "z": 101
+          },
+          "control2": {
+            "x": 101,
+            "z": 32
+          },
+          "end": {
+            "x": 101,
+            "z": 0
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": false,
+    "barriers": true,
+    "curveDepthTiles": 4,
+    "radiusTiles": 4
+  }
+}

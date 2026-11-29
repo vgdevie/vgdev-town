@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vgdev-town.invalid/schemas/road-piece.schema.json",
+  "title": "Road piece",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "profile",
+    "shape",
+    "footprint",
+    "heights",
+    "connectors",
+    "lanes",
+    "mesh_hints"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^core:[a-z0-9_]+/[a-z0-9_]+$"
+    },
+    "profile": {
+      "enum": [
+        "local_2",
+        "local_2_oneway",
+        "avenue_4",
+        "highway_4",
+        "highway_6",
+        "ramp_1"
+      ]
+    },
+    "shape": {
+      "enum": [
+        "straight",
+        "dead_end",
+        "t",
+        "x",
+        "curve",
+        "slope",
+        "transition",
+        "aux_start",
+        "aux",
+        "aux_end",
+        "diverge",
+        "merge",
+        "ramp_junction"
+      ]
+    },
+    "footprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widthTiles", "heightTiles", "mask"],
+      "properties": {
+        "widthTiles": { "type": "integer", "minimum": 1 },
+        "heightTiles": { "type": "integer", "minimum": 1 },
+        "mask": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              { "type": "integer", "minimum": 0 },
+              { "type": "integer", "minimum": 0 }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "lanes"],
+      "properties": {
+        "profile": {
+          "enum": [
+            "local_2",
+            "local_2_oneway",
+            "avenue_4",
+            "highway_4",
+            "highway_6",
+            "ramp_1"
+          ]
+        },
+        "lanes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/signatureLane" }
+        }
+      }
+    },
+    "heights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseSteps"],
+      "properties": {
+        "baseSteps": { "type": "integer" }
+      }
+    },
+    "connectors": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/connector" }
+    },
+    "lanes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/lane" }
+    },
+    "mesh_hints": { "type": "object" }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "z"],
+      "properties": {
+        "x": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    },
+    "signatureLane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "direction", "lateralOffsetPx"],
+      "properties": {
+        "type": { "enum": ["drive", "aux", "sidewalk", "stop"] },
+        "direction": { "enum": ["in", "out"] },
+        "lateralOffsetPx": { "type": "number" }
+      }
+    },
+    "connector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "side", "offsetPx", "signature", "heightSteps"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "side": { "enum": ["north", "east", "south", "west"] },
+        "offsetPx": { "type": "number", "minimum": 0 },
+        "signature": { "$ref": "#/$defs/signature" },
+        "heightSteps": { "type": "integer" }
+      }
+    },
+    "segment": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "start", "end"],
+          "properties": {
+            "type": { "const": "line" },
+            "start": { "$ref": "#/$defs/point" },
+            "end": { "$ref": "#/$defs/point" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "start", "control1", "control2", "end"],
+          "properties": {
+            "type": { "const": "cubic" },
+            "start": { "$ref": "#/$defs/point" },
+            "control1": { "$ref": "#/$defs/point" },
+            "control2": { "$ref": "#/$defs/point" },
+            "end": { "$ref": "#/$defs/point" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "start",
+            "end",
+            "center",
+            "radius",
+            "startAngleRadians",
+            "sweepRadians"
+          ],
+          "properties": {
+            "type": { "const": "arc" },
+            "start": { "$ref": "#/$defs/point" },
+            "end": { "$ref": "#/$defs/point" },
+            "center": { "$ref": "#/$defs/point" },
+            "radius": { "type": "number", "exclusiveMinimum": 0 },
+            "startAngleRadians": { "type": "number" },
+            "sweepRadians": { "type": "number", "not": { "const": 0 } }
+          }
+        }
+      ]
+    },
+    "lane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "direction",
+        "speedKmh",
+        "from",
+        "to",
+        "segments"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["drive", "aux", "sidewalk", "stop"] },
+        "direction": { "enum": ["forward", "reverse"] },
+        "speedKmh": { "type": "number", "exclusiveMinimum": 0 },
+        "fromLaneType": { "enum": ["drive", "aux", "sidewalk", "stop"] },
+        "toLaneType": { "enum": ["drive", "aux", "sidewalk", "stop"] },
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "segments": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/segment" }
+        }
+      }
+    }
+  }
+}

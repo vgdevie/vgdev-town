@@ -3,6 +3,8 @@
 use wasm_bindgen::prelude::*;
 
 pub mod constants;
+pub mod road_catalog;
+pub mod road_profiles;
 pub use world_format;
 pub mod terrain;
 pub mod terrain_edit;

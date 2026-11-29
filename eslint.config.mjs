@@ -8,6 +8,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/pkg/**",
       "**/target/**",
+      "**/.vite/**",
       "**/.pwa-test-a/**",
       "**/.pwa-test-c/**",
       "**/.pwa-test-native/**",

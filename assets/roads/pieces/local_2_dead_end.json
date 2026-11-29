@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "id": "core:local_2/dead_end",
+  "profile": "local_2",
+  "shape": "dead_end",
+  "footprint": {
+    "widthTiles": 1,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "local_2",
+        "lanes": [
+          {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": -13
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -5
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 5
+          },
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": 13
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "south",
+      "to": "south",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 21,
+            "z": 32
+          },
+          "control1": {
+            "x": 21,
+            "z": 16
+          },
+          "control2": {
+            "x": 11,
+            "z": 16
+          },
+          "end": {
+            "x": 11,
+            "z": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "south",
+      "to": "south",
+      "segments": [
+        {
+          "type": "cubic",
+          "start": {
+            "x": 29,
+            "z": 32
+          },
+          "control1": {
+            "x": 29,
+            "z": 16
+          },
+          "control2": {
+            "x": 3,
+            "z": 16
+          },
+          "end": {
+            "x": 3,
+            "z": 32
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": true,
+    "barriers": false,
+    "curveDepthTiles": 1
+  }
+}
