@@ -129,7 +129,9 @@ function renderNumber(name, expression, indentation) {
   const isInteger = Number.isInteger(value);
   const rustType = isInteger ? "i32" : "f64";
   const constantName = toSnakeCase(name).toUpperCase();
-  return `${indentation}pub const ${constantName}: ${rustType} = ${String(value)};`;
+  const rustValue =
+    value === Math.PI * 2 ? "std::f64::consts::TAU" : String(value);
+  return `${indentation}pub const ${constantName}: ${rustType} = ${rustValue};`;
 }
 
 function renderArray(name, expression, indentation) {

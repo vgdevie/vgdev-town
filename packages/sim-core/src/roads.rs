@@ -159,10 +159,12 @@ struct GlobalRoadPiece {
     piece: RoadPieceInstance,
 }
 
+type RoadEditSnapshot = (BTreeMap<(i32, i32), ChunkData>, Vec<GlobalRoadPiece>);
+
 fn existing_global_pieces<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     keys: &BTreeSet<(i32, i32)>,
-) -> Result<(BTreeMap<(i32, i32), ChunkData>, Vec<GlobalRoadPiece>), WorldError> {
+) -> Result<RoadEditSnapshot, WorldError> {
     let mut chunks = BTreeMap::new();
     let mut pieces = Vec::new();
     for &(cx, cz) in keys {
@@ -301,7 +303,7 @@ fn commit_road_changes<S: ChunkSource>(
         let mut next = original.clone();
         next.roads = roads;
         let after = encode_chunk(&next).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
-        let before = world.get(cx, cz).map_err(|e| e)?.to_vec();
+        let before = world.get(cx, cz)?.to_vec();
         if before != after {
             edits.push(ChunkEdit {
                 cx,

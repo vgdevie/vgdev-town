@@ -78,7 +78,7 @@
 | [M4-12](A-engine/M4-12.md) | Чертежи и встроенные шаблоны развязок | A | agent | M4-11 | standard | todo |
 | [M4-13](A-engine/M4-13.md) | UI инструмента дорог | A | agent+human | M4-04, M4-06, M4-11 | standard | todo |
 | [M4-14](A-engine/M4-14.md) | Приёмка дорог на устройстве: S4, S4b, замеры | A | agent+human | M4-12, M4-13, M3-03 | standard | todo |
-| [M4-15](A-engine/M4-15.md) | Резкие повороты вместо дуг: каталог и протокол | A | agent | M4-03 | standard | review |
+| [M4-15](A-engine/M4-15.md) | Резкие повороты вместо дуг: каталог и протокол | A | agent | M4-03 | standard | done |
 | [B-19](B-maps/B-19.md) | Региональные шоссе на конечной карте | B | agent | B-06, M4-06, M4-10 | heavy | todo |
 | [M5-01](A-engine/M5-01.md) | Ядро агентов: SoA, IDM, движение по графу | A | agent | M4-09 | heavy | todo |
 | [M5-02](A-engine/M5-02.md) | Перекрёстки: конфликтные зоны, приоритет, автосветофоры | A | agent | M5-01 | heavy | todo |

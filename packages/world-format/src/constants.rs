@@ -292,7 +292,7 @@ pub mod vegetation {
     pub const LOD_TRUNK_SIDES: i32 = 4;
     pub const LOD_VIEW_HEIGHT_METERS: i32 = 320;
     pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
-    pub const FULL_ROTATION_RADIANS: f64 = 6.283185307179586;
+    pub const FULL_ROTATION_RADIANS: f64 = std::f64::consts::TAU;
     pub const HASH_X_MULTIPLIER: i32 = 73856093;
     pub const HASH_Z_MULTIPLIER: i32 = 19349663;
     pub const HASH_MIX_MULTIPLIER: i32 = 83492791;
