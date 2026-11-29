@@ -13,8 +13,8 @@
 { t: "terrain.edit", op, area, amount }
 { t: "water.paint", tiles, add }
 { t: "edge.override", tile, edge, wallType }
-{ t: "road.preview", path, profile, heightMode, level, radius }   // ответ: preview
-{ t: "road.build", path, profile, heightMode, level, radius }
+{ t: "road.preview", path, profile, heightMode, level }   // ответ: preview
+{ t: "road.build", path, profile, heightMode, level }
 { t: "road.aux", path, side }                       // доп. полоса вдоль существующей дороги
 { t: "road.upgrade", path, profile }
 { t: "road.remove", tiles }
@@ -33,8 +33,9 @@
 ```
 
 `road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
-(`follow | hold | fixed`), `level` и `radius`; профиль берётся из каталога
-`ROAD_PROFILES`. У `road.aux.side` значения `left | right`. Область чертежа и
+(`follow | hold | fixed`) и `level`; профиль берётся из каталога
+`ROAD_PROFILES`. Изменено 2026-11-29 (ADR 0016): поле `radius` удалено —
+повороты только резкие 90°; реализация — M4-15. У `road.aux.side` значения `left | right`. Область чертежа и
 отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
 содержит `load`, `selected_vehicle_route` и/или `counters`.
 
