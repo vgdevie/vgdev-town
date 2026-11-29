@@ -138,7 +138,17 @@ body {
 }
 
 .pwa-panel {
+  margin-bottom: 0.75rem;
+  padding: 0.6rem;
+  color: #f3f5f4;
+  background: #263634;
+  font-family: sans-serif;
+  font-size: 0.875rem;
+}
+
+.pwa-notice {
   position: absolute;
+  z-index: 20;
   inset-block-start: 4rem;
   inset-inline-end: 1rem;
   max-width: min(22rem, 80vw);
@@ -149,13 +159,19 @@ body {
   font-size: 0.875rem;
 }
 
-.pwa-panel p {
+.pwa-panel p,
+.pwa-notice p {
   margin: 0.4rem 0;
   overflow-wrap: anywhere;
 }
 
-.pwa-panel button {
+.pwa-panel button,
+.pwa-notice button {
   margin: 0.2rem;
+}
+
+.pwa-notice[hidden] {
+  display: none;
 }
 
 .graphics-panel {

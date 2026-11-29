@@ -22,6 +22,16 @@ async function ready(page: Page) {
   await expect(page.locator(".debug-overlay__value").first()).toHaveText(
     /WebGL2|WebGPU/,
   );
+  await expect(page.locator(".world-loading")).toBeHidden();
+}
+
+async function openSettings(page: Page) {
+  await expect(page.locator("#main-menu")).toBeVisible({ timeout: 30000 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#main-menu").click();
+  await expect(page.locator("#continue-world")).toBeVisible({ timeout: 30000 });
+  await page.locator("#settings").click();
+  await page.locator(".pwa-panel summary").click();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -48,6 +58,44 @@ test("hosting configuration marks only emitted hashed files immutable", async ({
   }
 });
 
+test("update controls are available from the menu before starting a game", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("#settings").click();
+  await page.locator(".pwa-panel summary").click();
+  await expect(
+    page.getByRole("button", { name: "Check for updates" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
+    "up to date",
+    { timeout: 30000 },
+  );
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.locator("#new-map")).toBeVisible();
+});
+
+test("a ready update is announced during play", async ({ page }) => {
+  await ready(page);
+  await release(page, "B");
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) throw new Error("Missing service worker registration.");
+    await registration.update();
+  });
+  const notice = page.locator(".pwa-notice");
+  await expect(notice).toBeVisible({ timeout: 30000 });
+  await expect(notice.getByRole("status")).toContainText("new version");
+  await expect(
+    notice.getByRole("button", { name: "Update app" }),
+  ).toBeVisible();
+  await openSettings(page);
+  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
+    "new version",
+  );
+});
+
 test("A remains active until confirmation; other clients block activation", async ({
   page,
   context,
@@ -62,6 +110,9 @@ test("A remains active until confirmation; other clients block activation", asyn
       workerLogs.push(message.text());
   });
   await ready(page);
+  await expect(page.locator(".pwa-panel")).toBeHidden();
+  await expect(page.locator(".pwa-notice")).toBeHidden();
+  await openSettings(page);
   const build = page.locator(".pwa-panel details p").first();
   const initial = await build.textContent();
   if (!initial) throw new Error("Missing build ID.");
@@ -70,9 +121,10 @@ test("A remains active until confirmation; other clients block activation", asyn
     .poll(() => workerLogs.some((line) => line.includes(initialId)))
     .toBe(true);
   await release(page, "B");
-  await page.getByText("Web app", { exact: true }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
-  const update = page.getByRole("button", { name: "Update app" });
+  const update = page
+    .locator(".pwa-panel")
+    .getByRole("button", { name: "Update app" });
   await expect(update).toBeVisible({ timeout: 30000 });
   expect(await build.textContent()).toBe(initial);
   page.once("dialog", (dialog) => dialog.dismiss());
@@ -83,7 +135,9 @@ test("A remains active until confirmation; other clients block activation", asyn
   await ready(other);
   page.once("dialog", (dialog) => dialog.accept());
   await update.click();
-  await expect(page.getByRole("status")).toContainText("Close other tabs");
+  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
+    "Close other tabs",
+  );
   expect(await build.textContent()).toBe(initial);
   await other.close();
   await page.getByRole("button", { name: "Check for updates" }).click();
@@ -123,12 +177,14 @@ test("native build does not register a service worker", async ({ page }) => {
 
 test("rollback is detected as another distinct build", async ({ page }) => {
   await ready(page);
-  await page.getByText("Web app", { exact: true }).click();
+  await openSettings(page);
   const build = page.locator(".pwa-panel details p").first();
   const original = await build.textContent();
   await release(page, "B");
   await page.getByRole("button", { name: "Check for updates" }).click();
-  const update = page.getByRole("button", { name: "Update app" });
+  const update = page
+    .locator(".pwa-panel")
+    .getByRole("button", { name: "Update app" });
   await expect(update).toBeVisible({ timeout: 30000 });
   page.once("dialog", (dialog) => dialog.accept());
   await update.click();
@@ -136,7 +192,7 @@ test("rollback is detected as another distinct build", async ({ page }) => {
   await expect(build).not.toHaveText(original, { timeout: 30000 });
   const second = await build.textContent();
   await release(page, "C");
-  await page.getByText("Web app", { exact: true }).click();
+  await openSettings(page);
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(update).toBeVisible({ timeout: 30000 });
   page.once("dialog", (dialog) => dialog.accept());
@@ -157,11 +213,14 @@ test("cached shell and WASM start offline", async ({ page, context }) => {
   await expect(page.locator(".debug-overlay__value").first()).toHaveText(
     /WebGL2|WebGPU/,
   );
+  await openSettings(page);
   await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
     "Offline",
   );
   await context.setOffline(false);
-  await expect(page.getByRole("button", { name: "Update app" })).toBeVisible({
+  await expect(
+    page.locator(".pwa-panel").getByRole("button", { name: "Update app" }),
+  ).toBeVisible({
     timeout: 30000,
   });
 });
@@ -194,17 +253,20 @@ test("incomplete new WASM precache leaves the old app usable", async ({
   page,
 }) => {
   await ready(page);
+  await openSettings(page);
   const initial = await page
     .locator(".pwa-panel details p")
     .first()
     .textContent();
   await release(page, "B", "missing");
-  await page.getByText("Web app", { exact: true }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
-  await expect(page.getByRole("status")).toContainText("failed", {
-    timeout: 30000,
-    ignoreCase: true,
-  });
+  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
+    "failed",
+    {
+      timeout: 30000,
+      ignoreCase: true,
+    },
+  );
 
   expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
     initial,
@@ -218,17 +280,20 @@ test("corrupted WASM with a valid MIME type does not replace the old version", a
   page,
 }) => {
   await ready(page);
+  await openSettings(page);
   const initial = await page
     .locator(".pwa-panel details p")
     .first()
     .textContent();
   await release(page, "B", "corrupt");
-  await page.getByText("Web app", { exact: true }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
-  await expect(page.getByRole("status")).toContainText("failed", {
-    timeout: 30000,
-    ignoreCase: true,
-  });
+  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
+    "failed",
+    {
+      timeout: 30000,
+      ignoreCase: true,
+    },
+  );
   expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
     initial,
   );

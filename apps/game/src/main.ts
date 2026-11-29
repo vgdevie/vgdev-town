@@ -150,13 +150,17 @@ const previewScene = isTestMode
 const waterPreview = previewScene !== undefined;
 let tools: ReturnType<typeof createTerrainTools> | undefined;
 let toolsLocked = false;
+let pwaPanel: HTMLElement | undefined;
 if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
-  startPwaUi(app, canvas, overlay.compassButton, (locked) => {
+  pwaPanel = startPwaUi(app, canvas, overlay.compassButton, (locked) => {
     toolsLocked = locked;
     if (tools) {
       tools.root.inert = locked;
       if (locked) tools.cancel();
     }
+    newGameMenu?.setLocked(locked);
+    if (graphicsPanel) graphicsPanel.root.inert = locked;
+    if (mainMenuButton) mainMenuButton.root.disabled = locked;
   });
 }
 // Test scenes ignore stored settings to stay deterministic.
@@ -804,11 +808,14 @@ if (isTestMode || waterPreview) {
     const settings =
       newGameMenu.root.querySelector<HTMLElement>("#settings-menu");
     if (!settings) throw new Error("Settings menu was not found.");
+    if (pwaPanel) settings.append(pwaPanel);
     graphicsPanel = createGraphicsPanel(settings, graphicsSettings, (next) => {
       saveGraphicsSettings(localStorage, next);
       Object.assign(graphicsSettings, next);
       applyGraphics?.(next);
     });
+    newGameMenu.setLocked(toolsLocked);
+    graphicsPanel.root.inert = toolsLocked;
     if (shouldStartDirectly) {
       newGameMenu.hide();
       void startGame().catch(reportStartError);

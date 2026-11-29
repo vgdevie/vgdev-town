@@ -8,12 +8,14 @@ interface InstallEvent extends Event {
 }
 
 export function startPwaUi(
-  container: HTMLElement,
+  notificationContainer: HTMLElement,
   canvas: HTMLCanvasElement,
   compass: HTMLButtonElement,
   lockTools: (locked: boolean) => void = () => {},
-): void {
-  const strings = UI_STRINGS.en;
+): HTMLElement {
+  const strings = navigator.language.toLowerCase().startsWith("ru")
+    ? UI_STRINGS.ru
+    : UI_STRINGS.en;
   const root = document.createElement("section");
   root.className = "pwa-panel";
   root.setAttribute("aria-label", strings.pwaTitle);
@@ -39,9 +41,19 @@ export function startPwaUi(
   update.hidden = true;
   details.append(summary, build, check, install, help);
   root.append(details, status, update);
-  container.append(root);
+  const notice = document.createElement("section");
+  notice.className = "pwa-notice";
+  notice.hidden = true;
+  const noticeStatus = document.createElement("p");
+  noticeStatus.setAttribute("role", "status");
+  const noticeUpdate = document.createElement("button");
+  noticeUpdate.type = "button";
+  noticeUpdate.textContent = strings.updateApp;
+  notice.append(noticeStatus, noticeUpdate);
+  notificationContainer.append(notice);
   let manager: UpdateManager | undefined;
   let installEvent: InstallEvent | undefined;
+  let noticeAction = false;
 
   const render = (state: UpdateState) => {
     const messages = {
@@ -59,15 +71,25 @@ export function startPwaUi(
     update.hidden = state.kind !== "ready";
     check.disabled = state.kind === "checking" || state.kind === "activating";
     update.disabled = state.kind === "activating";
+    notice.hidden =
+      state.kind !== "ready" && !(noticeAction && state.kind === "error");
+    noticeStatus.textContent = status.textContent;
+    noticeUpdate.hidden = state.kind !== "ready";
   };
   render({ kind: "idle" });
   check.addEventListener("click", () => {
+    noticeAction = false;
     if (manager) void manager.check(true);
     else void initialize();
   });
-  update.addEventListener("click", () => {
-    if (manager && window.confirm(strings.confirmUpdate)) void manager.apply();
-  });
+  const apply = (fromNotice: boolean) => {
+    if (manager && window.confirm(strings.confirmUpdate)) {
+      noticeAction = fromNotice;
+      void manager.apply();
+    }
+  };
+  update.addEventListener("click", () => apply(false));
+  noticeUpdate.addEventListener("click", () => apply(true));
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     installEvent = event as InstallEvent;
@@ -91,7 +113,10 @@ export function startPwaUi(
       });
     });
   });
-  if (window.matchMedia("(display-mode: standalone)").matches)
+  if (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches
+  )
     help.hidden = true;
 
   let initializing: Promise<void> | undefined;
@@ -116,4 +141,5 @@ export function startPwaUi(
     return initializing;
   };
   void initialize();
+  return root;
 }

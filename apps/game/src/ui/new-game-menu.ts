@@ -24,6 +24,7 @@ export interface NewGameMenu {
   show(): void;
   hide(): void;
   setSaveState(canContinue: boolean, hasSave: boolean): void;
+  setLocked(locked: boolean): void;
   dispose(): void;
 }
 
@@ -242,6 +243,11 @@ export function createNewGameMenu(
     setSaveState(canContinue, saved) {
       continueButton.disabled = !canContinue;
       hasSave = saved;
+    },
+    setLocked(locked) {
+      home.inert = locked;
+      form.inert = locked;
+      back.disabled = locked;
     },
     dispose() {
       root.removeEventListener("touchstart", preventPinch);
