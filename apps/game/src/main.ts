@@ -695,7 +695,7 @@ async function startRoadCatalogPreview(): Promise<void> {
   scene.animationsEnabled = false;
   const layout = createRoadCatalogPreview(scene);
   const camera = createCamera("road-catalog-camera", scene, canvas);
-  camera.alpha = 0;
+  camera.alpha = -Math.PI / 2;
   camera.beta = 0.001;
   camera.lowerBetaLimit = camera.beta;
   camera.upperBetaLimit = camera.beta;

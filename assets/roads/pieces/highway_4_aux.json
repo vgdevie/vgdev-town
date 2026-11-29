@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:highway_4/aux",
   "profile": "highway_4",
   "shape": "aux",
@@ -293,7 +293,6 @@
     "markings": "standard",
     "sidewalks": false,
     "barriers": true,
-    "curveDepthTiles": 1,
     "auxLane": true,
     "auxLaneWarnTiles": 3
   }

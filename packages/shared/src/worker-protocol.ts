@@ -62,7 +62,6 @@ export type SimWorkerCommand =
       profile: RoadProfileId;
       heightMode: RoadHeightMode;
       level: number;
-      radius: number;
     }
   | {
       t: "road.preview";
@@ -70,7 +69,6 @@ export type SimWorkerCommand =
       profile: RoadProfileId;
       heightMode: RoadHeightMode;
       level: number;
-      radius: number;
     }
   | { t: "road.aux"; path: readonly TileCoordinate[]; side: "left" | "right" }
   | {
@@ -332,8 +330,7 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
         isTileCoordinateList(value.path) &&
         isRoadProfileId(value.profile) &&
         isRoadHeightMode(value.heightMode) &&
-        Number.isSafeInteger(value.level) &&
-        Number.isSafeInteger(value.radius)
+        Number.isSafeInteger(value.level)
       );
     case "road.aux":
       return (

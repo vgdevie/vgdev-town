@@ -34,8 +34,8 @@
 
 `road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
 (`follow | hold | fixed`) и `level`; профиль берётся из каталога
-`ROAD_PROFILES`. Изменено 2026-11-29 (ADR 0016): поле `radius` удалено —
-повороты только резкие 90°; реализация — M4-15. У `road.aux.side` значения `left | right`. Область чертежа и
+`ROAD_PROFILES`. Изменено 2026-11-29 (ADR 0016, M4-15): поле `radius` удалено —
+повороты только резкие 90°. У `road.aux.side` значения `left | right`. Область чертежа и
 отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
 содержит `load`, `selected_vehicle_route` и/или `counters`.
 

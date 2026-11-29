@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:local_2_oneway/slope",
   "profile": "local_2_oneway",
   "shape": "slope",
@@ -211,7 +211,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": true,
-    "barriers": false,
-    "curveDepthTiles": 1
+    "barriers": false
   }
 }

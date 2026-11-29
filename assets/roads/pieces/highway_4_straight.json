@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:highway_4/straight",
   "profile": "highway_4",
   "shape": "straight",
@@ -257,7 +257,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": false,
-    "barriers": true,
-    "curveDepthTiles": 1
+    "barriers": true
   }
 }

@@ -69,8 +69,9 @@ export const GAME_CONSTANTS = {
     wallDepthBias: 1,
   },
   roads: {
-    catalogSchemaVersion: 1,
+    catalogSchemaVersion: 2,
     laneWidthPixels: 10,
+    turnCornerSpeedKmh: 15,
     auxLaneWarnTiles: 3,
     bridgeClearanceSteps: 2,
     bridgePierSpacingTiles: 3,
@@ -79,7 +80,6 @@ export const GAME_CONSTANTS = {
     straightLengthTiles: 1,
     auxFootprintPaddingTiles: 1,
     rampJunctionFootprintTiles: 2,
-    curvePathInsetTiles: 1,
     profiles: {
       local2: {
         widthPixels: 32,
@@ -148,14 +148,6 @@ export const GAME_CONSTANTS = {
         priorityClass: 2,
         highwayPriorityClass: 3,
       },
-    },
-    curveSizesTiles: {
-      localMin: 2,
-      localMax: 3,
-      avenueMin: 3,
-      avenueMax: 4,
-      highwayMin: 4,
-      highwayMax: 5,
     },
   },
   water: {
@@ -399,8 +391,6 @@ export const GAME_CONSTANTS = {
     testTileGridLineWidthPixels: 1,
     testSceneSeed: 1,
     roadCatalogPaddingTiles: 1,
-    roadCatalogPreviewCurveSegments: 16,
-    roadCatalogValidationCurveSamples: 16,
     roadCurveContinuityToleranceMeters: 0.001,
     roadCatalogPreviewArrowLengthMeters: 1.5,
     roadCatalogPreviewArrowWidthMeters: 0.75,

@@ -17,7 +17,6 @@ const roadCommands: RoadCommand[] = [
     profile: "local_2",
     heightMode: "follow",
     level: 0,
-    radius: 2,
   },
   {
     t: "road.build",
@@ -25,7 +24,6 @@ const roadCommands: RoadCommand[] = [
     profile: "highway_4",
     heightMode: "fixed",
     level: 1,
-    radius: 4,
   },
   { t: "road.aux", path: [[0, 0]], side: "right" },
   { t: "road.upgrade", path: [[0, 0]], profile: "avenue_4" },
@@ -66,6 +64,9 @@ it("validates and structured-clones every road command", () => {
     expect(structuredClone(command)).toEqual(command);
     expect(JSON.parse(JSON.stringify(command))).toEqual(command);
   }
+  for (const command of roadCommands.slice(0, 2)) {
+    expect(isRoadCommand({ ...command, radius: "ignored" })).toBe(true);
+  }
 });
 
 it("rejects malformed road commands and exposes preview reason codes", () => {
@@ -76,7 +77,6 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
       profile: "local_2",
       heightMode: "follow",
       level: 0,
-      radius: 2,
     }),
   ).toBe(false);
   expect(isRoadCommand({ t: "debug.traffic", layers: ["unknown"] })).toBe(

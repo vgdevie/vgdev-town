@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:highway_6/transition_highway_4",
   "profile": "highway_6",
   "shape": "transition",
@@ -368,7 +368,6 @@
     "markings": "standard",
     "sidewalks": false,
     "barriers": true,
-    "curveDepthTiles": 1,
     "transitionTo": "highway_4"
   }
 }

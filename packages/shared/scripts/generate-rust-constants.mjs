@@ -215,14 +215,6 @@ const generatedRoadProfiles = {
         property.name.text === "maxRoadRiseStepsPerTile",
     ).initializer,
   ),
-  curveValidationSubdivisions: toJsonValue(
-    findProperty(constantsObject, "debug").properties.find(
-      (property) =>
-        ts.isPropertyAssignment(property) &&
-        ts.isIdentifier(property.name) &&
-        property.name.text === "roadCatalogValidationCurveSamples",
-    ).initializer,
-  ),
   roadCurveContinuityToleranceMeters: toJsonValue(
     findProperty(constantsObject, "debug").properties.find(
       (property) =>

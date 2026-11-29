@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:avenue_4/aux_end",
   "profile": "avenue_4",
   "shape": "aux_end",
@@ -373,7 +373,6 @@
     "markings": "standard",
     "sidewalks": true,
     "barriers": false,
-    "curveDepthTiles": 1,
     "auxLane": true,
     "auxLaneWarnTiles": 3
   }

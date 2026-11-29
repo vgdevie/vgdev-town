@@ -10,7 +10,7 @@ export type RoadShape =
   | "dead_end"
   | "t"
   | "x"
-  | "curve"
+  | "turn"
   | "slope"
   | "transition"
   | "aux_start"
@@ -26,15 +26,9 @@ export interface RoadPoint {
 }
 
 export interface RoadCurveSegment {
-  type: "line" | "cubic" | "arc";
+  type: "line";
   start: RoadPoint;
   end: RoadPoint;
-  control1?: RoadPoint;
-  control2?: RoadPoint;
-  center?: RoadPoint;
-  radius?: number;
-  startAngleRadians?: number;
-  sweepRadians?: number;
 }
 
 export interface RoadLaneSignature {
@@ -211,63 +205,6 @@ function transformPiece(
         rotation,
         mirror,
       ),
-      ...(segment.control1
-        ? {
-            control1: mapPoint(
-              segment.control1,
-              piece.footprint.widthTiles * tilePx,
-              piece.footprint.heightTiles * tilePx,
-              rotation,
-              mirror,
-            ),
-          }
-        : {}),
-      ...(segment.control2
-        ? {
-            control2: mapPoint(
-              segment.control2,
-              piece.footprint.widthTiles * tilePx,
-              piece.footprint.heightTiles * tilePx,
-              rotation,
-              mirror,
-            ),
-          }
-        : {}),
-      ...(segment.center
-        ? {
-            center: mapPoint(
-              segment.center,
-              piece.footprint.widthTiles * tilePx,
-              piece.footprint.heightTiles * tilePx,
-              rotation,
-              mirror,
-            ),
-          }
-        : {}),
-      ...(segment.startAngleRadians !== undefined && segment.center
-        ? {
-            startAngleRadians: (() => {
-              const center = mapPoint(
-                segment.center,
-                piece.footprint.widthTiles * tilePx,
-                piece.footprint.heightTiles * tilePx,
-                rotation,
-                mirror,
-              );
-              const start = mapPoint(
-                segment.start,
-                piece.footprint.widthTiles * tilePx,
-                piece.footprint.heightTiles * tilePx,
-                rotation,
-                mirror,
-              );
-              return Math.atan2(start.z - center.z, start.x - center.x);
-            })(),
-            sweepRadians: mirror
-              ? -(segment.sweepRadians ?? 0)
-              : (segment.sweepRadians ?? 0),
-          }
-        : {}),
     })),
   }));
 

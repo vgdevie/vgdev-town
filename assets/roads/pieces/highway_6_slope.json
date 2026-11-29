@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:highway_6/slope",
   "profile": "highway_6",
   "shape": "slope",
@@ -491,7 +491,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": false,
-    "barriers": true,
-    "curveDepthTiles": 1
+    "barriers": true
   }
 }

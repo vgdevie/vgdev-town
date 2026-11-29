@@ -5,59 +5,17 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS, ROAD_CATALOG } from "@vgdev/shared";
-import type { RoadCurveSegment, RoadPiece, RoadPoint } from "@vgdev/shared";
+import type { RoadPiece, RoadPoint } from "@vgdev/shared";
 
 interface PreviewLayout {
   widthMeters: number;
   heightMeters: number;
 }
 
-function segmentPoint(segment: RoadCurveSegment, t: number): RoadPoint {
-  if (segment.type === "line") {
-    return {
-      x: segment.start.x + (segment.end.x - segment.start.x) * t,
-      z: segment.start.z + (segment.end.z - segment.start.z) * t,
-    };
-  }
-  if (segment.type === "arc") {
-    const angle = segment.startAngleRadians! + segment.sweepRadians! * t;
-    return {
-      x: segment.center!.x + segment.radius! * Math.cos(angle),
-      z: segment.center!.z + segment.radius! * Math.sin(angle),
-    };
-  }
-  const u = 1 - t;
-  return {
-    x:
-      u ** 3 * segment.start.x +
-      3 * u ** 2 * t * segment.control1!.x +
-      3 * u * t ** 2 * segment.control2!.x +
-      t ** 3 * segment.end.x,
-    z:
-      u ** 3 * segment.start.z +
-      3 * u ** 2 * t * segment.control1!.z +
-      3 * u * t ** 2 * segment.control2!.z +
-      t ** 3 * segment.end.z,
-  };
-}
-
 function sampleLane(lane: RoadPiece["lanes"][number]): RoadPoint[] {
-  const points: RoadPoint[] = [];
-  for (const segment of lane.segments) {
-    for (
-      let step = points.length === 0 ? 0 : 1;
-      step <= GAME_CONSTANTS.debug.roadCatalogPreviewCurveSegments;
-      step += 1
-    ) {
-      points.push(
-        segmentPoint(
-          segment,
-          step / GAME_CONSTANTS.debug.roadCatalogPreviewCurveSegments,
-        ),
-      );
-    }
-  }
-  return points;
+  const first = lane.segments[0];
+  if (!first) throw new Error("Road lane has no segments.");
+  return [first.start, ...lane.segments.map((segment) => segment.end)];
 }
 
 function worldPoint(
@@ -95,6 +53,7 @@ function createLabel(
 
   const material = new StandardMaterial(`road-label-material-${text}`, scene);
   material.emissiveTexture = texture;
+  material.opacityTexture = texture;
   material.disableLighting = true;
   material.backFaceCulling = false;
   const label = MeshBuilder.CreatePlane(

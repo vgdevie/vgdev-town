@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:ramp_1/ramp_junction",
   "profile": "ramp_1",
   "shape": "ramp_junction",
@@ -155,18 +155,10 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 32,
             "z": 64
-          },
-          "control1": {
-            "x": 32,
-            "z": 32
-          },
-          "control2": {
-            "x": 32,
-            "z": 27
           },
           "end": {
             "x": 64,
@@ -184,18 +176,10 @@
       "to": "west",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 32,
             "z": 64
-          },
-          "control1": {
-            "x": 32,
-            "z": 32
-          },
-          "control2": {
-            "x": 32,
-            "z": 37
           },
           "end": {
             "x": 0,
@@ -213,18 +197,10 @@
       "to": "north",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 64,
             "z": 37
-          },
-          "control1": {
-            "x": 32,
-            "z": 37
-          },
-          "control2": {
-            "x": 32,
-            "z": 32
           },
           "end": {
             "x": 32,
@@ -242,17 +218,9 @@
       "to": "west",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 64,
-            "z": 37
-          },
-          "control1": {
-            "x": 32,
-            "z": 37
-          },
-          "control2": {
-            "x": 32,
             "z": 37
           },
           "end": {
@@ -271,17 +239,9 @@
       "to": "west",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 64,
-            "z": 45
-          },
-          "control1": {
-            "x": 32,
-            "z": 45
-          },
-          "control2": {
-            "x": 32,
             "z": 45
           },
           "end": {
@@ -300,17 +260,9 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 0,
-            "z": 19
-          },
-          "control1": {
-            "x": 32,
-            "z": 19
-          },
-          "control2": {
-            "x": 32,
             "z": 19
           },
           "end": {
@@ -329,18 +281,10 @@
       "to": "north",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 0,
             "z": 27
-          },
-          "control1": {
-            "x": 32,
-            "z": 27
-          },
-          "control2": {
-            "x": 32,
-            "z": 32
           },
           "end": {
             "x": 32,
@@ -358,17 +302,9 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
             "x": 0,
-            "z": 27
-          },
-          "control1": {
-            "x": 32,
-            "z": 27
-          },
-          "control2": {
-            "x": 32,
             "z": 27
           },
           "end": {
@@ -382,7 +318,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": false,
-    "barriers": false,
-    "curveDepthTiles": 1
+    "barriers": false
   }
 }

@@ -3,11 +3,11 @@
   "tilePixels": 32,
   "metersPerPixel": 0.3125,
   "maxRoadRiseStepsPerTile": 1,
-  "curveValidationSubdivisions": 16,
   "roadCurveContinuityToleranceMeters": 0.001,
   "roads": {
-    "catalogSchemaVersion": 1,
+    "catalogSchemaVersion": 2,
     "laneWidthPixels": 10,
+    "turnCornerSpeedKmh": 15,
     "auxLaneWarnTiles": 3,
     "bridgeClearanceSteps": 2,
     "bridgePierSpacingTiles": 3,
@@ -16,7 +16,6 @@
     "straightLengthTiles": 1,
     "auxFootprintPaddingTiles": 1,
     "rampJunctionFootprintTiles": 2,
-    "curvePathInsetTiles": 1,
     "profiles": {
       "local2": {
         "widthPixels": 32,
@@ -85,14 +84,6 @@
         "priorityClass": 2,
         "highwayPriorityClass": 3
       }
-    },
-    "curveSizesTiles": {
-      "localMin": 2,
-      "localMax": 3,
-      "avenueMin": 3,
-      "avenueMax": 4,
-      "highwayMin": 4,
-      "highwayMax": 5
     }
   },
   "profiles": {

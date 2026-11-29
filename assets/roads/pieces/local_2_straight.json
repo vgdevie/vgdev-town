@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:local_2/straight",
   "profile": "local_2",
   "shape": "straight",
@@ -169,7 +169,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": true,
-    "barriers": false,
-    "curveDepthTiles": 1
+    "barriers": false
   }
 }

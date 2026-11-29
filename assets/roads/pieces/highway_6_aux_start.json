@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:highway_6/aux_start",
   "profile": "highway_6",
   "shape": "aux_start",
@@ -567,7 +567,6 @@
     "markings": "standard",
     "sidewalks": false,
     "barriers": true,
-    "curveDepthTiles": 1,
     "auxLane": true,
     "auxLaneWarnTiles": 3
   }

@@ -16,7 +16,7 @@
     "mesh_hints"
   ],
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "const": 2 },
     "id": {
       "type": "string",
       "pattern": "^core:[a-z0-9_]+/[a-z0-9_]+$"
@@ -37,7 +37,7 @@
         "dead_end",
         "t",
         "x",
-        "curve",
+        "turn",
         "slope",
         "transition",
         "aux_start",
@@ -70,6 +70,25 @@
         }
       }
     },
+    "heights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseSteps"],
+      "properties": {
+        "baseSteps": { "type": "integer" }
+      }
+    },
+    "connectors": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/connector" }
+    },
+    "lanes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/lane" }
+    },
+    "mesh_hints": { "type": "object" }
+  },
+  "$defs": {
     "signature": {
       "type": "object",
       "additionalProperties": false,
@@ -92,25 +111,6 @@
         }
       }
     },
-    "heights": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["baseSteps"],
-      "properties": {
-        "baseSteps": { "type": "integer" }
-      }
-    },
-    "connectors": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/connector" }
-    },
-    "lanes": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/lane" }
-    },
-    "mesh_hints": { "type": "object" }
-  },
-  "$defs": {
     "point": {
       "type": "object",
       "additionalProperties": false,
@@ -143,52 +143,14 @@
       }
     },
     "segment": {
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["type", "start", "end"],
-          "properties": {
-            "type": { "const": "line" },
-            "start": { "$ref": "#/$defs/point" },
-            "end": { "$ref": "#/$defs/point" }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["type", "start", "control1", "control2", "end"],
-          "properties": {
-            "type": { "const": "cubic" },
-            "start": { "$ref": "#/$defs/point" },
-            "control1": { "$ref": "#/$defs/point" },
-            "control2": { "$ref": "#/$defs/point" },
-            "end": { "$ref": "#/$defs/point" }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "start",
-            "end",
-            "center",
-            "radius",
-            "startAngleRadians",
-            "sweepRadians"
-          ],
-          "properties": {
-            "type": { "const": "arc" },
-            "start": { "$ref": "#/$defs/point" },
-            "end": { "$ref": "#/$defs/point" },
-            "center": { "$ref": "#/$defs/point" },
-            "radius": { "type": "number", "exclusiveMinimum": 0 },
-            "startAngleRadians": { "type": "number" },
-            "sweepRadians": { "type": "number", "not": { "const": 0 } }
-          }
-        }
-      ]
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "start", "end"],
+      "properties": {
+        "type": { "const": "line" },
+        "start": { "$ref": "#/$defs/point" },
+        "end": { "$ref": "#/$defs/point" }
+      }
     },
     "lane": {
       "type": "object",

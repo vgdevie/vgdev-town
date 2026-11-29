@@ -9,6 +9,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const catalog = JSON.parse(
   await readFile(resolve(root, "assets/roads/catalog.json"), "utf8"),
 );
+const config = JSON.parse(
+  await readFile(resolve(root, "assets/roads/profiles.json"), "utf8"),
+);
 
 test("validates the generated road catalog", () => {
   assert.deepEqual(validateRoadCatalog(catalog), []);
@@ -17,48 +20,82 @@ test("validates the generated road catalog", () => {
 test("generates every required profile and piece family", () => {
   const profiles = new Set(catalog.pieces.map((piece) => piece.profile));
   const shapes = new Set(catalog.pieces.map((piece) => piece.shape));
-  assert.deepEqual(
-    [...profiles].sort(),
-    [
-      "avenue_4",
-      "highway_4",
-      "highway_6",
-      "local_2",
-      "local_2_oneway",
-      "ramp_1",
-    ],
-  );
-  assert.deepEqual(
-    [...shapes].sort(),
-    [
-      "aux",
-      "aux_end",
-      "aux_start",
-      "curve",
-      "dead_end",
-      "diverge",
-      "merge",
-      "ramp_junction",
-      "slope",
-      "straight",
-      "t",
-      "transition",
-      "x",
-    ],
-  );
-  for (const [profile, sizeNames] of [
-    ["local_2", ["curve_2x2", "curve_3x3"]],
-    ["avenue_4", ["curve_3x3", "curve_4x4"]],
-    ["highway_4", ["curve_4x4", "curve_5x5"]],
-    ["highway_6", ["curve_4x4", "curve_5x5"]],
-  ]) {
-    const names = new Set(
-      catalog.pieces
-        .filter((piece) => piece.profile === profile)
-        .map((piece) => piece.id.split("/")[1]),
+  assert.deepEqual([...profiles].sort(), [
+    "avenue_4",
+    "highway_4",
+    "highway_6",
+    "local_2",
+    "local_2_oneway",
+    "ramp_1",
+  ]);
+  assert.deepEqual([...shapes].sort(), [
+    "aux",
+    "aux_end",
+    "aux_start",
+    "dead_end",
+    "diverge",
+    "merge",
+    "ramp_junction",
+    "slope",
+    "straight",
+    "t",
+    "transition",
+    "turn",
+    "x",
+  ]);
+  for (const [profile, data] of Object.entries(config.profiles)) {
+    const turn = catalog.pieces.find(
+      (piece) => piece.id === `core:${profile}/turn_90`,
     );
-    for (const name of sizeNames) assert.ok(names.has(name), `${profile} ${name}`);
+    assert.ok(turn, profile);
+    assert.equal(turn.shape, "turn");
+    assert.equal(turn.footprint.widthTiles, data.widthTiles);
+    assert.equal(turn.footprint.heightTiles, data.widthTiles);
+    assert.equal(turn.footprint.mask.length, data.widthTiles ** 2);
   }
+  for (const piece of catalog.pieces) {
+    assert.ok(!piece.id.includes("curve_"));
+    for (const lane of piece.lanes) {
+      assert.ok(lane.segments.every((segment) => segment.type === "line"));
+      if (!["turn", "t", "x"].includes(piece.shape)) continue;
+      const from = piece.connectors.find(
+        (connector) => connector.id === lane.from,
+      );
+      const to = piece.connectors.find((connector) => connector.id === lane.to);
+      const vertical = (side) => side === "north" || side === "south";
+      if (vertical(from.side) === vertical(to.side)) continue;
+      assert.equal(lane.segments.length, 2, `${piece.id} ${lane.id}`);
+      const [a, b] = lane.segments;
+      assert.deepEqual(a.end, b.start);
+      assert.equal(
+        Math.abs(
+          (a.end.x - a.start.x) * (b.end.x - b.start.x) +
+            (a.end.z - a.start.z) * (b.end.z - b.start.z),
+        ),
+        0,
+        `${piece.id} ${lane.id}`,
+      );
+    }
+  }
+});
+
+test("rejects curved segments and incomplete turn footprints", () => {
+  const piece = structuredClone(
+    catalog.pieces.find((candidate) => candidate.shape === "turn"),
+  );
+  for (const type of ["cubic", "arc"]) {
+    const invalid = structuredClone(piece);
+    invalid.lanes[0].segments[0].type = type;
+    assert.ok(
+      validateRoadPiece(invalid).some((message) =>
+        message.includes("unsupported curve segment"),
+      ),
+    );
+  }
+  piece.footprint.mask.pop();
+  assert.ok(
+    validateRoadPiece(piece).some((message) => message.includes("full W×W")),
+  );
 });
 
 test("rejects connectors outside the footprint boundary", () => {

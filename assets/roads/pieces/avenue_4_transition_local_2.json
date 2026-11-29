@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:avenue_4/transition_local_2",
   "profile": "avenue_4",
   "shape": "transition",
@@ -234,7 +234,6 @@
     "markings": "standard",
     "sidewalks": true,
     "barriers": false,
-    "curveDepthTiles": 1,
     "transitionTo": "local_2"
   }
 }

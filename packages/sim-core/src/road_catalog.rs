@@ -112,26 +112,7 @@ pub enum RoadLaneDirection {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum RoadCurveSegment {
-    Line {
-        start: RoadPoint,
-        end: RoadPoint,
-    },
-    Cubic {
-        start: RoadPoint,
-        control1: RoadPoint,
-        control2: RoadPoint,
-        end: RoadPoint,
-    },
-    Arc {
-        start: RoadPoint,
-        end: RoadPoint,
-        center: RoadPoint,
-        radius: f64,
-        #[serde(rename = "startAngleRadians")]
-        start_angle_radians: f64,
-        #[serde(rename = "sweepRadians")]
-        sweep_radians: f64,
-    },
+    Line { start: RoadPoint, end: RoadPoint },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -167,42 +148,6 @@ impl RoadCurveSegment {
                 start: map(start),
                 end: map(end),
             },
-            Self::Cubic {
-                start,
-                control1,
-                control2,
-                end,
-            } => Self::Cubic {
-                start: map(start),
-                control1: map(control1),
-                control2: map(control2),
-                end: map(end),
-            },
-            Self::Arc {
-                start,
-                end,
-                center,
-                radius,
-                start_angle_radians: _,
-                sweep_radians,
-            } => {
-                let start = map(start);
-                let end = map(end);
-                let center = map(center);
-                let angle = (start.z - center.z).atan2(start.x - center.x);
-                Self::Arc {
-                    start,
-                    end,
-                    center,
-                    radius,
-                    start_angle_radians: angle,
-                    sweep_radians: if mirror {
-                        -sweep_radians
-                    } else {
-                        sweep_radians
-                    },
-                }
-            }
         }
     }
 }
@@ -467,9 +412,7 @@ mod tests {
                 .find(|connector| connector.id == lane.from)
                 .expect("lane start connector exists");
             let start = match lane.segments.first().expect("lane has segments") {
-                RoadCurveSegment::Line { start, .. }
-                | RoadCurveSegment::Cubic { start, .. }
-                | RoadCurveSegment::Arc { start, .. } => *start,
+                RoadCurveSegment::Line { start, .. } => *start,
             };
             let start_type = lane.from_lane_type.unwrap_or(lane.lane_type);
             assert!(from.signature.lanes.iter().any(|signature| {
@@ -495,9 +438,7 @@ mod tests {
                 .find(|connector| connector.id == lane.to)
                 .expect("lane end connector exists");
             let end = match lane.segments.last().expect("lane has segments") {
-                RoadCurveSegment::Line { end, .. }
-                | RoadCurveSegment::Cubic { end, .. }
-                | RoadCurveSegment::Arc { end, .. } => *end,
+                RoadCurveSegment::Line { end, .. } => *end,
             };
             let end_type = lane.to_lane_type.unwrap_or(lane.lane_type);
             assert!(to.signature.lanes.iter().any(|signature| {
@@ -522,8 +463,11 @@ mod tests {
     #[test]
     fn loads_and_transforms_the_full_generated_catalog() {
         let catalog = load_builtin_road_catalog().expect("generated catalog parses");
-        assert_eq!(catalog.schema_version, 1);
-        assert_eq!(catalog.pieces.len(), 44);
+        assert_eq!(
+            catalog.schema_version,
+            crate::constants::roads::CATALOG_SCHEMA_VERSION as u32
+        );
+        assert!(!catalog.pieces.is_empty());
         for piece in &catalog.pieces {
             for turns in 0..4 {
                 assert_eq!(

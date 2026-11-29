@@ -1,11 +1,11 @@
 {
-  "schemaVersion": 1,
-  "id": "core:highway_4/curve_5x5",
+  "schemaVersion": 2,
+  "id": "core:highway_4/turn_90",
   "profile": "highway_4",
-  "shape": "curve",
+  "shape": "turn",
   "footprint": {
-    "widthTiles": 5,
-    "heightTiles": 5,
+    "widthTiles": 2,
+    "heightTiles": 2,
     "mask": [
       [
         0,
@@ -16,32 +16,12 @@
         0
       ],
       [
-        2,
-        0
-      ],
-      [
-        3,
-        0
-      ],
-      [
-        4,
-        0
-      ],
-      [
-        4,
+        0,
         1
       ],
       [
-        4,
-        2
-      ],
-      [
-        4,
-        3
-      ],
-      [
-        4,
-        4
+        1,
+        1
       ]
     ]
   },
@@ -52,7 +32,7 @@
     {
       "id": "north",
       "side": "north",
-      "offsetPx": 80,
+      "offsetPx": 32,
       "signature": {
         "profile": "highway_4",
         "lanes": [
@@ -83,7 +63,7 @@
     {
       "id": "east",
       "side": "east",
-      "offsetPx": 80,
+      "offsetPx": 32,
       "signature": {
         "profile": "highway_4",
         "lanes": [
@@ -122,22 +102,25 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 59,
+            "x": 11,
             "z": 0
           },
-          "control1": {
-            "x": 59,
-            "z": 32
-          },
-          "control2": {
-            "x": 128,
-            "z": 59
+          "end": {
+            "x": 11,
+            "z": 11
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 11,
+            "z": 11
           },
           "end": {
-            "x": 160,
-            "z": 59
+            "x": 64,
+            "z": 11
           }
         }
       ]
@@ -151,22 +134,25 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 59,
+            "x": 11,
             "z": 0
           },
-          "control1": {
-            "x": 59,
-            "z": 32
-          },
-          "control2": {
-            "x": 128,
-            "z": 69
+          "end": {
+            "x": 11,
+            "z": 21
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 11,
+            "z": 21
           },
           "end": {
-            "x": 160,
-            "z": 69
+            "x": 64,
+            "z": 21
           }
         }
       ]
@@ -180,22 +166,25 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 69,
+            "x": 21,
             "z": 0
           },
-          "control1": {
-            "x": 69,
-            "z": 32
-          },
-          "control2": {
-            "x": 128,
-            "z": 59
+          "end": {
+            "x": 21,
+            "z": 11
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 21,
+            "z": 11
           },
           "end": {
-            "x": 160,
-            "z": 59
+            "x": 64,
+            "z": 11
           }
         }
       ]
@@ -209,22 +198,25 @@
       "to": "east",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 69,
+            "x": 21,
             "z": 0
           },
-          "control1": {
-            "x": 69,
-            "z": 32
-          },
-          "control2": {
-            "x": 128,
-            "z": 69
+          "end": {
+            "x": 21,
+            "z": 21
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 21,
+            "z": 21
           },
           "end": {
-            "x": 160,
-            "z": 69
+            "x": 64,
+            "z": 21
           }
         }
       ]
@@ -238,21 +230,24 @@
       "to": "north",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 160,
-            "z": 91
-          },
-          "control1": {
-            "x": 128,
-            "z": 91
-          },
-          "control2": {
-            "x": 91,
-            "z": 32
+            "x": 64,
+            "z": 43
           },
           "end": {
-            "x": 91,
+            "x": 43,
+            "z": 43
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 43,
+            "z": 43
+          },
+          "end": {
+            "x": 43,
             "z": 0
           }
         }
@@ -267,21 +262,24 @@
       "to": "north",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 160,
-            "z": 91
-          },
-          "control1": {
-            "x": 128,
-            "z": 91
-          },
-          "control2": {
-            "x": 101,
-            "z": 32
+            "x": 64,
+            "z": 43
           },
           "end": {
-            "x": 101,
+            "x": 53,
+            "z": 43
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 53,
+            "z": 43
+          },
+          "end": {
+            "x": 53,
             "z": 0
           }
         }
@@ -296,21 +294,24 @@
       "to": "north",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 160,
-            "z": 101
-          },
-          "control1": {
-            "x": 128,
-            "z": 101
-          },
-          "control2": {
-            "x": 91,
-            "z": 32
+            "x": 64,
+            "z": 53
           },
           "end": {
-            "x": 91,
+            "x": 43,
+            "z": 53
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 43,
+            "z": 53
+          },
+          "end": {
+            "x": 43,
             "z": 0
           }
         }
@@ -325,21 +326,24 @@
       "to": "north",
       "segments": [
         {
-          "type": "cubic",
+          "type": "line",
           "start": {
-            "x": 160,
-            "z": 101
-          },
-          "control1": {
-            "x": 128,
-            "z": 101
-          },
-          "control2": {
-            "x": 101,
-            "z": 32
+            "x": 64,
+            "z": 53
           },
           "end": {
-            "x": 101,
+            "x": 53,
+            "z": 53
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 53,
+            "z": 53
+          },
+          "end": {
+            "x": 53,
             "z": 0
           }
         }
@@ -349,8 +353,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": false,
-    "barriers": true,
-    "curveDepthTiles": 4,
-    "radiusTiles": 4
+    "barriers": true
   }
 }

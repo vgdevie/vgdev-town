@@ -11,7 +11,7 @@ const allowedShapes = new Set([
   "dead_end",
   "t",
   "x",
-  "curve",
+  "turn",
   "slope",
   "transition",
   "aux_start",
@@ -61,33 +61,7 @@ function pointOnBoundary(connector, lateralOffsetPx, widthPx, heightPx) {
 }
 
 function segmentLength(segment) {
-  if (segment.type === "line") return distance(segment.start, segment.end);
-  if (segment.type === "arc") {
-    return segment.radius * Math.abs(segment.sweepRadians);
-  }
-  const pointAt = (t) => {
-    const inverse = 1 - t;
-    return {
-      x:
-        inverse ** 3 * segment.start.x +
-        3 * inverse ** 2 * t * segment.control1.x +
-        3 * inverse * t ** 2 * segment.control2.x +
-        t ** 3 * segment.end.x,
-      z:
-        inverse ** 3 * segment.start.z +
-        3 * inverse ** 2 * t * segment.control1.z +
-        3 * inverse * t ** 2 * segment.control2.z +
-        t ** 3 * segment.end.z,
-    };
-  };
-  let length = 0;
-  let previous = segment.start;
-  for (let step = 1; step <= config.curveValidationSubdivisions; step += 1) {
-    const point = pointAt(step / config.curveValidationSubdivisions);
-    length += distance(previous, point);
-    previous = point;
-  }
-  return length;
+  return distance(segment.start, segment.end);
 }
 
 function connectorLane(connector, direction, type, point, widthPx, heightPx) {
@@ -192,6 +166,16 @@ export function validateRoadPiece(piece) {
       error(`footprint.mask[${index}]`, "duplicate tile");
     occupiedTiles.add(key);
   }
+  if (piece.shape === "turn" && config.profiles[piece.profile]) {
+    const width = config.profiles[piece.profile].widthTiles;
+    if (
+      footprint.widthTiles !== width ||
+      footprint.heightTiles !== width ||
+      occupiedTiles.size !== width * width
+    ) {
+      error("footprint", "turn must occupy the full W×W profile footprint");
+    }
+  }
 
   const widthPx = footprint.widthTiles * config.tilePixels;
   const heightPx = footprint.heightTiles * config.tilePixels;
@@ -269,10 +253,7 @@ export function validateRoadPiece(piece) {
         error,
       );
       if (!config.profiles[connector.signature.profile]) {
-        error(
-          `${path}.signature.profile`,
-          "must be a known road profile",
-        );
+        error(`${path}.signature.profile`, "must be a known road profile");
       }
       const uniqueSignatures = new Set();
       for (const [laneIndex, lane] of connector.signature.lanes.entries()) {
@@ -432,37 +413,13 @@ export function validateRoadPiece(piece) {
         error(segmentPath, "must be a curve segment object");
         continue;
       }
-      if (!["line", "cubic", "arc"].includes(segment.type)) {
+      if (segment.type !== "line") {
         error(`${segmentPath}.type`, "unsupported curve segment");
         continue;
       }
-      const segmentKeys =
-        segment.type === "line"
-          ? ["type", "start", "end"]
-          : segment.type === "cubic"
-            ? ["type", "start", "control1", "control2", "end"]
-            : [
-                "type",
-                "start",
-                "end",
-                "center",
-                "radius",
-                "startAngleRadians",
-                "sweepRadians",
-              ];
-      validateObjectKeys(
-        segment,
-        segmentPath,
-        segmentKeys,
-        segmentKeys,
-        error,
-      );
-      const requiredPoints =
-        segment.type === "line"
-          ? ["start", "end"]
-          : segment.type === "cubic"
-            ? ["start", "control1", "control2", "end"]
-            : ["start", "end", "center"];
+      const segmentKeys = ["type", "start", "end"];
+      validateObjectKeys(segment, segmentPath, segmentKeys, segmentKeys, error);
+      const requiredPoints = ["start", "end"];
       let hasValidPoints = true;
       for (const pointName of requiredPoints) {
         const point = segment[pointName];
@@ -486,44 +443,6 @@ export function validateRoadPiece(piece) {
         ) {
           error(`${segmentPath}.${pointName}`, "lies outside the footprint");
           hasValidPoints = false;
-        }
-      }
-      if (segment.type === "arc") {
-        const values = [
-          segment.radius,
-          segment.startAngleRadians,
-          segment.sweepRadians,
-        ];
-        if (values.some((value) => !isFiniteNumber(value))) {
-          error(segmentPath, "arc radius and angles must be finite");
-          hasValidPoints = false;
-        } else if (segment.radius <= 0 || segment.sweepRadians === 0) {
-          error(segmentPath, "arc radius and sweep must be non-zero");
-          hasValidPoints = false;
-        } else {
-          const startRadius = distance(segment.start, segment.center);
-          const endRadius = distance(segment.end, segment.center);
-          const expectedStart = {
-            x:
-              segment.center.x +
-              segment.radius * Math.cos(segment.startAngleRadians),
-            z:
-              segment.center.z +
-              segment.radius * Math.sin(segment.startAngleRadians),
-          };
-          const endAngle = segment.startAngleRadians + segment.sweepRadians;
-          const expectedEnd = {
-            x: segment.center.x + segment.radius * Math.cos(endAngle),
-            z: segment.center.z + segment.radius * Math.sin(endAngle),
-          };
-          if (
-            Math.abs(startRadius - segment.radius) > pixelTolerance ||
-            Math.abs(endRadius - segment.radius) > pixelTolerance ||
-            distance(expectedStart, segment.start) > pixelTolerance ||
-            distance(expectedEnd, segment.end) > pixelTolerance
-          ) {
-            error(segmentPath, "arc points do not match its radius and angles");
-          }
         }
       }
       if (segmentIndex > 0) {
@@ -577,7 +496,9 @@ export function validateRoadCatalog(catalog) {
     catalog.schemaVersion !== config.roads.catalogSchemaVersion ||
     !Array.isArray(catalog.pieces)
   ) {
-    return ["catalog: requires the configured schema version and a pieces array"];
+    return [
+      "catalog: requires the configured schema version and a pieces array",
+    ];
   }
   const ids = new Set();
   for (const piece of catalog.pieces) {

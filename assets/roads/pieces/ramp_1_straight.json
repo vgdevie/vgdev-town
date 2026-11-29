@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "core:ramp_1/straight",
   "profile": "ramp_1",
   "shape": "straight",
@@ -76,7 +76,6 @@
   "mesh_hints": {
     "markings": "standard",
     "sidewalks": false,
-    "barriers": false,
-    "curveDepthTiles": 1
+    "barriers": false
   }
 }

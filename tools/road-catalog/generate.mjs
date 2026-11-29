@@ -128,31 +128,31 @@ function inward(side, distance) {
   }
 }
 
-function curveBetween(from, to, start, end, widthPx, heightPx) {
-  if (from.side === "north" && to.side === "south") {
-    return [{ type: "line", start, end }];
+function segmentsBetween(from, to, start, end, widthPx, heightPx, shape) {
+  if (from.side === to.side) {
+    const offset = inward(from.side, Math.min(widthPx, heightPx) / 2);
+    const first = { x: start.x + offset.x, z: start.z + offset.z };
+    const second = { x: end.x + offset.x, z: end.z + offset.z };
+    return [
+      { type: "line", start, end: first },
+      ...(first.x === second.x && first.z === second.z
+        ? []
+        : [{ type: "line", start: first, end: second }]),
+      { type: "line", start: second, end },
+    ];
   }
-  if (from.side === "south" && to.side === "north") {
-    return [{ type: "line", start, end }];
+  const fromVertical = from.side === "north" || from.side === "south";
+  const toVertical = to.side === "north" || to.side === "south";
+  if (fromVertical !== toVertical && ["turn", "t", "x"].includes(shape)) {
+    const corner = fromVertical
+      ? { x: start.x, z: end.z }
+      : { x: end.x, z: start.z };
+    return [
+      { type: "line", start, end: corner },
+      { type: "line", start: corner, end },
+    ];
   }
-  const distance = Math.min(tilePixels, widthPx / 2, heightPx / 2);
-  const fromControl = inward(from.side, distance);
-  const toControl = inward(to.side, distance);
-  return [
-    {
-      type: "cubic",
-      start,
-      control1: {
-        x: start.x + fromControl.x,
-        z: start.z + fromControl.z,
-      },
-      control2: {
-        x: end.x + toControl.x,
-        z: end.z + toControl.z,
-      },
-      end,
-    },
-  ];
+  return [{ type: "line", start, end }];
 }
 
 function makePiece({
@@ -164,7 +164,6 @@ function makePiece({
   ports,
   heightSteps = {},
   mask,
-  curveDepthTiles = 1,
   meshHints = {},
   allowedPortPairs,
 }) {
@@ -235,7 +234,15 @@ function makePiece({
             ...(exit.type === laneType ? {} : { toLaneType: exit.type }),
             from: from.id,
             to: to.id,
-            segments: curveBetween(from, to, start, end, widthPx, heightPx),
+            segments: segmentsBetween(
+              from,
+              to,
+              start,
+              end,
+              widthPx,
+              heightPx,
+              shape,
+            ),
           });
         }
       }
@@ -261,7 +268,6 @@ function makePiece({
       markings: "standard",
       sidewalks: profiles[profileId].sidewalkPixelsPerSide > 0,
       barriers: profileId.startsWith("highway"),
-      curveDepthTiles,
       ...meshHints,
     },
   };
@@ -345,40 +351,6 @@ function makeIntersection(profileId, shape, portSides, name = shape) {
           .map((to) => `${from.id}:${to.id}`),
       ),
     ),
-  });
-}
-
-function makeCurve(profileId, size) {
-  const widthTiles = size;
-  const heightTiles = size;
-  const mask = [
-    ...Array.from({ length: size }, (_, x) => [x, 0]),
-    ...Array.from({ length: size - 1 }, (_, index) => [size - 1, index + 1]),
-  ];
-  const ports = [
-    {
-      id: "north",
-      side: "north",
-      offsetPx: (widthTiles * tilePixels) / 2,
-    },
-    {
-      id: "east",
-      side: "east",
-      offsetPx: (heightTiles * tilePixels) / 2,
-    },
-  ];
-  const pairs = new Set(["north:east", "east:north"]);
-  makePiece({
-    profileId,
-    shape: "curve",
-    name: `curve_${size}x${size}`,
-    widthTiles,
-    heightTiles,
-    ports,
-    curveDepthTiles: size - roads.curvePathInsetTiles,
-    mask,
-    allowedPortPairs: pairs,
-    meshHints: { radiusTiles: size - 1 },
   });
 }
 
@@ -488,36 +460,31 @@ for (const profileId of ["local_2", "local_2_oneway"]) {
         speedKmh: profiles[profileId].speedKmh,
         from: port.id,
         to: port.id,
-        segments: curveBetween(
+        segments: segmentsBetween(
           port,
           port,
           start,
           end,
           deadEnd.footprint.widthTiles * tilePixels,
           deadEnd.footprint.heightTiles * tilePixels,
+          "dead_end",
         ),
       });
     }
   }
   makeIntersection(profileId, "t", ["north", "east", "west"]);
   makeIntersection(profileId, "x", ["north", "east", "south", "west"]);
-  makeIntersection(
-    profileId,
-    "curve",
-    profileId === "local_2_oneway" ? ["south", "east"] : ["north", "east"],
-    "turn_90",
-  );
 }
 
-for (const [profileId, minSize, maxSize] of [
-  ["local_2", roads.curveSizesTiles.localMin, roads.curveSizesTiles.localMax],
-  ["avenue_4", roads.curveSizesTiles.avenueMin, roads.curveSizesTiles.avenueMax],
-  ["highway_4", roads.curveSizesTiles.highwayMin, roads.curveSizesTiles.highwayMax],
-  ["highway_6", roads.curveSizesTiles.highwayMin, roads.curveSizesTiles.highwayMax],
-]) {
-  for (let size = minSize; size <= maxSize; size += 1) {
-    makeCurve(profileId, size);
-  }
+for (const profileId of Object.keys(profiles)) {
+  makeIntersection(
+    profileId,
+    "turn",
+    profiles[profileId].backwardLanes === 0
+      ? ["south", "east"]
+      : ["north", "east"],
+    "turn_90",
+  );
 }
 
 makeTransition("avenue_4", "local_2");

@@ -28,6 +28,61 @@ function endpointGap(
 }
 
 describe("road catalog transforms", () => {
+  it("connects each transformed turn to straight pieces of its profile", () => {
+    const opposites = {
+      north: "south",
+      east: "west",
+      south: "north",
+      west: "east",
+    } as const;
+    for (const turn of ROAD_CATALOG.filter((piece) => piece.shape === "turn")) {
+      const straight = ROAD_CATALOG.find(
+        (piece) => piece.profile === turn.profile && piece.shape === "straight",
+      );
+      if (!straight) throw new Error(`Missing straight for ${turn.profile}`);
+      for (const mirrored of [false, true]) {
+        for (let rotation = 0; rotation < 4; rotation += 1) {
+          const transformed = rotateRoadPiece(
+            mirrored ? mirrorRoadPiece(turn) : turn,
+            rotation,
+          );
+          for (const connector of transformed.connectors) {
+            const matching = [false, true].some((straightMirror) =>
+              [0, 1, 2, 3].some((straightRotation) => {
+                const candidate = rotateRoadPiece(
+                  straightMirror ? mirrorRoadPiece(straight) : straight,
+                  straightRotation,
+                );
+                return candidate.connectors.some(
+                  (other) =>
+                    other.side === opposites[connector.side] &&
+                    other.offsetPx === connector.offsetPx &&
+                    other.heightSteps === connector.heightSteps &&
+                    other.signature.profile === connector.signature.profile &&
+                    connector.signature.lanes.length ===
+                      other.signature.lanes.length &&
+                    connector.signature.lanes.every((lane) =>
+                      other.signature.lanes.some(
+                        (matchingLane) =>
+                          lane.type === matchingLane.type &&
+                          lane.lateralOffsetPx ===
+                            matchingLane.lateralOffsetPx &&
+                          lane.direction !== matchingLane.direction,
+                      ),
+                    ),
+                );
+              }),
+            );
+            expect(
+              matching,
+              `${turn.id} ${rotation} ${mirrored} ${connector.side}`,
+            ).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
   it("loads generated pieces and round-trips every quarter turn and mirror", () => {
     expect(ROAD_CATALOG.length).toBeGreaterThan(0);
     for (const piece of ROAD_CATALOG) {
