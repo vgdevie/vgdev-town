@@ -27,6 +27,36 @@ test("new game menu renders and validates seed", async ({ page }) => {
   });
 });
 
+test("startup WASM failure returns to the menu with an error", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const OriginalWorker = Worker;
+    window.Worker = new Proxy(OriginalWorker, {
+      construct(target, args: ConstructorParameters<typeof Worker>) {
+        if (args[1]?.name === "sim-worker") {
+          const script = new Blob(
+            [
+              'postMessage({t:"error",code:"WASM_PANIC",message:"startup failure"}); close();',
+            ],
+            { type: "text/javascript" },
+          );
+          return new OriginalWorker(URL.createObjectURL(script));
+        }
+        return Reflect.construct(target, args);
+      },
+    });
+  });
+  await page.goto("/");
+  await page.locator("#new-map").click();
+  await page.locator("#create-world").click();
+  await expect(page.locator(".world-loading")).toBeHidden();
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await expect(page.locator(".debug-overlay--error")).toContainText(
+    "WASM_PANIC: startup failure",
+  );
+});
+
 test("phone menu fits the viewport and prevents pinch zoom", async ({
   page,
 }) => {

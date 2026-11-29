@@ -349,6 +349,7 @@ export class SimulationClient {
 
   private handleWorkerError(message: ErrorMessage): void {
     const error = new Error(`${message.code}: ${message.message}`);
+    const wasReady = this.ready;
     console.error(error);
     const pendingWorld = this.pendingWorld;
     if (
@@ -368,7 +369,12 @@ export class SimulationClient {
     this.rejectOutstanding(error);
 
     if (message.code === "WASM_PANIC") {
-      this.restartWorker();
+      if (wasReady) {
+        this.restartWorker();
+      } else {
+        this.worker?.terminate();
+        this.worker = undefined;
+      }
     }
   }
 

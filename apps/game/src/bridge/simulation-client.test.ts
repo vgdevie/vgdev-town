@@ -172,6 +172,26 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("reports a WASM panic during startup instead of retrying indefinitely", async () => {
+    const workers: FakeWorker[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = new SimulationClient(() => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    });
+    const ready = client.waitUntilReady();
+    workers[0].send({
+      t: "error",
+      code: "WASM_PANIC",
+      message: "startup panic",
+    });
+    await expect(ready).rejects.toThrow("WASM_PANIC: startup panic");
+    expect(workers).toHaveLength(1);
+    expect(workers[0].terminated).toBe(true);
+    client.dispose();
+  });
+
   it("sends chunk commands and delivers chunk responses", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);
