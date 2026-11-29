@@ -1,5 +1,6 @@
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { UI_STRINGS } from "./strings";
+import { createIcon } from "./icons";
 
 export const MAP_PRESETS = [
   "plain",
@@ -22,6 +23,7 @@ export interface NewGameMenu {
   root: HTMLElement;
   show(): void;
   hide(): void;
+  setSaveState(canContinue: boolean, hasSave: boolean): void;
   dispose(): void;
 }
 
@@ -54,12 +56,13 @@ export function createNewGameMenu(
   onCreate: (options: NewWorldOptions) => void,
   onContinue: () => void,
   hasContinue = false,
+  hasSave = hasContinue,
 ): NewGameMenu {
   const strings = localeStrings();
   const root = document.createElement("main");
   root.id = "new-game-menu";
   root.className = "new-game-menu";
-  root.setAttribute("aria-label", strings.newGameTitle);
+  root.setAttribute("aria-label", strings.mainMenu);
   const preventPinch = (event: TouchEvent) => {
     if (event.touches.length > 1) event.preventDefault();
   };
@@ -75,8 +78,54 @@ export function createNewGameMenu(
   title.tabIndex = -1;
   title.textContent = strings.newGameTitle;
 
+  const home = document.createElement("div");
+  home.className = "new-game-menu__actions";
+  const continueButton = document.createElement("button");
+  continueButton.id = "continue-world";
+  continueButton.type = "button";
+  continueButton.textContent = strings.newGameContinue;
+  continueButton.disabled = !hasContinue;
+  continueButton.addEventListener("click", onContinue);
+  const newMapButton = document.createElement("button");
+  newMapButton.id = "new-map";
+  newMapButton.type = "button";
+  newMapButton.textContent = strings.newMap;
+  const settingsButton = document.createElement("button");
+  settingsButton.id = "settings";
+  settingsButton.type = "button";
+  settingsButton.textContent = strings.settings;
+  home.append(continueButton, newMapButton, settingsButton);
+
   const form = document.createElement("form");
   form.className = "new-game-menu__form";
+  form.hidden = true;
+  const settings = document.createElement("section");
+  settings.id = "settings-menu";
+  settings.hidden = true;
+  const back = document.createElement("button");
+  back.type = "button";
+  back.textContent = strings.back;
+  const showHome = () => {
+    home.hidden = false;
+    form.hidden = true;
+    settings.hidden = true;
+    back.hidden = true;
+    title.textContent = strings.mainMenu;
+  };
+  newMapButton.addEventListener("click", () => {
+    home.hidden = true;
+    form.hidden = false;
+    back.hidden = false;
+    title.textContent = strings.newMap;
+  });
+  settingsButton.addEventListener("click", () => {
+    home.hidden = true;
+    settings.hidden = false;
+    back.hidden = false;
+    title.textContent = strings.settings;
+  });
+  back.addEventListener("click", showHome);
+  back.hidden = true;
 
   const presetFieldset = document.createElement("fieldset");
   presetFieldset.className = "new-game-menu__presets";
@@ -150,17 +199,8 @@ export function createNewGameMenu(
   createButton.type = "submit";
   createButton.textContent = strings.newGameCreate;
   actions.append(createButton);
-  if (hasContinue) {
-    const continueButton = document.createElement("button");
-    continueButton.id = "continue-world";
-    continueButton.type = "button";
-    continueButton.textContent = strings.newGameContinue;
-    continueButton.addEventListener("click", onContinue);
-    actions.append(continueButton);
-  }
-
   form.append(presetFieldset, seedLabel, seedError, sizeLabel, actions);
-  panel.append(title, form);
+  panel.append(title, home, form, settings, back);
   root.append(panel);
   container.append(root);
 
@@ -183,7 +223,7 @@ export function createNewGameMenu(
       preset,
       mapTiles: Number(sizeSelect.value),
     };
-    if (hasContinue) {
+    if (hasSave) {
       if (!window.confirm(strings.confirmReplaceWorld)) return;
     }
     onCreate(options);
@@ -192,11 +232,16 @@ export function createNewGameMenu(
   return {
     root,
     show() {
+      showHome();
       root.hidden = false;
       title.focus({ preventScroll: true });
     },
     hide() {
       root.hidden = true;
+    },
+    setSaveState(canContinue, saved) {
+      continueButton.disabled = !canContinue;
+      hasSave = saved;
     },
     dispose() {
       root.removeEventListener("touchstart", preventPinch);
@@ -215,7 +260,7 @@ export function createMainMenuButton(
   root.id = "main-menu";
   root.className = "main-menu-button";
   root.type = "button";
-  root.textContent = strings.mainMenu;
+  root.append(createIcon("menu"));
   root.setAttribute("aria-label", strings.mainMenu);
   root.addEventListener("click", () => {
     if (window.confirm(strings.confirmMainMenu)) onReturn();

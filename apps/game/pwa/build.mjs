@@ -53,7 +53,7 @@ export function configurePwa(enabled, immutableMaxAge) {
                 short_name: "VGDev Town",
                 start_url: "/",
                 scope: "/",
-                display: "standalone",
+                display: "fullscreen",
                 background_color: "#b5c3c0",
                 theme_color: "#263634",
                 icons: [192, 512].flatMap((size) =>

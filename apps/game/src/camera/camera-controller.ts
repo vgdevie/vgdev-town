@@ -87,12 +87,13 @@ export function attachCameraControls(
   scene: Scene,
   compassButton: HTMLButtonElement,
   onRotationChange?: (rotating: boolean) => void,
-  canStartPointer: () => boolean = () => true,
+  canFocus: () => boolean = () => true,
 ): () => void {
   let viewHeight = clampCameraViewHeight(
     GAME_CONSTANTS.grid.metersPerChunkEdge,
   );
   const pointers = new Map<number, PointerPosition>();
+  const pendingEditPans = new Map<number, PointerPosition>();
   const rotationPointerIds = new Set<number>();
   let previousTwoPointerGesture: TwoPointerGesture | undefined;
   let rotationInProgress = false;
@@ -129,7 +130,6 @@ export function attachCameraControls(
   observer.observe(canvas);
 
   const handlePointerDown = (event: PointerEvent) => {
-    if (!canStartPointer()) return;
     if (event.pointerType === "mouse") {
       if (event.button === 1) {
         rotationPointerIds.add(event.pointerId);
@@ -140,7 +140,13 @@ export function attachCameraControls(
     }
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (event.pointerType === "touch") {
+    if (!canFocus() && event.button !== 1) {
+      pendingEditPans.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+    }
+    if (event.pointerType === "touch" && canFocus()) {
       tapTracker.start(
         event.pointerId,
         event.clientX,
@@ -150,6 +156,7 @@ export function attachCameraControls(
       );
     }
     if (pointers.size > 1) {
+      pendingEditPans.clear();
       previousTwoPointerGesture = measureTwoPointerGesture(pointers);
     }
   };
@@ -160,7 +167,7 @@ export function attachCameraControls(
       return;
     }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (event.pointerType === "touch") {
+    if (event.pointerType === "touch" && canFocus()) {
       tapTracker.move(event.pointerId, event.clientX, event.clientY);
     }
 
@@ -173,9 +180,18 @@ export function attachCameraControls(
         setRotationInProgress(true);
         return;
       }
+      const start = pendingEditPans.get(event.pointerId);
+      if (
+        start &&
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) <=
+          GAME_CONSTANTS.camera.touchTapMaxMovementPixels
+      ) {
+        return;
+      }
+      pendingEditPans.delete(event.pointerId);
       const panDelta = getWorldPanDelta(
-        event.clientX - previousPosition.x,
-        event.clientY - previousPosition.y,
+        event.clientX - (start?.x ?? previousPosition.x),
+        event.clientY - (start?.y ?? previousPosition.y),
         viewHeight,
         canvas.clientHeight,
         camera.alpha,
@@ -211,7 +227,7 @@ export function attachCameraControls(
 
   const finishPointer = (event: PointerEvent) => {
     if (!pointers.has(event.pointerId)) return;
-    if (event.pointerType === "touch") {
+    if (event.pointerType === "touch" && canFocus()) {
       if (event.type === "pointercancel" || pointers.size !== 1) {
         tapTracker.cancel();
       } else if (
@@ -231,6 +247,7 @@ export function attachCameraControls(
       canvas.releasePointerCapture(event.pointerId);
     }
     rotationPointerIds.delete(event.pointerId);
+    pendingEditPans.delete(event.pointerId);
     pointers.delete(event.pointerId);
     if (rotationInProgress) {
       snapTarget();
@@ -280,7 +297,7 @@ export function attachCameraControls(
   };
 
   const handleDoubleClick = (event: MouseEvent) => {
-    if (canStartPointer() && event.timeStamp > suppressDoubleClickUntil) {
+    if (canFocus() && event.timeStamp > suppressDoubleClickUntil) {
       focusAt(event.clientX, event.clientY);
     }
   };

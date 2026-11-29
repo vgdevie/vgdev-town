@@ -51,6 +51,7 @@ body {
 }
 
 .debug-overlay--error {
+  z-index: 120;
   color: #fff;
   background: #8f2828;
 }
@@ -158,12 +159,6 @@ body {
 }
 
 .graphics-panel {
-  position: absolute;
-  inset-block-start: 1rem;
-  inset-inline-end: 1rem;
-  max-width: min(20rem, calc(100vw - 2rem));
-  max-height: 70vh;
-  overflow: auto;
   padding: 0.6rem;
   color: #f3f5f4;
   background: #263634;
@@ -171,17 +166,6 @@ body {
   font-size: 0.875rem;
 }
 
-.graphics-panel__summary {
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  cursor: pointer;
-  list-style: none;
-  touch-action: manipulation;
-}
-
-.graphics-panel__summary::-webkit-details-marker,
 .terrain-tools__summary::-webkit-details-marker {
   display: none;
 }
@@ -221,24 +205,16 @@ body {
 }
 
 .terrain-tools__summary {
-  display: flex;
-  width: max-content;
-  max-width: 100%;
-  align-items: center;
-  gap: 0.5rem;
-  padding-block: 0.5rem;
-  line-height: 1.5rem;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
   cursor: pointer;
   list-style: none;
   touch-action: manipulation;
 }
 
-.terrain-tools__active-tool {
-  color: #d9c46c;
-}
-
 .terrain-tools__summary:focus-visible,
-.graphics-panel__summary:focus-visible,
 .mini-map__toggle:focus-visible,
 .mini-map__viewport:focus-visible {
   outline: 2px solid #fff3a6;
@@ -307,6 +283,10 @@ body {
 }
 
 .new-game-menu[hidden] {
+  display: none;
+}
+
+.new-game-menu [hidden] {
   display: none;
 }
 
@@ -423,6 +403,14 @@ body {
   cursor: pointer;
 }
 
+.new-game-menu__actions button:disabled {
+  opacity: 0.5;
+}
+
+#settings-menu {
+  margin-bottom: 0.75rem;
+}
+
 .new-game-menu__actions button {
   width: 100%;
   color: #fff;
@@ -443,9 +431,13 @@ body {
 .main-menu-button {
   position: absolute;
   z-index: 20;
-  inset-block-end: 1rem;
+  inset-block-start: 1rem;
   inset-inline-end: 1rem;
-  padding-inline: 0.9rem;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  padding: 0;
   color: #f3f5f4;
   background: #263634;
   cursor: pointer;

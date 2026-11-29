@@ -5,6 +5,11 @@ test("new game menu renders and validates seed", async ({ page }) => {
 
   const menu = page.locator("#new-game-menu");
   await expect(menu).toBeVisible();
+  await expect(page.locator("#continue-world")).toBeDisabled();
+  await page.locator("#settings").click();
+  await expect(page.locator(".graphics-panel")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.locator("#new-map").click();
   await expect(page.locator("#seed-input")).toHaveValue("0");
   await expect(page.locator("#map-size")).toBeVisible();
   await expect(page.locator('input[name="preset"]')).toHaveCount(4);
@@ -29,6 +34,7 @@ test("phone menu fits the viewport and prevents pinch zoom", async ({
   await page.goto("/");
   const menu = page.locator("#new-game-menu");
   await expect(menu).toBeVisible();
+  await page.locator("#new-map").click();
   const panel = page.locator(".new-game-menu__panel");
   const rect = await panel.boundingBox();
   expect(rect).not.toBeNull();
@@ -70,6 +76,7 @@ for (const size of [256, 512]) {
       };
     });
     await page.goto("/");
+    await page.locator("#new-map").click();
     await page.locator("#map-size").selectOption(String(size));
     await page.locator("#seed-input").fill("42");
     await page.locator('input[name="preset"][value="plain"]').check();
@@ -103,3 +110,58 @@ for (const size of [256, 512]) {
     await expect.poll(() => marker.getAttribute("style")).not.toBe(afterClick);
   });
 }
+
+test("autosaved city opens automatically and survives returning to menu", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message?.t === "world.init") {
+        Object.assign(window, {
+          restoredChunkCount: message.source.savedChunks?.length ?? 0,
+          restoredSeed: message.source.seed,
+        });
+      }
+      return original.call(this, message, ...args);
+    };
+  });
+  await page.goto("/");
+  await page.locator("#new-map").click();
+  await page.locator("#seed-input").fill("42");
+  await page.locator('input[name="preset"][value="plain"]').check();
+  await page.locator("#create-world").click();
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
+  const tools = page.getByRole("region", { name: "Terrain and water tools" });
+  await tools.locator("summary").click();
+  await tools.getByRole("button", { name: "Raise", exact: true }).click();
+  await page.locator(".game-canvas").click({ position: { x: 400, y: 300 } });
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#main-menu").click();
+  await expect(page.locator("#continue-world")).toBeEnabled({
+    timeout: 30_000,
+  });
+  await page.locator("#continue-world").click();
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
+  await page.reload();
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+  );
+  await expect(page.locator("#new-game-menu")).toBeHidden();
+  await expect(page.locator("#main-menu")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { restoredChunkCount: number })
+          .restoredChunkCount,
+    ),
+  ).toBeGreaterThan(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { restoredSeed: string }).restoredSeed,
+    ),
+  ).toBe("42");
+});

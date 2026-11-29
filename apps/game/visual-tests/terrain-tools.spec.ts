@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -146,12 +146,17 @@ test("touch tools edit the world and undo and redo water", async ({
       },
     );
 
+  await tools.locator("summary").click();
   await tools.getByLabel("Brush size").selectOption("2");
   await tools.getByLabel("Sharp edge").check();
   await tools.getByRole("button", { name: "Raise", exact: true }).click();
   const panel = tools.locator("details");
   const summary = panel.locator("summary");
-  await expect(summary).toHaveText("Terrain and water tools — Raise");
+  await expect(summary).toHaveAttribute(
+    "aria-label",
+    "Terrain and water tools: Raise",
+  );
+  await expect(summary).toHaveText("");
   await summary.click();
   await expect(panel).not.toHaveAttribute("open");
   await expect(tools.getByLabel("Brush size")).toBeHidden();
@@ -202,7 +207,13 @@ test("touch tools edit the world and undo and redo water", async ({
     "true",
   );
   await tools.getByRole("button", { name: "Add water", exact: true }).click();
-  await page.touchscreen.tap(195, 250);
+  await expect
+    .poll(async () => {
+      await page.mouse.move(195, 350);
+      return tools.locator(".terrain-tools__status").textContent();
+    })
+    .toBe("");
+  await page.touchscreen.tap(195, 350);
   await delta(2);
   const water = (await state()).commands.find(
     (command) => command.t === "water.paint",
@@ -227,7 +238,7 @@ test("touch tools edit the world and undo and redo water", async ({
   await tools
     .getByRole("button", { name: "Remove water", exact: true })
     .click();
-  await page.touchscreen.tap(195, 250);
+  await page.touchscreen.tap(195, 350);
   await delta(5);
   for (const tile of water.tiles)
     expect((await tileState(tile)).wet).toBe(false);
@@ -247,6 +258,25 @@ test("touch tools edit the world and undo and redo water", async ({
     type: "touchCancel",
     touchPoints: [],
   });
+  expect(
+    (await state()).commands.filter((command) => command.t === "water.paint"),
+  ).toHaveLength(count);
+  const beforeDrag = await canvas.screenshot();
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: 195, y: 250 }],
+  });
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: 275, y: 300 }],
+  });
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect
+    .poll(async () => (await canvas.screenshot()).equals(beforeDrag))
+    .toBe(false);
   expect(
     (await state()).commands.filter((command) => command.t === "water.paint"),
   ).toHaveLength(count);

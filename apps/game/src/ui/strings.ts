@@ -63,10 +63,12 @@ export const UI_STRINGS = {
     sharpEdge: "Sharp edge",
     undo: "Undo",
     redo: "Redo",
-    toolHint:
-      "Choose a tool, touch the ground and release to apply. Move camera to navigate.",
+    toolHint: "Tap to apply the tool; drag to move the camera.",
     brushUnavailable: "Terrain is still loading or outside the map.",
     newGameTitle: "New game",
+    newMap: "New map",
+    settings: "Settings",
+    back: "Back",
     worldLoading: "Generating world…",
     newGamePreset: "Map preset",
     presetPlain: "Plain",
@@ -81,7 +83,7 @@ export const UI_STRINGS = {
     newGameContinue: "Continue",
     newGameInvalidSeed: "Enter an unsigned 64-bit decimal seed.",
     mainMenu: "Main menu",
-    confirmMainMenu: "Unsaved changes will be lost. Return to the main menu?",
+    confirmMainMenu: "Save the current city and return to the main menu?",
     confirmReplaceWorld:
       "Creating a new world replaces the current autosave. Continue?",
     autosaveMismatch:
@@ -153,9 +155,12 @@ export const UI_STRINGS = {
     undo: "Отменить",
     redo: "Повторить",
     toolHint:
-      "Выберите инструмент, коснитесь земли и отпустите для применения.",
+      "Нажмите для применения инструмента; перетаскивайте для перемещения камеры.",
     brushUnavailable: "Рельеф загружается или находится за пределами карты.",
     newGameTitle: "Новая игра",
+    newMap: "Новая карта",
+    settings: "Настройки",
+    back: "Назад",
     worldLoading: "Генерация мира…",
     newGamePreset: "Пресет карты",
     presetPlain: "Равнина",
@@ -171,8 +176,7 @@ export const UI_STRINGS = {
     newGameInvalidSeed:
       "Введите десятичное число seed без знака в диапазоне u64.",
     mainMenu: "Главное меню",
-    confirmMainMenu:
-      "Несохранённые изменения будут потеряны. Вернуться в главное меню?",
+    confirmMainMenu: "Сохранить текущий город и вернуться в главное меню?",
     confirmReplaceWorld:
       "Создание нового мира заменит текущее автосохранение. Продолжить?",
     autosaveMismatch:

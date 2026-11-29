@@ -14,6 +14,11 @@ async function release(
 async function ready(page: Page) {
   await page.goto("/");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await expect(page.locator("#new-game-menu")).toBeAttached();
+  if (await page.locator("#new-game-menu").isVisible()) {
+    await page.locator("#new-map").click();
+    await page.locator("#create-world").click();
+  }
   await expect(page.locator(".debug-overlay__value").first()).toHaveText(
     /WebGL2|WebGPU/,
   );
@@ -26,6 +31,8 @@ test.beforeEach(async ({ page }) => {
 test("hosting configuration marks only emitted hashed files immutable", async ({
   page,
 }) => {
+  const manifest = await page.request.get("/manifest.webmanifest");
+  expect((await manifest.json()).display).toBe("fullscreen");
   const response = await page.request.get("/staticwebapp.config.json");
   expect(response.ok()).toBe(true);
   const config: {
@@ -100,6 +107,8 @@ test("A remains active until confirmation; other clients block activation", asyn
 test("native build does not register a service worker", async ({ page }) => {
   await release(page, "native");
   await page.goto("/");
+  await page.locator("#new-map").click();
+  await page.locator("#create-world").click();
   await expect(page.locator(".debug-overlay__value").first()).toHaveText(
     /WebGL2|WebGPU/,
   );
@@ -148,7 +157,9 @@ test("cached shell and WASM start offline", async ({ page, context }) => {
   await expect(page.locator(".debug-overlay__value").first()).toHaveText(
     /WebGL2|WebGPU/,
   );
-  await expect(page.getByRole("status")).toContainText("Offline");
+  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
+    "Offline",
+  );
   await context.setOffline(false);
   await expect(page.getByRole("button", { name: "Update app" })).toBeVisible({
     timeout: 30000,

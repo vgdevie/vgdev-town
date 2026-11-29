@@ -58,19 +58,16 @@ export function createTerrainTools(
   cancel(): void;
   dispose(): void;
 } {
-  const strings = UI_STRINGS.en;
+  const strings = navigator.language.toLowerCase().startsWith("ru")
+    ? UI_STRINGS.ru
+    : UI_STRINGS.en;
   const root = document.createElement("section");
   root.className = "terrain-tools";
   root.setAttribute("aria-label", strings.toolsTitle);
   const details = document.createElement("details");
   const summary = document.createElement("summary");
   summary.className = "terrain-tools__summary";
-  const summaryLabel = document.createElement("span");
-  summaryLabel.textContent = strings.toolsTitle;
-  const activeToolLabel = document.createElement("span");
-  activeToolLabel.className = "terrain-tools__active-tool";
-  activeToolLabel.textContent = strings.toolNavigate;
-  summary.append(createIcon("terrain"), summaryLabel, activeToolLabel);
+  summary.append(createIcon("terrain"));
   summary.setAttribute(
     "aria-label",
     `${strings.toolsTitle}: ${strings.toolNavigate}`,
@@ -92,6 +89,9 @@ export function createTerrainTools(
   let tool: Tool = "navigate";
   let size: number = GAME_CONSTANTS.terrain.minBrushTiles;
   let activePointer: number | undefined;
+  let pointerStart: { x: number; y: number } | undefined;
+  const pointers = new Set<number>();
+  let multiPointer = false;
   let preview: LinesMesh | undefined;
   let area: Area | undefined;
   const buttons = new Map<Tool, HTMLButtonElement>();
@@ -122,7 +122,6 @@ export function createTerrainTools(
     button.setAttribute("aria-pressed", String(value === tool));
     button.addEventListener("click", () => {
       tool = value;
-      activeToolLabel.textContent = label;
       summary.setAttribute("aria-label", `${strings.toolsTitle}: ${label}`);
       summary.title = `${strings.toolsTitle}: ${label}`;
       activePointer = undefined;
@@ -222,22 +221,46 @@ export function createTerrainTools(
   };
 
   const down = (event: PointerEvent) => {
+    pointers.add(event.pointerId);
+    if (pointers.size > 1) {
+      multiPointer = true;
+      activePointer = undefined;
+      pointerStart = undefined;
+      clearPreview();
+      return;
+    }
     if (
       tool === "navigate" ||
       canvas.inert ||
+      multiPointer ||
       (event.pointerType === "mouse" && event.button !== 0)
     )
       return;
     if (activePointer !== undefined) {
       activePointer = undefined;
+      pointerStart = undefined;
       clearPreview();
       return;
     }
     activePointer = event.pointerId;
+    pointerStart = { x: event.clientX, y: event.clientY };
     canvas.setPointerCapture(event.pointerId);
     updatePreview(event);
   };
   const move = (event: PointerEvent) => {
+    if (
+      event.pointerId === activePointer &&
+      pointerStart &&
+      Math.hypot(
+        event.clientX - pointerStart.x,
+        event.clientY - pointerStart.y,
+      ) > GAME_CONSTANTS.camera.touchTapMaxMovementPixels
+    ) {
+      activePointer = undefined;
+      pointerStart = undefined;
+      clearPreview();
+      return;
+    }
     if (
       event.pointerId === activePointer ||
       (activePointer === undefined &&
@@ -247,11 +270,21 @@ export function createTerrainTools(
       updatePreview(event);
   };
   const finish = (event: PointerEvent) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size === 0) multiPointer = false;
     if (event.pointerId !== activePointer) return;
     activePointer = undefined;
+    const start = pointerStart;
+    pointerStart = undefined;
     if (canvas.hasPointerCapture(event.pointerId))
       canvas.releasePointerCapture(event.pointerId);
-    if (event.type === "pointercancel" || canvas.inert) {
+    if (
+      event.type === "pointercancel" ||
+      canvas.inert ||
+      !start ||
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) >
+        GAME_CONSTANTS.camera.touchTapMaxMovementPixels
+    ) {
       clearPreview();
       return;
     }
@@ -292,6 +325,9 @@ export function createTerrainTools(
     clearPreview,
     cancel() {
       activePointer = undefined;
+      pointerStart = undefined;
+      pointers.clear();
+      multiPointer = false;
       clearPreview();
     },
     dispose() {

@@ -4,13 +4,10 @@ import {
   needsReload,
   type GraphicsSettings,
 } from "../render/graphics-settings";
-import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 
 export interface GraphicsPanel {
   root: HTMLElement;
-  /** Receives every change after it is saved. */
-  onChange(listener: (settings: GraphicsSettings) => void): void;
   setRenderPixelRatio(ratio: number): void;
   setDecorationDensityPercent(percent: number): void;
 }
@@ -36,23 +33,16 @@ export function createGraphicsPanel(
   active: GraphicsSettings,
   save: (settings: GraphicsSettings) => void,
 ): GraphicsPanel {
-  const strings = UI_STRINGS.en;
+  const strings = navigator.language.toLowerCase().startsWith("ru")
+    ? UI_STRINGS.ru
+    : UI_STRINGS.en;
+  const initial = { ...active };
   let pending: GraphicsSettings = { ...active };
-  const listeners: ((settings: GraphicsSettings) => void)[] = [];
   const refreshers: (() => void)[] = [];
 
   const root = document.createElement("section");
   root.className = "graphics-panel";
   root.setAttribute("aria-label", strings.graphicsTitle);
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.className = "graphics-panel__summary";
-  summary.setAttribute("aria-label", strings.graphicsTitle);
-  summary.title = strings.graphicsTitle;
-  const summaryLabel = document.createElement("span");
-  summaryLabel.className = "visually-hidden";
-  summaryLabel.textContent = strings.graphicsTitle;
-  summary.append(createIcon("settings"), summaryLabel);
   const form = document.createElement("div");
   form.className = "graphics-panel__form";
 
@@ -60,7 +50,6 @@ export function createGraphicsPanel(
     pending = next;
     save(pending);
     for (const refresh of refreshers) refresh();
-    for (const listener of listeners) listener(pending);
   };
 
   const addRow = (label: string, control: HTMLElement) => {
@@ -210,21 +199,17 @@ export function createGraphicsPanel(
     commit({ ...DEFAULT_GRAPHICS_SETTINGS }),
   );
   refreshers.push(() => {
-    const required = needsReload(active, pending);
+    const required = needsReload(initial, pending);
     reloadNotice.hidden = !required;
     reload.hidden = !required;
   });
 
-  details.append(summary, form, pixelRatio, reloadNotice, reload, reset);
-  root.append(details);
+  root.append(form, pixelRatio, reloadNotice, reload, reset);
   container.append(root);
   for (const refresh of refreshers) refresh();
 
   return {
     root,
-    onChange(listener) {
-      listeners.push(listener);
-    },
     setRenderPixelRatio(ratio) {
       pixelRatio.textContent = `${strings.graphicsActivePixelRatio}: ${ratio.toFixed(2)}`;
     },
