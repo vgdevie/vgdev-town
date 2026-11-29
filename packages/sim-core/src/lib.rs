@@ -5,6 +5,7 @@ use wasm_bindgen::prelude::*;
 pub mod constants;
 pub mod road_catalog;
 pub mod road_profiles;
+pub mod roads;
 pub use world_format;
 pub mod terrain;
 pub mod terrain_edit;
@@ -126,6 +127,56 @@ impl FlatWorld {
         let tiles: Vec<_> = tiles.chunks_exact(2).map(|p| (p[0], p[1])).collect();
         self.world
             .paint_water(&tiles, add)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = buildRoads)]
+    pub fn build_roads(&mut self, tiles: Vec<i32>, base_height: i16) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("road tile coordinates must be pairs"));
+        }
+        let tiles: Vec<(i32, i32, i16)> = tiles
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1], base_height))
+            .collect();
+        self.world
+            .build_roads(&tiles)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = removeRoads)]
+    pub fn remove_roads(&mut self, tiles: Vec<i32>) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("road tile coordinates must be pairs"));
+        }
+        let tiles: Vec<(i32, i32)> = tiles
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect();
+        self.world
+            .remove_roads(&tiles)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = setRoadOneway)]
+    pub fn set_road_oneway(
+        &mut self,
+        tiles: Vec<i32>,
+        base_height: i16,
+        reversed: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("road tile coordinates must be pairs"));
+        }
+        let tiles: Vec<(i32, i32)> = tiles
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect();
+        self.world
+            .set_road_oneway(&tiles, base_height, reversed)
             .map(flatten_chunks)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
@@ -252,6 +303,56 @@ impl GeneratedWorld {
         let tiles: Vec<_> = tiles.chunks_exact(2).map(|p| (p[0], p[1])).collect();
         self.world
             .paint_water(&tiles, add)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = buildRoads)]
+    pub fn build_roads(&mut self, tiles: Vec<i32>, base_height: i16) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("road tile coordinates must be pairs"));
+        }
+        let tiles: Vec<(i32, i32, i16)> = tiles
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1], base_height))
+            .collect();
+        self.world
+            .build_roads(&tiles)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = removeRoads)]
+    pub fn remove_roads(&mut self, tiles: Vec<i32>) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("road tile coordinates must be pairs"));
+        }
+        let tiles: Vec<(i32, i32)> = tiles
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect();
+        self.world
+            .remove_roads(&tiles)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = setRoadOneway)]
+    pub fn set_road_oneway(
+        &mut self,
+        tiles: Vec<i32>,
+        base_height: i16,
+        reversed: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        if tiles.len() % 2 != 0 {
+            return Err(JsValue::from_str("road tile coordinates must be pairs"));
+        }
+        let tiles: Vec<(i32, i32)> = tiles
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect();
+        self.world
+            .set_road_oneway(&tiles, base_height, reversed)
             .map(flatten_chunks)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }

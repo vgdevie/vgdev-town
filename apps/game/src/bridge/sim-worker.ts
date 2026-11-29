@@ -87,14 +87,17 @@ function postError(message: ErrorMessage): void {
 }
 
 /** Sends data for changed chunks the client holds and a delta for all of them. */
-function postChangedChunks(changed: Int32Array): void {
+function postChangedChunks(
+  changed: Int32Array,
+  kind: "terrain" | "roads" = "terrain",
+): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
-  const chunks: [number, number, ["terrain"]][] = [];
+  const chunks: [number, number, ("terrain" | "roads")[]][] = [];
   for (let index = 0; index < changed.length; index += 2) {
     const cx = changed[index];
     const cz = changed[index + 1];
-    chunks.push([cx, cz, ["terrain"]]);
+    chunks.push([cx, cz, [kind]]);
     if (!residentChunks.has(`${cx},${cz}`)) continue;
     const buffer = new Uint8Array(getChunk(world, cx, cz));
     workerScope.postMessage(
@@ -103,7 +106,7 @@ function postChangedChunks(changed: Int32Array): void {
         worldId: activeWorldId,
         cx,
         cz,
-        kinds: ["terrain"],
+        kinds: [kind],
         buffers: [buffer.buffer],
       },
       [buffer.buffer],
@@ -672,6 +675,94 @@ async function handleMessage(input: unknown): Promise<void> {
         message: `Invalid "${input.t}" command.`,
         worldId: activeWorldId,
       });
+      return;
+    }
+    if (input.t === "road.build") {
+      if (input.profile !== "local_2") {
+        postError({
+          t: "error",
+          code: "not_implemented",
+          message: `Road profile "${input.profile}" is not implemented for tile placement yet.`,
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const bounds = worldBounds;
+      if (
+        input.path.some(
+          ([x, z]: readonly [number, number]) =>
+            x < bounds.minX ||
+            x > bounds.maxX ||
+            z < bounds.minZ ||
+            z > bounds.maxZ,
+        )
+      ) {
+        postError({
+          t: "error",
+          code: "CHUNK_OUTSIDE_WORLD",
+          message: "Road build tile is outside the world.",
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const currentWorld = world;
+      const tiles = Int32Array.from(input.path.flat());
+      const changed = changeWorld(() =>
+        currentWorld.buildRoads(tiles, input.level),
+      );
+      postChangedChunks(changed, "roads");
+      return;
+    }
+    if (input.t === "road.remove") {
+      const bounds = worldBounds;
+      if (
+        input.tiles.some(
+          ([x, z]: readonly [number, number]) =>
+            x < bounds.minX ||
+            x > bounds.maxX ||
+            z < bounds.minZ ||
+            z > bounds.maxZ,
+        )
+      ) {
+        postError({
+          t: "error",
+          code: "CHUNK_OUTSIDE_WORLD",
+          message: "Road remove tile is outside the world.",
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const currentWorld = world;
+      const tiles = Int32Array.from(input.tiles.flat());
+      const changed = changeWorld(() => currentWorld.removeRoads(tiles));
+      postChangedChunks(changed, "roads");
+      return;
+    }
+    if (input.t === "road.setOneway") {
+      const bounds = worldBounds;
+      if (
+        input.tiles.some(
+          ([x, z]: readonly [number, number]) =>
+            x < bounds.minX ||
+            x > bounds.maxX ||
+            z < bounds.minZ ||
+            z > bounds.maxZ,
+        )
+      ) {
+        postError({
+          t: "error",
+          code: "CHUNK_OUTSIDE_WORLD",
+          message: "Road one-way tile is outside the world.",
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const currentWorld = world;
+      const tiles = Int32Array.from(input.tiles.flat());
+      const changed = changeWorld(() =>
+        currentWorld.setRoadOneway(tiles, 0, input.reversed),
+      );
+      postChangedChunks(changed, "roads");
       return;
     }
     postError({
