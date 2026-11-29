@@ -121,33 +121,34 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 }
 
-fn checked_extent(
-    min_x: i32,
-    min_z: i32,
-    max_x: i32,
-    max_z: i32,
-    bounds: crate::world::WorldBounds,
-) -> Result<(i32, i32, i32, i32), WorldError> {
-    for &(x, z) in &[(min_x, min_z), (max_x, max_z)] {
-        if !bounds.contains_tile(x, z) {
-            return Err(WorldError::InvalidEdit(
-                "road edit tile is outside the world".into(),
-            ));
+fn affected_tiles(tiles: &[(i32, i32)]) -> BTreeSet<(i32, i32)> {
+    let mut affected = BTreeSet::new();
+    for &(x, z) in tiles {
+        affected.insert((x, z));
+        for (dx, dz) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
+            if let (Some(nx), Some(nz)) = (x.checked_add(dx), z.checked_add(dz)) {
+                affected.insert((nx, nz));
+            }
         }
     }
-    Ok((min_x, min_z, max_x, max_z))
+    affected
 }
 
-fn add_chunk_keys(keys: &mut BTreeSet<(i32, i32)>, min_x: i32, min_z: i32, max_x: i32, max_z: i32) {
-    let min_cx = min_x.div_euclid(CHUNK_SIDE as i32);
-    let max_cx = max_x.div_euclid(CHUNK_SIDE as i32);
-    let min_cz = min_z.div_euclid(CHUNK_SIDE as i32);
-    let max_cz = max_z.div_euclid(CHUNK_SIDE as i32);
-    for cz in (min_cz - 1)..=(max_cz + 1) {
-        for cx in (min_cx - 1)..=(max_cx + 1) {
-            keys.insert((cx, cz));
-        }
-    }
+fn chunks_for_tiles(tiles: &BTreeSet<(i32, i32)>) -> BTreeSet<(i32, i32)> {
+    tiles
+        .iter()
+        .map(|&(x, z)| {
+            (
+                x.div_euclid(CHUNK_SIDE as i32),
+                z.div_euclid(CHUNK_SIDE as i32),
+            )
+        })
+        .collect()
+}
+
+fn chunks_for_autotiling(affected: &BTreeSet<(i32, i32)>) -> BTreeSet<(i32, i32)> {
+    let tiles: Vec<_> = affected.iter().copied().collect();
+    chunks_for_tiles(&affected_tiles(&tiles))
 }
 
 #[derive(Clone, Debug)]
@@ -220,20 +221,14 @@ fn neighbors_for_local(pieces: &[GlobalRoadPiece], x: i32, z: i32, height: i16) 
 fn recalc_local_pieces(
     pieces: &mut [GlobalRoadPiece],
     heights: &BTreeSet<i16>,
-    min_x: i32,
-    min_z: i32,
-    max_x: i32,
-    max_z: i32,
+    affected: &BTreeSet<(i32, i32)>,
 ) {
     let snapshot = pieces.to_vec();
     for global in pieces {
         let (x, z) = global_position(global.cx, global.cz, &global.piece);
         if !is_local2(&global.id)
             || !heights.contains(&global.piece.base_height)
-            || x < min_x
-            || x > max_x
-            || z < min_z
-            || z > max_z
+            || !affected.contains(&(x, z))
         {
             continue;
         }
@@ -326,36 +321,19 @@ fn apply_road_patch<S: ChunkSource>(
     one_way: Option<bool>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
-    let mut min_x = i32::MAX;
-    let mut min_z = i32::MAX;
-    let mut max_x = i32::MIN;
-    let mut max_z = i32::MIN;
     let mut heights = BTreeSet::new();
+    let mut tiles = Vec::with_capacity(builds.len());
     for build in builds {
         if !bounds.contains_tile(build.x, build.z) {
             return Err(WorldError::InvalidEdit(
                 "road edit tile is outside the world".into(),
             ));
         }
-        min_x = min_x.min(build.x);
-        min_z = min_z.min(build.z);
-        max_x = max_x.max(build.x);
-        max_z = max_z.max(build.z);
         heights.insert(build.base_height);
+        tiles.push((build.x, build.z));
     }
-    let _ = checked_extent(min_x, min_z, max_x, max_z, bounds)?;
-    let region_min_x = min_x.saturating_sub(1);
-    let region_min_z = min_z.saturating_sub(1);
-    let region_max_x = max_x.saturating_add(1);
-    let region_max_z = max_z.saturating_add(1);
-    let mut touched = BTreeSet::new();
-    add_chunk_keys(
-        &mut touched,
-        region_min_x,
-        region_min_z,
-        region_max_x,
-        region_max_z,
-    );
+    let affected = affected_tiles(&tiles);
+    let touched = chunks_for_autotiling(&affected);
     let (original_chunks, mut pieces) = existing_global_pieces(world, &touched)?;
 
     for build in builds {
@@ -399,14 +377,7 @@ fn apply_road_patch<S: ChunkSource>(
         });
     }
 
-    recalc_local_pieces(
-        &mut pieces,
-        &heights,
-        region_min_x,
-        region_min_z,
-        region_max_x,
-        region_max_z,
-    );
+    recalc_local_pieces(&mut pieces, &heights, &affected);
 
     commit_road_changes(world, &original_chunks, &pieces, &touched)
 }
@@ -416,10 +387,6 @@ fn apply_removal_patch<S: ChunkSource>(
     tiles: &[(i32, i32)],
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
-    let mut min_x = i32::MAX;
-    let mut min_z = i32::MAX;
-    let mut max_x = i32::MIN;
-    let mut max_z = i32::MIN;
     let mut heights = BTreeSet::new();
     for &(x, z) in tiles {
         if !bounds.contains_tile(x, z) {
@@ -427,19 +394,9 @@ fn apply_removal_patch<S: ChunkSource>(
                 "road edit tile is outside the world".into(),
             ));
         }
-        min_x = min_x.min(x);
-        min_z = min_z.min(z);
-        max_x = max_x.max(x);
-        max_z = max_z.max(z);
     }
-    let mut touched = BTreeSet::new();
-    add_chunk_keys(
-        &mut touched,
-        min_x.saturating_sub(1),
-        min_z.saturating_sub(1),
-        max_x.saturating_add(1),
-        max_z.saturating_add(1),
-    );
+    let affected = affected_tiles(tiles);
+    let touched = chunks_for_autotiling(&affected);
     let (original_chunks, mut pieces) = existing_global_pieces(world, &touched)?;
     pieces.retain(|global| {
         let (x, z) = global_position(global.cx, global.cz, &global.piece);
@@ -450,18 +407,7 @@ fn apply_removal_patch<S: ChunkSource>(
             true
         }
     });
-    let region_min_x = min_x.saturating_sub(1);
-    let region_min_z = min_z.saturating_sub(1);
-    let region_max_x = max_x.saturating_add(1);
-    let region_max_z = max_z.saturating_add(1);
-    recalc_local_pieces(
-        &mut pieces,
-        &heights,
-        region_min_x,
-        region_min_z,
-        region_max_x,
-        region_max_z,
-    );
+    recalc_local_pieces(&mut pieces, &heights, &affected);
     commit_road_changes(world, &original_chunks, &pieces, &touched)
 }
 
@@ -472,23 +418,14 @@ fn apply_oneway_patch<S: ChunkSource>(
     reversed: bool,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
-    let mut min_x = i32::MAX;
-    let mut min_z = i32::MAX;
-    let mut max_x = i32::MIN;
-    let mut max_z = i32::MIN;
     for &(x, z) in tiles {
         if !bounds.contains_tile(x, z) {
             return Err(WorldError::InvalidEdit(
                 "road edit tile is outside the world".into(),
             ));
         }
-        min_x = min_x.min(x);
-        min_z = min_z.min(z);
-        max_x = max_x.max(x);
-        max_z = max_z.max(z);
     }
-    let mut touched = BTreeSet::new();
-    add_chunk_keys(&mut touched, min_x, min_z, max_x, max_z);
+    let touched = chunks_for_tiles(&tiles.iter().copied().collect());
     let (original_chunks, mut pieces) = existing_global_pieces(world, &touched)?;
     for global in &mut pieces {
         let (x, z) = global_position(global.cx, global.cz, &global.piece);
@@ -658,5 +595,39 @@ mod tests {
         let before = world.get(0, 0).unwrap().to_vec();
         assert!(world.build_roads(&[(1, 0, 0), (0, 0, 0)]).is_err());
         assert_eq!(world.get(0, 0).unwrap(), before);
+    }
+
+    #[test]
+    fn sparse_edits_load_only_nearby_chunks() {
+        let mut world = road_world();
+        let tiles = [(-56, -56), (56, 56)];
+        world.build_roads(&[(-56, -56, 0), (56, 56, 0)]).unwrap();
+        assert_eq!(world.resident.len(), 2);
+        world.release(-4, -4);
+        world.release(3, 3);
+
+        world.set_road_oneway(&tiles, 0, true).unwrap();
+        assert_eq!(world.resident.len(), 2);
+        world.release(-4, -4);
+        world.release(3, 3);
+
+        world.remove_roads(&tiles).unwrap();
+        assert_eq!(world.resident.len(), 2);
+        assert!(road_ids(&mut world, -4, -4).is_empty());
+        assert!(road_ids(&mut world, 3, 3).is_empty());
+    }
+
+    #[test]
+    fn removal_reads_neighbors_of_affected_tiles_across_chunk_boundary() {
+        let mut world = road_world();
+        world
+            .build_roads(&[(15, 0, 0), (16, 0, 0), (17, 0, 0)])
+            .unwrap();
+        world.remove_roads(&[(15, 0)]).unwrap();
+        let pieces = road_ids(&mut world, 1, 0);
+        assert_eq!(
+            pieces.iter().find(|piece| piece.0 == 16).unwrap().3,
+            "core:local_2/dead_end"
+        );
     }
 }
