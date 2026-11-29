@@ -356,6 +356,7 @@ function makeTransition(fromProfileId, toProfileId) {
   const ports = northSouthPorts(fromProfileId, widthTiles, heightTiles, {
     north: toProfileId,
   });
+  ports[0].offsetPx = toProfile.widthPixels / 2;
   makePiece({
     profileId: fromProfileId,
     shape: "transition",

@@ -79,7 +79,6 @@ fn is_local2(id: &str) -> bool {
         || id == "core:local_2/turn_90"
         || id == "core:local_2/t"
         || id == "core:local_2/x"
-        || id.starts_with("core:local_2/")
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
@@ -207,8 +206,9 @@ fn global_position(cx: i32, cz: i32, piece: &RoadPieceInstance) -> (i32, i32) {
 fn neighbors_for_local(pieces: &[GlobalRoadPiece], x: i32, z: i32, height: i16) -> [bool; 4] {
     let mut result = [false; 4];
     for &(dx, dz, direction) in &[(0, 1, NORTH), (1, 0, EAST), (0, -1, SOUTH), (-1, 0, WEST)] {
-        let nx = x + dx;
-        let nz = z + dz;
+        let (Some(nx), Some(nz)) = (x.checked_add(dx), z.checked_add(dz)) else {
+            continue;
+        };
         result[direction] = pieces.iter().any(|global| {
             let (px, pz) = global_position(global.cx, global.cz, &global.piece);
             px == nx && pz == nz && global.piece.base_height == height && is_local2(&global.id)
@@ -217,35 +217,31 @@ fn neighbors_for_local(pieces: &[GlobalRoadPiece], x: i32, z: i32, height: i16) 
     result
 }
 
-fn recalc_local_piece(
-    x: i32,
-    z: i32,
-    height: i16,
-    flags: u8,
-    pieces: &[GlobalRoadPiece],
-) -> Option<(i32, i32, String, RoadPieceInstance)> {
-    let cx = x.div_euclid(CHUNK_SIDE as i32);
-    let cz = z.div_euclid(CHUNK_SIDE as i32);
-    let lx = x.rem_euclid(CHUNK_SIDE as i32) as u8;
-    let lz = z.rem_euclid(CHUNK_SIDE as i32) as u8;
-    let neighbors = neighbors_for_local(pieces, x, z, height);
-    let (id, mut rotation) = local2_id_for(neighbors);
-    rotation &= 3;
-    Some((
-        cx,
-        cz,
-        id.to_owned(),
-        RoadPieceInstance {
-            id_index: 0,
-            x: lx,
-            z: lz,
-            rot_mirror: rotation,
-            base_height: height,
-            flags,
-            regional_id: 0,
-            overrides_index: 0xffff,
-        },
-    ))
+fn recalc_local_pieces(
+    pieces: &mut [GlobalRoadPiece],
+    heights: &BTreeSet<i16>,
+    min_x: i32,
+    min_z: i32,
+    max_x: i32,
+    max_z: i32,
+) {
+    let snapshot = pieces.to_vec();
+    for global in pieces {
+        let (x, z) = global_position(global.cx, global.cz, &global.piece);
+        if !is_local2(&global.id)
+            || !heights.contains(&global.piece.base_height)
+            || x < min_x
+            || x > max_x
+            || z < min_z
+            || z > max_z
+        {
+            continue;
+        }
+        let neighbors = neighbors_for_local(&snapshot, x, z, global.piece.base_height);
+        let (id, rotation) = local2_id_for(neighbors);
+        global.id = id.to_owned();
+        global.piece.rot_mirror = rotation;
+    }
 }
 
 fn commit_road_changes<S: ChunkSource>(
@@ -370,15 +366,15 @@ fn apply_road_patch<S: ChunkSource>(
                 && global.piece.base_height == build.base_height
                 && is_local2(&global.id)
         });
-        if let Some(index) = same_level {
-            pieces.remove(index);
+        if same_level.is_some() {
+            continue;
         }
         let occupied = pieces.iter().any(|global| {
             let (x, z) = global_position(global.cx, global.cz, &global.piece);
             x == build.x && z == build.z && global.piece.base_height == build.base_height
         });
         if occupied {
-            continue;
+            return Err(WorldError::InvalidEdit("road tile is occupied".into()));
         }
         let cx = build.x.div_euclid(CHUNK_SIDE as i32);
         let cz = build.z.div_euclid(CHUNK_SIDE as i32);
@@ -403,57 +399,14 @@ fn apply_road_patch<S: ChunkSource>(
         });
     }
 
-    for height in heights {
-        let mut occupied: BTreeSet<(i32, i32)> = pieces
-            .iter()
-            .filter(|global| {
-                let (x, z) = global_position(global.cx, global.cz, &global.piece);
-                is_local2(&global.id)
-                    && global.piece.base_height == height
-                    && x >= region_min_x
-                    && x <= region_max_x
-                    && z >= region_min_z
-                    && z <= region_max_z
-            })
-            .map(|global| global_position(global.cx, global.cz, &global.piece))
-            .collect();
-        pieces.retain(|global| {
-            let (x, z) = global_position(global.cx, global.cz, &global.piece);
-            !(is_local2(&global.id)
-                && global.piece.base_height == height
-                && x >= region_min_x
-                && x <= region_max_x
-                && z >= region_min_z
-                && z <= region_max_z)
-        });
-        for build in builds {
-            if build.base_height == height {
-                occupied.insert((build.x, build.z));
-            }
-        }
-        for (x, z) in occupied {
-            let flags = pieces
-                .iter()
-                .find(|global| {
-                    let (px, pz) = global_position(global.cx, global.cz, &global.piece);
-                    px == x
-                        && pz == z
-                        && global.piece.base_height == height
-                        && is_local2(&global.id)
-                })
-                .map(|global| global.piece.flags)
-                .unwrap_or_else(|| {
-                    builds
-                        .iter()
-                        .find(|build| build.x == x && build.z == z)
-                        .map(|build| if build.one_way { ONEWAY_REVERSE } else { 0 })
-                        .unwrap_or(0)
-                });
-            if let Some((cx, cz, id, piece)) = recalc_local_piece(x, z, height, flags, &pieces) {
-                pieces.push(GlobalRoadPiece { cx, cz, id, piece });
-            }
-        }
-    }
+    recalc_local_pieces(
+        &mut pieces,
+        &heights,
+        region_min_x,
+        region_min_z,
+        region_max_x,
+        region_max_z,
+    );
 
     commit_road_changes(world, &original_chunks, &pieces, &touched)
 }
@@ -501,47 +454,14 @@ fn apply_removal_patch<S: ChunkSource>(
     let region_min_z = min_z.saturating_sub(1);
     let region_max_x = max_x.saturating_add(1);
     let region_max_z = max_z.saturating_add(1);
-    for height in heights {
-        let occupied: BTreeSet<(i32, i32)> = pieces
-            .iter()
-            .filter(|global| {
-                let (x, z) = global_position(global.cx, global.cz, &global.piece);
-                is_local2(&global.id)
-                    && global.piece.base_height == height
-                    && x >= region_min_x
-                    && x <= region_max_x
-                    && z >= region_min_z
-                    && z <= region_max_z
-                    && !tiles.contains(&(x, z))
-            })
-            .map(|global| global_position(global.cx, global.cz, &global.piece))
-            .collect();
-        pieces.retain(|global| {
-            let (x, z) = global_position(global.cx, global.cz, &global.piece);
-            !(is_local2(&global.id)
-                && global.piece.base_height == height
-                && x >= region_min_x
-                && x <= region_max_x
-                && z >= region_min_z
-                && z <= region_max_z)
-        });
-        for (x, z) in occupied {
-            let flags = pieces
-                .iter()
-                .find(|global| {
-                    let (px, pz) = global_position(global.cx, global.cz, &global.piece);
-                    px == x
-                        && pz == z
-                        && global.piece.base_height == height
-                        && is_local2(&global.id)
-                })
-                .map(|global| global.piece.flags)
-                .unwrap_or(0);
-            if let Some((cx, cz, id, piece)) = recalc_local_piece(x, z, height, flags, &pieces) {
-                pieces.push(GlobalRoadPiece { cx, cz, id, piece });
-            }
-        }
-    }
+    recalc_local_pieces(
+        &mut pieces,
+        &heights,
+        region_min_x,
+        region_min_z,
+        region_max_x,
+        region_max_z,
+    );
     commit_road_changes(world, &original_chunks, &pieces, &touched)
 }
 
@@ -671,5 +591,72 @@ mod tests {
             world.redo().unwrap();
         }
         assert_eq!(world.get(0, 0).unwrap().to_vec(), encoded_steps[19]);
+    }
+
+    #[test]
+    fn autotiling_uses_all_neighbors_and_preserves_flags() {
+        let mut world = road_world();
+        world
+            .build_roads(&[(0, 0, 0), (0, 1, 0), (1, 0, 0), (0, -1, 0), (-1, 0, 0)])
+            .unwrap();
+        let center_id = |world: &mut ChunkWorld<FlatSource>| {
+            road_ids(world, 0, 0)
+                .into_iter()
+                .find(|(x, z, _, _)| *x == 0 && *z == 0)
+                .unwrap()
+                .3
+        };
+        assert_eq!(center_id(&mut world), "core:local_2/x");
+        world.set_road_oneway(&[(0, 0)], 0, true).unwrap();
+        world.remove_roads(&[(0, -1)]).unwrap();
+        assert_eq!(center_id(&mut world), "core:local_2/t");
+        let chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let section = decode_roads_section(&chunk.roads).unwrap();
+        let center = section
+            .pieces
+            .iter()
+            .find(|piece| piece.x == 0 && piece.z == 0)
+            .unwrap();
+        assert_ne!(center.flags & ONEWAY_REVERSE, 0);
+    }
+
+    #[test]
+    fn autotiling_handles_extreme_tile_coordinates() {
+        let mut world = ChunkWorld::new(
+            WorldBounds {
+                min_x: i32::MAX - 2,
+                min_z: 0,
+                max_x: i32::MAX,
+                max_z: 2,
+            },
+            FlatSource::new().unwrap(),
+        )
+        .unwrap();
+        world.build_roads(&[(i32::MAX, 1, 0)]).unwrap();
+    }
+
+    #[test]
+    fn occupied_tile_rejects_build_without_partial_changes() {
+        let mut world = road_world();
+        let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        chunk.roads = encode_roads_section(&RoadSection {
+            ids: vec!["core:ramp_1/straight".to_owned()],
+            pieces: vec![RoadPieceInstance {
+                id_index: 0,
+                x: 0,
+                z: 0,
+                rot_mirror: 0,
+                base_height: 0,
+                flags: 0,
+                regional_id: 0,
+                overrides_index: 0xffff,
+            }],
+            overrides: Vec::new(),
+        })
+        .unwrap();
+        world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
+        let before = world.get(0, 0).unwrap().to_vec();
+        assert!(world.build_roads(&[(1, 0, 0), (0, 0, 0)]).is_err());
+        assert_eq!(world.get(0, 0).unwrap(), before);
     }
 }

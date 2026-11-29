@@ -28,6 +28,39 @@ function endpointGap(
 }
 
 describe("road catalog transforms", () => {
+  it("aligns both ends of each width transition to tile-anchored straights", () => {
+    const tilePx = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    for (const piece of ROAD_CATALOG.filter(
+      (candidate) => candidate.shape === "transition",
+    )) {
+      for (const connector of piece.connectors) {
+        const straight = ROAD_CATALOG.find(
+          (candidate) =>
+            candidate.profile === connector.signature.profile &&
+            candidate.shape === "straight",
+        );
+        if (!straight) throw new Error("Missing straight road piece.");
+        const opposite = straight.connectors.find(
+          (candidate) =>
+            (connector.side === "north" && candidate.side === "south") ||
+            (connector.side === "south" && candidate.side === "north"),
+        );
+        if (!opposite) throw new Error("Missing opposite road connector.");
+        expect((connector.offsetPx - opposite.offsetPx) % tilePx).toBe(0);
+        for (const lane of connector.signature.lanes) {
+          expect(
+            opposite.signature.lanes.some(
+              (candidate) =>
+                candidate.type === lane.type &&
+                candidate.lateralOffsetPx === lane.lateralOffsetPx &&
+                candidate.direction !== lane.direction,
+            ),
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
   it("connects each transformed turn to straight pieces of its profile", () => {
     const opposites = {
       north: "south",
