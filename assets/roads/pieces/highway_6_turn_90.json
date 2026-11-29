@@ -99,32 +99,32 @@
         "lanes": [
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -35
           },
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -25
           },
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -15
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 15
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 25
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 35
           }
         ]
@@ -149,18 +149,18 @@
           },
           "end": {
             "x": 13,
-            "z": 13
+            "z": 63
           }
         },
         {
           "type": "line",
           "start": {
             "x": 13,
-            "z": 13
+            "z": 63
           },
           "end": {
             "x": 96,
-            "z": 13
+            "z": 63
           }
         }
       ]
@@ -181,18 +181,18 @@
           },
           "end": {
             "x": 13,
-            "z": 23
+            "z": 73
           }
         },
         {
           "type": "line",
           "start": {
             "x": 13,
-            "z": 23
+            "z": 73
           },
           "end": {
             "x": 96,
-            "z": 23
+            "z": 73
           }
         }
       ]
@@ -213,18 +213,18 @@
           },
           "end": {
             "x": 13,
-            "z": 33
+            "z": 83
           }
         },
         {
           "type": "line",
           "start": {
             "x": 13,
-            "z": 33
+            "z": 83
           },
           "end": {
             "x": 96,
-            "z": 33
+            "z": 83
           }
         }
       ]
@@ -245,18 +245,18 @@
           },
           "end": {
             "x": 23,
-            "z": 13
+            "z": 63
           }
         },
         {
           "type": "line",
           "start": {
             "x": 23,
-            "z": 13
+            "z": 63
           },
           "end": {
             "x": 96,
-            "z": 13
+            "z": 63
           }
         }
       ]
@@ -277,18 +277,18 @@
           },
           "end": {
             "x": 23,
-            "z": 23
+            "z": 73
           }
         },
         {
           "type": "line",
           "start": {
             "x": 23,
-            "z": 23
+            "z": 73
           },
           "end": {
             "x": 96,
-            "z": 23
+            "z": 73
           }
         }
       ]
@@ -309,18 +309,18 @@
           },
           "end": {
             "x": 23,
-            "z": 33
+            "z": 83
           }
         },
         {
           "type": "line",
           "start": {
             "x": 23,
-            "z": 33
+            "z": 83
           },
           "end": {
             "x": 96,
-            "z": 33
+            "z": 83
           }
         }
       ]
@@ -341,18 +341,18 @@
           },
           "end": {
             "x": 33,
-            "z": 13
+            "z": 63
           }
         },
         {
           "type": "line",
           "start": {
             "x": 33,
-            "z": 13
+            "z": 63
           },
           "end": {
             "x": 96,
-            "z": 13
+            "z": 63
           }
         }
       ]
@@ -373,18 +373,18 @@
           },
           "end": {
             "x": 33,
-            "z": 23
+            "z": 73
           }
         },
         {
           "type": "line",
           "start": {
             "x": 33,
-            "z": 23
+            "z": 73
           },
           "end": {
             "x": 96,
-            "z": 23
+            "z": 73
           }
         }
       ]
@@ -405,18 +405,18 @@
           },
           "end": {
             "x": 33,
-            "z": 33
+            "z": 83
           }
         },
         {
           "type": "line",
           "start": {
             "x": 33,
-            "z": 33
+            "z": 83
           },
           "end": {
             "x": 96,
-            "z": 33
+            "z": 83
           }
         }
       ]
@@ -433,18 +433,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 63
+            "z": 13
           },
           "end": {
             "x": 63,
-            "z": 63
+            "z": 13
           }
         },
         {
           "type": "line",
           "start": {
             "x": 63,
-            "z": 63
+            "z": 13
           },
           "end": {
             "x": 63,
@@ -465,18 +465,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 63
+            "z": 13
           },
           "end": {
             "x": 73,
-            "z": 63
+            "z": 13
           }
         },
         {
           "type": "line",
           "start": {
             "x": 73,
-            "z": 63
+            "z": 13
           },
           "end": {
             "x": 73,
@@ -497,18 +497,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 63
+            "z": 13
           },
           "end": {
             "x": 83,
-            "z": 63
+            "z": 13
           }
         },
         {
           "type": "line",
           "start": {
             "x": 83,
-            "z": 63
+            "z": 13
           },
           "end": {
             "x": 83,
@@ -529,18 +529,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 73
+            "z": 23
           },
           "end": {
             "x": 63,
-            "z": 73
+            "z": 23
           }
         },
         {
           "type": "line",
           "start": {
             "x": 63,
-            "z": 73
+            "z": 23
           },
           "end": {
             "x": 63,
@@ -561,18 +561,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 73
+            "z": 23
           },
           "end": {
             "x": 73,
-            "z": 73
+            "z": 23
           }
         },
         {
           "type": "line",
           "start": {
             "x": 73,
-            "z": 73
+            "z": 23
           },
           "end": {
             "x": 73,
@@ -593,18 +593,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 73
+            "z": 23
           },
           "end": {
             "x": 83,
-            "z": 73
+            "z": 23
           }
         },
         {
           "type": "line",
           "start": {
             "x": 83,
-            "z": 73
+            "z": 23
           },
           "end": {
             "x": 83,
@@ -625,18 +625,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 83
+            "z": 33
           },
           "end": {
             "x": 63,
-            "z": 83
+            "z": 33
           }
         },
         {
           "type": "line",
           "start": {
             "x": 63,
-            "z": 83
+            "z": 33
           },
           "end": {
             "x": 63,
@@ -657,18 +657,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 83
+            "z": 33
           },
           "end": {
             "x": 73,
-            "z": 83
+            "z": 33
           }
         },
         {
           "type": "line",
           "start": {
             "x": 73,
-            "z": 83
+            "z": 33
           },
           "end": {
             "x": 73,
@@ -689,18 +689,18 @@
           "type": "line",
           "start": {
             "x": 96,
-            "z": 83
+            "z": 33
           },
           "end": {
             "x": 83,
-            "z": 83
+            "z": 33
           }
         },
         {
           "type": "line",
           "start": {
             "x": 83,
-            "z": 83
+            "z": 33
           },
           "end": {
             "x": 83,

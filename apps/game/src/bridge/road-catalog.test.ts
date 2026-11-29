@@ -47,32 +47,29 @@ describe("road catalog transforms", () => {
             rotation,
           );
           for (const connector of transformed.connectors) {
-            const matching = [false, true].some((straightMirror) =>
-              [0, 1, 2, 3].some((straightRotation) => {
-                const candidate = rotateRoadPiece(
-                  straightMirror ? mirrorRoadPiece(straight) : straight,
-                  straightRotation,
-                );
-                return candidate.connectors.some(
-                  (other) =>
-                    other.side === opposites[connector.side] &&
-                    other.offsetPx === connector.offsetPx &&
-                    other.heightSteps === connector.heightSteps &&
-                    other.signature.profile === connector.signature.profile &&
-                    connector.signature.lanes.length ===
-                      other.signature.lanes.length &&
-                    connector.signature.lanes.every((lane) =>
-                      other.signature.lanes.some(
-                        (matchingLane) =>
-                          lane.type === matchingLane.type &&
-                          lane.lateralOffsetPx ===
-                            matchingLane.lateralOffsetPx &&
-                          lane.direction !== matchingLane.direction,
-                      ),
+            const matching = [0, 1, 2, 3].some((straightRotation) => {
+              const candidate = rotateRoadPiece(
+                mirrored ? mirrorRoadPiece(straight) : straight,
+                straightRotation,
+              );
+              return candidate.connectors.some(
+                (other) =>
+                  other.side === opposites[connector.side] &&
+                  other.offsetPx === connector.offsetPx &&
+                  other.heightSteps === connector.heightSteps &&
+                  other.signature.profile === connector.signature.profile &&
+                  connector.signature.lanes.length ===
+                    other.signature.lanes.length &&
+                  connector.signature.lanes.every((lane) =>
+                    other.signature.lanes.some(
+                      (matchingLane) =>
+                        lane.type === matchingLane.type &&
+                        lane.lateralOffsetPx === matchingLane.lateralOffsetPx &&
+                        lane.direction !== matchingLane.direction,
                     ),
-                );
-              }),
-            );
+                  ),
+              );
+            });
             expect(
               matching,
               `${turn.id} ${rotation} ${mirrored} ${connector.side}`,

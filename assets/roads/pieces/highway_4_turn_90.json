@@ -69,22 +69,22 @@
         "lanes": [
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -21
           },
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -11
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 11
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 21
           }
         ]
@@ -109,18 +109,18 @@
           },
           "end": {
             "x": 11,
-            "z": 11
+            "z": 43
           }
         },
         {
           "type": "line",
           "start": {
             "x": 11,
-            "z": 11
+            "z": 43
           },
           "end": {
             "x": 64,
-            "z": 11
+            "z": 43
           }
         }
       ]
@@ -141,18 +141,18 @@
           },
           "end": {
             "x": 11,
-            "z": 21
+            "z": 53
           }
         },
         {
           "type": "line",
           "start": {
             "x": 11,
-            "z": 21
+            "z": 53
           },
           "end": {
             "x": 64,
-            "z": 21
+            "z": 53
           }
         }
       ]
@@ -173,18 +173,18 @@
           },
           "end": {
             "x": 21,
-            "z": 11
+            "z": 43
           }
         },
         {
           "type": "line",
           "start": {
             "x": 21,
-            "z": 11
+            "z": 43
           },
           "end": {
             "x": 64,
-            "z": 11
+            "z": 43
           }
         }
       ]
@@ -205,18 +205,18 @@
           },
           "end": {
             "x": 21,
-            "z": 21
+            "z": 53
           }
         },
         {
           "type": "line",
           "start": {
             "x": 21,
-            "z": 21
+            "z": 53
           },
           "end": {
             "x": 64,
-            "z": 21
+            "z": 53
           }
         }
       ]
@@ -233,18 +233,18 @@
           "type": "line",
           "start": {
             "x": 64,
-            "z": 43
+            "z": 11
           },
           "end": {
             "x": 43,
-            "z": 43
+            "z": 11
           }
         },
         {
           "type": "line",
           "start": {
             "x": 43,
-            "z": 43
+            "z": 11
           },
           "end": {
             "x": 43,
@@ -265,18 +265,18 @@
           "type": "line",
           "start": {
             "x": 64,
-            "z": 43
+            "z": 11
           },
           "end": {
             "x": 53,
-            "z": 43
+            "z": 11
           }
         },
         {
           "type": "line",
           "start": {
             "x": 53,
-            "z": 43
+            "z": 11
           },
           "end": {
             "x": 53,
@@ -297,18 +297,18 @@
           "type": "line",
           "start": {
             "x": 64,
-            "z": 53
+            "z": 21
           },
           "end": {
             "x": 43,
-            "z": 53
+            "z": 21
           }
         },
         {
           "type": "line",
           "start": {
             "x": 43,
-            "z": 53
+            "z": 21
           },
           "end": {
             "x": 43,
@@ -329,18 +329,18 @@
           "type": "line",
           "start": {
             "x": 64,
-            "z": 53
+            "z": 21
           },
           "end": {
             "x": 53,
-            "z": 53
+            "z": 21
           }
         },
         {
           "type": "line",
           "start": {
             "x": 53,
-            "z": 53
+            "z": 21
           },
           "end": {
             "x": 53,

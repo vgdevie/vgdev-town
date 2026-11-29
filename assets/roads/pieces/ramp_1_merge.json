@@ -70,22 +70,22 @@
         "lanes": [
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -21
           },
           {
             "type": "drive",
-            "direction": "out",
+            "direction": "in",
             "lateralOffsetPx": -11
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 11
           },
           {
             "type": "drive",
-            "direction": "in",
+            "direction": "out",
             "lateralOffsetPx": 21
           }
         ]
@@ -131,7 +131,7 @@
           },
           "end": {
             "x": 64,
-            "z": 11
+            "z": 43
           }
         }
       ]
@@ -152,7 +152,7 @@
           },
           "end": {
             "x": 64,
-            "z": 21
+            "z": 53
           }
         }
       ]
@@ -169,7 +169,7 @@
           "type": "line",
           "start": {
             "x": 64,
-            "z": 43
+            "z": 11
           },
           "end": {
             "x": 32,
@@ -190,7 +190,7 @@
           "type": "line",
           "start": {
             "x": 64,
-            "z": 53
+            "z": 21
           },
           "end": {
             "x": 32,

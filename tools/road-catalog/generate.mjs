@@ -85,12 +85,6 @@ function sideDirection(side, travel) {
   return alongPositiveAxis === positiveBoundary ? "out" : "in";
 }
 
-function laneLateralOffset(side, lane) {
-  return side === "east" || side === "west"
-    ? -lane.lateralOffsetPx
-    : lane.lateralOffsetPx;
-}
-
 function compareLaneSignatures(left, right) {
   const offsetDifference = left.lateralOffsetPx - right.lateralOffsetPx;
   if (offsetDifference !== 0) return offsetDifference;
@@ -185,7 +179,7 @@ function makePiece({
           .map((lane) => ({
             type: lane.type,
             direction: sideDirection(port.side, lane.travel),
-            lateralOffsetPx: laneLateralOffset(port.side, lane),
+            lateralOffsetPx: lane.lateralOffsetPx,
           }))
           .sort(compareLaneSignatures),
       },
