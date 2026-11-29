@@ -233,6 +233,31 @@ it("routes water painting and history, validates tiles and reports source errors
       "CHUNK_SOURCE_FAILED",
     ]),
   );
+  command({
+    t: "road.preview",
+    path: [[0, 0]],
+    profile: "local_2",
+    heightMode: "follow",
+    level: 0,
+    radius: 2,
+  });
+  command({
+    t: "road.preview",
+    path: [[0.5, 0]],
+    profile: "local_2",
+    heightMode: "follow",
+    level: 0,
+    radius: 2,
+  });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "error").map((m) => m.code)).toEqual([
+      "CHUNK_OUTSIDE_WORLD",
+      "UNSUPPORTED_MESSAGE",
+      "CHUNK_SOURCE_FAILED",
+      "not_implemented",
+      "UNSUPPORTED_MESSAGE",
+    ]),
+  );
   expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(3);
 });
 

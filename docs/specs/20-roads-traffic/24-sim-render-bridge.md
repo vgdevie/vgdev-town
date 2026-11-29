@@ -32,13 +32,30 @@
 { t: "undo" } { t: "redo" }
 ```
 
+`road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
+(`follow | hold | fixed`), `level` и `radius`; профиль берётся из каталога
+`ROAD_PROFILES`. У `road.aux.side` значения `left | right`. Область чертежа и
+отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
+содержит `load`, `selected_vehicle_route` и/или `counters`.
+
+Коды причин `preview` — `ROAD_PREVIEW_REASON_CODES` в `packages/shared`:
+`outside_world`, `footprint_occupied`, `connector_mismatch`,
+`height_mismatch`, `grade_too_steep`, `intersection_not_allowed`,
+`terrain_not_supported_yet`, `terrain_above_road`,
+`insufficient_bridge_clearance`, `bridge_span_too_long`,
+`auxiliary_lane_no_space`, `invalid_profile_transition`, `unsupported_piece`.
+UI показывает локализованный текст по коду причины; Worker передаёт только код.
+
 ## Worker → главный
 
 - `{ t: "chunk.data", worldId, cx, cz, kinds, buffers }` — transferable ArrayBuffer'ы для сборки мешей.
 - `{ t: "world.delta", worldId, chunks: [[cx, cz, kinds]] }` — что пересобрать после изменения.
 - `{ t: "preview", result }` — ответ инструменту: `{ status: green|yellow|red, reasons: [{ code, tiles }], pieces, terrainChanges, bridges }`; коды причин — перечисление в `packages/shared` (тексты — в UI).
 - `{ t: "blueprint.saved", id }`.
-- `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", ... }` — отладочные данные (transferable).
+- `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", data }` — отладочные данные (transferable).
+- До реализации дорожной логики M4-03+ перечисленные команды проверяются
+  Worker и отвечают ошибкой `code: "not_implemented"`; некорректные поля —
+  `UNSUPPORTED_MESSAGE`.
 - Кадры машин: двойная буферизация, `[tick, count] + count × [x,y,z,yaw,type]` относительно `origin`.
 - `{ t: "error", code, message }`; паника WASM → перезапуск с последним состоянием.
 

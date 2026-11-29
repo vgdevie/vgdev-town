@@ -5,6 +5,7 @@ use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
 
 use crate::constants::{grid, terrain, world_format};
+use crate::decode_roads_section;
 use crate::{FormatError, SourceKind, WorldManifest};
 
 pub const CHUNK_SIDE: usize = grid::TILES_PER_CHUNK_EDGE as usize;
@@ -93,6 +94,9 @@ pub fn encode_chunk(chunk: &ChunkData) -> Result<Vec<u8>, FormatError> {
     let payload_len = payload_len.ok_or(FormatError::DataTooLarge("chunk"))?;
     if payload_len > world_format::MAX_CHUNK_DATA_BYTES as usize {
         return Err(FormatError::DataTooLarge("chunk"));
+    }
+    if !chunk.roads.is_empty() {
+        decode_roads_section(&chunk.roads)?;
     }
 
     let mut payload = Vec::with_capacity(payload_len);
@@ -228,6 +232,9 @@ fn decode_sections(payload: &[u8]) -> Result<ChunkData, FormatError> {
     chunk.water_mask.copy_from_slice(&water[..WATER_MASK_BYTES]);
     chunk.bed_overrides = water[WATER_MASK_BYTES..].to_vec();
     chunk.roads = get(4)?.to_vec();
+    if !chunk.roads.is_empty() {
+        decode_roads_section(&chunk.roads)?;
+    }
     chunk.buildings = get(5)?.to_vec();
     chunk.props = get(6)?.to_vec();
     Ok(chunk)

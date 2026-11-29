@@ -1,0 +1,105 @@
+import { expect, it } from "vitest";
+import {
+  isRoadCommand,
+  isRoadResponseMessage,
+  ROAD_PREVIEW_REASON_CODES,
+  type RoadCommand,
+  type WorkerToMainMessage,
+} from "@vgdev/shared";
+
+const roadCommands: RoadCommand[] = [
+  {
+    t: "road.preview",
+    path: [
+      [0, 0],
+      [1, 0],
+    ],
+    profile: "local_2",
+    heightMode: "follow",
+    level: 0,
+    radius: 2,
+  },
+  {
+    t: "road.build",
+    path: [[0, 0]],
+    profile: "highway_4",
+    heightMode: "fixed",
+    level: 1,
+    radius: 4,
+  },
+  { t: "road.aux", path: [[0, 0]], side: "right" },
+  { t: "road.upgrade", path: [[0, 0]], profile: "avenue_4" },
+  { t: "road.remove", tiles: [[0, 0]] },
+  { t: "road.setOneway", tiles: [[0, 0]], reversed: true },
+  {
+    t: "blueprint.save",
+    area: { kind: "area", min: [0, 0], max: [1, 1] },
+    name: "test",
+  },
+  {
+    t: "debug.lanes",
+    enabled: true,
+    area: { kind: "tile", tile: [0, 0] },
+  },
+  { t: "debug.traffic", layers: ["load", "counters"] },
+];
+
+const workerResponses: WorkerToMainMessage[] = [
+  {
+    t: "preview",
+    result: {
+      status: "yellow",
+      reasons: [{ code: "terrain_not_supported_yet", tiles: [[0, 0]] }],
+      pieces: [],
+      terrainChanges: [],
+      bridges: [],
+    },
+  },
+  { t: "blueprint.saved", id: "blueprint-1" },
+  { t: "debug.lanes.data", buffers: [new ArrayBuffer(4)] },
+  { t: "debug.traffic.data", data: { counters: [] } },
+];
+
+it("validates and structured-clones every road command", () => {
+  for (const command of roadCommands) {
+    expect(isRoadCommand(command)).toBe(true);
+    expect(structuredClone(command)).toEqual(command);
+    expect(JSON.parse(JSON.stringify(command))).toEqual(command);
+  }
+});
+
+it("rejects malformed road commands and exposes preview reason codes", () => {
+  expect(
+    isRoadCommand({
+      t: "road.preview",
+      path: [[0.5, 0]],
+      profile: "local_2",
+      heightMode: "follow",
+      level: 0,
+      radius: 2,
+    }),
+  ).toBe(false);
+  expect(isRoadCommand({ t: "debug.traffic", layers: ["unknown"] })).toBe(
+    false,
+  );
+  expect(ROAD_PREVIEW_REASON_CODES).toContain("terrain_not_supported_yet");
+});
+
+it("structured-clones every new worker response", () => {
+  for (const response of workerResponses) {
+    expect(isRoadResponseMessage(response)).toBe(true);
+    expect(structuredClone(response)).toEqual(response);
+  }
+  expect(
+    isRoadResponseMessage({
+      t: "preview",
+      result: {
+        status: "yellow",
+        reasons: [{ code: "unknown", tiles: [[0, 0]] }],
+        pieces: [],
+        terrainChanges: [],
+        bridges: [],
+      },
+    }),
+  ).toBe(false);
+});

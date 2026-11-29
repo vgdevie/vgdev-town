@@ -11,7 +11,11 @@ import type {
   WorldBounds,
   WorldInitMessage,
 } from "@vgdev/shared";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  isRoadCommand,
+  isRoadCommandType,
+} from "@vgdev/shared";
 
 type WorkerScope = typeof globalThis & {
   close(): void;
@@ -657,6 +661,25 @@ async function handleMessage(input: unknown): Promise<void> {
       input.t === "undo" ? currentWorld.undo() : currentWorld.redo(),
     );
     postChangedChunks(changed);
+    return;
+  }
+
+  if (isRoadCommandType(input.t)) {
+    if (!isRoadCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: `Invalid "${input.t}" command.`,
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    postError({
+      t: "error",
+      code: "not_implemented",
+      message: `Command "${input.t}" is not implemented yet.`,
+      worldId: activeWorldId,
+    });
     return;
   }
 

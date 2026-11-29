@@ -1,13 +1,15 @@
+use std::fs;
 use std::io::{Read, Write};
 
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use world_format::constants::world_format as limits;
+use world_format::directory::{SaveOutcome, WorldDirectory};
 use world_format::{
-    decode_chunk, decode_manifest, encode_chunk, encode_chunk_for_storage, encode_manifest,
-    ChunkData, ChunkStorage, FormatError, MapBounds, MapSize, SourceKind, WorldKind, WorldManifest,
-    WorldSource,
+    decode_chunk, decode_manifest, decode_roads_section, encode_chunk, encode_chunk_for_storage,
+    encode_manifest, encode_roads_section, ChunkData, ChunkStorage, FormatError, MapBounds,
+    MapSize, RoadPieceInstance, RoadSection, SourceKind, WorldKind, WorldManifest, WorldSource,
 };
 
 fn manifest(kind: SourceKind) -> WorldManifest {
@@ -48,7 +50,21 @@ fn populated_chunk() -> ChunkData {
         *value = (index as u8).wrapping_mul(7);
     }
     chunk.bed_overrides = vec![0, 1, 255, 17];
-    chunk.roads = vec![1, 2, 3];
+    chunk.roads = encode_roads_section(&RoadSection {
+        ids: vec!["core:local_2/straight".to_owned()],
+        pieces: vec![RoadPieceInstance {
+            id_index: 0,
+            x: 2,
+            z: 3,
+            rot_mirror: 0xff,
+            base_height: -3,
+            flags: 0xf8,
+            regional_id: 42,
+            overrides_index: 0,
+        }],
+        overrides: vec![r#"{"control":"auto"}"#.to_owned()],
+    })
+    .unwrap();
     chunk.buildings = vec![4, 5];
     chunk.props = vec![6, 7, 8, 9];
     chunk
@@ -173,6 +189,162 @@ fn compressed_chunk_roundtrips_every_section_and_is_deterministic() {
 
     let empty = ChunkData::default();
     assert_eq!(decode_chunk(&encode_chunk(&empty).unwrap()).unwrap(), empty);
+}
+
+#[test]
+fn roads_section_roundtrips_empty_and_maximum_values() {
+    let empty = RoadSection::default();
+    assert!(encode_roads_section(&empty).unwrap().is_empty());
+    assert_eq!(decode_roads_section(&[]).unwrap(), empty);
+
+    let maximum_override = format!("\"{}\"", "x".repeat(u16::MAX as usize - 2));
+    let overrides = std::iter::repeat_n(maximum_override, 16)
+        .chain(std::iter::once("\"12345678901234\"".to_owned()))
+        .collect();
+    let section = RoadSection {
+        ids: vec!["i".repeat(limits::MAX_ROAD_ID_BYTES as usize)],
+        pieces: (0..limits::MAX_ROAD_PIECES_PER_CHUNK)
+            .map(|index| RoadPieceInstance {
+                id_index: 0,
+                x: (index % world_format::CHUNK_SIDE as i32) as u8,
+                z: (index % world_format::CHUNK_SIDE as i32) as u8,
+                rot_mirror: u8::MAX,
+                base_height: i16::MIN,
+                flags: u8::MAX,
+                regional_id: u16::MAX,
+                overrides_index: if index == 0 {
+                    0
+                } else {
+                    limits::NO_ROAD_OVERRIDES_INDEX as u16
+                },
+            })
+            .collect(),
+        overrides,
+    };
+    let encoded = encode_roads_section(&section).unwrap();
+    assert_eq!(decode_roads_section(&encoded).unwrap(), section);
+}
+
+#[test]
+fn rejects_road_limits() {
+    let mut too_many_pieces = RoadSection {
+        ids: vec!["core:test/piece".to_owned()],
+        ..RoadSection::default()
+    };
+    too_many_pieces.pieces = (0..=limits::MAX_ROAD_PIECES_PER_CHUNK)
+        .map(|_| RoadPieceInstance {
+            id_index: 0,
+            x: 0,
+            z: 0,
+            rot_mirror: 0,
+            base_height: 0,
+            flags: 0,
+            regional_id: 0,
+            overrides_index: limits::NO_ROAD_OVERRIDES_INDEX as u16,
+        })
+        .collect();
+    assert!(matches!(
+        encode_roads_section(&too_many_pieces),
+        Err(FormatError::InvalidRoads("too many pieces"))
+    ));
+
+    let too_long_id = RoadSection {
+        ids: vec!["i".repeat(limits::MAX_ROAD_ID_BYTES as usize + 1)],
+        ..RoadSection::default()
+    };
+    assert!(matches!(
+        encode_roads_section(&too_long_id),
+        Err(FormatError::InvalidRoads("piece id length is out of range"))
+    ));
+
+    let invalid_json = RoadSection {
+        overrides: vec!["not-json".to_owned()],
+        ..RoadSection::default()
+    };
+    assert!(matches!(
+        encode_roads_section(&invalid_json),
+        Err(FormatError::InvalidRoads("override is not valid JSON"))
+    ));
+
+    let dangling_id = RoadSection {
+        pieces: vec![RoadPieceInstance {
+            id_index: 0,
+            x: 0,
+            z: 0,
+            rot_mirror: 0,
+            base_height: 0,
+            flags: 0,
+            regional_id: 0,
+            overrides_index: limits::NO_ROAD_OVERRIDES_INDEX as u16,
+        }],
+        ..RoadSection::default()
+    };
+    assert!(matches!(
+        encode_roads_section(&dangling_id),
+        Err(FormatError::InvalidRoads("piece id index is out of range"))
+    ));
+
+    let too_large_overrides = RoadSection {
+        overrides: vec![format!(
+            "\"{}\"",
+            "x".repeat(limits::MAX_ROAD_OVERRIDES_BYTES as usize - 1)
+        )],
+        ..RoadSection::default()
+    };
+    assert!(matches!(
+        encode_roads_section(&too_large_overrides),
+        Err(FormatError::InvalidRoads("overrides are too large"))
+    ));
+}
+
+#[test]
+fn legacy_world_with_empty_roads_resaves_unchanged_chunks_byte_for_byte() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let fixture = legacy_empty_roads_chunk_fixture();
+    fs::write(
+        root.join("world.json"),
+        encode_manifest(&manifest(SourceKind::Generated)).unwrap(),
+    )
+    .unwrap();
+    fs::create_dir(root.join("chunks")).unwrap();
+    let path = root.join("chunks").join("c_0_0.bin");
+    fs::write(&path, &fixture).unwrap();
+    let world = WorldDirectory::open(root).unwrap();
+    let chunk = world.load_chunk(0, 0).unwrap().unwrap();
+    assert!(chunk.roads.is_empty());
+    assert_eq!(
+        world
+            .save_chunk(0, 0, &chunk, ChunkStorage::GeneratedModified)
+            .unwrap(),
+        SaveOutcome::Written
+    );
+    assert_eq!(fs::read(path).unwrap(), fixture);
+}
+
+fn legacy_empty_roads_chunk_fixture() -> Vec<u8> {
+    let mut payload = Vec::new();
+    let sections = [
+        (
+            limits::SECTION_HEIGHTS,
+            vec![0; world_format::HEIGHT_COUNT * 2],
+        ),
+        (limits::SECTION_SURFACE, vec![0; world_format::TILE_COUNT]),
+        (limits::SECTION_EDGES, vec![0; world_format::TILE_COUNT]),
+        (
+            limits::SECTION_WATER,
+            vec![0; world_format::WATER_MASK_BYTES],
+        ),
+        (limits::SECTION_ROADS, Vec::new()),
+        (limits::SECTION_BUILDINGS, Vec::new()),
+        (limits::SECTION_PROPS, Vec::new()),
+    ];
+    for (id, body) in sections {
+        payload.push(id as u8);
+        payload.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        payload.extend_from_slice(&body);
+    }
+    file_with_payload(&payload)
 }
 
 #[test]

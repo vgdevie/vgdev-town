@@ -1,3 +1,6 @@
+import { GAME_CONSTANTS } from "../constants.js";
+import { ROAD_PROFILES, type RoadProfileId } from "./road-profiles.js";
+
 export type ChunkCoordinate = readonly [cx: number, cz: number];
 export interface SavedChunk {
   cx: number;
@@ -6,6 +9,25 @@ export interface SavedChunk {
 }
 export type TileCoordinate = readonly [tx: number, tz: number];
 export type QuarterTurn = 0 | 90 | 180 | 270;
+export type RoadHeightMode = "follow" | "hold" | "fixed";
+export type RoadPreviewStatus = "green" | "yellow" | "red";
+export const ROAD_PREVIEW_REASON_CODES = [
+  "outside_world",
+  "footprint_occupied",
+  "connector_mismatch",
+  "height_mismatch",
+  "grade_too_steep",
+  "intersection_not_allowed",
+  "terrain_not_supported_yet",
+  "terrain_above_road",
+  "insufficient_bridge_clearance",
+  "bridge_span_too_long",
+  "auxiliary_lane_no_space",
+  "invalid_profile_transition",
+  "unsupported_piece",
+] as const;
+export type RoadPreviewReasonCode = (typeof ROAD_PREVIEW_REASON_CODES)[number];
+export type DebugTrafficLayer = "load" | "selected_vehicle_route" | "counters";
 export type TerrainEditOperation = "raise" | "lower" | "flatten" | "smooth";
 export type TerrainEditArea =
   | { kind: "tile"; tile: TileCoordinate }
@@ -37,11 +59,34 @@ export type SimWorkerCommand =
   | {
       t: "road.build";
       path: readonly TileCoordinate[];
-      profile: string;
+      profile: RoadProfileId;
+      heightMode: RoadHeightMode;
       level: number;
       radius: number;
     }
+  | {
+      t: "road.preview";
+      path: readonly TileCoordinate[];
+      profile: RoadProfileId;
+      heightMode: RoadHeightMode;
+      level: number;
+      radius: number;
+    }
+  | { t: "road.aux"; path: readonly TileCoordinate[]; side: "left" | "right" }
+  | {
+      t: "road.upgrade";
+      path: readonly TileCoordinate[];
+      profile: RoadProfileId;
+    }
   | { t: "road.remove"; tiles: readonly TileCoordinate[] }
+  | {
+      t: "road.setOneway";
+      tiles: readonly TileCoordinate[];
+      reversed: boolean;
+    }
+  | { t: "blueprint.save"; area: TerrainEditArea; name: string }
+  | { t: "debug.lanes"; enabled: boolean; area: TerrainEditArea }
+  | { t: "debug.traffic"; layers: readonly DebugTrafficLayer[] }
   | {
       t: "template.place";
       id: string;
@@ -164,7 +209,33 @@ export interface WorldDeltaMessage {
 
 export interface PreviewMessage {
   t: "preview";
-  result: unknown;
+  result: RoadPreviewResult;
+}
+
+export interface RoadPreviewResult {
+  status: RoadPreviewStatus;
+  reasons: readonly {
+    code: RoadPreviewReasonCode;
+    tiles: readonly TileCoordinate[];
+  }[];
+  pieces: readonly unknown[];
+  terrainChanges: readonly unknown[];
+  bridges: readonly unknown[];
+}
+
+export interface BlueprintSavedMessage {
+  t: "blueprint.saved";
+  id: string;
+}
+
+export interface DebugLanesDataMessage {
+  t: "debug.lanes.data";
+  buffers: readonly ArrayBuffer[];
+}
+
+export interface DebugTrafficDataMessage {
+  t: "debug.traffic.data";
+  data: unknown;
 }
 
 export interface VehicleFrameMessage {
@@ -184,7 +255,8 @@ export interface ErrorMessage {
     | "WORLD_NOT_READY"
     | "CHUNK_OUTSIDE_WORLD"
     | "CHUNK_SOURCE_FAILED"
-    | "WORKER_COMMAND_FAILED";
+    | "WORKER_COMMAND_FAILED"
+    | "not_implemented";
   message: string;
   worldId?: number;
 }
@@ -197,8 +269,190 @@ export type WorkerToMainMessage =
   | ChunkDataMessage
   | WorldDeltaMessage
   | PreviewMessage
+  | BlueprintSavedMessage
+  | DebugLanesDataMessage
+  | DebugTrafficDataMessage
   | VehicleFrameMessage
   | WorldExportMessage
   | ErrorMessage;
 
 export type SimWorkerMessage = MainToSimWorkerMessage | WorkerToMainMessage;
+
+export type RoadCommand = Extract<
+  SimWorkerCommand,
+  {
+    t:
+      | "road.preview"
+      | "road.build"
+      | "road.aux"
+      | "road.upgrade"
+      | "road.remove"
+      | "road.setOneway"
+      | "blueprint.save"
+      | "debug.lanes"
+      | "debug.traffic";
+  }
+>;
+
+export type RoadResponseMessage =
+  | PreviewMessage
+  | BlueprintSavedMessage
+  | DebugLanesDataMessage
+  | DebugTrafficDataMessage;
+
+const roadProfileIds = new Set<string>(Object.keys(ROAD_PROFILES));
+const roadPreviewReasonCodes = new Set<string>(ROAD_PREVIEW_REASON_CODES);
+const debugTrafficLayers = new Set<string>([
+  "load",
+  "selected_vehicle_route",
+  "counters",
+]);
+const roadCommandTypes = new Set([
+  "road.preview",
+  "road.build",
+  "road.aux",
+  "road.upgrade",
+  "road.remove",
+  "road.setOneway",
+  "blueprint.save",
+  "debug.lanes",
+  "debug.traffic",
+]);
+
+export function isRoadCommandType(value: string): boolean {
+  return roadCommandTypes.has(value);
+}
+
+export function isRoadCommand(value: unknown): value is RoadCommand {
+  if (!isRecord(value) || typeof value.t !== "string") return false;
+  switch (value.t) {
+    case "road.preview":
+    case "road.build":
+      return (
+        isTileCoordinateList(value.path) &&
+        isRoadProfileId(value.profile) &&
+        isRoadHeightMode(value.heightMode) &&
+        Number.isSafeInteger(value.level) &&
+        Number.isSafeInteger(value.radius)
+      );
+    case "road.aux":
+      return (
+        isTileCoordinateList(value.path) &&
+        (value.side === "left" || value.side === "right")
+      );
+    case "road.upgrade":
+      return isTileCoordinateList(value.path) && isRoadProfileId(value.profile);
+    case "road.remove":
+      return isTileCoordinateList(value.tiles);
+    case "road.setOneway":
+      return (
+        isTileCoordinateList(value.tiles) && typeof value.reversed === "boolean"
+      );
+    case "blueprint.save":
+      return isTerrainEditArea(value.area) && isNonEmptyString(value.name);
+    case "debug.lanes":
+      return (
+        typeof value.enabled === "boolean" && isTerrainEditArea(value.area)
+      );
+    case "debug.traffic":
+      return (
+        Array.isArray(value.layers) &&
+        value.layers.every(
+          (layer: unknown) =>
+            typeof layer === "string" && debugTrafficLayers.has(layer),
+        )
+      );
+    default:
+      return false;
+  }
+}
+
+export function isRoadResponseMessage(
+  value: unknown,
+): value is RoadResponseMessage {
+  if (!isRecord(value) || typeof value.t !== "string") return false;
+  switch (value.t) {
+    case "preview": {
+      const result = value.result;
+      return (
+        isRecord(result) &&
+        (result.status === "green" ||
+          result.status === "yellow" ||
+          result.status === "red") &&
+        Array.isArray(result.reasons) &&
+        result.reasons.every(
+          (reason: unknown) =>
+            isRecord(reason) &&
+            typeof reason.code === "string" &&
+            roadPreviewReasonCodes.has(reason.code) &&
+            isTileCoordinateList(reason.tiles),
+        ) &&
+        Array.isArray(result.pieces) &&
+        Array.isArray(result.terrainChanges) &&
+        Array.isArray(result.bridges)
+      );
+    }
+    case "blueprint.saved":
+      return isNonEmptyString(value.id);
+    case "debug.lanes.data":
+      return (
+        Array.isArray(value.buffers) &&
+        value.buffers.every((buffer: unknown) => buffer instanceof ArrayBuffer)
+      );
+    case "debug.traffic.data":
+      return Object.hasOwn(value, "data");
+    default:
+      return false;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isTileCoordinateList(
+  value: unknown,
+): value is readonly TileCoordinate[] {
+  return Array.isArray(value) && value.every(isTileCoordinate);
+}
+
+function isTileCoordinate(value: unknown): value is TileCoordinate {
+  const limit = 2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1);
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value.every(
+      (coordinate: unknown) =>
+        typeof coordinate === "number" &&
+        Number.isInteger(coordinate) &&
+        coordinate >= -limit &&
+        coordinate < limit,
+    )
+  );
+}
+
+function isTerrainEditArea(value: unknown): value is TerrainEditArea {
+  if (!isRecord(value)) return false;
+  if (value.kind === "tile") return isTileCoordinate(value.tile);
+  if (
+    value.kind !== "area" ||
+    !isTileCoordinate(value.min) ||
+    !isTileCoordinate(value.max)
+  ) {
+    return false;
+  }
+  const { min, max } = value;
+  return min[0] <= max[0] && min[1] <= max[1];
+}
+
+function isRoadProfileId(value: unknown): value is RoadProfileId {
+  return typeof value === "string" && roadProfileIds.has(value);
+}
+
+function isRoadHeightMode(value: unknown): value is RoadHeightMode {
+  return value === "follow" || value === "hold" || value === "fixed";
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}

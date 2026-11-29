@@ -22,11 +22,22 @@ export type {
 } from "./road-catalog.js";
 export type {
   BufferTransferResultMessage,
+  BlueprintSavedMessage,
   ChunkDataMessage,
   ChunkCoordinate,
+  DebugLanesDataMessage,
+  DebugTrafficDataMessage,
+  DebugTrafficLayer,
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,
+  PreviewMessage,
+  RoadCommand,
+  RoadHeightMode,
+  RoadPreviewReasonCode,
+  RoadPreviewResult,
+  RoadPreviewStatus,
+  RoadResponseMessage,
   SavedChunk,
   SimWorkerCommand,
   SimWorkerMessage,
@@ -36,4 +47,10 @@ export type {
   WorkerReadyMessage,
   WorkerToMainMessage,
   WorldDeltaMessage,
+} from "./worker-protocol.js";
+export {
+  isRoadCommand,
+  isRoadCommandType,
+  isRoadResponseMessage,
+  ROAD_PREVIEW_REASON_CODES,
 } from "./worker-protocol.js";

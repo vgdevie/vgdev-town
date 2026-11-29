@@ -315,6 +315,11 @@ pub mod world_format {
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;
     pub const MAX_CHUNK_DATA_BYTES: i32 = 16777216;
     pub const MAX_ENCODED_CHUNK_BYTES: i32 = 16842752;
+    pub const ROADS_SECTION_VERSION: i32 = 1;
+    pub const MAX_ROAD_PIECES_PER_CHUNK: i32 = 4096;
+    pub const MAX_ROAD_ID_BYTES: i32 = 255;
+    pub const MAX_ROAD_OVERRIDES_BYTES: i32 = 1048576;
+    pub const NO_ROAD_OVERRIDES_INDEX: i32 = 65535;
     pub const SECTION_HEIGHTS: i32 = 1;
     pub const SECTION_SURFACE: i32 = 2;
     pub const SECTION_EDGES: i32 = 3;
