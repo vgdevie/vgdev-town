@@ -1,5 +1,7 @@
 # 24. Протокол Worker ↔ главный поток
 
+Изменено 2026-11-29: команды дорог, предпросмотра, чертежей и отладочных оверлеев (M4-02).
+
 ## Главный → Worker (JSON, редко)
 
 Команды мира ниже передаются внутри
@@ -11,9 +13,16 @@
 { t: "terrain.edit", op, area, amount }
 { t: "water.paint", tiles, add }
 { t: "edge.override", tile, edge, wallType }
-{ t: "road.build", path, profile, level, radius }
+{ t: "road.preview", path, profile, heightMode, level, radius }   // ответ: preview
+{ t: "road.build", path, profile, heightMode, level, radius }
+{ t: "road.aux", path, side }                       // доп. полоса вдоль существующей дороги
+{ t: "road.upgrade", path, profile }
 { t: "road.remove", tiles }
+{ t: "road.setOneway", tiles, reversed }
+{ t: "blueprint.save", area, name }                 // ответ: blueprint.saved
 { t: "template.place", id, origin, rotation }
+{ t: "debug.lanes", enabled, area }                 // оверлей полос
+{ t: "debug.traffic", layers }                      // загрузка, маршрут выбранной машины, счётчики
 { t: "building.place", assetId, origin, rotation, terrace }
 { t: "sim.speed", value }
 { t: "view.update", frustum: Float32Array(24), cameraChunk: [cx, cz], cameraLocal: [x, y, z] }  // ≤ 10 раз/с
@@ -27,7 +36,9 @@
 
 - `{ t: "chunk.data", worldId, cx, cz, kinds, buffers }` — transferable ArrayBuffer'ы для сборки мешей.
 - `{ t: "world.delta", worldId, chunks: [[cx, cz, kinds]] }` — что пересобрать после изменения.
-- `{ t: "preview", result }` — ответ инструменту (зелёный/жёлтый/красный + причины).
+- `{ t: "preview", result }` — ответ инструменту: `{ status: green|yellow|red, reasons: [{ code, tiles }], pieces, terrainChanges, bridges }`; коды причин — перечисление в `packages/shared` (тексты — в UI).
+- `{ t: "blueprint.saved", id }`.
+- `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", ... }` — отладочные данные (transferable).
 - Кадры машин: двойная буферизация, `[tick, count] + count × [x,y,z,yaw,type]` относительно `origin`.
 - `{ t: "error", code, message }`; паника WASM → перезапуск с последним состоянием.
 
