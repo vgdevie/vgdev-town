@@ -3,7 +3,12 @@ import type { WorkerToMainMessage } from "@vgdev/shared";
 
 const source = vi.hoisted(() => ({
   fail: false,
-  onewayCalls: [] as { tiles: number[]; reversed: boolean }[],
+  onewayCalls: [] as {
+    tiles: number[];
+    reversed: boolean;
+    underBridge: boolean;
+  }[],
+  removeCalls: [] as { tiles: number[]; underBridge: boolean }[],
 }));
 vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
@@ -43,8 +48,16 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.redoStack.length = 0;
       return this.shift(changed, 1);
     }
-    setRoadOnewayAtTiles(tiles: Int32Array, reversed: boolean) {
-      source.onewayCalls.push({ tiles: [...tiles], reversed });
+    removeRoads(tiles: Int32Array, underBridge: boolean) {
+      source.removeCalls.push({ tiles: [...tiles], underBridge });
+      return new Int32Array();
+    }
+    setRoadOnewayAtTiles(
+      tiles: Int32Array,
+      reversed: boolean,
+      underBridge: boolean,
+    ) {
+      source.onewayCalls.push({ tiles: [...tiles], reversed, underBridge });
       const changed = [Math.floor(tiles[0] / 16), Math.floor(tiles[1] / 16)];
       this.undoStack.push({ changed, kind: 2 });
       this.redoStack.length = 0;
@@ -126,6 +139,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
 afterEach(() => {
   source.fail = false;
   source.onewayCalls.length = 0;
+  source.removeCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -190,7 +204,63 @@ it("reports road-only undo and redo as road deltas", async () => {
       .slice(1)
       .map((message) => message.kinds),
   ).toEqual([["roads"], ["roads"], ["roads"], ["roads"]]);
-  expect(source.onewayCalls).toEqual([{ tiles: [0, 0], reversed: true }]);
+  expect(source.onewayCalls).toEqual([
+    { tiles: [0, 0], reversed: true, underBridge: false },
+  ]);
+});
+
+it("forwards the selected road level and rejects invalid flags", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({ t: "road.remove", tiles: [[0, 0]] });
+  command({ t: "road.remove", tiles: [[1, 0]], underBridge: true });
+  command({
+    t: "road.setOneway",
+    tiles: [[2, 0]],
+    reversed: true,
+    underBridge: true,
+  });
+  command({ t: "road.remove", tiles: [[0, 0]], underBridge: "true" });
+  await vi.waitFor(() =>
+    expect(
+      messages.some(
+        (message) =>
+          message.t === "error" && message.code === "UNSUPPORTED_MESSAGE",
+      ),
+    ).toBe(true),
+  );
+  expect(source.removeCalls).toEqual([
+    { tiles: [0, 0], underBridge: false },
+    { tiles: [1, 0], underBridge: true },
+  ]);
+  expect(source.onewayCalls).toEqual([
+    { tiles: [2, 0], reversed: true, underBridge: true },
+  ]);
 });
 
 it("initializes generated worlds and rejects invalid generation parameters", async () => {

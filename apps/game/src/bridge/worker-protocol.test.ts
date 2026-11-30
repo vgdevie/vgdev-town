@@ -28,7 +28,14 @@ const roadCommands: RoadCommand[] = [
   { t: "road.aux", path: [[0, 0]], side: "right" },
   { t: "road.upgrade", path: [[0, 0]], profile: "avenue_4" },
   { t: "road.remove", tiles: [[0, 0]] },
+  { t: "road.remove", tiles: [[0, 0]], underBridge: true },
   { t: "road.setOneway", tiles: [[0, 0]], reversed: true },
+  {
+    t: "road.setOneway",
+    tiles: [[0, 0]],
+    reversed: false,
+    underBridge: false,
+  },
   {
     t: "blueprint.save",
     area: { kind: "area", min: [0, 0], max: [1, 1] },
@@ -82,6 +89,17 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
   expect(isRoadCommand({ t: "debug.traffic", layers: ["unknown"] })).toBe(
     false,
   );
+  expect(
+    isRoadCommand({ t: "road.remove", tiles: [[0, 0]], underBridge: 1 }),
+  ).toBe(false);
+  expect(
+    isRoadCommand({
+      t: "road.setOneway",
+      tiles: [[0, 0]],
+      reversed: true,
+      underBridge: "true",
+    }),
+  ).toBe(false);
   expect(ROAD_PREVIEW_REASON_CODES).toContain("terrain_not_supported_yet");
 });
 

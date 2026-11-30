@@ -53,6 +53,7 @@ fn set_oneway_at_tiles<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: Vec<i32>,
     reversed: bool,
+    under_bridge: bool,
 ) -> Result<Vec<i32>, JsValue> {
     if tiles.len() % 2 != 0 {
         return Err(JsValue::from_str("road tile coordinates must be pairs"));
@@ -62,7 +63,25 @@ fn set_oneway_at_tiles<S: ChunkSource>(
         .map(|pair| (pair[0], pair[1]))
         .collect();
     world
-        .set_road_oneway_at_tiles(&tiles, reversed)
+        .set_road_oneway_selected(&tiles, reversed, under_bridge)
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+fn remove_roads_at_tiles<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: Vec<i32>,
+    under_bridge: bool,
+) -> Result<Vec<i32>, JsValue> {
+    if tiles.len() % 2 != 0 {
+        return Err(JsValue::from_str("road tile coordinates must be pairs"));
+    }
+    let tiles: Vec<_> = tiles
+        .chunks_exact(2)
+        .map(|pair| (pair[0], pair[1]))
+        .collect();
+    world
+        .remove_roads_selected(&tiles, under_bridge)
         .map(flatten_chunks)
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
@@ -198,18 +217,12 @@ impl FlatWorld {
     }
 
     #[wasm_bindgen(js_name = removeRoads)]
-    pub fn remove_roads(&mut self, tiles: Vec<i32>) -> Result<Vec<i32>, JsValue> {
-        if tiles.len() % 2 != 0 {
-            return Err(JsValue::from_str("road tile coordinates must be pairs"));
-        }
-        let tiles: Vec<(i32, i32)> = tiles
-            .chunks_exact(2)
-            .map(|pair| (pair[0], pair[1]))
-            .collect();
-        self.world
-            .remove_roads(&tiles)
-            .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+    pub fn remove_roads(
+        &mut self,
+        tiles: Vec<i32>,
+        under_bridge: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        remove_roads_at_tiles(&mut self.world, tiles, under_bridge)
     }
 
     #[wasm_bindgen(js_name = setRoadOneway)]
@@ -237,8 +250,9 @@ impl FlatWorld {
         &mut self,
         tiles: Vec<i32>,
         reversed: bool,
+        under_bridge: bool,
     ) -> Result<Vec<i32>, JsValue> {
-        set_oneway_at_tiles(&mut self.world, tiles, reversed)
+        set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge)
     }
 
     /// Returns an empty array for dry tiles; wet tile data is documented in 12-water.md.
@@ -404,18 +418,12 @@ impl GeneratedWorld {
     }
 
     #[wasm_bindgen(js_name = removeRoads)]
-    pub fn remove_roads(&mut self, tiles: Vec<i32>) -> Result<Vec<i32>, JsValue> {
-        if tiles.len() % 2 != 0 {
-            return Err(JsValue::from_str("road tile coordinates must be pairs"));
-        }
-        let tiles: Vec<(i32, i32)> = tiles
-            .chunks_exact(2)
-            .map(|pair| (pair[0], pair[1]))
-            .collect();
-        self.world
-            .remove_roads(&tiles)
-            .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+    pub fn remove_roads(
+        &mut self,
+        tiles: Vec<i32>,
+        under_bridge: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        remove_roads_at_tiles(&mut self.world, tiles, under_bridge)
     }
 
     #[wasm_bindgen(js_name = setRoadOneway)]
@@ -443,8 +451,9 @@ impl GeneratedWorld {
         &mut self,
         tiles: Vec<i32>,
         reversed: bool,
+        under_bridge: bool,
     ) -> Result<Vec<i32>, JsValue> {
-        set_oneway_at_tiles(&mut self.world, tiles, reversed)
+        set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge)
     }
 
     pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {

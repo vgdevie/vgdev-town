@@ -76,11 +76,16 @@ export type SimWorkerCommand =
       path: readonly TileCoordinate[];
       profile: RoadProfileId;
     }
-  | { t: "road.remove"; tiles: readonly TileCoordinate[] }
+  | {
+      t: "road.remove";
+      tiles: readonly TileCoordinate[];
+      underBridge?: boolean;
+    }
   | {
       t: "road.setOneway";
       tiles: readonly TileCoordinate[];
       reversed: boolean;
+      underBridge?: boolean;
     }
   | { t: "blueprint.save"; area: TerrainEditArea; name: string }
   | { t: "debug.lanes"; enabled: boolean; area: TerrainEditArea }
@@ -340,10 +345,17 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
     case "road.upgrade":
       return isTileCoordinateList(value.path) && isRoadProfileId(value.profile);
     case "road.remove":
-      return isTileCoordinateList(value.tiles);
+      return (
+        isTileCoordinateList(value.tiles) &&
+        (value.underBridge === undefined ||
+          typeof value.underBridge === "boolean")
+      );
     case "road.setOneway":
       return (
-        isTileCoordinateList(value.tiles) && typeof value.reversed === "boolean"
+        isTileCoordinateList(value.tiles) &&
+        typeof value.reversed === "boolean" &&
+        (value.underBridge === undefined ||
+          typeof value.underBridge === "boolean")
       );
     case "blueprint.save":
       return isTerrainEditArea(value.area) && isNonEmptyString(value.name);

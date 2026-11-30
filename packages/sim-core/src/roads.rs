@@ -334,11 +334,19 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 
     pub fn remove_roads(&mut self, tiles: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.remove_roads_selected(tiles, false)
+    }
+
+    pub fn remove_roads_selected(
+        &mut self,
+        tiles: &[(i32, i32)],
+        under_bridge: bool,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         if tiles.is_empty() {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_removal_patch(self, tiles)
+        apply_removal_patch(self, tiles, under_bridge)
     }
 
     pub fn set_road_oneway(
@@ -351,7 +359,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_oneway_patch(self, tiles, Some(base_height), reversed)
+        apply_oneway_patch(self, tiles, RoadSelection::Height(base_height), reversed)
     }
 
     pub fn set_road_oneway_at_tiles(
@@ -359,11 +367,25 @@ impl<S: ChunkSource> ChunkWorld<S> {
         tiles: &[(i32, i32)],
         reversed: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.set_road_oneway_selected(tiles, reversed, false)
+    }
+
+    pub fn set_road_oneway_selected(
+        &mut self,
+        tiles: &[(i32, i32)],
+        reversed: bool,
+        under_bridge: bool,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         if tiles.is_empty() {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_oneway_patch(self, tiles, None, reversed)
+        apply_oneway_patch(
+            self,
+            tiles,
+            RoadSelection::from_under_bridge(under_bridge),
+            reversed,
+        )
     }
 }
 
@@ -479,6 +501,60 @@ fn occupancy(
         }
     }
     Ok(result)
+}
+
+#[derive(Clone, Copy)]
+enum RoadSelection {
+    Upper,
+    Lower,
+    Height(i16),
+}
+
+impl RoadSelection {
+    fn from_under_bridge(under_bridge: bool) -> Self {
+        if under_bridge {
+            Self::Lower
+        } else {
+            Self::Upper
+        }
+    }
+}
+
+fn select_road_pieces(
+    index: &CatalogIndex,
+    pieces: &[GlobalRoadPiece],
+    tiles: &BTreeSet<(i32, i32)>,
+    selection: RoadSelection,
+) -> Result<BTreeSet<PlacedRoad>, WorldError> {
+    let mut selected = BTreeSet::new();
+    for candidates in occupancy(index, pieces, tiles)?.values() {
+        let mut chosen: Option<(i32, PlacedRoad)> = None;
+        for &piece in candidates {
+            let road = pieces[piece].placed();
+            if let RoadSelection::Height(height) = selection {
+                if road.base_height == height {
+                    selected.insert(road);
+                }
+                continue;
+            }
+            let (height, _) = road_height_range(index, &road)?;
+            let replace = match &chosen {
+                None => true,
+                Some((previous, _)) => match selection {
+                    RoadSelection::Upper => height > *previous,
+                    RoadSelection::Lower => height < *previous,
+                    RoadSelection::Height(_) => unreachable!(),
+                },
+            };
+            if replace {
+                chosen = Some((height, road));
+            }
+        }
+        if let Some((_, road)) = chosen {
+            selected.insert(road);
+        }
+    }
+    Ok(selected)
 }
 
 fn require_clearance(
@@ -958,6 +1034,7 @@ fn apply_road_patch<S: ChunkSource>(
 fn apply_removal_patch<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: &[(i32, i32)],
+    under_bridge: bool,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
     for &(x, z) in tiles {
@@ -971,19 +1048,16 @@ fn apply_removal_patch<S: ChunkSource>(
     let targets: BTreeSet<_> = tiles.iter().copied().collect();
     let initial_keys = candidate_anchor_chunks(index, bounds, &targets);
     let (_, initial) = existing_global_pieces(world, &initial_keys)?;
-    if occupancy(index, &initial, &targets)?
-        .values()
-        .any(|pieces| pieces.len() > 1)
-    {
-        return Err(WorldError::InvalidEdit(
-            "multiple road levels require an explicit selection".into(),
-        ));
-    }
+    let selected = select_road_pieces(
+        index,
+        &initial,
+        &targets,
+        RoadSelection::from_under_bridge(under_bridge),
+    )?;
     let mut removed_tiles = BTreeSet::new();
     for global in &initial {
-        let footprint = footprint(index, &global.placed())?;
-        if footprint.iter().any(|tile| targets.contains(tile)) {
-            removed_tiles.extend(footprint);
+        if selected.contains(&global.placed()) {
+            removed_tiles.extend(footprint(index, &global.placed())?);
         }
     }
     if removed_tiles.is_empty() {
@@ -995,10 +1069,7 @@ fn apply_removal_patch<S: ChunkSource>(
     let (original_chunks, pieces) = existing_global_pieces(world, &keys)?;
     let mut retained = Vec::with_capacity(pieces.len());
     for global in pieces {
-        if !footprint(index, &global.placed())?
-            .iter()
-            .any(|tile| targets.contains(tile))
-        {
+        if !selected.contains(&global.placed()) {
             retained.push(global);
         }
     }
@@ -1010,7 +1081,7 @@ fn apply_removal_patch<S: ChunkSource>(
 fn apply_oneway_patch<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: &[(i32, i32)],
-    height: Option<i16>,
+    selection: RoadSelection,
     reversed: bool,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
@@ -1025,25 +1096,14 @@ fn apply_oneway_patch<S: ChunkSource>(
     let targets: BTreeSet<_> = tiles.iter().copied().collect();
     let touched = candidate_anchor_chunks(index, bounds, &targets);
     let (original_chunks, mut pieces) = existing_global_pieces(world, &touched)?;
-    if height.is_none()
-        && occupancy(index, &pieces, &targets)?
-            .values()
-            .any(|pieces| pieces.len() > 1)
-    {
-        return Err(WorldError::InvalidEdit(
-            "multiple road levels require an explicit selection".into(),
-        ));
-    }
+    let selected = select_road_pieces(index, &pieces, &targets, selection)?;
     for global in &mut pieces {
         let road = global.placed();
         let shape = definition(index, &road)?;
-        if height.is_none_or(|value| road.base_height == value)
+        if selected.contains(&road)
             && (is_local2(&road.id)
                 || (!shape.connectors.is_empty()
                     && shape.connectors.iter().all(connector_is_oneway)))
-            && footprint(index, &road)?
-                .iter()
-                .any(|tile| targets.contains(tile))
         {
             if reversed {
                 global.piece.flags |= ONEWAY_REVERSE;
@@ -1225,9 +1285,6 @@ mod tests {
         world.place_road_pieces(&roads).unwrap();
         assert_eq!(world.road_pieces_at(0, 0).unwrap().len(), 3);
         let before = world.modified_chunks();
-        assert!(world.remove_roads(&[(0, 0)]).is_err());
-        assert!(world.set_road_oneway_at_tiles(&[(0, 0)], true).is_err());
-        assert_eq!(world.modified_chunks(), before);
         let mut fourth = placed("core:ramp_1/straight", 0, 0);
         fourth.base_height = 6;
         assert!(world.place_road_pieces(&[fourth]).is_err());
@@ -1249,6 +1306,81 @@ mod tests {
             .is_err());
         above.base_height = 3;
         assert!(other_world.place_road_pieces(&[slope, above]).is_ok());
+    }
+
+    #[test]
+    fn removal_selects_levels_per_tile_and_removes_wide_pieces_atomically() {
+        let mut world = road_world();
+        let mut upper = placed("core:avenue_4/turn_90", 15, 0);
+        upper.base_height = 2;
+        let lower = placed("core:ramp_1/straight", 16, -1);
+        world
+            .place_road_pieces(&[upper.clone(), lower.clone()])
+            .unwrap();
+        let before = world.modified_chunks();
+        assert!(world
+            .remove_roads_selected(&[(16, -1), (64, 0)], false)
+            .is_err());
+        assert_eq!(world.modified_chunks(), before);
+
+        assert_eq!(
+            world.remove_roads(&[(16, -1), (15, 0)]).unwrap(),
+            vec![(0, -1), (0, 0), (1, -1), (1, 0)]
+        );
+        assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![lower.clone()]);
+        world.undo().unwrap();
+        assert_eq!(world.road_pieces_at(15, 0).unwrap(), vec![upper.clone()]);
+        world.redo().unwrap();
+        assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![lower.clone()]);
+        world.undo().unwrap();
+
+        world.remove_roads_selected(&[(16, -1)], true).unwrap();
+        assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![upper.clone()]);
+        world.remove_roads_selected(&[(15, 0)], true).unwrap();
+        assert!(world.road_pieces_at(15, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn oneway_selection_preserves_other_levels_and_supports_undo_redo() {
+        let mut world = road_world();
+        let mut roads = Vec::new();
+        for x in [0, 1] {
+            for height in [0, 2] {
+                let mut road = placed("core:ramp_1/straight", x, 0);
+                road.base_height = height;
+                road.flags = 0b1000_0010;
+                roads.push(road);
+            }
+        }
+        world.place_road_pieces(&roads).unwrap();
+        world
+            .set_road_oneway_at_tiles(&[(0, 0), (1, 0)], true)
+            .unwrap();
+        for x in [0, 1] {
+            let mut pieces = world.road_pieces_at(x, 0).unwrap();
+            pieces.sort_by_key(|road| road.base_height);
+            assert_eq!(pieces[0].flags, 0b1000_0010);
+            assert_eq!(pieces[1].flags, 0b1000_0010 | ONEWAY_REVERSE);
+        }
+        world.undo().unwrap();
+        assert!(world
+            .road_pieces_at(0, 0)
+            .unwrap()
+            .iter()
+            .all(|road| road.flags == 0b1000_0010));
+        world.redo().unwrap();
+        world
+            .set_road_oneway_selected(&[(0, 0)], true, true)
+            .unwrap();
+        let mut pieces = world.road_pieces_at(0, 0).unwrap();
+        pieces.sort_by_key(|road| road.base_height);
+        assert_eq!(pieces[0].flags, 0b1000_0010 | ONEWAY_REVERSE);
+        assert_eq!(pieces[1].flags, 0b1000_0010 | ONEWAY_REVERSE);
+        world.remove_roads_selected(&[(0, 0)], false).unwrap();
+        world
+            .set_road_oneway_selected(&[(0, 0)], false, true)
+            .unwrap();
+        assert_eq!(world.road_pieces_at(0, 0).unwrap()[0].flags, 0b1000_0010);
     }
 
     #[test]

@@ -17,8 +17,8 @@
 { t: "road.build", path, profile, heightMode, level }
 { t: "road.aux", path, side }                       // доп. полоса вдоль существующей дороги
 { t: "road.upgrade", path, profile }
-{ t: "road.remove", tiles }
-{ t: "road.setOneway", tiles, reversed }
+{ t: "road.remove", tiles, underBridge? }
+{ t: "road.setOneway", tiles, reversed, underBridge? }
 { t: "blueprint.save", area, name }                 // ответ: blueprint.saved
 { t: "template.place", id, origin, rotation }
 { t: "debug.lanes", enabled, area }                 // оверлей полос
@@ -39,9 +39,10 @@
 отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
 содержит `load`, `selected_vehicle_route` и/или `counters`.
 
-Изменено: до решения Q43 `road.remove` и `road.setOneway` явно отклоняют
-тайл с несколькими дорожными уровнями, чтобы не изменять невыбранные дороги.
-Для единственного куска `road.setOneway` действует на его фактической высоте.
+Изменено 2026-11-30 (Q43, M4-16): необязательное булево `underBridge` в
+`road.remove` и `road.setOneway` выбирает нижнюю дорогу на каждом тайле;
+отсутствие поля или `false` выбирает верхнюю. Если дорога одна, оба режима
+выбирают её. Многотайловый кусок обрабатывается целиком.
 
 Коды причин `preview` — `ROAD_PREVIEW_REASON_CODES` в `packages/shared`:
 `outside_world`, `footprint_occupied`, `connector_mismatch`,

@@ -757,7 +757,9 @@ async function handleMessage(input: unknown): Promise<void> {
       }
       const currentWorld = world;
       const tiles = Int32Array.from(input.tiles.flat());
-      const changed = changeWorld(() => currentWorld.removeRoads(tiles));
+      const changed = changeWorld(() =>
+        currentWorld.removeRoads(tiles, input.underBridge ?? false),
+      );
       postChangedChunks(changed, ["roads"]);
       return;
     }
@@ -783,7 +785,11 @@ async function handleMessage(input: unknown): Promise<void> {
       const currentWorld = world;
       const tiles = Int32Array.from(input.tiles.flat());
       const changed = changeWorld(() =>
-        currentWorld.setRoadOnewayAtTiles(tiles, input.reversed),
+        currentWorld.setRoadOnewayAtTiles(
+          tiles,
+          input.reversed,
+          input.underBridge ?? false,
+        ),
       );
       postChangedChunks(changed, ["roads"]);
       return;
