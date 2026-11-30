@@ -71,6 +71,18 @@ function laneOffsets(profile) {
       {
         type: "sidewalk",
         travel: "backward",
+        index: 0,
+        lateralOffsetPx: sidewalkOffset,
+      },
+      {
+        type: "sidewalk",
+        travel: "forward",
+        index: 1,
+        lateralOffsetPx: -sidewalkOffset,
+      },
+      {
+        type: "sidewalk",
+        travel: "backward",
         index: 1,
         lateralOffsetPx: -sidewalkOffset,
       },
@@ -215,6 +227,18 @@ function makePiece({
             entry.type === "aux" &&
             exit.type === "drive";
           if (exit.type !== entry.type && !isAuxStart && !isAuxEnd) continue;
+          const oppositeSides =
+            (from.side === "north" && to.side === "south") ||
+            (from.side === "south" && to.side === "north") ||
+            (from.side === "east" && to.side === "west") ||
+            (from.side === "west" && to.side === "east");
+          if (
+            entry.type === "sidewalk" &&
+            oppositeSides &&
+            Math.sign(entry.lateralOffsetPx) !== Math.sign(exit.lateralOffsetPx)
+          ) {
+            continue;
+          }
           const start = boundaryPoint(from, entry, widthPx, heightPx);
           const end = boundaryPoint(to, exit, widthPx, heightPx);
           const laneType =
@@ -348,7 +372,7 @@ function makeIntersection(profileId, shape, portSides, name = shape) {
   });
 }
 
-function makeTransition(fromProfileId, toProfileId) {
+function makeTransition(fromProfileId, toProfileId, narrowOnRight = false) {
   const fromProfile = profiles[fromProfileId];
   const toProfile = profiles[toProfileId];
   const widthTiles = Math.max(fromProfile.widthTiles, toProfile.widthTiles);
@@ -356,11 +380,13 @@ function makeTransition(fromProfileId, toProfileId) {
   const ports = northSouthPorts(fromProfileId, widthTiles, heightTiles, {
     north: toProfileId,
   });
-  ports[0].offsetPx = toProfile.widthPixels / 2;
+  ports[0].offsetPx = narrowOnRight
+    ? widthTiles * tilePixels - toProfile.widthPixels / 2
+    : toProfile.widthPixels / 2;
   makePiece({
     profileId: fromProfileId,
     shape: "transition",
-    name: `transition_${toProfileId}`,
+    name: `transition_${toProfileId}${narrowOnRight ? "_right" : ""}`,
     widthTiles,
     heightTiles,
     ports,
@@ -483,7 +509,9 @@ for (const profileId of Object.keys(profiles)) {
 }
 
 makeTransition("avenue_4", "local_2");
+makeTransition("avenue_4", "local_2", true);
 makeTransition("highway_6", "highway_4");
+makeTransition("highway_6", "highway_4", true);
 
 makeIntersection(
   "avenue_4",
@@ -522,13 +550,14 @@ for (const profileId of ["avenue_4", "highway_4", "highway_6"]) {
 }
 
 for (const shape of ["diverge", "merge", "ramp_junction"]) {
+  const rampOffset = shape === "ramp_junction" ? tilePixels / 2 : tilePixels;
   const rampPorts = [
-    { id: "north", side: "north", offsetPx: tilePixels },
-    { id: "south", side: "south", offsetPx: tilePixels },
+    { id: "north", side: "north", offsetPx: rampOffset },
+    { id: "south", side: "south", offsetPx: rampOffset },
     {
       id: "east",
       side: "east",
-      offsetPx: tilePixels,
+      offsetPx: rampOffset,
       profileId: shape === "ramp_junction" ? "local_2" : "highway_4",
     },
   ];
@@ -536,7 +565,7 @@ for (const shape of ["diverge", "merge", "ramp_junction"]) {
     rampPorts.push({
       id: "west",
       side: "west",
-      offsetPx: tilePixels,
+      offsetPx: rampOffset,
       profileId: "local_2",
     });
   }

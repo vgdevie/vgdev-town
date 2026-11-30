@@ -49,6 +49,51 @@ fn place_named_roads<S: ChunkSource>(
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+fn road_path_inputs(
+    tiles: Vec<i32>,
+    height_mode: &str,
+) -> Result<(Vec<(i32, i32)>, roads::RoadHeightMode), JsValue> {
+    if tiles.len() % 2 != 0 {
+        return Err(JsValue::from_str("road path coordinates must be pairs"));
+    }
+    let mode = match height_mode {
+        "follow" => roads::RoadHeightMode::Follow,
+        "hold" => roads::RoadHeightMode::Hold,
+        "fixed" => roads::RoadHeightMode::Fixed,
+        _ => return Err(JsValue::from_str("invalid road height mode")),
+    };
+    Ok((tiles.chunks_exact(2).map(|p| (p[0], p[1])).collect(), mode))
+}
+
+fn preview_road_path<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: Vec<i32>,
+    profile: &str,
+    height_mode: &str,
+    level: f64,
+) -> Result<String, JsValue> {
+    let (path, mode) = road_path_inputs(tiles, height_mode)?;
+    let preview = world
+        .preview_road(&path, profile, mode, level)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    serde_json::to_string(&preview)
+        .map_err(|error| JsValue::from_str(&format!("invalid road preview: {error}")))
+}
+
+fn build_road_path<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: Vec<i32>,
+    profile: &str,
+    height_mode: &str,
+    level: f64,
+) -> Result<Vec<i32>, JsValue> {
+    let (path, mode) = road_path_inputs(tiles, height_mode)?;
+    world
+        .build_road_path(&path, profile, mode, level)
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 fn set_oneway_at_tiles<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: Vec<i32>,
@@ -214,6 +259,28 @@ impl FlatWorld {
     #[wasm_bindgen(js_name = placeRoadPieces)]
     pub fn place_road_pieces(&mut self, placements: &str) -> Result<Vec<i32>, JsValue> {
         place_named_roads(&mut self.world, placements)
+    }
+
+    #[wasm_bindgen(js_name = previewRoad)]
+    pub fn preview_road(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        height_mode: &str,
+        level: f64,
+    ) -> Result<String, JsValue> {
+        preview_road_path(&mut self.world, path, profile, height_mode, level)
+    }
+
+    #[wasm_bindgen(js_name = buildRoadPath)]
+    pub fn build_road_path(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        height_mode: &str,
+        level: f64,
+    ) -> Result<Vec<i32>, JsValue> {
+        build_road_path(&mut self.world, path, profile, height_mode, level)
     }
 
     #[wasm_bindgen(js_name = removeRoads)]
@@ -415,6 +482,28 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = placeRoadPieces)]
     pub fn place_road_pieces(&mut self, placements: &str) -> Result<Vec<i32>, JsValue> {
         place_named_roads(&mut self.world, placements)
+    }
+
+    #[wasm_bindgen(js_name = previewRoad)]
+    pub fn preview_road(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        height_mode: &str,
+        level: f64,
+    ) -> Result<String, JsValue> {
+        preview_road_path(&mut self.world, path, profile, height_mode, level)
+    }
+
+    #[wasm_bindgen(js_name = buildRoadPath)]
+    pub fn build_road_path(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        height_mode: &str,
+        level: f64,
+    ) -> Result<Vec<i32>, JsValue> {
+        build_road_path(&mut self.world, path, profile, height_mode, level)
     }
 
     #[wasm_bindgen(js_name = removeRoads)]

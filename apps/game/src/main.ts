@@ -5,7 +5,12 @@ import { createRenderer } from "./render/engine";
 import { createGameScene } from "./render/scene";
 import { createDebugOverlay } from "./ui/debug-overlay";
 import { UI_STRINGS } from "./ui/strings";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
+import type {
+  RoadPreviewResult,
+  RoadProfileId,
+  SimWorkerCommand,
+} from "@vgdev/shared";
 import { ChunkMeshSet } from "./streaming/chunk-meshes";
 import { shiftedOrigin } from "./streaming/chunk-plan";
 import { ChunkStreamer } from "./streaming/chunk-streamer";
@@ -20,7 +25,11 @@ import {
 } from "./render/graphics-settings";
 import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
 import { loadTerrainArt } from "./render/terrain-material";
-import { createRoadCatalogPreview } from "./render/road-catalog-preview";
+import {
+  createRoadCatalogPreview,
+  createRoadPathPreview,
+  type RoadPathPreviewExample,
+} from "./render/road-catalog-preview";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
 import { TerrainShadows } from "./render/terrain-shadows";
@@ -259,8 +268,8 @@ function reportSaveError(error: unknown): void {
 
 async function startGame(options?: NewWorldOptions): Promise<void> {
   const testScene = parameters.get("test");
-  if (testScene === "road_catalog") {
-    await startRoadCatalogPreview();
+  if (testScene === "road_catalog" || testScene === "road_paths") {
+    await startRoadCatalogPreview(testScene === "road_paths");
     return;
   }
   if (!isTestMode && !waterPreview) loadingScreen.hidden = false;
@@ -682,7 +691,98 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   });
 }
 
-async function startRoadCatalogPreview(): Promise<void> {
+function requestRoadPreview(
+  client: SimulationClient,
+  command: Extract<SimWorkerCommand, { t: "road.preview" }>,
+): Promise<RoadPreviewResult> {
+  return new Promise((resolve, reject) => {
+    const unsubscribePreview = client.onRoadPreview((result) => {
+      unsubscribePreview();
+      unsubscribeError();
+      resolve(result);
+    });
+    const unsubscribeError = client.onError((error) => {
+      unsubscribePreview();
+      unsubscribeError();
+      reject(error);
+    });
+    try {
+      client.sendCommand(command);
+    } catch (error) {
+      unsubscribePreview();
+      unsubscribeError();
+      reject(error);
+    }
+  });
+}
+
+async function roadPathExamples(): Promise<{
+  examples: RoadPathPreviewExample[];
+  columns: number;
+}> {
+  const client = new SimulationClient();
+  simulationClient = client;
+  const halfMap = GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge / 2;
+  await client.initializeWorld({
+    bounds: {
+      minX: -halfMap,
+      minZ: -halfMap,
+      maxX: halfMap - 1,
+      maxZ: halfMap - 1,
+    },
+    source: { kind: "flat" },
+  });
+  const arm =
+    Math.max(...Object.values(ROAD_PROFILES).map((p) => p.widthTiles)) * 2 + 2;
+  const paths = [
+    {
+      name: "straight",
+      path: [
+        [0, -arm],
+        [0, arm],
+      ],
+    },
+    {
+      name: "L",
+      path: [
+        [0, -arm],
+        [0, 0],
+        [arm, 0],
+      ],
+    },
+    {
+      name: "S",
+      path: [
+        [0, -arm],
+        [0, 0],
+        [arm, 0],
+        [arm, arm],
+      ],
+    },
+  ] as const;
+  const examples: RoadPathPreviewExample[] = [];
+  const profiles = Object.keys(ROAD_PROFILES).filter(
+    (id): id is RoadProfileId => Object.hasOwn(ROAD_PROFILES, id),
+  );
+  for (const { name, path } of paths) {
+    for (const profile of profiles) {
+      const result = await requestRoadPreview(client, {
+        t: "road.preview",
+        path,
+        profile,
+        heightMode: "follow",
+        level: 0,
+      });
+      examples.push({ label: `${profile} / ${name}`, result });
+    }
+  }
+  client.dispose();
+  simulationClient = undefined;
+  return { examples, columns: profiles.length };
+}
+
+async function startRoadCatalogPreview(paths: boolean): Promise<void> {
+  const examples = paths ? await roadPathExamples() : undefined;
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   canvas.hidden = false;
@@ -693,7 +793,9 @@ async function startRoadCatalogPreview(): Promise<void> {
   );
   ground.isVisible = false;
   scene.animationsEnabled = false;
-  const layout = createRoadCatalogPreview(scene);
+  const layout = examples
+    ? createRoadPathPreview(scene, examples.examples, examples.columns)
+    : createRoadCatalogPreview(scene);
   const camera = createCamera("road-catalog-camera", scene, canvas);
   camera.alpha = -Math.PI / 2;
   camera.beta = 0.001;

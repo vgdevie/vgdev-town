@@ -4,12 +4,60 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
-import { GAME_CONSTANTS, ROAD_CATALOG } from "@vgdev/shared";
-import type { RoadPiece, RoadPoint } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  ROAD_CATALOG,
+  mirrorRoadPiece,
+  rotateRoadPiece,
+} from "@vgdev/shared";
+import type { RoadPiece, RoadPoint, RoadPreviewResult } from "@vgdev/shared";
 
 interface PreviewLayout {
   widthMeters: number;
   heightMeters: number;
+}
+
+export interface RoadPathPreviewExample {
+  label: string;
+  result: RoadPreviewResult;
+}
+
+interface PreviewRoad {
+  id: string;
+  x: number;
+  z: number;
+  rotMirror: number;
+  flags: number;
+}
+
+function previewRoad(value: unknown): PreviewRoad {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !("x" in value) ||
+    typeof value.x !== "number" ||
+    !Number.isInteger(value.x) ||
+    !("z" in value) ||
+    typeof value.z !== "number" ||
+    !Number.isInteger(value.z) ||
+    !("rotMirror" in value) ||
+    typeof value.rotMirror !== "number" ||
+    !Number.isInteger(value.rotMirror) ||
+    !("flags" in value) ||
+    typeof value.flags !== "number" ||
+    !Number.isInteger(value.flags)
+  ) {
+    throw new Error("Road preview contains an invalid piece.");
+  }
+  return {
+    id: value.id,
+    x: value.x,
+    z: value.z,
+    rotMirror: value.rotMirror,
+    flags: value.flags,
+  };
 }
 
 function sampleLane(lane: RoadPiece["lanes"][number]): RoadPoint[] {
@@ -36,6 +84,7 @@ function createLabel(
   width: number,
   x: number,
   z: number,
+  height: number = GAME_CONSTANTS.debug.roadCatalogPreviewLabelHeightMeters,
 ) {
   const texture = new DynamicTexture(
     `road-label-${text}`,
@@ -58,7 +107,7 @@ function createLabel(
   material.backFaceCulling = false;
   const label = MeshBuilder.CreatePlane(
     `road-label-${text}-plane`,
-    { width, height: GAME_CONSTANTS.debug.roadCatalogPreviewLabelHeightMeters },
+    { width, height },
     scene,
   );
   label.position.set(
@@ -90,8 +139,10 @@ function addLane(
   lane: RoadPiece["lanes"][number],
   originX: number,
   originZ: number,
+  reversed = false,
 ): void {
   const points = sampleLane(lane);
+  if (reversed) points.reverse();
   const worldPoints = points.map((point) =>
     worldPoint(point, originX, originZ),
   );
@@ -130,6 +181,42 @@ function addLane(
   arrowLine.color = laneColor(lane.type);
 }
 
+function addRoadPiece(
+  scene: Scene,
+  piece: RoadPiece,
+  pieceX: number,
+  pieceZ: number,
+  roadMaterial: StandardMaterial,
+  reversed = false,
+): void {
+  const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
+  for (const [tileX, tileZ] of piece.footprint.mask) {
+    const tile = MeshBuilder.CreateGround(
+      `road-${piece.id}-tile-${tileX}-${tileZ}`,
+      { width: tileMeters, height: tileMeters },
+      scene,
+    );
+    tile.position.set(
+      pieceX + (tileX + 0.5) * tileMeters,
+      GAME_CONSTANTS.debug.roadCatalogPreviewSurfaceHeightMeters,
+      pieceZ - (tileZ + 0.5) * tileMeters,
+    );
+    tile.material = roadMaterial;
+    tile.isPickable = false;
+  }
+  for (const lane of piece.lanes) {
+    addLane(scene, piece, lane, pieceX, pieceZ, reversed);
+  }
+}
+
+function createRoadMaterial(scene: Scene): StandardMaterial {
+  const roadMaterial = new StandardMaterial("road-catalog-surface", scene);
+  roadMaterial.diffuseColor = Color3.FromHexString("#394441");
+  roadMaterial.emissiveColor = Color3.FromHexString("#394441");
+  roadMaterial.disableLighting = true;
+  return roadMaterial;
+}
+
 export function createRoadCatalogPreview(scene: Scene): PreviewLayout {
   const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
@@ -148,10 +235,7 @@ export function createRoadCatalogPreview(scene: Scene): PreviewLayout {
   const originX = -widthMeters / 2;
   const originZ = heightMeters / 2;
 
-  const roadMaterial = new StandardMaterial("road-catalog-surface", scene);
-  roadMaterial.diffuseColor = Color3.FromHexString("#394441");
-  roadMaterial.emissiveColor = Color3.FromHexString("#394441");
-  roadMaterial.disableLighting = true;
+  const roadMaterial = createRoadMaterial(scene);
 
   ROAD_CATALOG.forEach((piece, index) => {
     const column = index % columns;
@@ -160,23 +244,7 @@ export function createRoadCatalogPreview(scene: Scene): PreviewLayout {
     const cellZ = originZ - row * cellHeightTiles * tileMeters;
     const pieceX = cellX + (padding * tileMeters) / 2;
     const pieceZ = cellZ - (padding * tileMeters) / 2;
-    for (const [tileX, tileZ] of piece.footprint.mask) {
-      const tile = MeshBuilder.CreateGround(
-        `road-${piece.id}-tile-${tileX}-${tileZ}`,
-        { width: tileMeters, height: tileMeters },
-        scene,
-      );
-      tile.position.set(
-        pieceX + (tileX + 0.5) * tileMeters,
-        GAME_CONSTANTS.debug.roadCatalogPreviewSurfaceHeightMeters,
-        pieceZ - (tileZ + 0.5) * tileMeters,
-      );
-      tile.material = roadMaterial;
-      tile.isPickable = false;
-    }
-    for (const lane of piece.lanes) {
-      addLane(scene, piece, lane, pieceX, pieceZ);
-    }
+    addRoadPiece(scene, piece, pieceX, pieceZ, roadMaterial);
     createLabel(
       scene,
       piece.id.replace("core:", ""),
@@ -186,5 +254,76 @@ export function createRoadCatalogPreview(scene: Scene): PreviewLayout {
     );
   });
 
+  return { widthMeters, heightMeters };
+}
+
+export function createRoadPathPreview(
+  scene: Scene,
+  examples: readonly RoadPathPreviewExample[],
+  columns: number,
+): PreviewLayout {
+  const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
+  const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
+  const prepared = examples.map(({ label, result }) => {
+    if (result.status !== "green" || result.pieces.length === 0) {
+      throw new Error(
+        `Road preview ${label} failed: ${JSON.stringify(result)}`,
+      );
+    }
+    const roads = result.pieces.map((value) => {
+      const road = previewRoad(value);
+      const original = ROAD_CATALOG.find((piece) => piece.id === road.id);
+      if (!original) throw new Error(`Unknown preview road piece: ${road.id}`);
+      const mirrored = (road.rotMirror & (1 << 2)) !== 0;
+      const piece = rotateRoadPiece(
+        mirrored ? mirrorRoadPiece(original) : original,
+        road.rotMirror & 3,
+      );
+      return { road, piece };
+    });
+    const tiles = roads.flatMap(({ road, piece }) =>
+      piece.footprint.mask.map(([dx, dz]) => [road.x + dx, road.z - dz]),
+    );
+    const minX = Math.min(...tiles.map(([x]) => x));
+    const maxX = Math.max(...tiles.map(([x]) => x));
+    const minZ = Math.min(...tiles.map(([, z]) => z));
+    const maxZ = Math.max(...tiles.map(([, z]) => z));
+    return { label, roads, minX, maxX, minZ, maxZ };
+  });
+  const cellWidthTiles =
+    Math.max(...prepared.map((entry) => entry.maxX - entry.minX + 1)) +
+    2 * padding;
+  const cellHeightTiles =
+    Math.max(...prepared.map((entry) => entry.maxZ - entry.minZ + 1)) +
+    4 * padding;
+  const widthMeters = columns * cellWidthTiles * tileMeters;
+  const heightMeters =
+    Math.ceil(prepared.length / columns) * cellHeightTiles * tileMeters;
+  const roadMaterial = createRoadMaterial(scene);
+  prepared.forEach((entry, index) => {
+    const cellX =
+      -widthMeters / 2 + (index % columns) * cellWidthTiles * tileMeters;
+    const cellZ =
+      heightMeters / 2 -
+      Math.floor(index / columns) * cellHeightTiles * tileMeters;
+    for (const { road, piece } of entry.roads) {
+      addRoadPiece(
+        scene,
+        piece,
+        cellX + (padding + road.x - entry.minX) * tileMeters,
+        cellZ - (3 * padding + entry.maxZ - road.z) * tileMeters,
+        roadMaterial,
+        (road.flags & (1 << 2)) !== 0,
+      );
+    }
+    createLabel(
+      scene,
+      entry.label,
+      cellWidthTiles * tileMeters,
+      cellX + (cellWidthTiles * tileMeters) / 2,
+      cellZ - padding * tileMeters,
+      2 * padding * tileMeters,
+    );
+  });
   return { widthMeters, heightMeters };
 }

@@ -15,6 +15,7 @@ import {
   GAME_CONSTANTS,
   isRoadCommand,
   isRoadCommandType,
+  isRoadResponseMessage,
 } from "@vgdev/shared";
 
 type WorkerScope = typeof globalThis & {
@@ -51,7 +52,7 @@ function getChunk(world: SimulationWorld, cx: number, cz: number): Uint8Array {
 
 const sourceFailurePrefix = "chunk source failed";
 
-function changeWorld(change: () => Int32Array): Int32Array {
+function changeWorld<T>(change: () => T): T {
   try {
     return change();
   } catch (error) {
@@ -700,18 +701,10 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    if (input.t === "road.build") {
-      if (input.profile !== "local_2") {
-        postError({
-          t: "error",
-          code: "not_implemented",
-          message: `Road profile "${input.profile}" is not implemented for tile placement yet.`,
-          worldId: activeWorldId,
-        });
-        return;
-      }
+    if (input.t === "road.build" || input.t === "road.preview") {
       const bounds = worldBounds;
       if (
+        input.t === "road.build" &&
         input.path.some(
           ([x, z]: readonly [number, number]) =>
             x < bounds.minX ||
@@ -730,8 +723,22 @@ async function handleMessage(input: unknown): Promise<void> {
       }
       const currentWorld = world;
       const tiles = Int32Array.from(input.path.flat());
+      const { profile, heightMode, level } = input;
+      if (input.t === "road.preview") {
+        const result: unknown = JSON.parse(
+          changeWorld(() =>
+            currentWorld.previewRoad(tiles, profile, heightMode, level),
+          ),
+        );
+        const response = { t: "preview", result };
+        if (!isRoadResponseMessage(response) || response.t !== "preview") {
+          throw new Error("WASM returned an invalid road preview.");
+        }
+        workerScope.postMessage(response);
+        return;
+      }
       const changed = changeWorld(() =>
-        currentWorld.buildRoads(tiles, input.level),
+        currentWorld.buildRoadPath(tiles, profile, heightMode, level),
       );
       postChangedChunks(changed, ["roads"]);
       return;

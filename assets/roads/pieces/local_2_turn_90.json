@@ -30,6 +30,11 @@
             "lateralOffsetPx": -13
           },
           {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": -13
+          },
+          {
             "type": "drive",
             "direction": "in",
             "lateralOffsetPx": -5
@@ -38,6 +43,11 @@
             "type": "drive",
             "direction": "out",
             "lateralOffsetPx": 5
+          },
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": 13
           },
           {
             "type": "sidewalk",
@@ -61,6 +71,11 @@
             "lateralOffsetPx": -13
           },
           {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": -13
+          },
+          {
             "type": "drive",
             "direction": "in",
             "lateralOffsetPx": -5
@@ -69,6 +84,11 @@
             "type": "drive",
             "direction": "out",
             "lateralOffsetPx": 5
+          },
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": 13
           },
           {
             "type": "sidewalk",
@@ -97,6 +117,38 @@
           },
           "end": {
             "x": 3,
+            "z": 3
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 3,
+            "z": 3
+          },
+          "end": {
+            "x": 32,
+            "z": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 3,
+            "z": 0
+          },
+          "end": {
+            "x": 3,
             "z": 29
           }
         },
@@ -114,7 +166,7 @@
       ]
     },
     {
-      "id": "lane_1",
+      "id": "lane_2",
       "type": "drive",
       "direction": "forward",
       "speedKmh": 50,
@@ -146,7 +198,103 @@
       ]
     },
     {
-      "id": "lane_2",
+      "id": "lane_3",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 29,
+            "z": 0
+          },
+          "end": {
+            "x": 29,
+            "z": 3
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 29,
+            "z": 3
+          },
+          "end": {
+            "x": 32,
+            "z": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_4",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "north",
+      "to": "east",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 29,
+            "z": 0
+          },
+          "end": {
+            "x": 29,
+            "z": 29
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 29,
+            "z": 29
+          },
+          "end": {
+            "x": 32,
+            "z": 29
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_5",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 3
+          },
+          "end": {
+            "x": 3,
+            "z": 3
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 3,
+            "z": 3
+          },
+          "end": {
+            "x": 3,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_6",
       "type": "sidewalk",
       "direction": "forward",
       "speedKmh": 50,
@@ -178,7 +326,7 @@
       ]
     },
     {
-      "id": "lane_3",
+      "id": "lane_7",
       "type": "drive",
       "direction": "forward",
       "speedKmh": 50,
@@ -204,6 +352,70 @@
           },
           "end": {
             "x": 21,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_8",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 29
+          },
+          "end": {
+            "x": 3,
+            "z": 29
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 3,
+            "z": 29
+          },
+          "end": {
+            "x": 3,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_9",
+      "type": "sidewalk",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 29
+          },
+          "end": {
+            "x": 29,
+            "z": 29
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 29,
+            "z": 29
+          },
+          "end": {
+            "x": 29,
             "z": 0
           }
         }

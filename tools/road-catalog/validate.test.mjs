@@ -17,6 +17,29 @@ test("validates the generated road catalog", () => {
   assert.deepEqual(validateRoadCatalog(catalog), []);
 });
 
+test("keeps bidirectional sidewalks on their own side of a straight road", () => {
+  for (const [profile, data] of Object.entries(config.profiles)) {
+    if (data.sidewalkPixelsPerSide === 0) continue;
+    const piece = catalog.pieces.find(
+      (candidate) => candidate.id === `core:${profile}/straight`,
+    );
+    const sidewalks = piece.lanes.filter((lane) => lane.type === "sidewalk");
+    assert.equal(sidewalks.length, 4, profile);
+    for (const lane of sidewalks) {
+      assert.equal(lane.segments[0].start.x, lane.segments[0].end.x, profile);
+      assert.ok(
+        sidewalks.some(
+          (other) =>
+            other.from === lane.to &&
+            other.to === lane.from &&
+            other.segments[0].start.x === lane.segments[0].start.x,
+        ),
+        `${profile} sidewalk must work in both directions`,
+      );
+    }
+  }
+});
+
 test("generates every required profile and piece family", () => {
   const profiles = new Set(catalog.pieces.map((piece) => piece.profile));
   const shapes = new Set(catalog.pieces.map((piece) => piece.shape));

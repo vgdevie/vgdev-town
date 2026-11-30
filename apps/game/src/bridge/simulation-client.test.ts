@@ -206,6 +206,7 @@ describe("SimulationClient", () => {
       worldId: 0,
       command: { t: "chunks.want", list: [[-1, 2, 0]] },
     });
+
     const data = {
       t: "chunk.data" as const,
       worldId: 0,
@@ -225,6 +226,32 @@ describe("SimulationClient", () => {
       worldId: 0,
       command: { t: "chunks.release", list: [[-1, 2]] },
     });
+    client.dispose();
+  });
+
+  it("delivers road previews only for a ready world and supports unsubscribe", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    const onPreview = vi.fn();
+    const unsubscribe = client.onRoadPreview(onPreview);
+    const result = {
+      status: "green" as const,
+      reasons: [],
+      pieces: [],
+      terrainChanges: [],
+      bridges: [],
+    };
+    worker.send({ t: "preview", result });
+    expect(onPreview).not.toHaveBeenCalled();
+    await initialize(client, worker);
+    worker.send({ t: "preview", result });
+    expect(onPreview).toHaveBeenCalledOnce();
+    expect(onPreview).toHaveBeenCalledWith(result);
+    unsubscribe();
+    worker.send({ t: "preview", result });
+    expect(onPreview).toHaveBeenCalledOnce();
     client.dispose();
   });
 

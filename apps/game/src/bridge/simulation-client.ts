@@ -4,6 +4,7 @@ import type {
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,
+  RoadPreviewResult,
   SavedChunk,
   SimWorkerCommand,
   WorkerToMainMessage,
@@ -70,6 +71,9 @@ export class SimulationClient {
   >();
   private readonly worldDeltaListeners = new Set<
     (message: WorldDeltaMessage) => void
+  >();
+  private readonly roadPreviewListeners = new Set<
+    (result: RoadPreviewResult) => void
   >();
   private readonly readyListeners = new Set<() => void>();
   private readonly errorListeners = new Set<(error: Error) => void>();
@@ -142,6 +146,11 @@ export class SimulationClient {
   onWorldDelta(listener: (message: WorldDeltaMessage) => void): () => void {
     this.worldDeltaListeners.add(listener);
     return () => this.worldDeltaListeners.delete(listener);
+  }
+
+  onRoadPreview(listener: (result: RoadPreviewResult) => void): () => void {
+    this.roadPreviewListeners.add(listener);
+    return () => this.roadPreviewListeners.delete(listener);
   }
 
   onReady(listener: () => void): () => void {
@@ -340,6 +349,14 @@ export class SimulationClient {
       if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       for (const listener of this.worldDeltaListeners) {
         listener(message);
+      }
+      return;
+    }
+
+    if (message.t === "preview") {
+      if (!this.worldReady) return;
+      for (const listener of this.roadPreviewListeners) {
+        listener(message.result);
       }
       return;
     }

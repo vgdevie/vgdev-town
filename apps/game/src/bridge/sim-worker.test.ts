@@ -9,6 +9,13 @@ const source = vi.hoisted(() => ({
     underBridge: boolean;
   }[],
   removeCalls: [] as { tiles: number[]; underBridge: boolean }[],
+  roadPathCalls: [] as {
+    action: "preview" | "build";
+    path: number[];
+    profile: string;
+    heightMode: string;
+    level: number;
+  }[],
 }));
 vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
@@ -40,7 +47,42 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.redoStack.length = 0;
       return this.shift(changed, add ? 1 : -1);
     }
-    buildRoads(tiles: Int32Array) {
+    previewRoad(
+      tiles: Int32Array,
+      profile: string,
+      heightMode: string,
+      level: number,
+    ) {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      source.roadPathCalls.push({
+        action: "preview",
+        path: [...tiles],
+        profile,
+        heightMode,
+        level,
+      });
+      return JSON.stringify({
+        status: "green",
+        reasons: [],
+        pieces: [],
+        terrainChanges: [],
+        bridges: [],
+      });
+    }
+    buildRoadPath(
+      tiles: Int32Array,
+      profile: string,
+      heightMode: string,
+      level: number,
+    ) {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      source.roadPathCalls.push({
+        action: "build",
+        path: [...tiles],
+        profile,
+        heightMode,
+        level,
+      });
       const cx = Math.floor(tiles[0] / 16);
       const cz = Math.floor(tiles[1] / 16);
       const changed = [cx, cz];
@@ -140,6 +182,7 @@ afterEach(() => {
   source.fail = false;
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
+  source.roadPathCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -179,9 +222,9 @@ it("reports road-only undo and redo as road deltas", async () => {
   command({
     t: "road.build",
     path: [[0, 0]],
-    profile: "local_2",
-    heightMode: "follow",
-    level: 0,
+    profile: "avenue_4",
+    heightMode: "hold",
+    level: 1,
   });
   command({ t: "undo" });
   command({ t: "redo" });
@@ -206,6 +249,15 @@ it("reports road-only undo and redo as road deltas", async () => {
   ).toEqual([["roads"], ["roads"], ["roads"], ["roads"]]);
   expect(source.onewayCalls).toEqual([
     { tiles: [0, 0], reversed: true, underBridge: false },
+  ]);
+  expect(source.roadPathCalls).toEqual([
+    {
+      action: "build",
+      path: [0, 0],
+      profile: "avenue_4",
+      heightMode: "hold",
+      level: 1,
+    },
   ]);
 });
 
@@ -392,6 +444,7 @@ it("routes water painting and history, validates tiles and reports source errors
       "CHUNK_SOURCE_FAILED",
     ]),
   );
+  source.fail = false;
   command({
     t: "road.preview",
     path: [[0, 0]],
@@ -411,10 +464,30 @@ it("routes water painting and history, validates tiles and reports source errors
       "CHUNK_OUTSIDE_WORLD",
       "UNSUPPORTED_MESSAGE",
       "CHUNK_SOURCE_FAILED",
-      "not_implemented",
       "UNSUPPORTED_MESSAGE",
     ]),
   );
+  expect(messages.filter((m) => m.t === "preview")).toEqual([
+    {
+      t: "preview",
+      result: {
+        status: "green",
+        reasons: [],
+        pieces: [],
+        terrainChanges: [],
+        bridges: [],
+      },
+    },
+  ]);
+  expect(source.roadPathCalls).toEqual([
+    {
+      action: "preview",
+      path: [0, 0],
+      profile: "local_2",
+      heightMode: "follow",
+      level: 0,
+    },
+  ]);
   expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(3);
 });
 

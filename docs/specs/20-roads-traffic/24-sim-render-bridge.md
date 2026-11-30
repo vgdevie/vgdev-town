@@ -57,11 +57,18 @@ UI показывает локализованный текст по коду п
 - `{ t: "chunk.data", worldId, cx, cz, kinds, buffers }` — transferable ArrayBuffer'ы для сборки мешей.
 - `{ t: "world.delta", worldId, chunks: [[cx, cz, kinds]] }` — что пересобрать после изменения.
 - `{ t: "preview", result }` — ответ инструменту: `{ status: green|yellow|red, reasons: [{ code, tiles }], pieces, terrainChanges, bridges }`; коды причин — перечисление в `packages/shared` (тексты — в UI).
+- Изменено 2026-11-30 (M4-04): `road.preview` и `road.build` используют один
+  детерминированный планировщик. При неизменном мире и одинаковой команде
+  постройка применяет показанные куски, включая пересчитанные примыкания;
+  при постройке план проверяется заново по текущему состоянию. Элементы
+  `pieces` содержат `id`, глобальные тайлы `x`/`z`, `rotMirror`, `baseHeight`,
+  `flags`, `regionalId`, `overridesIndex`. До M4-05/M4-06 рельеф не меняется,
+  вода и неровная площадка дают `terrain_not_supported_yet`, а
+  `terrainChanges` и `bridges` пусты.
 - `{ t: "blueprint.saved", id }`.
 - `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", data }` — отладочные данные (transferable).
-- До реализации дорожной логики M4-03+ перечисленные команды проверяются
-  Worker и отвечают ошибкой `code: "not_implemented"`; некорректные поля —
-  `UNSUPPORTED_MESSAGE`.
+- Ещё не реализованные дорожные команды проверяются Worker и отвечают ошибкой
+  `code: "not_implemented"`; некорректные поля — `UNSUPPORTED_MESSAGE`.
 - Кадры машин: двойная буферизация, `[tick, count] + count × [x,y,z,yaw,type]` относительно `origin`.
 - `{ t: "error", code, message }`; паника WASM → перезапуск с последним состоянием.
 

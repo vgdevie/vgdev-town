@@ -14,6 +14,10 @@ use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+#[path = "road_planner.rs"]
+mod planner;
+pub use planner::{RoadHeightMode, RoadPreview, RoadPreviewReason};
+
 const NORTH: usize = 0;
 const EAST: usize = 1;
 const SOUTH: usize = 2;
@@ -445,6 +449,7 @@ impl GlobalRoadPiece {
 }
 
 type RoadEditSnapshot = (BTreeMap<(i32, i32), ChunkData>, Vec<GlobalRoadPiece>);
+type PreparedRoadChanges = (Vec<ChunkEdit>, Vec<(i32, i32)>);
 
 fn existing_global_pieces<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
@@ -773,11 +778,20 @@ fn connectors_match(
     let reversed = |road: &PlacedRoad, connector: &RoadConnector| {
         road.flags & ONEWAY_REVERSE != 0 && connector_is_oneway(connector)
     };
-    left_lanes.iter().zip(right_lanes).all(|(a, b)| {
-        let same_direction = a.direction == b.direction;
-        a.lane_type == b.lane_type
-            && (a.lateral_offset_px - b.lateral_offset_px).abs() <= tolerance
-            && !(same_direction ^ reversed(left, left_connector) ^ reversed(right, right_connector))
+    let mut matched = vec![false; right_lanes.len()];
+    left_lanes.iter().all(|a| {
+        let Some((index, _)) = right_lanes.iter().enumerate().find(|(index, b)| {
+            !matched[*index]
+                && a.lane_type == b.lane_type
+                && (a.lateral_offset_px - b.lateral_offset_px).abs() <= tolerance
+                && !((a.direction == b.direction)
+                    ^ reversed(left, left_connector)
+                    ^ reversed(right, right_connector))
+        }) else {
+            return false;
+        };
+        matched[index] = true;
+        true
     })
 }
 
@@ -889,6 +903,17 @@ fn commit_road_changes<S: ChunkSource>(
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
+    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
+    apply_prepared_road_changes(world, edits)?;
+    Ok(changed)
+}
+
+fn prepare_road_changes<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    original_chunks: &BTreeMap<(i32, i32), ChunkData>,
+    pieces: &[GlobalRoadPiece],
+    touched: &BTreeSet<(i32, i32)>,
+) -> Result<PreparedRoadChanges, WorldError> {
     let mut edits = Vec::new();
     let mut changed = BTreeSet::new();
     for &(cx, cz) in touched {
@@ -948,7 +973,11 @@ fn commit_road_changes<S: ChunkSource>(
         TerrainChunk::from_chunk_data(next.clone())
             .map_err(|error| WorldError::InvalidChunk(format!("{error:?}")))?;
         let after = encode_chunk(&next).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        let was_resident = world.is_resident(cx, cz);
         let before = world.get(cx, cz)?.to_vec();
+        if !was_resident {
+            world.release(cx, cz);
+        }
         if before != after {
             changed.extend(changed_road_chunks(
                 world.bounds(),
@@ -961,17 +990,24 @@ fn commit_road_changes<S: ChunkSource>(
                 cx,
                 cz,
                 before,
-                after: after.clone(),
+                after,
             });
         }
     }
+    Ok((edits, changed.into_iter().collect()))
+}
+
+fn apply_prepared_road_changes<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    edits: Vec<ChunkEdit>,
+) -> Result<(), WorldError> {
     for edit in &edits {
         world.put(edit.cx, edit.cz, edit.after.clone())?;
     }
     if !edits.is_empty() {
         world.push_history(edits);
     }
-    Ok(changed.into_iter().collect())
+    Ok(())
 }
 
 fn apply_road_patch<S: ChunkSource>(
