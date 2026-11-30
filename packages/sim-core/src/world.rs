@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 use map_core::generator::Generator;
-use world_format::{decode_chunk, CHUNK_SIDE};
+use world_format::{decode_chunk, EdgeSide, CHUNK_SIDE};
 
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
@@ -29,6 +29,31 @@ impl WorldBounds {
             && x + side > i64::from(self.min_x)
             && z <= i64::from(self.max_z)
             && z + side > i64::from(self.min_z)
+    }
+}
+
+pub fn canonical_edge_address(
+    bounds: WorldBounds,
+    x: i32,
+    z: i32,
+    side: EdgeSide,
+) -> Option<(i32, i32, EdgeSide)> {
+    if !bounds.contains_tile(x, z) {
+        return None;
+    }
+    let neighbor = match side {
+        EdgeSide::North => z.checked_add(1).map(|nz| (x, nz)),
+        EdgeSide::East => x.checked_add(1).map(|nx| (nx, z)),
+        EdgeSide::South => z.checked_sub(1).map(|nz| (x, nz)),
+        EdgeSide::West => x.checked_sub(1).map(|nx| (nx, z)),
+    };
+    match (
+        side,
+        neighbor.filter(|&(nx, nz)| bounds.contains_tile(nx, nz)),
+    ) {
+        (EdgeSide::South, Some((nx, nz))) => Some((nx, nz, EdgeSide::North)),
+        (EdgeSide::West, Some((nx, nz))) => Some((nx, nz, EdgeSide::East)),
+        _ => Some((x, z, side)),
     }
 }
 
@@ -312,6 +337,33 @@ impl<S: ChunkSource> ChunkWorld<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_edge_addresses_are_shared_across_chunk_seams() {
+        let bounds = WorldBounds {
+            min_x: 0,
+            min_z: 0,
+            max_x: 31,
+            max_z: 31,
+        };
+        assert_eq!(
+            canonical_edge_address(bounds, 15, 4, EdgeSide::East),
+            canonical_edge_address(bounds, 16, 4, EdgeSide::West)
+        );
+        assert_eq!(
+            canonical_edge_address(bounds, 5, 15, EdgeSide::North),
+            canonical_edge_address(bounds, 5, 16, EdgeSide::South)
+        );
+        assert_eq!(
+            canonical_edge_address(bounds, 0, 4, EdgeSide::West),
+            Some((0, 4, EdgeSide::West))
+        );
+        assert_eq!(
+            canonical_edge_address(bounds, 31, 4, EdgeSide::East),
+            Some((31, 4, EdgeSide::East))
+        );
+        assert_eq!(canonical_edge_address(bounds, 32, 4, EdgeSide::West), None);
+    }
 
     #[test]
     fn bounds_and_chunk_access_are_lazy_and_preserve_changes() {

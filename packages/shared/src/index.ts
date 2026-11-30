@@ -28,6 +28,8 @@ export type {
   DebugLanesDataMessage,
   DebugTrafficDataMessage,
   DebugTrafficLayer,
+  EdgeOverrideWallType,
+  EdgeSide,
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,

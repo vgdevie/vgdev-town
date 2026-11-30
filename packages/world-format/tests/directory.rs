@@ -11,7 +11,7 @@ use world_format::{
 
 fn manifest(source: SourceKind) -> WorldManifest {
     WorldManifest {
-        version: constants::VERSION as u32,
+        version: constants::MANIFEST_VERSION as u32,
         kind: WorldKind::Finite,
         size: Some(MapSize {
             width: 32,

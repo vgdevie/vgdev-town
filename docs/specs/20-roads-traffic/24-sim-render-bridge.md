@@ -32,6 +32,11 @@
 { t: "undo" } { t: "redo" }
 ```
 
+`edge.override.edge` — `north | east | south | west`; `wallType` —
+`auto | retaining_wall | cliff | quay`. `auto` удаляет ручную запись, после
+чего тип вновь выбирается по контексту. Общую грань адресуют с любой стороны;
+ядро сохраняет её по единственному каноническому владельцу (спека 13).
+
 `road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
 (`follow | hold | fixed`) и `level`; профиль берётся из каталога
 `ROAD_PROFILES`. Изменено 2026-11-29 (ADR 0016, M4-15): поле `radius` удалено —

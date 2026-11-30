@@ -48,10 +48,11 @@ export async function decodeMiniMapChunk(
   const magic = String.fromCharCode(
     ...new Uint8Array(encoded, 0, chunkMagic.length),
   );
+  const version = header.getUint16(chunkMagic.length, true);
   if (
     magic !== chunkMagic ||
-    header.getUint16(chunkMagic.length, true) !==
-      GAME_CONSTANTS.worldFormat.version
+    (version !== GAME_CONSTANTS.worldFormat.chunkVersion &&
+      version !== GAME_CONSTANTS.worldFormat.legacyChunkVersion)
   ) {
     throw new Error("Unsupported encoded chunk format for the mini-map.");
   }
@@ -80,7 +81,7 @@ export async function decodeMiniMapChunk(
   const view = new DataView(payload);
   let heights: Int16Array | undefined;
   let waterMask: Uint8Array | undefined;
-  const requiredSections: readonly number[] = [
+  const requiredSections: number[] = [
     GAME_CONSTANTS.worldFormat.sectionHeights,
     GAME_CONSTANTS.worldFormat.sectionSurface,
     GAME_CONSTANTS.worldFormat.sectionEdges,
@@ -89,6 +90,9 @@ export async function decodeMiniMapChunk(
     GAME_CONSTANTS.worldFormat.sectionBuildings,
     GAME_CONSTANTS.worldFormat.sectionProps,
   ];
+  if (version === GAME_CONSTANTS.worldFormat.chunkVersion) {
+    requiredSections.push(GAME_CONSTANTS.worldFormat.sectionEdgeOverrides);
+  }
   const seenSections = new Set<number>();
   let offset = 0;
   while (offset < bytes.length) {

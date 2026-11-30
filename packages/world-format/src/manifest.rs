@@ -74,7 +74,7 @@ pub struct WorldManifest {
 
 impl WorldManifest {
     pub fn validate(&self) -> Result<(), FormatError> {
-        if self.version != world_format::VERSION as u32 {
+        if self.version != world_format::MANIFEST_VERSION as u32 {
             return Err(FormatError::UnsupportedVersion(self.version));
         }
         match (self.kind, self.size, self.bounds) {

@@ -10,6 +10,7 @@ export async function encodeChunkFixture(
   cx: number,
   cz: number,
   tileAt: (x: number, z: number) => FixtureTile,
+  version: number = GAME_CONSTANTS.worldFormat.chunkVersion,
 ): Promise<ArrayBuffer> {
   const { grid, terrain, worldFormat } = GAME_CONSTANTS;
   const side = grid.tilesPerChunkEdge;
@@ -28,6 +29,9 @@ export async function encodeChunkFixture(
     [worldFormat.sectionBuildings, new Uint8Array()],
     [worldFormat.sectionProps, new Uint8Array()],
   ];
+  if (version === worldFormat.chunkVersion) {
+    sections.push([worldFormat.sectionEdgeOverrides, new Uint8Array()]);
+  }
   const heights = new DataView(sections[0][1].buffer);
   for (let z = 0; z < side; z++) {
     for (let x = 0; x < side; x++) {
@@ -95,7 +99,7 @@ export async function encodeChunkFixture(
   const result = new Uint8Array(headerBytes + data.length);
   result.set(magic);
   const header = new DataView(result.buffer);
-  header.setUint16(magic.length, worldFormat.version, true);
+  header.setUint16(magic.length, version, true);
   header.setUint32(
     magic.length + Uint16Array.BYTES_PER_ELEMENT,
     payload.length,

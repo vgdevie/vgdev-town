@@ -272,7 +272,7 @@ fn import_png(args: PngArgs) -> Result<(), Box<dyn Error>> {
         .unwrap_or("heightmap.png")
         .to_owned();
     let manifest = WorldManifest {
-        version: format_constants::VERSION as u32,
+        version: format_constants::MANIFEST_VERSION as u32,
         kind: WorldKind::Finite,
         size: Some(size),
         bounds: None,

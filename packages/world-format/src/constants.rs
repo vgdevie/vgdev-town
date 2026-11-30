@@ -305,10 +305,14 @@ pub mod vegetation {
 }
 
 pub mod world_format {
-    pub const VERSION: i32 = 1;
+    pub const MANIFEST_VERSION: i32 = 1;
+    pub const CHUNK_VERSION: i32 = 2;
+    pub const LEGACY_CHUNK_VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;
     pub const MAX_CHUNK_DATA_BYTES: i32 = 16777216;
     pub const MAX_ENCODED_CHUNK_BYTES: i32 = 16842752;
+    pub const MAX_EDGE_OVERRIDES_PER_CHUNK: i32 = 1024;
+    pub const EDGE_OVERRIDE_ENTRY_BYTES: i32 = 4;
     pub const ROADS_SECTION_VERSION: i32 = 1;
     pub const MAX_ROAD_PIECES_PER_CHUNK: i32 = 4096;
     pub const MAX_ROAD_ID_BYTES: i32 = 255;
@@ -321,6 +325,18 @@ pub mod world_format {
     pub const SECTION_ROADS: i32 = 5;
     pub const SECTION_BUILDINGS: i32 = 6;
     pub const SECTION_PROPS: i32 = 7;
+    pub const SECTION_EDGE_OVERRIDES: i32 = 8;
+}
+
+pub mod edge {
+    pub const SIDES_PER_TILE: i32 = 4;
+    pub const NORTH: i32 = 0;
+    pub const EAST: i32 = 1;
+    pub const SOUTH: i32 = 2;
+    pub const WEST: i32 = 3;
+    pub const OVERRIDE_RETAINING_WALL: i32 = 1;
+    pub const OVERRIDE_CLIFF: i32 = 2;
+    pub const OVERRIDE_QUAY: i32 = 3;
 }
 
 pub mod camera {

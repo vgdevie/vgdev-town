@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import { encodeChunkFixture } from "../streaming/chunk-fixture";
 import { decodeMiniMapChunk, miniMapPositionToWorld } from "./mini-map-data";
 
@@ -26,6 +27,23 @@ describe("decodeMiniMapChunk", () => {
     expect([...chunk.heights.slice(4, 8)]).toEqual([1, 0, 1, 1]);
     expect(chunk.waterMask[0] & 1).toBe(1);
     expect(chunk.waterMask[0] & 2).toBe(0);
+  });
+
+  it("reads legacy chunks without the edge override section", async () => {
+    const encoded = await encodeChunkFixture(
+      0,
+      0,
+      () => ({
+        corners: [0, 0, 0, 0],
+        surface: 0,
+        water: true,
+      }),
+      GAME_CONSTANTS.worldFormat.legacyChunkVersion,
+    );
+
+    const chunk = await decodeMiniMapChunk(encoded);
+
+    expect(chunk.waterMask[0] & 1).toBe(1);
   });
 
   it("rejects a chunk with an unsupported header", async () => {

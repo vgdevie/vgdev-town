@@ -4,17 +4,18 @@ use std::io::{Read, Write};
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
-use world_format::constants::world_format as limits;
+use world_format::constants::{edge, world_format as limits};
 use world_format::directory::{SaveOutcome, WorldDirectory};
 use world_format::{
     decode_chunk, decode_manifest, decode_roads_section, encode_chunk, encode_chunk_for_storage,
-    encode_manifest, encode_roads_section, ChunkData, ChunkStorage, FormatError, MapBounds,
-    MapSize, RoadPieceInstance, RoadSection, SourceKind, WorldKind, WorldManifest, WorldSource,
+    encode_manifest, encode_roads_section, ChunkData, ChunkStorage, EdgeOverride, EdgeSide,
+    EdgeWallType, FormatError, MapBounds, MapSize, RoadPieceInstance, RoadSection, SourceKind,
+    WorldKind, WorldManifest, WorldSource,
 };
 
 fn manifest(kind: SourceKind) -> WorldManifest {
     WorldManifest {
-        version: limits::VERSION as u32,
+        version: limits::MANIFEST_VERSION as u32,
         kind: WorldKind::Finite,
         size: Some(MapSize {
             width: 32,
@@ -67,6 +68,18 @@ fn populated_chunk() -> ChunkData {
     .unwrap();
     chunk.buildings = vec![4, 5];
     chunk.props = vec![6, 7, 8, 9];
+    chunk.edge_overrides = vec![
+        EdgeOverride {
+            tile_index: 2,
+            side: EdgeSide::North,
+            wall_type: EdgeWallType::Cliff,
+        },
+        EdgeOverride {
+            tile_index: 19,
+            side: EdgeSide::East,
+            wall_type: EdgeWallType::Quay,
+        },
+    ];
     chunk
 }
 
@@ -79,13 +92,34 @@ fn payload_of(chunk: &[u8]) -> Vec<u8> {
 }
 
 fn file_with_payload(payload: &[u8]) -> Vec<u8> {
+    file_with_payload_version(payload, limits::CHUNK_VERSION as u16)
+}
+
+fn file_with_payload_version(payload: &[u8], version: u16) -> Vec<u8> {
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(payload).unwrap();
     let mut result = b"VGCH".to_vec();
-    result.extend_from_slice(&(limits::VERSION as u16).to_le_bytes());
+    result.extend_from_slice(&version.to_le_bytes());
     result.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     result.extend_from_slice(&encoder.finish().unwrap());
     result
+}
+
+fn payload_with_edge_overrides(chunk: &ChunkData, body: &[u8]) -> Vec<u8> {
+    let mut payload = payload_of(&encode_chunk(chunk).unwrap());
+    let mut position = 0;
+    loop {
+        let id = payload[position];
+        let length =
+            u32::from_le_bytes(payload[position + 1..position + 5].try_into().unwrap()) as usize;
+        if i32::from(id) == limits::SECTION_EDGE_OVERRIDES {
+            let body_start = position + 5;
+            payload.splice(body_start..body_start + length, body.iter().copied());
+            payload[position + 1..position + 5].copy_from_slice(&(body.len() as u32).to_le_bytes());
+            return payload;
+        }
+        position += 5 + length;
+    }
 }
 
 #[test]
@@ -186,9 +220,67 @@ fn compressed_chunk_roundtrips_every_section_and_is_deterministic() {
     let encoded = encode_chunk(&original).unwrap();
     assert_eq!(encoded, encode_chunk(&original).unwrap());
     assert_eq!(decode_chunk(&encoded).unwrap(), original);
+    let mut reordered = original.clone();
+    reordered.edge_overrides.reverse();
+    assert_eq!(encoded, encode_chunk(&reordered).unwrap());
 
     let empty = ChunkData::default();
     assert_eq!(decode_chunk(&encode_chunk(&empty).unwrap()).unwrap(), empty);
+}
+
+#[test]
+fn rejects_invalid_edge_override_records_and_references() {
+    let mut chunk = ChunkData::default();
+    for (body, reason) in [
+        (vec![0, 0, 9, 1], "invalid edge override side"),
+        (vec![0, 0, 0, 4], "invalid edge override wall type"),
+        (vec![0, 1, 0, 1], "edge override tile is out of range"),
+        (
+            vec![0, 0, 0, 1],
+            "edge override references a missing or invalid edge",
+        ),
+        (vec![0, 0, 0, 1, 0, 0, 0, 2], "duplicate edge override"),
+        (vec![0, 0, 0], "invalid edge override section length"),
+    ] {
+        let result = decode_chunk(&file_with_payload(&payload_with_edge_overrides(
+            &chunk, &body,
+        )));
+        assert!(
+            matches!(
+                &result,
+                Err(FormatError::InvalidChunk(actual)) if *actual == reason
+            ),
+            "unexpected result {result:?} for {body:?}, expected {reason}"
+        );
+    }
+
+    chunk.edge_overrides = vec![
+        EdgeOverride {
+            tile_index: 0,
+            side: EdgeSide::North,
+            wall_type: EdgeWallType::Cliff,
+        },
+        EdgeOverride {
+            tile_index: 0,
+            side: EdgeSide::North,
+            wall_type: EdgeWallType::Quay,
+        },
+    ];
+    assert!(matches!(
+        encode_chunk(&chunk),
+        Err(FormatError::InvalidChunk("duplicate edge override"))
+    ));
+    chunk.edge_overrides = (0..=limits::MAX_EDGE_OVERRIDES_PER_CHUNK)
+        .map(|_| EdgeOverride {
+            tile_index: 0,
+            side: EdgeSide::North,
+            wall_type: EdgeWallType::Cliff,
+        })
+        .collect();
+    assert!(matches!(
+        encode_chunk(&chunk),
+        Err(FormatError::InvalidChunk("too many edge overrides"))
+    ));
 }
 
 #[test]
@@ -298,7 +390,7 @@ fn rejects_road_limits() {
 }
 
 #[test]
-fn legacy_world_with_empty_roads_resaves_unchanged_chunks_byte_for_byte() {
+fn legacy_chunks_load_without_overrides_and_save_in_the_new_version() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     let fixture = legacy_empty_roads_chunk_fixture();
@@ -313,38 +405,51 @@ fn legacy_world_with_empty_roads_resaves_unchanged_chunks_byte_for_byte() {
     let world = WorldDirectory::open(root).unwrap();
     let chunk = world.load_chunk(0, 0).unwrap().unwrap();
     assert!(chunk.roads.is_empty());
+    assert!(chunk.edge_overrides.is_empty());
+    let mut expected = populated_chunk();
+    expected.roads.clear();
+    expected.edge_overrides.clear();
+    assert_eq!(chunk, expected);
     assert_eq!(
         world
             .save_chunk(0, 0, &chunk, ChunkStorage::GeneratedModified)
             .unwrap(),
         SaveOutcome::Written
     );
-    assert_eq!(fs::read(path).unwrap(), fixture);
+    let migrated = fs::read(path).unwrap();
+    assert_eq!(
+        u16::from_le_bytes([migrated[4], migrated[5]]),
+        limits::CHUNK_VERSION as u16
+    );
+    assert_eq!(decode_chunk(&migrated).unwrap(), chunk);
+    assert_ne!(migrated, fixture);
 }
 
 fn legacy_empty_roads_chunk_fixture() -> Vec<u8> {
+    let mut chunk = populated_chunk();
+    chunk.roads.clear();
     let mut payload = Vec::new();
+    let mut heights = Vec::with_capacity(world_format::HEIGHT_COUNT * 2);
+    for height in chunk.heights {
+        heights.extend_from_slice(&height.to_le_bytes());
+    }
+    let mut water = chunk.water_mask.to_vec();
+    water.extend_from_slice(&chunk.bed_overrides);
     let sections = [
-        (
-            limits::SECTION_HEIGHTS,
-            vec![0; world_format::HEIGHT_COUNT * 2],
-        ),
-        (limits::SECTION_SURFACE, vec![0; world_format::TILE_COUNT]),
-        (limits::SECTION_EDGES, vec![0; world_format::TILE_COUNT]),
-        (
-            limits::SECTION_WATER,
-            vec![0; world_format::WATER_MASK_BYTES],
-        ),
-        (limits::SECTION_ROADS, Vec::new()),
-        (limits::SECTION_BUILDINGS, Vec::new()),
-        (limits::SECTION_PROPS, Vec::new()),
+        (limits::SECTION_HEIGHTS, heights),
+        (limits::SECTION_SURFACE, chunk.surface.to_vec()),
+        (limits::SECTION_EDGES, chunk.edges.to_vec()),
+        (limits::SECTION_WATER, water),
+        (limits::SECTION_ROADS, chunk.roads),
+        (limits::SECTION_BUILDINGS, chunk.buildings),
+        (limits::SECTION_PROPS, chunk.props),
     ];
     for (id, body) in sections {
         payload.push(id as u8);
         payload.extend_from_slice(&(body.len() as u32).to_le_bytes());
         payload.extend_from_slice(&body);
     }
-    file_with_payload(&payload)
+    file_with_payload_version(&payload, limits::LEGACY_CHUNK_VERSION as u16)
 }
 
 #[test]
@@ -364,6 +469,10 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
         (limits::SECTION_ROADS, original.roads.len()),
         (limits::SECTION_BUILDINGS, original.buildings.len()),
         (limits::SECTION_PROPS, original.props.len()),
+        (
+            limits::SECTION_EDGE_OVERRIDES,
+            original.edge_overrides.len() * limits::EDGE_OVERRIDE_ENTRY_BYTES as usize,
+        ),
     ];
     let mut position = 0;
     for (id, expected_length) in sections {
@@ -388,6 +497,16 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
             limits::SECTION_ROADS => assert_eq!(body, original.roads),
             limits::SECTION_BUILDINGS => assert_eq!(body, original.buildings),
             limits::SECTION_PROPS => assert_eq!(body, original.props),
+            limits::SECTION_EDGE_OVERRIDES => assert_eq!(
+                body,
+                [
+                    2u16.to_le_bytes().as_slice(),
+                    &[edge::NORTH as u8, edge::OVERRIDE_CLIFF as u8],
+                    19u16.to_le_bytes().as_slice(),
+                    &[edge::EAST as u8, edge::OVERRIDE_QUAY as u8],
+                ]
+                .concat()
+            ),
             _ => unreachable!(),
         }
         position += 5 + expected_length;
@@ -464,11 +583,17 @@ fn rejects_corrupt_truncated_or_oversized_chunks() {
 #[test]
 fn persistence_policy_omits_only_untouched_generated_chunks() {
     let chunk = populated_chunk();
+    let unchanged = ChunkData::default();
     let generated = manifest(SourceKind::Generated);
+    assert!(
+        encode_chunk_for_storage(&generated, &unchanged, ChunkStorage::GeneratedUnchanged)
+            .unwrap()
+            .is_none()
+    );
     assert!(
         encode_chunk_for_storage(&generated, &chunk, ChunkStorage::GeneratedUnchanged)
             .unwrap()
-            .is_none()
+            .is_some()
     );
     assert!(
         encode_chunk_for_storage(&generated, &chunk, ChunkStorage::GeneratedModified)

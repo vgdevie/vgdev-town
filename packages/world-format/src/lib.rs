@@ -12,8 +12,8 @@ use std::error::Error;
 use std::fmt;
 
 pub use chunk::{
-    decode_chunk, encode_chunk, encode_chunk_for_storage, ChunkData, ChunkStorage, CHUNK_SIDE,
-    HEIGHT_COUNT, TILE_COUNT, WATER_MASK_BYTES,
+    decode_chunk, encode_chunk, encode_chunk_for_storage, ChunkData, ChunkStorage, EdgeOverride,
+    EdgeSide, EdgeWallType, CHUNK_SIDE, HEIGHT_COUNT, TILE_COUNT, WATER_MASK_BYTES,
 };
 pub use manifest::{
     decode_manifest, encode_manifest, ChunkBounds, MapBounds, MapSize, SourceKind, WorldKind,
