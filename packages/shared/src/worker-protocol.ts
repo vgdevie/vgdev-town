@@ -11,11 +11,11 @@ export type TileCoordinate = readonly [tx: number, tz: number];
 export type QuarterTurn = 0 | 90 | 180 | 270;
 export type RoadHeightMode = "follow" | "hold" | "fixed";
 export type EdgeSide = "north" | "east" | "south" | "west";
-export type EdgeOverrideWallType =
-  | "auto"
-  | "retaining_wall"
-  | "cliff"
-  | "quay";
+export type EdgeOverrideWallType = "auto" | "retaining_wall" | "cliff" | "quay";
+export type EdgeOverrideCommand = Extract<
+  SimWorkerCommand,
+  { t: "edge.override" }
+>;
 export type RoadPreviewStatus = "green" | "yellow" | "red";
 export const ROAD_PREVIEW_REASON_CODES = [
   "outside_world",
@@ -327,6 +327,24 @@ const roadCommandTypes = new Set([
   "debug.lanes",
   "debug.traffic",
 ]);
+
+export function isEdgeOverrideCommand(
+  value: unknown,
+): value is EdgeOverrideCommand {
+  return (
+    isRecord(value) &&
+    value.t === "edge.override" &&
+    isTileCoordinate(value.tile) &&
+    (value.edge === "north" ||
+      value.edge === "east" ||
+      value.edge === "south" ||
+      value.edge === "west") &&
+    (value.wallType === "auto" ||
+      value.wallType === "retaining_wall" ||
+      value.wallType === "cliff" ||
+      value.wallType === "quay")
+  );
+}
 
 export function isRoadCommandType(value: string): boolean {
   return roadCommandTypes.has(value);

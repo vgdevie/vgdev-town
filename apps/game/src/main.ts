@@ -149,6 +149,7 @@ const waterScenes: readonly WaterFixture[] = [
   "water_river_3drops",
   "water_depths",
   "water_slope_seam",
+  "quay",
 ];
 const previewParameter = parameters.get("preview");
 const previewScene = isTestMode

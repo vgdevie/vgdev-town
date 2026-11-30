@@ -28,6 +28,7 @@ export type {
   DebugLanesDataMessage,
   DebugTrafficDataMessage,
   DebugTrafficLayer,
+  EdgeOverrideCommand,
   EdgeOverrideWallType,
   EdgeSide,
   ErrorMessage,
@@ -51,6 +52,7 @@ export type {
   WorldDeltaMessage,
 } from "./worker-protocol.js";
 export {
+  isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,

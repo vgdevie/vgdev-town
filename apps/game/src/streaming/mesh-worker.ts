@@ -1,11 +1,13 @@
 import init, {
   decodeTerrainHeights,
+  decodeTerrainWallMetadata,
   decodeTerrainSurfaces,
   WaterRenderWorld,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, type EdgeSide } from "@vgdev/shared";
 import { buildTerrainGeometry, type NeighborTile } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
+import type { WallContext } from "./wall-geometry";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 
 type WorkerScope = typeof globalThis & {
@@ -18,7 +20,14 @@ type WorkerScope = typeof globalThis & {
 
 const scope = globalThis as WorkerScope;
 const ready = init();
-const chunks = new Map<string, { heights: Int16Array; surfaces: Uint8Array }>();
+interface MeshChunk {
+  heights: Int16Array;
+  surfaces: Uint8Array;
+  edges: Uint8Array;
+  waterMask: Uint8Array;
+  edgeOverrides: Map<number, number>;
+}
+const chunks = new Map<string, MeshChunk>();
 const key = (cx: number, cz: number) => `${cx},${cz}`;
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 let waterWorld: WaterRenderWorld | undefined;
@@ -49,9 +58,29 @@ async function handle(message: MeshRequest): Promise<void> {
     if (message.t === "store") {
       const encoded = new Uint8Array(message.buffer);
       waterWorld.storeChunk(message.cx, message.cz, encoded);
+      const metadata = decodeTerrainWallMetadata(encoded);
+      const tileCount = side * side;
+      const maskBytes = Math.ceil(
+        tileCount / (Uint8Array.BYTES_PER_ELEMENT * 8),
+      );
+      const overrideCount = metadata[tileCount + maskBytes];
+      const edgeOverrides = new Map<number, number>();
+      for (let index = 0; index < overrideCount; index++) {
+        const offset = tileCount + maskBytes + 1 + index * 3;
+        edgeOverrides.set(
+          metadata[offset] * GAME_CONSTANTS.edge.sidesPerTile +
+            metadata[offset + 1],
+          metadata[offset + 2],
+        );
+      }
       chunks.set(key(message.cx, message.cz), {
         heights: decodeTerrainHeights(encoded),
         surfaces: decodeTerrainSurfaces(encoded),
+        edges: Uint8Array.from(metadata.slice(0, tileCount)),
+        waterMask: Uint8Array.from(
+          metadata.slice(tileCount, tileCount + maskBytes),
+        ),
+        edgeOverrides,
       });
       return;
     }
@@ -80,6 +109,72 @@ async function handle(message: MeshRequest): Promise<void> {
         adjacent.heights[start + 3],
       ];
     };
+    const edgeOffsets: Record<
+      EdgeSide,
+      readonly [dx: number, dz: number, opposite: EdgeSide]
+    > = {
+      north: [0, 1, "south"],
+      east: [1, 0, "west"],
+      south: [0, -1, "north"],
+      west: [-1, 0, "east"],
+    };
+    const metadataAt = (x: number, z: number) => {
+      const dx = Math.floor(x / side);
+      const dz = Math.floor(z / side);
+      const adjacent = chunks.get(key(message.cx + dx, message.cz + dz));
+      if (!adjacent) return undefined;
+      const localX = x - dx * side;
+      const localZ = z - dz * side;
+      const index = localZ * side + localX;
+      const bitIndex = index;
+      return {
+        adjacent,
+        index,
+        edgeFlags: adjacent.edges[index],
+        isWater:
+          (adjacent.waterMask[
+            Math.floor(bitIndex / (Uint8Array.BYTES_PER_ELEMENT * 8))
+          ] &
+            (1 << (bitIndex % (Uint8Array.BYTES_PER_ELEMENT * 8)))) !==
+          0,
+      };
+    };
+    const wallContext: WallContext = (x, z, direction) => {
+      const [dx, dz, opposite] = edgeOffsets[direction];
+      const own = metadataAt(x, z);
+      const other = metadataAt(x + dx, z + dz);
+      const edgeIndex = GAME_CONSTANTS.edge[direction];
+      const oppositeIndex = GAME_CONSTANTS.edge[opposite];
+      const bits = GAME_CONSTANTS.terrain.edgeBitsPerSide;
+      const mask = (1 << bits) - 1;
+      const ownKind = own
+        ? (own.edgeFlags >> (edgeIndex * bits)) & mask
+        : GAME_CONSTANTS.terrain.edgeNone;
+      const otherKind = other
+        ? (other.edgeFlags >> (oppositeIndex * bits)) & mask
+        : GAME_CONSTANTS.terrain.edgeNone;
+      const ownOverride = own?.adjacent.edgeOverrides.get(
+        own.index * GAME_CONSTANTS.edge.sidesPerTile + edgeIndex,
+      );
+      const otherOverride = other?.adjacent.edgeOverrides.get(
+        other.index * GAME_CONSTANTS.edge.sidesPerTile + oppositeIndex,
+      );
+      const overrideValue = ownOverride ?? otherOverride;
+      const override =
+        overrideValue === GAME_CONSTANTS.edge.overrideRetainingWall
+          ? "retaining_wall"
+          : overrideValue === GAME_CONSTANTS.edge.overrideCliff
+            ? "cliff"
+            : overrideValue === GAME_CONSTANTS.edge.overrideQuay
+              ? "quay"
+              : undefined;
+      return {
+        edgeFlag:
+          ownKind !== GAME_CONSTANTS.terrain.edgeNone ? ownKind : otherKind,
+        isWater: Boolean(own?.isWater || other?.isWater),
+        override,
+      };
+    };
     const geometry = buildTerrainGeometry(
       chunk.heights,
       chunk.surfaces,
@@ -96,6 +191,7 @@ async function handle(message: MeshRequest): Promise<void> {
         return adjacent.surfaces[localZ * side + localX];
       },
       seaLevelSteps,
+      wallContext,
     );
     const water = buildWaterGeometry(
       geometry,
@@ -118,6 +214,7 @@ async function handle(message: MeshRequest): Promise<void> {
         geometry.walls.positions.buffer,
         geometry.walls.normals.buffer,
         geometry.walls.uvs.buffer,
+        geometry.walls.colors.buffer,
         geometry.walls.indices.buffer,
         water.positions.buffer,
         water.uvs.buffer,

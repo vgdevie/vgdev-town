@@ -69,6 +69,15 @@ pub mod terrain {
     pub const EDGE_CLIFF: i32 = 1;
     pub const EDGE_RETAINING_WALL: i32 = 2;
     pub const WALL_DEPTH_BIAS: i32 = 1;
+    pub const WALL_CAP_WIDTH_PIXELS: i32 = 2;
+    pub const WALL_PLINTH_HEIGHT_PIXELS: i32 = 2;
+    pub const QUAY_PARAPET_HEIGHT_PIXELS: i32 = 6;
+    pub const QUAY_PARAPET_THICKNESS_PIXELS: i32 = 1;
+    pub const WALL_RETAINING_TINT: [f64; 3] = [0.82, 0.84, 0.86];
+    pub const WALL_CLIFF_TINT: [i32; 3] = [1, 1, 1];
+    pub const WALL_QUAY_TINT: [f64; 3] = [0.92, 0.94, 0.96];
+    pub const WALL_PLINTH_TINT: [f64; 3] = [0.48, 0.5, 0.52];
+    pub const WALL_CAP_TINT: [f64; 3] = [1.08, 1.08, 1.08];
 }
 
 pub mod roads {

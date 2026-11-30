@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { WorkerToMainMessage } from "@vgdev/shared";
+import { GAME_CONSTANTS, type WorkerToMainMessage } from "@vgdev/shared";
 
 const source = vi.hoisted(() => ({
   fail: false,
@@ -9,6 +9,12 @@ const source = vi.hoisted(() => ({
     underBridge: boolean;
   }[],
   removeCalls: [] as { tiles: number[]; underBridge: boolean }[],
+  edgeOverrideCalls: [] as {
+    x: number;
+    z: number;
+    side: number;
+    wallType: number;
+  }[],
   roadPathCalls: [] as {
     action: "preview" | "build";
     path: number[];
@@ -46,6 +52,11 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.undoStack.push({ changed, kind: 1 });
       this.redoStack.length = 0;
       return this.shift(changed, add ? 1 : -1);
+    }
+    setEdgeOverride(x: number, z: number, side: number, wallType: number) {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      source.edgeOverrideCalls.push({ x, z, side, wallType });
+      return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
     }
     previewRoad(
       tiles: Int32Array,
@@ -166,6 +177,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     paintWater() {
       return new Int32Array();
     }
+    setEdgeOverride() {
+      return new Int32Array();
+    }
     undoWithKinds() {
       return new Int32Array();
     }
@@ -182,6 +196,7 @@ afterEach(() => {
   source.fail = false;
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
+  source.edgeOverrideCalls.length = 0;
   source.roadPathCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -433,12 +448,41 @@ it("routes water painting and history, validates tiles and reports source errors
   await vi.waitFor(() =>
     expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(3),
   );
+  command({
+    t: "edge.override",
+    tile: [0, 0],
+    edge: "north",
+    wallType: "cliff",
+  });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(4),
+  );
+  expect(source.edgeOverrideCalls).toEqual([
+    {
+      x: 0,
+      z: 0,
+      side: GAME_CONSTANTS.edge.north,
+      wallType: GAME_CONSTANTS.edge.overrideCliff,
+    },
+  ]);
+  command({
+    t: "edge.override",
+    tile: [16, 0],
+    edge: "north",
+    wallType: "cliff",
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "error").at(-1)?.code,
+    ).toBe("CHUNK_OUTSIDE_WORLD"),
+  );
   command({ t: "water.paint", tiles: [[16, 0]], add: true });
   command({ t: "water.paint", tiles: [[0.5, 0]], add: true });
   source.fail = true;
   command({ t: "water.paint", tiles: [[0, 0]], add: false });
   await vi.waitFor(() =>
     expect(messages.filter((m) => m.t === "error").map((m) => m.code)).toEqual([
+      "CHUNK_OUTSIDE_WORLD",
       "CHUNK_OUTSIDE_WORLD",
       "UNSUPPORTED_MESSAGE",
       "CHUNK_SOURCE_FAILED",
@@ -461,6 +505,7 @@ it("routes water painting and history, validates tiles and reports source errors
   });
   await vi.waitFor(() =>
     expect(messages.filter((m) => m.t === "error").map((m) => m.code)).toEqual([
+      "CHUNK_OUTSIDE_WORLD",
       "CHUNK_OUTSIDE_WORLD",
       "UNSUPPORTED_MESSAGE",
       "CHUNK_SOURCE_FAILED",
@@ -488,7 +533,7 @@ it("routes water painting and history, validates tiles and reports source errors
       level: 0,
     },
   ]);
-  expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(3);
+  expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(4);
 });
 
 it("edits through non-resident neighbours and sends data only for resident chunks", async () => {

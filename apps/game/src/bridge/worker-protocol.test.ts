@@ -1,11 +1,47 @@
 import { expect, it } from "vitest";
 import {
+  isEdgeOverrideCommand,
   isRoadCommand,
   isRoadResponseMessage,
   ROAD_PREVIEW_REASON_CODES,
   type RoadCommand,
   type WorkerToMainMessage,
 } from "@vgdev/shared";
+
+it("validates manual wall overrides, including the automatic reset type", () => {
+  expect(
+    isEdgeOverrideCommand({
+      t: "edge.override",
+      tile: [0, 0],
+      edge: "west",
+      wallType: "quay",
+    }),
+  ).toBe(true);
+  expect(
+    isEdgeOverrideCommand({
+      t: "edge.override",
+      tile: [0, 0],
+      edge: "north",
+      wallType: "auto",
+    }),
+  ).toBe(true);
+  expect(
+    isEdgeOverrideCommand({
+      t: "edge.override",
+      tile: [0.5, 0],
+      edge: "north",
+      wallType: "cliff",
+    }),
+  ).toBe(false);
+  expect(
+    isEdgeOverrideCommand({
+      t: "edge.override",
+      tile: [0, 0],
+      edge: "diagonal",
+      wallType: "cliff",
+    }),
+  ).toBe(false);
+});
 
 const roadCommands: RoadCommand[] = [
   {

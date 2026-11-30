@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 use map_core::generator::Generator;
-use world_format::{decode_chunk, EdgeSide, CHUNK_SIDE};
+use world_format::{decode_chunk, encode_chunk, EdgeOverride, EdgeSide, EdgeWallType, CHUNK_SIDE};
 
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
@@ -327,6 +327,79 @@ impl<S: ChunkSource> ChunkWorld<S> {
             .collect();
         chunks.sort_by_key(|(cx, cz, _)| (*cx, *cz));
         chunks
+    }
+
+    pub fn set_edge_override(
+        &mut self,
+        x: i32,
+        z: i32,
+        side: EdgeSide,
+        wall_type: Option<EdgeWallType>,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let Some((x, z, side)) = canonical_edge_address(self.bounds, x, z, side) else {
+            return Err(WorldError::OutsideWorld(x, z));
+        };
+        let cx = x.div_euclid(CHUNK_SIDE as i32);
+        let cz = z.div_euclid(CHUNK_SIDE as i32);
+        let was_resident = self.is_resident(cx, cz);
+        let before = self.get(cx, cz)?.to_vec();
+        let mut data =
+            decode_chunk(&before).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let tile_index = (z.rem_euclid(CHUNK_SIDE as i32) * CHUNK_SIDE as i32
+            + x.rem_euclid(CHUNK_SIDE as i32)) as u16;
+        let bit_width = crate::constants::terrain::EDGE_BITS_PER_SIDE as usize;
+        let side_mask = (1u8 << bit_width) - 1;
+        let edge_flag =
+            (data.edges[usize::from(tile_index)] >> (side as usize * bit_width)) & side_mask;
+        if edge_flag == 0 {
+            if !was_resident {
+                self.release(cx, cz);
+            }
+            return Err(WorldError::InvalidEdit(
+                "cannot override an edge without a wall".into(),
+            ));
+        }
+
+        let existing = data
+            .edge_overrides
+            .iter()
+            .position(|entry| entry.tile_index == tile_index && entry.side == side);
+        match (existing, wall_type) {
+            (Some(index), Some(wall_type)) if data.edge_overrides[index].wall_type == wall_type => {
+                if !was_resident {
+                    self.release(cx, cz);
+                }
+                return Ok(Vec::new());
+            }
+            (Some(index), Some(wall_type)) => data.edge_overrides[index].wall_type = wall_type,
+            (Some(index), None) => {
+                data.edge_overrides.remove(index);
+            }
+            (None, Some(wall_type)) => data.edge_overrides.push(EdgeOverride {
+                tile_index,
+                side,
+                wall_type,
+            }),
+            (None, None) => {
+                if !was_resident {
+                    self.release(cx, cz);
+                }
+                return Ok(Vec::new());
+            }
+        }
+        let after =
+            encode_chunk(&data).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        self.put(cx, cz, after.clone())?;
+        if !was_resident {
+            self.release(cx, cz);
+        }
+        self.push_history(vec![crate::terrain_edit::ChunkEdit {
+            cx,
+            cz,
+            before,
+            after,
+        }]);
+        Ok(vec![(cx, cz)])
     }
 
     pub fn release(&mut self, cx: i32, cz: i32) {

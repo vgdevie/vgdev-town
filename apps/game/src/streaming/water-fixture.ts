@@ -2,7 +2,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fixtureChunks, type FixtureTile } from "./chunk-fixture";
 
 export type WaterFixture =
-  "water_river_3drops" | "water_depths" | "water_slope_seam";
+  "water_river_3drops" | "water_depths" | "water_slope_seam" | "quay";
 
 function river(x: number, z: number): FixtureTile {
   const [west, east] =
@@ -63,6 +63,17 @@ function slopes(x: number, z: number): FixtureTile {
   };
 }
 
+function quay(x: number, z: number): FixtureTile {
+  const high = x <= 0;
+  return {
+    corners: high ? [2, 2, 2, 2] : [0, 0, 0, 0],
+    surface: high
+      ? GAME_CONSTANTS.terrain.surfaceGrass
+      : GAME_CONSTANTS.terrain.surfaceSand,
+    water: !high && Math.abs(z) <= 7,
+  };
+}
+
 export function waterFixture(
   scene: WaterFixture,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
@@ -71,6 +82,8 @@ export function waterFixture(
       ? river
       : scene === "water_depths"
         ? lake
-        : slopes;
+        : scene === "water_slope_seam"
+          ? slopes
+          : quay;
   return fixtureChunks(tileAt);
 }

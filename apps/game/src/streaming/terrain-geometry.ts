@@ -1,6 +1,10 @@
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { buildWallGeometry, type WallGeometry } from "./wall-geometry";
+import {
+  buildWallGeometry,
+  type WallContext,
+  type WallGeometry,
+} from "./wall-geometry";
 
 type Corners = readonly [number, number, number, number];
 
@@ -128,6 +132,7 @@ export function buildTerrainGeometry(
   neighbor: NeighborTile,
   neighborSurface: NeighborSurface,
   seaLevelSteps?: number,
+  wallContext?: WallContext,
 ): TerrainGeometry {
   if (
     heights.length !== side * side * cornersPerTile ||
@@ -254,6 +259,6 @@ export function buildTerrainGeometry(
     indices,
     surfaceHalo,
     lightingBands,
-    walls: buildWallGeometry(getTile),
+    walls: buildWallGeometry(getTile, wallContext),
   };
 }

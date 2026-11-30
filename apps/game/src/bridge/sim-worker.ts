@@ -13,6 +13,7 @@ import type {
 } from "@vgdev/shared";
 import {
   GAME_CONSTANTS,
+  isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
@@ -677,6 +678,52 @@ async function handleMessage(input: unknown): Promise<void> {
     const { add } = input;
     const tiles = Int32Array.from(input.tiles.flat());
     postChangedChunks(changeWorld(() => currentWorld.paintWater(tiles, add)));
+    return;
+  }
+
+  if (input.t === "edge.override") {
+    if (!isEdgeOverrideCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid edge override command.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const [x, z] = input.tile;
+    const bounds = worldBounds;
+    if (
+      x < bounds.minX ||
+      x > bounds.maxX ||
+      z < bounds.minZ ||
+      z > bounds.maxZ
+    ) {
+      postError({
+        t: "error",
+        code: "CHUNK_OUTSIDE_WORLD",
+        message: "Edge override tile is outside the world.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const edgeIndices = GAME_CONSTANTS.edge;
+    const wallTypes = {
+      auto: 0,
+      retaining_wall: edgeIndices.overrideRetainingWall,
+      cliff: edgeIndices.overrideCliff,
+      quay: edgeIndices.overrideQuay,
+    } as const;
+    const currentWorld = world;
+    const changed = changeWorld(() =>
+      currentWorld.setEdgeOverride(
+        x,
+        z,
+        edgeIndices[input.edge],
+        wallTypes[input.wallType],
+      ),
+    );
+    postChangedChunks(changed);
     return;
   }
 

@@ -21,7 +21,7 @@
 | [M1-02](A-engine/M1-02.md)  | Операции рельефа                                         | A     | agent       | M1-01, M1-09                            | done   |
 | [M1-03](A-engine/M1-03.md)  | Меш рельефа                                              | A     | agent       | M1-01, M0-07                            | done   |
 | [M1-04](A-engine/M1-04.md)  | Материал рельефа и палитра                               | A     | agent+human | M1-03                                   | done   |
-| [M1-05](A-engine/M1-05.md)  | Стены, обрывы, набережные                                | A     | agent       | M1-02, M1-03, M1-06, M1-11              | in-progress |
+| [M1-05](A-engine/M1-05.md)  | Стены, обрывы, набережные                                | A     | agent       | M1-02, M1-03, M1-06, M1-11              | review |
 | [M1-06](A-engine/M1-06.md)  | Тайловая модель воды                                     | A     | agent       | M1-02                                   | done   |
 | [M1-07](A-engine/M1-07.md)  | Отрисовка воды                                           | A     | agent+human | M1-06, M1-04                            | done   |
 | [M1-08](A-engine/M1-08.md)  | Отладочные инструменты рельефа и воды                    | A     | agent+human | M1-02, M1-06                            | done   |

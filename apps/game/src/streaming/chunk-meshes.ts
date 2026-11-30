@@ -439,8 +439,10 @@ export class ChunkMeshSet {
     data.positions = geometry.positions;
     data.normals = geometry.normals;
     data.uvs = geometry.uvs;
+    data.colors = geometry.colors;
     data.indices = geometry.indices;
     data.applyToMesh(mesh);
+    mesh.useVertexColors = true;
     mesh.material = this.wallArt.material;
     mesh.isPickable = false;
     this.position(chunk);

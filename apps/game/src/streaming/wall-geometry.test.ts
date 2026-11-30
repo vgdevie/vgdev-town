@@ -26,20 +26,28 @@ describe("sharp edge geometry", () => {
       });
     const west = build(0);
     const east = build(1);
-    expect(west.indices.length).toBe(24);
+    expect(west.indices.length).toBeGreaterThan(24);
     expect(east.indices.length).toBe(0);
     const seam = Array.from(
       { length: west.positions.length / 3 },
       (_, vertex) => vertex,
     ).filter((vertex) => west.normals[vertex * 3] === 1);
-    expect(seam).toHaveLength(4);
+    expect(seam).toHaveLength(8);
     expect(seam.map((vertex) => west.positions[vertex * 3])).toEqual(
-      Array(4).fill(GAME_CONSTANTS.grid.metersPerChunkEdge),
+      Array(8).fill(GAME_CONSTANTS.grid.metersPerChunkEdge),
     );
     expect(seam.map((vertex) => west.positions[vertex * 3 + 1])).toEqual([
+      GAME_CONSTANTS.terrain.wallPlinthHeightPixels *
+        GAME_CONSTANTS.grid.metersPerPixel,
+      0,
+      0,
+      GAME_CONSTANTS.terrain.wallPlinthHeightPixels *
+        GAME_CONSTANTS.grid.metersPerPixel,
       2 * GAME_CONSTANTS.terrain.heightStepMeters,
-      0,
-      0,
+      GAME_CONSTANTS.terrain.wallPlinthHeightPixels *
+        GAME_CONSTANTS.grid.metersPerPixel,
+      GAME_CONSTANTS.terrain.wallPlinthHeightPixels *
+        GAME_CONSTANTS.grid.metersPerPixel,
       2 * GAME_CONSTANTS.terrain.heightStepMeters,
     ]);
   });
@@ -54,14 +62,14 @@ describe("sharp edge geometry", () => {
       { length: walls.positions.length / 3 },
       (_, i) => i,
     ).filter((i) => walls.normals[i * 3 + 2] === 1);
-    expect(northVertices).toHaveLength(4);
+    expect(northVertices).toHaveLength(8);
     expect(northVertices.map((i) => walls.positions[i * 3])).toEqual([
-      0, 0, 5, 5,
+      0, 0, 5, 5, 0, 0, 5, 5,
     ]);
     const northIndices = [...walls.indices].filter((i) =>
       northVertices.includes(i),
     );
-    expect(northIndices).toHaveLength(3);
+    expect(northIndices).toHaveLength(6);
     for (let offset = 0; offset < walls.indices.length; offset += 3) {
       const [a, b, c] = [...walls.indices.slice(offset, offset + 3)].map(
         (i) => [...walls.positions.slice(i * 3, i * 3 + 3)],
@@ -76,4 +84,65 @@ describe("sharp edge geometry", () => {
       expect(Math.hypot(...cross)).toBeGreaterThan(0);
     }
   });
+
+  it("uses cliff, quay, and manual override types for the same water-adjacent edge", () => {
+    const terrain = GAME_CONSTANTS.terrain;
+    const dry = buildWallGeometry(
+      (x) => tileAt(x),
+      () => ({
+        edgeFlag: terrain.edgeCliff,
+        isWater: false,
+      }),
+    );
+    const wet = buildWallGeometry(
+      (x) => tileAt(x),
+      (x, _z, side) => ({
+        edgeFlag: terrain.edgeCliff,
+        isWater: x > 0 && side === "west",
+      }),
+    );
+    const override = buildWallGeometry(
+      (x) => tileAt(x),
+      (x, _z, side) => ({
+        edgeFlag: terrain.edgeCliff,
+        isWater: x > 0 && side === "west",
+        override: "retaining_wall",
+      }),
+    );
+    const mainFaceColor = (colors: Float32Array) => [
+      ...colors.slice(
+        GAME_CONSTANTS.terrain.cornersPerTile * 4,
+        GAME_CONSTANTS.terrain.cornersPerTile * 4 + 3,
+      ),
+    ];
+    expect(mainFaceColor(dry.colors)).toEqual(terrain.wallCliffTint);
+    mainFaceColor(wet.colors).forEach((value, index) =>
+      expect(value).toBeCloseTo(terrain.wallQuayTint[index]),
+    );
+    mainFaceColor(override.colors).forEach((value, index) =>
+      expect(value).toBeCloseTo(terrain.wallRetainingTint[index]),
+    );
+    expect(wet.indices.length).toBeGreaterThan(dry.indices.length);
+  });
+
+  it("adds a textured top cap and darker plinth band", () => {
+    const terrain = GAME_CONSTANTS.terrain;
+    const geometry = buildWallGeometry((x) => tileAt(x));
+    const colorAt = (vertex: number) => [
+      ...geometry.colors.slice(vertex * 4, vertex * 4 + 3),
+    ];
+    for (const [actual, expected] of [
+      [colorAt(0), terrain.wallPlinthTint],
+      [colorAt(GAME_CONSTANTS.terrain.cornersPerTile * 2), terrain.wallCapTint],
+    ]) {
+      expected.forEach((value, index) =>
+        expect(actual[index]).toBeCloseTo(value),
+      );
+    }
+    expect(geometry.colors.length).toBe((geometry.positions.length / 3) * 4);
+  });
 });
+
+function tileAt(x: number): readonly [number, number, number, number] {
+  return x <= 0 ? [2, 2, 2, 2] : [0, 0, 0, 0];
+}

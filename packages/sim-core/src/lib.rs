@@ -18,9 +18,32 @@ use water::{DropKind, WaterSurface, WaterTile};
 use world::{
     ChunkSource, ChunkWorld, FlatSource, GeneratedSource, HistoryDelta, WorldBounds, WorldError,
 };
+use world_format::{EdgeSide, EdgeWallType};
 
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
     chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
+}
+
+fn set_edge_override<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    x: i32,
+    z: i32,
+    side: u8,
+    wall_type: u8,
+) -> Result<Vec<i32>, JsValue> {
+    let side = EdgeSide::try_from(side).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let wall_type = if wall_type == 0 {
+        None
+    } else {
+        Some(
+            EdgeWallType::try_from(wall_type)
+                .map_err(|error| JsValue::from_str(&error.to_string()))?,
+        )
+    };
+    world
+        .set_edge_override(x, z, side, wall_type)
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
@@ -239,6 +262,17 @@ impl FlatWorld {
             .paint_water(&tiles, add)
             .map(flatten_chunks)
             .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = setEdgeOverride)]
+    pub fn set_edge_override(
+        &mut self,
+        x: i32,
+        z: i32,
+        side: u8,
+        wall_type: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        set_edge_override(&mut self.world, x, z, side, wall_type)
     }
 
     #[wasm_bindgen(js_name = buildRoads)]
@@ -464,6 +498,17 @@ impl GeneratedWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = setEdgeOverride)]
+    pub fn set_edge_override(
+        &mut self,
+        x: i32,
+        z: i32,
+        side: u8,
+        wall_type: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        set_edge_override(&mut self.world, x, z, side, wall_type)
+    }
+
     #[wasm_bindgen(js_name = buildRoads)]
     pub fn build_roads(&mut self, tiles: Vec<i32>, base_height: i16) -> Result<Vec<i32>, JsValue> {
         if tiles.len() % 2 != 0 {
@@ -682,6 +727,23 @@ pub fn decode_terrain_surfaces(encoded: Vec<u8>) -> Result<Vec<u8>, JsValue> {
     Ok(chunk.data().surface.to_vec())
 }
 
+#[wasm_bindgen(js_name = decodeTerrainWallMetadata)]
+pub fn decode_terrain_wall_metadata(encoded: Vec<u8>) -> Result<Vec<i32>, JsValue> {
+    let chunk = decode_terrain_chunk(encoded)?;
+    let data = chunk.data();
+    let mut result: Vec<i32> = data.edges.iter().map(|&value| i32::from(value)).collect();
+    result.extend(data.water_mask.iter().map(|&value| i32::from(value)));
+    result.push(data.edge_overrides.len() as i32);
+    for entry in &data.edge_overrides {
+        result.extend([
+            i32::from(entry.tile_index),
+            entry.side as i32,
+            entry.wall_type as i32,
+        ]);
+    }
+    Ok(result)
+}
+
 fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
     let data = world_format::decode_chunk(&encoded)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
@@ -690,7 +752,10 @@ fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{core_version, decode_terrain_surfaces, echo_buffer, FlatWorld, GeneratedWorld};
+    use super::{
+        constants, core_version, decode_terrain_surfaces, decode_terrain_wall_metadata,
+        echo_buffer, EdgeSide, EdgeWallType, FlatWorld, GeneratedWorld,
+    };
 
     #[test]
     fn exports_package_version() {
@@ -719,6 +784,29 @@ mod tests {
         assert_eq!(
             decode_terrain_surfaces(encoded).expect("decode surfaces")[0],
             3
+        );
+    }
+
+    #[test]
+    fn decodes_wall_flags_water_and_overrides_together() {
+        let mut data = world_format::ChunkData::default();
+        data.edges[0] = (constants::terrain::EDGE_CLIFF as u8)
+            << (constants::edge::NORTH as usize * constants::terrain::EDGE_BITS_PER_SIDE as usize);
+        data.water_mask[0] = 1;
+        data.edge_overrides.push(world_format::EdgeOverride {
+            tile_index: 0,
+            side: EdgeSide::North,
+            wall_type: EdgeWallType::Quay,
+        });
+        let encoded = world_format::encode_chunk(&data).expect("encode chunk");
+        let metadata = decode_terrain_wall_metadata(encoded).expect("decode wall metadata");
+        let mask_bytes = data.water_mask.len();
+        assert_eq!(metadata[0], i32::from(data.edges[0]));
+        assert_eq!(metadata[data.edges.len()], i32::from(data.water_mask[0]));
+        assert_eq!(metadata[data.edges.len() + mask_bytes], 1);
+        assert_eq!(
+            &metadata[data.edges.len() + mask_bytes + 1..],
+            &[0, constants::edge::NORTH, constants::edge::OVERRIDE_QUAY,]
         );
     }
 

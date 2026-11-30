@@ -1,5 +1,30 @@
 import { expect, test } from "@playwright/test";
 
+test("the quay fixture renders its water-facing wall and parapet", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto("/?test=quay");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 60000 },
+  );
+  await expect(page.locator("canvas")).toBeVisible();
+  const image = await page.screenshot();
+  await testInfo.attach("quay-wall-and-parapet", {
+    body: image,
+    contentType: "image/png",
+  });
+  expect(image.byteLength).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
 test("sharp cliffs are textured and hard shadows darken the surrounding terrain", async ({
   page,
 }, testInfo) => {
