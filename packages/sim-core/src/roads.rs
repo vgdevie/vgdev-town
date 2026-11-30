@@ -563,7 +563,7 @@ fn require_clearance(
     existing: &[usize],
     road: &PlacedRoad,
 ) -> Result<(), WorldError> {
-    if existing.len() >= (crate::constants::roads::MAX_BRIDGE_LEVELS as usize + 1) {
+    if existing.len() >= crate::constants::roads::MAX_ROADS_PER_TILE as usize {
         return Err(WorldError::InvalidEdit(
             "too many road levels on a tile".into(),
         ));
@@ -1282,15 +1282,18 @@ mod tests {
             road.base_height = height;
             roads.push(road);
         }
-        world.place_road_pieces(&roads).unwrap();
-        assert_eq!(world.road_pieces_at(0, 0).unwrap().len(), 3);
+        assert!(world.place_road_pieces(&roads).is_err());
+        assert!(world.modified_chunks().is_empty());
+        world.place_road_pieces(&roads[..2]).unwrap();
+        assert_eq!(world.road_pieces_at(0, 0).unwrap().len(), 2);
         let before = world.modified_chunks();
-        let mut fourth = placed("core:ramp_1/straight", 0, 0);
-        fourth.base_height = 6;
-        assert!(world.place_road_pieces(&[fourth]).is_err());
+        assert!(world.place_road_pieces(&roads[2..]).is_err());
         assert_eq!(world.modified_chunks(), before);
 
         let mut other_world = road_world();
+        other_world.place_road_pieces(&roads[1..]).unwrap();
+        assert_eq!(other_world.road_pieces_at(0, 0).unwrap().len(), 2);
+        other_world = road_world();
         let mut too_close = placed("core:ramp_1/straight", 0, 0);
         too_close.base_height = 1;
         assert!(other_world
@@ -1306,6 +1309,20 @@ mod tests {
             .is_err());
         above.base_height = 3;
         assert!(other_world.place_road_pieces(&[slope, above]).is_ok());
+    }
+
+    #[test]
+    fn third_level_on_wide_footprint_across_chunks_fails_atomically() {
+        let mut world = road_world();
+        let lower = placed("core:ramp_1/straight", 16, -1);
+        let mut wide = placed("core:avenue_4/turn_90", 15, 0);
+        wide.base_height = 2;
+        world.place_road_pieces(&[lower, wide]).unwrap();
+        let before = world.modified_chunks();
+        let mut third = placed("core:ramp_1/straight", 16, -1);
+        third.base_height = 4;
+        assert!(world.place_road_pieces(&[third]).is_err());
+        assert_eq!(world.modified_chunks(), before);
     }
 
     #[test]

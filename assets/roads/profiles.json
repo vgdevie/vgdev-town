@@ -11,6 +11,7 @@
     "auxLaneWarnTiles": 3,
     "bridgeClearanceSteps": 2,
     "maxBridgeLevels": 2,
+    "maxRoadsPerTile": 2,
     "bridgePierSpacingTiles": 3,
     "bridgeMaxSpanTiles": 5,
     "transitionLengthTiles": 2,
