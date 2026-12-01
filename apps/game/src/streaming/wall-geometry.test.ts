@@ -125,6 +125,42 @@ describe("sharp edge geometry", () => {
     expect(wet.indices.length).toBeGreaterThan(dry.indices.length);
   });
 
+  it("uses a retaining wall for a road on either side, below water and manual overrides", () => {
+    const terrain = GAME_CONSTANTS.terrain;
+    const faceColor = (
+      roadX: number | undefined,
+      water = false,
+      manual = false,
+    ) => {
+      const walls = buildWallGeometry(
+        (x) => tileAt(x),
+        (x) => ({
+          edgeFlag: terrain.edgeCliff,
+          isWater: water && x === 1,
+          hasRoad: x === roadX,
+          override: manual && x === 1 ? "cliff" : undefined,
+        }),
+      );
+      return [
+        ...walls.colors.slice(
+          terrain.cornersPerTile * 4,
+          terrain.cornersPerTile * 4 + 3,
+        ),
+      ];
+    };
+    for (const [actual, expected] of [
+      [faceColor(undefined), terrain.wallCliffTint],
+      [faceColor(0), terrain.wallRetainingTint],
+      [faceColor(1), terrain.wallRetainingTint],
+      [faceColor(1, true), terrain.wallQuayTint],
+      [faceColor(0, true, true), terrain.wallCliffTint],
+    ]) {
+      expected.forEach((value, index) =>
+        expect(actual[index]).toBeCloseTo(value),
+      );
+    }
+  });
+
   it("adds a textured top cap and darker plinth band", () => {
     const terrain = GAME_CONSTANTS.terrain;
     const geometry = buildWallGeometry((x) => tileAt(x));

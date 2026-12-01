@@ -2,6 +2,7 @@ import init, {
   decodeTerrainHeights,
   decodeTerrainWallMetadata,
   decodeTerrainSurfaces,
+  decodeRoadRenderTiles,
   WaterRenderWorld,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS, type EdgeSide } from "@vgdev/shared";
@@ -26,13 +27,23 @@ interface MeshChunk {
   edges: Uint8Array;
   waterMask: Uint8Array;
   edgeOverrides: Map<number, number>;
+  roadTiles: string[];
 }
 const chunks = new Map<string, MeshChunk>();
+const roadTileCounts = new Map<string, number>();
 const key = (cx: number, cz: number) => `${cx},${cz}`;
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 let waterWorld: WaterRenderWorld | undefined;
 let bounds: Extract<MeshRequest, { t: "configure" }>["bounds"] | undefined;
 let seaLevelSteps: number | undefined;
+
+function updateRoadTiles(tiles: readonly string[], delta: 1 | -1): void {
+  for (const tile of tiles) {
+    const count = (roadTileCounts.get(tile) ?? 0) + delta;
+    if (count === 0) roadTileCounts.delete(tile);
+    else roadTileCounts.set(tile, count);
+  }
+}
 
 scope.addEventListener("message", (event) => {
   void handle(event.data);
@@ -59,6 +70,10 @@ async function handle(message: MeshRequest): Promise<void> {
       const encoded = new Uint8Array(message.buffer);
       waterWorld.storeChunk(message.cx, message.cz, encoded);
       const metadata = decodeTerrainWallMetadata(encoded);
+      const roads = decodeRoadRenderTiles(message.cx, message.cz, encoded);
+      const roadTiles: string[] = [];
+      for (let index = 0; index < roads.length; index += 2)
+        roadTiles.push(key(roads[index], roads[index + 1]));
       const tileCount = side * side;
       const maskBytes = Math.ceil(
         tileCount / (Uint8Array.BYTES_PER_ELEMENT * 8),
@@ -73,7 +88,11 @@ async function handle(message: MeshRequest): Promise<void> {
           metadata[offset + 2],
         );
       }
-      chunks.set(key(message.cx, message.cz), {
+      const chunkKey = key(message.cx, message.cz);
+      const previous = chunks.get(chunkKey);
+      if (previous) updateRoadTiles(previous.roadTiles, -1);
+      updateRoadTiles(roadTiles, 1);
+      chunks.set(chunkKey, {
         heights: decodeTerrainHeights(encoded),
         surfaces: decodeTerrainSurfaces(encoded),
         edges: Uint8Array.from(metadata.slice(0, tileCount)),
@@ -81,11 +100,14 @@ async function handle(message: MeshRequest): Promise<void> {
           metadata.slice(tileCount, tileCount + maskBytes),
         ),
         edgeOverrides,
+        roadTiles,
       });
       return;
     }
     if (message.t === "remove") {
       waterWorld.removeChunk(message.cx, message.cz);
+      const previous = chunks.get(key(message.cx, message.cz));
+      if (previous) updateRoadTiles(previous.roadTiles, -1);
       chunks.delete(key(message.cx, message.cz));
       return;
     }
@@ -131,6 +153,9 @@ async function handle(message: MeshRequest): Promise<void> {
         adjacent,
         index,
         edgeFlags: adjacent.edges[index],
+        hasRoad: roadTileCounts.has(
+          key(message.cx * side + x, message.cz * side + z),
+        ),
         isWater:
           (adjacent.waterMask[
             Math.floor(bitIndex / (Uint8Array.BYTES_PER_ELEMENT * 8))
@@ -172,6 +197,7 @@ async function handle(message: MeshRequest): Promise<void> {
         edgeFlag:
           ownKind !== GAME_CONSTANTS.terrain.edgeNone ? ownKind : otherKind,
         isWater: Boolean(own?.isWater || other?.isWater),
+        hasRoad: Boolean(own?.hasRoad || other?.hasRoad),
         override,
       };
     };

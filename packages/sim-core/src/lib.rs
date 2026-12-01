@@ -762,6 +762,13 @@ pub fn decode_terrain_wall_metadata(encoded: Vec<u8>) -> Result<Vec<i32>, JsValu
     Ok(result)
 }
 
+#[wasm_bindgen(js_name = decodeRoadRenderTiles)]
+pub fn decode_road_render_tiles(cx: i32, cz: i32, encoded: Vec<u8>) -> Result<Vec<i32>, JsValue> {
+    let tiles = roads::render_road_tiles(cx, cz, &encoded)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    Ok(tiles.into_iter().flat_map(|(x, z)| [x, z]).collect())
+}
+
 fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
     let data = world_format::decode_chunk(&encoded)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;

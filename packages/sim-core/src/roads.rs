@@ -1016,6 +1016,22 @@ fn section_placements(
         .collect()
 }
 
+pub(crate) fn render_road_tiles(
+    cx: i32,
+    cz: i32,
+    encoded: &[u8],
+) -> Result<Vec<(i32, i32)>, WorldError> {
+    let data =
+        decode_chunk(encoded).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let section = decode_roads_section(&data.roads)
+        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let mut tiles = BTreeSet::new();
+    for road in section_placements(cx, cz, &section)? {
+        tiles.extend(footprint_tiles(catalog()?, &road)?);
+    }
+    Ok(tiles.into_iter().collect())
+}
+
 pub(crate) fn changed_road_chunks(
     bounds: crate::world::WorldBounds,
     cx: i32,
@@ -1910,6 +1926,23 @@ mod tests {
         assert_eq!(world.road_pieces_at(15, 0).unwrap(), vec![road]);
         assert_eq!(world.redo().unwrap(), expected);
         assert!(world.road_pieces_at(15, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn render_tiles_include_partial_roads_and_follow_history_on_negative_chunks() {
+        let mut world = road_world();
+        let half = placed("core:test_triangle/north_east_half", -1, 0);
+        world.place_road_pieces(&[half]).unwrap();
+        let tiles = |world: &mut ChunkWorld<FlatSource>| {
+            render_road_tiles(-1, 0, world.get(-1, 0).unwrap()).unwrap()
+        };
+        assert_eq!(tiles(&mut world), vec![(-1, 0)]);
+        world.remove_roads(&[(-1, 0)]).unwrap();
+        assert!(tiles(&mut world).is_empty());
+        world.undo().unwrap();
+        assert_eq!(tiles(&mut world), vec![(-1, 0)]);
+        world.redo().unwrap();
+        assert!(tiles(&mut world).is_empty());
     }
 
     #[test]

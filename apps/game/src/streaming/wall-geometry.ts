@@ -7,6 +7,7 @@ type WallType = Exclude<EdgeOverrideWallType, "auto">;
 export interface WallEdgeContext {
   edgeFlag: number;
   isWater: boolean;
+  hasRoad?: boolean;
   override?: WallType;
 }
 
@@ -121,12 +122,13 @@ export function buildWallGeometry(
         );
         const override = context?.override ?? neighborContext?.override;
         const isWater = context?.isWater || neighborContext?.isWater;
+        const hasRoad = context?.hasRoad || neighborContext?.hasRoad;
         const edgeFlag = context?.edgeFlag ?? neighborContext?.edgeFlag;
         const type: WallType =
           override ??
           (isWater
             ? "quay"
-            : edgeFlag === terrain.edgeRetainingWall
+            : hasRoad || edgeFlag === terrain.edgeRetainingWall
               ? "retaining_wall"
               : edgeFlag === terrain.edgeCliff ||
                   Math.max(...differences) >= terrain.naturalCliffMinSteps
