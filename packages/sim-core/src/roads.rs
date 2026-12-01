@@ -125,13 +125,14 @@ fn append_triangle_occupancy_fixtures(source: &mut RoadCatalog) {
         .find(|piece| piece.id == "core:ramp/straight")
         .expect("built-in catalog has a ramp straight")
         .clone();
-    for (name, side) in [
-        ("north_half", RoadTriangle::North),
-        ("south_half", RoadTriangle::South),
+    // A diagonal half covers two of the four tile triangles.
+    for (name, sides) in [
+        ("north_east_half", [RoadTriangle::North, RoadTriangle::East]),
+        ("south_west_half", [RoadTriangle::South, RoadTriangle::West]),
     ] {
         let mut piece = base.clone();
         piece.id = format!("core:test_triangle/{name}");
-        piece.footprint.triangles = Some(vec![(0, 0, side)]);
+        piece.footprint.triangles = Some(sides.iter().map(|&side| (0, 0, side)).collect());
         source.pieces.push(piece);
     }
 }
@@ -1585,7 +1586,10 @@ mod tests {
             .find(|piece| piece.id == "core:street/straight")
             .unwrap();
         assert!(validate_supported_footprint(&piece).is_ok());
-        piece.footprint.triangles = Some(vec![(0, 0, RoadTriangle::North)]);
+        piece.footprint.triangles = Some(vec![
+            (0, 0, RoadTriangle::North),
+            (0, 0, RoadTriangle::East),
+        ]);
         assert!(validate_supported_footprint(&piece).is_ok());
     }
 
@@ -1706,11 +1710,17 @@ mod tests {
             .find(|piece| piece.id == "core:ramp/straight")
             .unwrap();
         let mut north = base.clone();
-        north.id = "core:test/north_half".into();
-        north.footprint.triangles = Some(vec![(0, 0, RoadTriangle::North)]);
+        north.id = "core:test/north_east_half".into();
+        north.footprint.triangles = Some(vec![
+            (0, 0, RoadTriangle::North),
+            (0, 0, RoadTriangle::East),
+        ]);
         let mut south = base;
-        south.id = "core:test/south_half".into();
-        south.footprint.triangles = Some(vec![(0, 0, RoadTriangle::South)]);
+        south.id = "core:test/south_west_half".into();
+        south.footprint.triangles = Some(vec![
+            (0, 0, RoadTriangle::South),
+            (0, 0, RoadTriangle::West),
+        ]);
         let mut variants = BTreeMap::new();
         for piece in [north, south] {
             let transformed = (0..8)
@@ -1730,48 +1740,77 @@ mod tests {
             max_depth: 1,
         };
         let roads = vec![
-            GlobalRoadPiece::from_placed(&placed("core:test/north_half", 0, 0)),
-            GlobalRoadPiece::from_placed(&placed("core:test/south_half", 0, 0)),
+            GlobalRoadPiece::from_placed(&placed("core:test/north_east_half", 0, 0)),
+            GlobalRoadPiece::from_placed(&placed("core:test/south_west_half", 0, 0)),
         ];
         let north_only = occupancy(&index, &roads[..1]).unwrap();
+        assert_eq!(
+            north_only[&(0, 0)]
+                .triangles
+                .iter()
+                .map(Vec::len)
+                .collect::<Vec<_>>(),
+            vec![1, 1, 0, 0]
+        );
         assert!(require_clearance(
             north_only.get(&(0, 0)).unwrap(),
-            &placed("core:test/south_half", 0, 0),
-            &[RoadTriangle::South],
+            &placed("core:test/south_west_half", 0, 0),
+            &[RoadTriangle::South, RoadTriangle::West],
             &index,
         )
         .is_ok());
-        let occupied = occupancy(&index, &roads).unwrap();
-        let tile = occupied.get(&(0, 0)).unwrap();
-        assert_eq!(tile.levels.len(), 1);
-        assert_eq!(tile.levels.values().next().unwrap().len(), 2);
         assert!(require_clearance(
-            tile,
-            &placed("core:test/north_half", 0, 0),
-            &[RoadTriangle::North],
+            north_only.get(&(0, 0)).unwrap(),
+            &placed("core:test/south_west_half", 0, 0),
+            &[RoadTriangle::East, RoadTriangle::South],
             &index,
         )
         .is_err());
-        let north_selected = select_road_pieces(
-            &index,
-            &roads,
-            &BTreeSet::from([(0, 0)]),
-            RoadSelection::Height(0),
-            Some(RoadTriangle::North),
-        )
-        .unwrap();
-        assert_eq!(north_selected.len(), 1);
+        let occupied = occupancy(&index, &roads).unwrap();
+        let tile = occupied.get(&(0, 0)).unwrap();
+        assert_eq!(tile.levels.len(), 1);
         assert_eq!(
-            north_selected.iter().next().unwrap().id,
-            "core:test/north_half"
+            tile.levels
+                .values()
+                .next()
+                .unwrap()
+                .iter()
+                .collect::<BTreeSet<_>>()
+                .len(),
+            2
         );
+        assert!(tile.triangles.iter().all(|owners| owners.len() == 1));
+        assert!(require_clearance(
+            tile,
+            &placed("core:test/north_east_half", 0, 0),
+            &[RoadTriangle::North, RoadTriangle::East],
+            &index,
+        )
+        .is_err());
+        for (side, expected) in [
+            (RoadTriangle::North, "core:test/north_east_half"),
+            (RoadTriangle::East, "core:test/north_east_half"),
+            (RoadTriangle::South, "core:test/south_west_half"),
+            (RoadTriangle::West, "core:test/south_west_half"),
+        ] {
+            let selected = select_road_pieces(
+                &index,
+                &roads,
+                &BTreeSet::from([(0, 0)]),
+                RoadSelection::Height(0),
+                Some(side),
+            )
+            .unwrap();
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected.iter().next().unwrap().id, expected);
+        }
     }
 
     #[test]
     fn persisted_triangle_halves_share_a_level_and_remove_independently() {
         let mut world = road_world();
-        let north = placed("core:test_triangle/north_half", 0, 0);
-        let south = placed("core:test_triangle/south_half", 0, 0);
+        let north = placed("core:test_triangle/north_east_half", 0, 0);
+        let south = placed("core:test_triangle/south_west_half", 0, 0);
         world
             .place_road_pieces(&[north.clone(), south.clone()])
             .unwrap();
@@ -1793,7 +1832,7 @@ mod tests {
         assert_eq!(occupied[&(0, 0)].levels.len(), 1);
 
         world
-            .remove_roads_triangle_selected(&[(0, 0)], false, Some(RoadTriangle::North))
+            .remove_roads_triangle_selected(&[(0, 0)], false, Some(RoadTriangle::East))
             .unwrap();
         world.release(0, 0);
         assert_eq!(world.road_pieces_at(0, 0).unwrap(), vec![south]);
