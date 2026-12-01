@@ -1,0 +1,649 @@
+import { createHash } from "node:crypto";
+import { readFile, realpath } from "node:fs/promises";
+import { dirname, isAbsolute, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import jpeg from "jpeg-js";
+import { PNG } from "pngjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const shared = resolve(root, "packages/shared");
+const constants = JSON.parse(
+  await readFile(
+    resolve(shared, "generated/building-validation-constants.json"),
+    "utf8",
+  ),
+);
+const codes = new Set(
+  Object.keys(
+    JSON.parse(
+      await readFile(resolve(shared, "building-validation-codes.json"), "utf8"),
+    ),
+  ),
+);
+const descriptionSchema = JSON.parse(
+  await readFile(
+    resolve(shared, "schemas/building-description.schema.json"),
+    "utf8",
+  ),
+);
+const evidenceSchema = JSON.parse(
+  await readFile(
+    resolve(shared, "schemas/building-evidence.schema.json"),
+    "utf8",
+  ),
+);
+const ajv = new Ajv2020({
+  allErrors: true,
+  allowMatchingProperties: true,
+  strict: true,
+  strictRequired: false,
+});
+const validateDescriptionSchema = ajv.compile(descriptionSchema);
+const validateEvidenceSchema = ajv.compile(evidenceSchema);
+const sides = ["n", "e", "s", "w"];
+const patternToken = /^([WDSGBA])(?:\*([1-9][0-9]*))?$/;
+
+function pointer(path) {
+  return path.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+function codeForPath(path) {
+  if (path === "/id") return "INVALID_ID";
+  if (path.startsWith("/masses/")) {
+    if (path.endsWith("/id")) return "INVALID_MASS_ID";
+    if (path.includes("/roof")) return "INVALID_ROOF";
+    return "INVALID_MASS_BOUNDS";
+  }
+  if (path === "/facades") return "INVALID_FACADE_REFERENCE";
+  if (path.startsWith("/facades/")) {
+    if (path.includes("/balconies")) return "INVALID_BALCONY";
+    return "INVALID_PATTERN";
+  }
+  if (path.startsWith("/details/")) return "INVALID_DETAIL";
+  if (path.startsWith("/sockets/")) return "INVALID_SOCKET";
+  if (path.startsWith("/confidence")) return "INVALID_CONFIDENCE";
+  if (path.startsWith("/source")) return "INVALID_SOURCE";
+  if (path.startsWith("/colors")) return "INVALID_COLOR_REFERENCE";
+  return "SCHEMA_VALIDATION_FAILED";
+}
+
+function schemaIssues(validator, value, rootPath = "") {
+  if (validator(value)) return [];
+  const errors = validator.errors ?? [];
+  const unionPaths = errors
+    .filter((error) => error.keyword === "oneOf")
+    .map((error) => error.instancePath);
+  const issues = [];
+  for (const error of errors) {
+    if (
+      error.keyword !== "oneOf" &&
+      unionPaths.some(
+        (path) =>
+          error.instancePath === path ||
+          error.instancePath.startsWith(`${path}/`),
+      )
+    ) {
+      continue;
+    }
+    let path = error.instancePath;
+    const missingProperty =
+      error.keyword === "required" ? error.params.missingProperty : undefined;
+    if (error.keyword === "required") {
+      path += `/${pointer(error.params.missingProperty)}`;
+    } else if (error.keyword === "additionalProperties") {
+      path += `/${pointer(error.params.additionalProperty)}`;
+    }
+    path = `${rootPath}${path}`;
+    let code = codeForPath(path);
+    if (
+      path.startsWith("/facades/") &&
+      error.keyword === "oneOf" &&
+      error.instancePath === path
+    ) {
+      const facadePath = path.split("/").slice(1);
+      const facade = facadePath.reduce(
+        (current, part) => current?.[part],
+        value,
+      );
+      if (facade?.copy_of && facade?.mirror_of) {
+        code = "INVALID_FACADE_REFERENCE";
+      } else if (
+        errors.some(
+          (branchError) =>
+            branchError.instancePath.startsWith(`${path}/balconies/`) ||
+            branchError.instancePath === `${path}/balconies`,
+        )
+      ) {
+        code = "INVALID_BALCONY";
+      }
+    }
+    if (
+      path.startsWith("/facades/") &&
+      error.keyword === "required" &&
+      error.instancePath === "/facades" &&
+      ["n", "e", "s", "w"].includes(missingProperty)
+    ) {
+      code = "INVALID_FACADE_REFERENCE";
+    }
+    const message =
+      error.keyword === "oneOf"
+        ? "does not match any permitted object variant"
+        : (error.message ?? "is invalid");
+    issues.push({
+      code: codes.has(code) ? code : "SCHEMA_VALIDATION_FAILED",
+      path,
+      message,
+    });
+  }
+  return issues;
+}
+
+function stableIssues(issues) {
+  const unique = new Map();
+  for (const issue of issues) {
+    unique.set(`${issue.path}\0${issue.code}\0${issue.message}`, issue);
+  }
+  const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+  return [...unique.values()].sort(
+    (left, right) =>
+      compare(left.path, right.path) ||
+      compare(left.code, right.code) ||
+      compare(left.message, right.message),
+  );
+}
+
+function parsePattern(pattern) {
+  if (typeof pattern !== "string" || pattern.trim() !== pattern) return;
+  const tokens = pattern.split(" ");
+  if (tokens.some((token) => !token)) return;
+  let count = 0;
+  for (const token of tokens) {
+    const match = patternToken.exec(token);
+    if (!match) return;
+    const repeat = match[2] === undefined ? 1 : Number(match[2]);
+    if (repeat > 64) return;
+    count += repeat;
+  }
+  return count;
+}
+
+function longestWallLength(description, side) {
+  const widthField = side === "n" || side === "s" ? 2 : 3;
+  return Math.max(
+    ...description.masses.map((mass) => mass.rect_px[widthField]),
+  );
+}
+
+function resolveFacade(description, side) {
+  const facade = description.facades[side];
+  if (facade.copy_of) return description.facades[facade.copy_of];
+  if (facade.mirror_of) return description.facades[facade.mirror_of];
+  return facade;
+}
+
+function confidencePathExists(description, path) {
+  const parts = path.split(".");
+  let current = description;
+  if (parts[0] === "masses" && parts.length > 1) {
+    current = description.masses.find((mass) => mass.id === parts[1]);
+    parts.splice(0, 2);
+  }
+  for (const part of parts) {
+    if (
+      current === null ||
+      typeof current !== "object" ||
+      !Object.hasOwn(current, part)
+    ) {
+      return false;
+    }
+    current = current[part];
+  }
+  return true;
+}
+
+function semanticIssues(description, evidence, evidenceIsValid) {
+  const errors = [];
+  const warnings = [];
+  const error = (code, path, message) => errors.push({ code, path, message });
+  const warning = (code, path, message) =>
+    warnings.push({ code, path, message });
+  const building = constants.building;
+  const tilePixels = constants.grid.texturePixelsPerTile;
+
+  const massIds = new Set();
+  for (const [index, mass] of description.masses.entries()) {
+    const path = `/masses/${index}`;
+    if (massIds.has(mass.id)) {
+      error("INVALID_MASS_ID", `${path}/id`, "mass id must be unique");
+    }
+    massIds.add(mass.id);
+    const [x, z, width, depth] = mass.rect_px;
+    if (
+      x + width > description.footprint_tiles[0] * tilePixels ||
+      z + depth > description.footprint_tiles[1] * tilePixels
+    ) {
+      error(
+        "INVALID_MASS_BOUNDS",
+        `${path}/rect_px`,
+        "mass must lie entirely inside footprint_tiles",
+      );
+    }
+    if (
+      mass.setback_px !== undefined &&
+      mass.setback_px > Math.min(width, depth) / 2
+    ) {
+      error(
+        "INVALID_MASS_BOUNDS",
+        `${path}/setback_px`,
+        "setback_px must not exceed half the smaller mass side",
+      );
+    }
+  }
+
+  for (const side of sides) {
+    const facade = description.facades[side];
+    const referenceSide = facade.copy_of ?? facade.mirror_of;
+    if (referenceSide) {
+      const target = description.facades[referenceSide];
+      if (target.copy_of || target.mirror_of) {
+        error(
+          "INVALID_FACADE_REFERENCE",
+          `/facades/${side}`,
+          "copy_of and mirror_of must reference a directly defined facade",
+        );
+      }
+    }
+  }
+
+  const facadeCounts = new Map();
+  for (const side of sides) {
+    const facade = resolveFacade(description, side);
+    const path = `/facades/${side}`;
+    const bayWidth = facade.bay_width_px ?? building.defaultFacadeBayPixels;
+    const checkPattern = (pattern, patternPath) => {
+      const count = parsePattern(pattern);
+      if (count === undefined) {
+        error(
+          "INVALID_PATTERN",
+          patternPath,
+          "pattern must contain space-separated W, D, S, G, B, or A tokens with optional *1..64 repeats",
+        );
+        return;
+      }
+      const wallLength = longestWallLength(description, side);
+      const occupied = count * bayWidth;
+      if (occupied > wallLength || wallLength - occupied >= bayWidth) {
+        error(
+          "FACADE_LENGTH_MISMATCH",
+          patternPath,
+          `pattern occupies ${occupied}px; the longest ${side} wall is ${wallLength}px`,
+        );
+      }
+      return count;
+    };
+    const count = checkPattern(facade.pattern, `${path}/pattern`);
+    if (count !== undefined) facadeCounts.set(side, count);
+    const groundPattern = facade.ground_floor?.pattern ?? facade.pattern;
+    checkPattern(groundPattern, `${path}/ground_floor/pattern`);
+    if (facade.balconies) {
+      const maxFloors = Math.max(
+        ...description.masses.map((mass) => mass.floors),
+      );
+      for (const floor of facade.balconies.floors) {
+        if (floor > maxFloors) {
+          error(
+            "INVALID_BALCONY",
+            `${path}/balconies/floors`,
+            `floor ${floor} exceeds the building's ${maxFloors} floors`,
+          );
+          break;
+        }
+      }
+      const maxBays = count ?? 0;
+      if (facade.balconies.bays.some((bay) => bay > maxBays)) {
+        error(
+          "INVALID_BALCONY",
+          `${path}/balconies/bays`,
+          `bay indices must not exceed ${maxBays}`,
+        );
+      }
+    }
+  }
+
+  const maxFloors = Math.max(...description.masses.map((mass) => mass.floors));
+  for (const [index, detail] of description.details.entries()) {
+    const path = `/details/${index}`;
+    const count = facadeCounts.get(detail.facade) ?? 0;
+    const bays = detail.kind === "sign" ? [detail.bay] : detail.bays;
+    if (bays.some((bay) => bay > count)) {
+      error(
+        "INVALID_DETAIL",
+        `${path}/${detail.kind === "sign" ? "bay" : "bays"}`,
+        `bay indices must not exceed ${count}`,
+      );
+    }
+    if (detail.floor > maxFloors) {
+      error(
+        "INVALID_DETAIL",
+        `${path}/floor`,
+        `floor must not exceed the building's ${maxFloors} floors`,
+      );
+    }
+  }
+
+  const socketIds = new Set();
+  for (const [index, socket] of description.sockets.entries()) {
+    const path = `/sockets/${index}`;
+    if (socketIds.has(socket.id)) {
+      error("INVALID_SOCKET", `${path}/id`, "socket id must be unique");
+    }
+    socketIds.add(socket.id);
+    if (!massIds.has(socket.mass)) {
+      error(
+        "INVALID_SOCKET",
+        `${path}/mass`,
+        `mass "${socket.mass}" does not exist`,
+      );
+    }
+  }
+
+  for (const [path, value] of Object.entries(description.confidence)) {
+    if (!confidencePathExists(description, path)) {
+      warning(
+        "CONFIDENCE_PATH_MISSING",
+        `/confidence/${pointer(path)}`,
+        "confidence refers to a field that does not exist",
+      );
+    } else if (value < 0.5) {
+      warning(
+        "LOW_CONFIDENCE",
+        `/confidence/${pointer(path)}`,
+        "confidence is below 0.5 and should be highlighted in the gallery",
+      );
+    }
+  }
+
+  for (const [name, color] of Object.entries(description.colors)) {
+    if (Object.hasOwn(color, "sample")) {
+      if (!evidenceIsValid || !evidence?.samples?.[color.sample]) {
+        error(
+          "INVALID_COLOR_REFERENCE",
+          `/colors/${pointer(name)}/sample`,
+          `sample "${color.sample}" does not exist in evidence.json`,
+        );
+      }
+    } else if (color.palette >= constants.palette.coreColorCount) {
+      error(
+        "INVALID_COLOR_REFERENCE",
+        `/colors/${pointer(name)}/palette`,
+        `palette index must be less than ${constants.palette.coreColorCount}`,
+      );
+    }
+  }
+
+  return { errors, warnings };
+}
+
+async function decodeImage(path, bytes) {
+  const extension = path.toLowerCase().split(".").at(-1);
+  if (extension === "png") {
+    const image = PNG.sync.read(bytes);
+    return { data: image.data, width: image.width, height: image.height };
+  }
+  if (extension === "jpg" || extension === "jpeg") {
+    const image = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+    return { data: image.data, width: image.width, height: image.height };
+  }
+  return undefined;
+}
+
+function sampleMean(image, [centerX, centerY], radius) {
+  if (centerX >= image.width || centerY >= image.height) return undefined;
+  const totals = [0, 0, 0];
+  let count = 0;
+  for (
+    let y = Math.max(0, centerY - radius);
+    y <= Math.min(image.height - 1, centerY + radius);
+    y += 1
+  ) {
+    for (
+      let x = Math.max(0, centerX - radius);
+      x <= Math.min(image.width - 1, centerX + radius);
+      x += 1
+    ) {
+      if ((x - centerX) ** 2 + (y - centerY) ** 2 > radius ** 2) continue;
+      const offset = (y * image.width + x) * 4;
+      totals[0] += image.data[offset];
+      totals[1] += image.data[offset + 1];
+      totals[2] += image.data[offset + 2];
+      count += 1;
+    }
+  }
+  return totals.map((channel) => Math.round(channel / count));
+}
+
+async function validateImageSamples(evidence, assetDirectory) {
+  const errors = [];
+  const warnings = [];
+  const error = (code, path, message) => errors.push({ code, path, message });
+  const warning = (code, path, message) =>
+    warnings.push({ code, path, message });
+  const images = new Map();
+  const imageStates = new Map();
+  const tolerance = constants.building.colorSampleTolerance;
+
+  for (const [sampleId, sample] of Object.entries(evidence.samples)) {
+    const samplePath = `/samples/${pointer(sampleId)}`;
+    const imageRecord = evidence.images[sample.image];
+    if (!imageRecord) {
+      error(
+        "INVALID_EVIDENCE",
+        `${samplePath}/image`,
+        `image "${sample.image}" does not exist in evidence.json`,
+      );
+      continue;
+    }
+    let imageState = imageStates.get(sample.image);
+    if (!imageState) {
+      const imagePath = resolve(assetDirectory, imageRecord.path);
+      if (
+        isAbsolute(imageRecord.path) ||
+        imagePath === resolve(assetDirectory)
+      ) {
+        error(
+          "INVALID_EVIDENCE_PATH",
+          `/images/${pointer(sample.image)}/path`,
+          "image path must remain inside the asset directory",
+        );
+        imageStates.set(sample.image, "invalid");
+        continue;
+      }
+      let bytes;
+      try {
+        const [realAssetDirectory, realImagePath] = await Promise.all([
+          realpath(assetDirectory),
+          realpath(imagePath),
+        ]);
+        if (!realImagePath.startsWith(`${realAssetDirectory}${sep}`)) {
+          error(
+            "INVALID_EVIDENCE_PATH",
+            `/images/${pointer(sample.image)}/path`,
+            "image path must remain inside the asset directory",
+          );
+          imageStates.set(sample.image, "invalid");
+          continue;
+        }
+        bytes = await readFile(realImagePath);
+      } catch (readError) {
+        if (readError.code === "ENOENT") {
+          warning(
+            "IMAGE_UNAVAILABLE",
+            `/images/${pointer(sample.image)}/path`,
+            "referenced image is not available; sample color was not checked",
+          );
+          imageStates.set(sample.image, "missing");
+          continue;
+        }
+        error(
+          "INVALID_EVIDENCE",
+          `/images/${pointer(sample.image)}/path`,
+          `could not read image: ${readError.message}`,
+        );
+        imageStates.set(sample.image, "invalid");
+        continue;
+      }
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      if (hash.toLowerCase() !== imageRecord.sha256.toLowerCase()) {
+        error(
+          "IMAGE_HASH_MISMATCH",
+          `/images/${pointer(sample.image)}/sha256`,
+          "image sha256 does not match the evidence record",
+        );
+        imageStates.set(sample.image, "hash-mismatch");
+        continue;
+      }
+      let image;
+      try {
+        image = await decodeImage(imageRecord.path, bytes);
+      } catch (decodeError) {
+        error(
+          "INVALID_EVIDENCE",
+          `/images/${pointer(sample.image)}/path`,
+          `could not decode image: ${decodeError.message}`,
+        );
+        imageStates.set(sample.image, "invalid");
+        continue;
+      }
+      if (!image) {
+        error(
+          "IMAGE_UNSUPPORTED_FORMAT",
+          `/images/${pointer(sample.image)}/path`,
+          "image must be PNG, JPG, or JPEG",
+        );
+        imageStates.set(sample.image, "unsupported");
+        continue;
+      }
+      imageState = { status: "decoded", image };
+      imageStates.set(sample.image, imageState);
+      images.set(sample.image, image);
+    }
+    if (
+      imageState !== undefined &&
+      imageState !== "decoded" &&
+      imageState.status !== "decoded"
+    ) {
+      continue;
+    }
+    const image = images.get(sample.image);
+    const actual = sampleMean(image, sample.px, sample.radius);
+    if (!actual) {
+      error(
+        "INVALID_EVIDENCE",
+        `${samplePath}/px`,
+        "sample coordinates are outside the referenced image",
+      );
+      continue;
+    }
+    if (
+      actual.some(
+        (channel, index) => Math.abs(channel - sample.rgb[index]) > tolerance,
+      )
+    ) {
+      error(
+        "COLOR_SAMPLE_MISMATCH",
+        `${samplePath}/rgb`,
+        `sample color [${sample.rgb.join(", ")}] differs from image mean [${actual.join(", ")}] by more than ${tolerance}`,
+      );
+    }
+  }
+  return { errors, warnings };
+}
+
+async function checkReleaseBlock(description, assetDirectory) {
+  if (description.source.type !== "game_screenshot_reference") return [];
+  const assetPath = resolve(assetDirectory, "asset.json");
+  let asset;
+  try {
+    asset = JSON.parse(await readFile(assetPath, "utf8"));
+  } catch {
+    return [
+      {
+        code: "RELEASE_BLOCK_REQUIRED",
+        path: "/source",
+        message:
+          "game screenshot references require a readable asset.json with release_blocked: true",
+      },
+    ];
+  }
+  return asset.release_blocked === true
+    ? []
+    : [
+        {
+          code: "RELEASE_BLOCK_REQUIRED",
+          path: "/source",
+          message:
+            "asset.json must set release_blocked to true for game screenshot references",
+        },
+      ];
+}
+
+export async function validateBuildingDescription(description, options = {}) {
+  const errors = schemaIssues(validateDescriptionSchema, description);
+  const warnings = [];
+  if (errors.length > 0) {
+    return { errors: stableIssues(errors), warnings: [] };
+  }
+
+  let evidence;
+  let evidenceIsValid = false;
+  if (options.evidence !== undefined) {
+    const evidenceErrors = schemaIssues(
+      validateEvidenceSchema,
+      options.evidence,
+    );
+    if (evidenceErrors.length > 0) {
+      errors.push(
+        ...evidenceErrors.map((issue) => ({
+          ...issue,
+          code: "INVALID_EVIDENCE",
+        })),
+      );
+    } else {
+      evidence = options.evidence;
+      evidenceIsValid = true;
+    }
+  }
+  const semantic = semanticIssues(description, evidence, evidenceIsValid);
+  errors.push(...semantic.errors);
+  warnings.push(...semantic.warnings);
+  if (evidenceIsValid && options.assetDirectory) {
+    const imageIssues = await validateImageSamples(
+      evidence,
+      options.assetDirectory,
+    );
+    errors.push(...imageIssues.errors);
+    warnings.push(...imageIssues.warnings);
+  }
+  if (description.source.type === "game_screenshot_reference") {
+    if (options.assetDirectory) {
+      errors.push(
+        ...(await checkReleaseBlock(description, options.assetDirectory)),
+      );
+    } else {
+      errors.push({
+        code: "RELEASE_BLOCK_REQUIRED",
+        path: "/source",
+        message:
+          "game screenshot references require a sibling asset.json with release_blocked: true",
+      });
+    }
+  }
+  return { errors: stableIssues(errors), warnings: stableIssues(warnings) };
+}
+
+export function makeCliIssue(code, path, message) {
+  return { code, path, message };
+}
+
+export const BUILDING_VALIDATION_CODES = Object.freeze([...codes]);

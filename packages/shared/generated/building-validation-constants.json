@@ -1,0 +1,37 @@
+{
+  "building": {
+    "defaultFloorHeightPixels": 10,
+    "defaultFloorHeightMeters": 3.125,
+    "allowedFloorHeightPixels": [
+      10,
+      12,
+      14
+    ],
+    "allowedGroundFloorHeightPixels": [
+      10,
+      12,
+      14,
+      16
+    ],
+    "minFloors": 1,
+    "maxFloors": 60,
+    "minMassSidePixels": 8,
+    "maxTextureRequestCharacters": 200,
+    "maxSocketTags": 8,
+    "maxRoofOverhangPixels": 4,
+    "maxRoofParapetPixels": 4,
+    "minSawtoothCount": 2,
+    "maxSawtoothCount": 12,
+    "colorSampleTolerance": 2,
+    "defaultFacadeBayPixels": 10,
+    "minFacadeBayPixels": 8,
+    "maxFacadeBayPixels": 12,
+    "facadeBayIncrementPixels": 1
+  },
+  "grid": {
+    "texturePixelsPerTile": 32
+  },
+  "palette": {
+    "coreColorCount": 112
+  }
+}

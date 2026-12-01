@@ -1,0 +1,404 @@
+[
+  {
+    "name": "invalid id grammar",
+    "op": "set",
+    "path": "/id",
+    "value": "Core/building/Name",
+    "code": "INVALID_ID"
+  },
+  {
+    "name": "unknown top-level field",
+    "op": "set",
+    "path": "/unexpected",
+    "value": true,
+    "code": "SCHEMA_VALIDATION_FAILED"
+  },
+  {
+    "name": "non-positive footprint dimension",
+    "op": "set",
+    "path": "/footprint_tiles/0",
+    "value": 0,
+    "code": "SCHEMA_VALIDATION_FAILED"
+  },
+  {
+    "name": "non-integer mass position",
+    "op": "set",
+    "path": "/masses/0/rect_px/0",
+    "value": 0.5,
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "mass exceeds footprint",
+    "op": "set",
+    "path": "/masses/0/rect_px",
+    "value": [0, 0, 40, 32],
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "mass side below minimum",
+    "op": "set",
+    "path": "/masses/0/rect_px/2",
+    "value": 7,
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "setback exceeds half the short side",
+    "op": "set",
+    "path": "/masses/0/setback_px",
+    "value": 17,
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "duplicate mass id",
+    "op": "append",
+    "path": "/masses",
+    "value": {
+      "id": "main",
+      "rect_px": [0, 0, 32, 32],
+      "floors": 1,
+      "floor_height_px": 10,
+      "roof": { "type": "flat", "material": "roof_tile_red" }
+    },
+    "code": "INVALID_MASS_ID"
+  },
+  {
+    "name": "floor count over limit",
+    "op": "set",
+    "path": "/masses/0/floors",
+    "value": 61,
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "unsupported floor height",
+    "op": "set",
+    "path": "/masses/0/floor_height_px",
+    "value": 11,
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "unsupported ground floor height",
+    "op": "set",
+    "path": "/masses/0/ground_floor_height_px",
+    "value": 18,
+    "code": "INVALID_MASS_BOUNDS"
+  },
+  {
+    "name": "roof missing required material",
+    "op": "delete",
+    "path": "/masses/0/roof/material",
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "invalid roof type",
+    "op": "set",
+    "path": "/masses/0/roof/type",
+    "value": "dome",
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "flat roof parapet over limit",
+    "op": "set",
+    "path": "/masses/0/roof",
+    "value": { "type": "flat", "material": "roof_tile_red", "parapet_px": 5 },
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "gable roof invalid ridge axis",
+    "op": "set",
+    "path": "/masses/0/roof/ridge_axis",
+    "value": "y",
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "shed roof invalid slope direction",
+    "op": "set",
+    "path": "/masses/0/roof",
+    "value": {
+      "type": "shed",
+      "material": "roof_tile_red",
+      "slope_dir": "up",
+      "pitch": "medium"
+    },
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "hip roof missing pitch",
+    "op": "set",
+    "path": "/masses/0/roof",
+    "value": { "type": "hip", "material": "roof_tile_red" },
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "sawtooth count below limit",
+    "op": "set",
+    "path": "/masses/0/roof",
+    "value": {
+      "type": "sawtooth",
+      "material": "roof_tile_red",
+      "ridge_axis": "x",
+      "pitch": "low",
+      "count": 1
+    },
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "invalid module id syntax",
+    "op": "set",
+    "path": "/masses/0/roof/material",
+    "value": "Not A Module",
+    "code": "INVALID_ROOF"
+  },
+  {
+    "name": "missing facade",
+    "op": "delete",
+    "path": "/facades/n",
+    "code": "INVALID_FACADE_REFERENCE"
+  },
+  {
+    "name": "invalid facade token",
+    "op": "set",
+    "path": "/facades/s/pattern",
+    "value": "W X D",
+    "code": "INVALID_PATTERN"
+  },
+  {
+    "name": "facade bay width outside range",
+    "op": "set",
+    "path": "/facades/s/bay_width_px",
+    "value": 7,
+    "code": "INVALID_PATTERN"
+  },
+  {
+    "name": "invalid ground floor kind",
+    "op": "set",
+    "path": "/facades/s/ground_floor/kind",
+    "value": "mezzanine",
+    "code": "INVALID_PATTERN"
+  },
+  {
+    "name": "facade pattern repeat over limit",
+    "op": "set",
+    "path": "/facades/s/pattern",
+    "value": "W*65",
+    "code": "INVALID_PATTERN"
+  },
+  {
+    "name": "facade pattern does not fit",
+    "op": "set",
+    "path": "/facades/s/pattern",
+    "value": "W*2",
+    "code": "FACADE_LENGTH_MISMATCH"
+  },
+  {
+    "name": "ground floor pattern does not fit",
+    "op": "set",
+    "path": "/facades/s/ground_floor/pattern",
+    "value": "W*2",
+    "code": "FACADE_LENGTH_MISMATCH"
+  },
+  {
+    "name": "facade reference chain",
+    "op": "set-many",
+    "values": {
+      "/facades/n": { "copy_of": "s" },
+      "/facades/s": { "mirror_of": "e" }
+    },
+    "code": "INVALID_FACADE_REFERENCE"
+  },
+  {
+    "name": "copy and mirror together",
+    "op": "set-many",
+    "values": {
+      "/facades/n": { "copy_of": "s", "mirror_of": "e" }
+    },
+    "code": "INVALID_FACADE_REFERENCE"
+  },
+  {
+    "name": "simplify without copy",
+    "op": "set",
+    "path": "/facades/n",
+    "value": { "simplify": true },
+    "code": "INVALID_PATTERN"
+  },
+  {
+    "name": "balcony floor beyond building",
+    "op": "set",
+    "path": "/facades/s/balconies",
+    "value": {
+      "module": "balcony_concrete",
+      "floors": [6],
+      "bays": [1]
+    },
+    "code": "INVALID_BALCONY"
+  },
+  {
+    "name": "balcony floor below second floor",
+    "op": "set",
+    "path": "/facades/s/balconies",
+    "value": {
+      "module": "balcony_concrete",
+      "floors": [1],
+      "bays": [1]
+    },
+    "code": "INVALID_BALCONY"
+  },
+  {
+    "name": "balcony bay beyond facade",
+    "op": "set",
+    "path": "/facades/s/balconies",
+    "value": {
+      "module": "balcony_concrete",
+      "floors": [2],
+      "bays": [4]
+    },
+    "code": "INVALID_BALCONY"
+  },
+  {
+    "name": "unknown detail kind",
+    "op": "set",
+    "path": "/details/0/kind",
+    "value": "chimney",
+    "code": "INVALID_DETAIL"
+  },
+  {
+    "name": "detail bay beyond facade",
+    "op": "set",
+    "path": "/details/0/bay",
+    "value": 4,
+    "code": "INVALID_DETAIL"
+  },
+  {
+    "name": "detail floor beyond building",
+    "op": "set",
+    "path": "/details/0/floor",
+    "value": 6,
+    "code": "INVALID_DETAIL"
+  },
+  {
+    "name": "awning requires module id",
+    "op": "set",
+    "path": "/details/0",
+    "value": {
+      "kind": "awning",
+      "facade": "s",
+      "bays": [1],
+      "floor": 1
+    },
+    "code": "INVALID_DETAIL"
+  },
+  {
+    "name": "texture request over limit",
+    "op": "set-long-string",
+    "path": "/details/0/texture_request",
+    "length": 201,
+    "code": "INVALID_DETAIL"
+  },
+  {
+    "name": "duplicate socket id",
+    "op": "append",
+    "path": "/sockets",
+    "value": {
+      "id": "roof_ac",
+      "mass": "main",
+      "on": "ground",
+      "tags": []
+    },
+    "code": "INVALID_SOCKET"
+  },
+  {
+    "name": "socket references missing mass",
+    "op": "set",
+    "path": "/sockets/0/mass",
+    "value": "missing",
+    "code": "INVALID_SOCKET"
+  },
+  {
+    "name": "too many socket tags",
+    "op": "set",
+    "path": "/sockets/0/tags",
+    "value": ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+    "code": "INVALID_SOCKET"
+  },
+  {
+    "name": "unsupported socket attachment",
+    "op": "set",
+    "path": "/sockets/0/on",
+    "value": "wall",
+    "code": "INVALID_SOCKET"
+  },
+  {
+    "name": "invalid socket tag syntax",
+    "op": "set",
+    "path": "/sockets/0/tags/0",
+    "value": "High Voltage",
+    "code": "INVALID_SOCKET"
+  },
+  {
+    "name": "confidence outside range",
+    "op": "set",
+    "path": "/confidence/floors",
+    "value": 1.1,
+    "code": "INVALID_CONFIDENCE"
+  },
+  {
+    "name": "confidence below range",
+    "op": "set",
+    "path": "/confidence/masses.main.floors",
+    "value": -0.1,
+    "code": "INVALID_CONFIDENCE"
+  },
+  {
+    "name": "invalid palette index",
+    "op": "set",
+    "path": "/colors/brick_red/palette",
+    "value": 112,
+    "code": "INVALID_COLOR_REFERENCE"
+  },
+  {
+    "name": "sample reference missing from evidence",
+    "op": "set",
+    "path": "/colors/brick_red",
+    "value": { "sample": "not_found" },
+    "code": "INVALID_COLOR_REFERENCE"
+  },
+  {
+    "name": "invalid sample id syntax",
+    "op": "set",
+    "path": "/colors/brick_red",
+    "value": { "sample": "Not A Sample" },
+    "code": "INVALID_COLOR_REFERENCE"
+  },
+  {
+    "name": "source rights mismatch",
+    "op": "set",
+    "path": "/source/rights",
+    "value": "cc0",
+    "code": "INVALID_SOURCE"
+  },
+  {
+    "name": "owned source missing author",
+    "op": "delete",
+    "path": "/source/author",
+    "code": "INVALID_SOURCE"
+  },
+  {
+    "name": "licensed source missing license url",
+    "op": "set-many",
+    "values": {
+      "/source/type": "licensed_photo",
+      "/source/rights": "licensed",
+      "/source/license_url": null
+    },
+    "code": "INVALID_SOURCE"
+  },
+  {
+    "name": "licensed source malformed license url",
+    "op": "set-many",
+    "values": {
+      "/source/type": "licensed_photo",
+      "/source/rights": "licensed",
+      "/source/license_url": "not a URL"
+    },
+    "code": "INVALID_SOURCE"
+  }
+]

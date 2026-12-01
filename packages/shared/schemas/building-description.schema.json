@@ -1,0 +1,428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vgdev-town.invalid/schemas/building-description.schema.json",
+  "title": "Building description v1",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x_": {}
+  },
+  "required": [
+    "schema",
+    "id",
+    "class",
+    "footprint_tiles",
+    "masses",
+    "facades",
+    "details",
+    "colors",
+    "sockets",
+    "confidence",
+    "source"
+  ],
+  "properties": {
+    "schema": { "const": "building-description/1" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+(?:\\.[a-z0-9_]+)?:[a-z0-9_]+/[a-z0-9_]+$"
+    },
+    "class": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "subtype", "era", "region_style"],
+      "properties": {
+        "type": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "subtype": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "era": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "region_style": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+      }
+    },
+    "footprint_tiles": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "integer", "minimum": 1 },
+        { "type": "integer", "minimum": 1 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "masses": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/mass" }
+    },
+    "facades": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["n", "e", "s", "w"],
+      "properties": {
+        "n": { "$ref": "#/$defs/facade" },
+        "e": { "$ref": "#/$defs/facade" },
+        "s": { "$ref": "#/$defs/facade" },
+        "w": { "$ref": "#/$defs/facade" }
+      }
+    },
+    "details": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/detail" }
+    },
+    "colors": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z0-9_]+$": { "$ref": "#/$defs/color" },
+        "^x_": {}
+      }
+    },
+    "sockets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/socket" }
+    },
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*$": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "^x_": {}
+      }
+    },
+    "source": { "$ref": "#/$defs/source" }
+  },
+  "$defs": {
+    "moduleId": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9_]+(?:\\.[a-z0-9_]+)?:)?[a-z0-9_]+$"
+    },
+    "mass": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["id", "rect_px", "floors", "floor_height_px", "roof"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "shape": { "enum": ["box", "cyl8", "cyl12"] },
+        "rect_px": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 8 },
+            { "type": "integer", "minimum": 8 }
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "floors": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "floor_height_px": { "enum": [10, 12, 14] },
+        "ground_floor_height_px": { "enum": [10, 12, 14, 16] },
+        "setback_px": { "type": "integer", "minimum": 0 },
+        "roof": { "$ref": "#/$defs/roof" }
+      }
+    },
+    "roof": {
+      "oneOf": [
+        { "$ref": "#/$defs/flatRoof" },
+        { "$ref": "#/$defs/gableRoof" },
+        { "$ref": "#/$defs/shedRoof" },
+        { "$ref": "#/$defs/pitchedRoof" },
+        { "$ref": "#/$defs/sawtoothRoof" }
+      ]
+    },
+    "flatRoof": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "material"],
+      "properties": {
+        "type": { "const": "flat" },
+        "material": { "$ref": "#/$defs/moduleId" },
+        "parapet_px": { "type": "integer", "minimum": 0, "maximum": 4 }
+      }
+    },
+    "gableRoof": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "material", "ridge_axis", "pitch"],
+      "properties": {
+        "type": { "const": "gable" },
+        "material": { "$ref": "#/$defs/moduleId" },
+        "ridge_axis": { "enum": ["x", "z"] },
+        "pitch": { "enum": ["low", "medium", "steep"] },
+        "overhang_px": { "type": "integer", "minimum": 0, "maximum": 4 }
+      }
+    },
+    "shedRoof": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "material", "slope_dir", "pitch"],
+      "properties": {
+        "type": { "const": "shed" },
+        "material": { "$ref": "#/$defs/moduleId" },
+        "slope_dir": { "enum": ["n", "e", "s", "w"] },
+        "pitch": { "enum": ["low", "medium", "steep"] },
+        "overhang_px": { "type": "integer", "minimum": 0, "maximum": 4 }
+      }
+    },
+    "pitchedRoof": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "material", "pitch"],
+      "properties": {
+        "type": { "enum": ["hip", "pyramid", "mansard"] },
+        "material": { "$ref": "#/$defs/moduleId" },
+        "pitch": { "enum": ["low", "medium", "steep"] },
+        "overhang_px": { "type": "integer", "minimum": 0, "maximum": 4 }
+      }
+    },
+    "sawtoothRoof": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "material", "ridge_axis", "pitch", "count"],
+      "properties": {
+        "type": { "const": "sawtooth" },
+        "material": { "$ref": "#/$defs/moduleId" },
+        "ridge_axis": { "enum": ["x", "z"] },
+        "pitch": { "enum": ["low", "medium", "steep"] },
+        "count": { "type": "integer", "minimum": 2, "maximum": 12 }
+      }
+    },
+    "facade": {
+      "oneOf": [
+        { "$ref": "#/$defs/directFacade" },
+        { "$ref": "#/$defs/copiedFacade" },
+        { "$ref": "#/$defs/mirroredFacade" }
+      ]
+    },
+    "directFacade": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["material", "pattern"],
+      "properties": {
+        "material": { "$ref": "#/$defs/moduleId" },
+        "bay_width_px": { "type": "integer", "minimum": 8, "maximum": 12 },
+        "pattern": { "type": "string", "minLength": 1 },
+        "ground_floor": { "$ref": "#/$defs/groundFloor" },
+        "window_module": { "$ref": "#/$defs/moduleId" },
+        "door_module": { "$ref": "#/$defs/moduleId" },
+        "cornice": { "$ref": "#/$defs/moduleId" },
+        "balconies": { "$ref": "#/$defs/balconies" },
+        "inferred": { "type": "boolean" }
+      }
+    },
+    "copiedFacade": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["copy_of"],
+      "properties": {
+        "copy_of": { "enum": ["n", "e", "s", "w"] },
+        "simplify": { "type": "boolean" },
+        "inferred": { "type": "boolean" }
+      }
+    },
+    "mirroredFacade": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["mirror_of"],
+      "properties": {
+        "mirror_of": { "enum": ["n", "e", "s", "w"] },
+        "inferred": { "type": "boolean" }
+      }
+    },
+    "groundFloor": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["plain", "entrance", "shopfront", "garage", "arcade"]
+        },
+        "pattern": { "type": "string", "minLength": 1 }
+      }
+    },
+    "balconies": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["module", "floors", "bays"],
+      "properties": {
+        "module": { "$ref": "#/$defs/moduleId" },
+        "floors": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 2 }
+        },
+        "bays": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "detail": {
+      "oneOf": [{ "$ref": "#/$defs/sign" }, { "$ref": "#/$defs/awning" }]
+    },
+    "sign": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["kind", "facade", "bay", "floor", "texture_request"],
+      "properties": {
+        "kind": { "const": "sign" },
+        "facade": { "enum": ["n", "e", "s", "w"] },
+        "bay": { "type": "integer", "minimum": 1 },
+        "floor": { "type": "integer", "minimum": 1 },
+        "texture_request": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "awning": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["kind", "facade", "bays", "floor", "material"],
+      "properties": {
+        "kind": { "const": "awning" },
+        "facade": { "enum": ["n", "e", "s", "w"] },
+        "bays": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "floor": { "type": "integer", "minimum": 1 },
+        "material": { "$ref": "#/$defs/moduleId" }
+      }
+    },
+    "color": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^x_": {} },
+          "required": ["sample"],
+          "properties": {
+            "sample": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^x_": {} },
+          "required": ["palette"],
+          "properties": {
+            "palette": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "socket": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["id", "mass", "on", "tags"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "mass": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "on": {
+          "enum": [
+            "roof",
+            "facade_n",
+            "facade_e",
+            "facade_s",
+            "facade_w",
+            "ground"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["type", "rights"],
+      "properties": {
+        "type": {
+          "enum": [
+            "own_photo",
+            "own_drawing",
+            "licensed_photo",
+            "public_domain",
+            "game_screenshot_reference"
+          ]
+        },
+        "author": { "type": "string", "minLength": 1 },
+        "rights": {
+          "enum": [
+            "owned",
+            "licensed",
+            "cc_by",
+            "cc0",
+            "public_domain",
+            "reference_only"
+          ]
+        },
+        "license_url": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^https?://[^\\s]+$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "enum": ["own_photo", "own_drawing"] } }
+          },
+          "then": {
+            "properties": { "rights": { "const": "owned" } },
+            "required": ["author"]
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "licensed_photo" } } },
+          "then": {
+            "properties": {
+              "rights": { "enum": ["licensed", "cc_by", "cc0"] }
+            },
+            "required": ["author", "license_url"]
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "public_domain" } } },
+          "then": { "properties": { "rights": { "const": "public_domain" } } }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "game_screenshot_reference" } }
+          },
+          "then": { "properties": { "rights": { "const": "reference_only" } } }
+        }
+      ]
+    }
+  }
+}

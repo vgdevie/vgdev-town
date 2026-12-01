@@ -1,0 +1,298 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { PNG } from "pngjs";
+import { runCli } from "./cli.mjs";
+import { validateBuildingDescription } from "./validate.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const fixtures = resolve(root, "tools/building-description/fixtures");
+const validDescription = JSON.parse(
+  await readFile(resolve(fixtures, "valid.json"), "utf8"),
+);
+const invalidCases = JSON.parse(
+  await readFile(resolve(fixtures, "invalid-cases.json"), "utf8"),
+);
+
+function setPointer(object, path, value) {
+  const keys = path
+    .slice(1)
+    .split("/")
+    .map((key) => key.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const key = keys.pop();
+  const target = keys.reduce((current, part) => current[part], object);
+  target[key] = value;
+}
+
+function deletePointer(object, path) {
+  const keys = path.slice(1).split("/");
+  const key = keys.pop();
+  const target = keys.reduce((current, part) => current[part], object);
+  delete target[key];
+}
+
+function applyCase(base, fixture) {
+  const description = structuredClone(base);
+  if (fixture.op === "set")
+    setPointer(description, fixture.path, fixture.value);
+  if (fixture.op === "delete") deletePointer(description, fixture.path);
+  if (fixture.op === "set-long-string") {
+    setPointer(description, fixture.path, "x".repeat(fixture.length));
+  }
+  if (fixture.op === "append") {
+    const array = fixture.path
+      .slice(1)
+      .split("/")
+      .reduce((current, part) => current[part], description);
+    array.push(fixture.value);
+  }
+  if (fixture.op === "set-many") {
+    for (const [path, value] of Object.entries(fixture.values)) {
+      if (value === null) deletePointer(description, path);
+      else setPointer(description, path, value);
+    }
+  }
+  return description;
+}
+
+function allIssues(validation) {
+  return [...validation.errors, ...validation.warnings];
+}
+
+test("accepts the valid description fixture with no warnings", async () => {
+  const result = await validateBuildingDescription(validDescription);
+  assert.deepEqual(result, { errors: [], warnings: [] });
+});
+
+test("rejects every invalid description fixture with its stable code", async () => {
+  for (const fixture of invalidCases) {
+    const result = await validateBuildingDescription(
+      applyCase(validDescription, fixture),
+    );
+    assert.ok(
+      allIssues(result).some((issue) => issue.code === fixture.code),
+      `${fixture.name}: expected ${fixture.code}; got ${JSON.stringify(allIssues(result))}`,
+    );
+  }
+});
+
+test("allows x_ extensions and warns for unknown confidence paths", async () => {
+  const description = structuredClone(validDescription);
+  description.x_mod = { data: true };
+  description.masses[0].x_builder = "fixture";
+  description.confidence["roof.type"] = 0.8;
+  const result = await validateBuildingDescription(description);
+  assert.deepEqual(result.errors, []);
+  assert.ok(
+    result.warnings.some(
+      (warning) =>
+        warning.code === "CONFIDENCE_PATH_MISSING" &&
+        warning.path === "/confidence/roof.type",
+    ),
+  );
+});
+
+test("warns for confidence below the gallery threshold", async () => {
+  const description = structuredClone(validDescription);
+  description.confidence["facades.e"] = 0.4;
+  const result = await validateBuildingDescription(description);
+  assert.ok(
+    result.warnings.some((warning) => warning.code === "LOW_CONFIDENCE"),
+  );
+});
+
+test("checks evidence schema, sample references, and image hashes", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-evidence-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  const description = structuredClone(validDescription);
+  description.colors.brick_red = { sample: "s1" };
+  const evidence = {
+    schema: "building-evidence/1",
+    images: {
+      front: { path: "front.png", sha256: "0".repeat(64) },
+    },
+    samples: {
+      s1: { image: "front", px: [0, 0], radius: 0, rgb: [10, 20, 30] },
+    },
+  };
+  await writeFile(resolve(assetDirectory, "front.png"), "not an image");
+
+  const hashMismatch = await validateBuildingDescription(description, {
+    evidence,
+    assetDirectory,
+  });
+  assert.ok(
+    hashMismatch.errors.some((issue) => issue.code === "IMAGE_HASH_MISMATCH"),
+  );
+
+  evidence.images.front.path = "../outside.png";
+  const invalidPath = await validateBuildingDescription(description, {
+    evidence,
+    assetDirectory,
+  });
+  assert.ok(
+    invalidPath.errors.some((issue) => issue.code === "INVALID_EVIDENCE"),
+  );
+
+  evidence.images.front.path = "front.png";
+  evidence.samples.s1.image = "missing";
+  const missingImage = await validateBuildingDescription(description, {
+    evidence,
+    assetDirectory,
+  });
+  assert.ok(
+    missingImage.errors.some((issue) => issue.code === "INVALID_EVIDENCE"),
+  );
+});
+
+test("requires release blocking for game screenshot sources", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-source-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  const description = structuredClone(validDescription);
+  description.source = {
+    type: "game_screenshot_reference",
+    rights: "reference_only",
+  };
+  await writeFile(
+    resolve(assetDirectory, "asset.json"),
+    JSON.stringify({ release_blocked: false }),
+  );
+  const blocked = await validateBuildingDescription(description, {
+    assetDirectory,
+  });
+  assert.ok(
+    blocked.errors.some((issue) => issue.code === "RELEASE_BLOCK_REQUIRED"),
+  );
+
+  await writeFile(
+    resolve(assetDirectory, "asset.json"),
+    JSON.stringify({ release_blocked: true }),
+  );
+  const allowed = await validateBuildingDescription(description, {
+    assetDirectory,
+  });
+  assert.deepEqual(allowed, { errors: [], warnings: [] });
+});
+
+test("validates sampled colors against the available image", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-evidence-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  await mkdir(resolve(assetDirectory, "refs"));
+  const data = Buffer.alloc(5 * 5 * 4);
+  for (let offset = 0; offset < data.length; offset += 4) {
+    data[offset] = 120;
+    data[offset + 1] = 60;
+    data[offset + 2] = 30;
+    data[offset + 3] = 255;
+  }
+  const imageBytes = PNG.sync.write({ width: 5, height: 5, data });
+  await writeFile(resolve(assetDirectory, "refs/color.png"), imageBytes);
+  const description = structuredClone(validDescription);
+  description.colors.brick_red = { sample: "s1" };
+  const evidence = {
+    schema: "building-evidence/1",
+    images: {
+      front: {
+        path: "refs/color.png",
+        sha256: createHash("sha256").update(imageBytes).digest("hex"),
+      },
+    },
+    samples: {
+      s1: { image: "front", px: [2, 2], radius: 2, rgb: [120, 60, 30] },
+    },
+  };
+  const result = await validateBuildingDescription(description, {
+    evidence,
+    assetDirectory,
+  });
+  assert.deepEqual(result, { errors: [], warnings: [] });
+
+  evidence.samples.s1.rgb = [130, 60, 30];
+  const mismatch = await validateBuildingDescription(description, {
+    evidence,
+    assetDirectory,
+  });
+  assert.ok(
+    mismatch.errors.some((issue) => issue.code === "COLOR_SAMPLE_MISMATCH"),
+  );
+});
+
+test("warns when a referenced image is not available", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-evidence-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  const description = structuredClone(validDescription);
+  description.colors.brick_red = { sample: "s1" };
+  const evidence = {
+    schema: "building-evidence/1",
+    images: {
+      front: { path: "missing.png", sha256: "0".repeat(64) },
+    },
+    samples: {
+      s1: { image: "front", px: [0, 0], radius: 0, rgb: [1, 2, 3] },
+    },
+  };
+  const result = await validateBuildingDescription(description, {
+    evidence,
+    assetDirectory,
+  });
+  assert.deepEqual(result.errors, []);
+  assert.ok(
+    result.warnings.some((issue) => issue.code === "IMAGE_UNAVAILABLE"),
+  );
+});
+
+test("CLI emits deterministic JSON and uses the documented exit codes", async (t) => {
+  const directory = await mkdtemp(resolve(tmpdir(), "building-cli-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const descriptionPath = "tools/building-description/fixtures/valid.json";
+  const stdout = {
+    value: "",
+    write(value) {
+      this.value += value;
+    },
+  };
+  const stderr = {
+    value: "",
+    write(value) {
+      this.value += value;
+    },
+  };
+  const code = await runCli(
+    ["validate-description", descriptionPath, "--json"],
+    { stdout, stderr },
+  );
+  assert.equal(code, 0);
+  assert.equal(stderr.value, "");
+  assert.equal(
+    stdout.value,
+    `${JSON.stringify(
+      [{ file: descriptionPath, ok: true, errors: [], warnings: [] }],
+      null,
+      2,
+    )}\n`,
+  );
+  stdout.value = "";
+  const invalidPath = resolve(directory, "invalid.json");
+  await writeFile(invalidPath, JSON.stringify({ schema: "invalid" }));
+  const invalidCode = await runCli(
+    ["validate-description", invalidPath, "--json"],
+    { stdout, stderr },
+  );
+  assert.equal(invalidCode, 1);
+  stdout.value = "";
+  const secondCode = await runCli(
+    [
+      "validate-description",
+      resolve(root, "missing-description.json"),
+      "--json",
+    ],
+    { stdout, stderr },
+  );
+  assert.equal(secondCode, 2);
+  const failed = JSON.parse(stdout.value);
+  assert.equal(failed[0].errors[0].code, "FILE_READ_ERROR");
+});

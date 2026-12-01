@@ -1,0 +1,72 @@
+{
+  "schema": "building-description/1",
+  "id": "core:building/res_lowrise_03",
+  "class": {
+    "type": "residential",
+    "subtype": "walkup",
+    "era": "1960s",
+    "region_style": "eastern_europe"
+  },
+  "footprint_tiles": [1, 1],
+  "masses": [
+    {
+      "id": "main",
+      "rect_px": [0, 0, 32, 32],
+      "floors": 5,
+      "floor_height_px": 10,
+      "ground_floor_height_px": 12,
+      "setback_px": 0,
+      "roof": {
+        "type": "gable",
+        "ridge_axis": "x",
+        "pitch": "medium",
+        "overhang_px": 2,
+        "material": "roof_tile_red"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "material": "brick_red",
+      "bay_width_px": 10,
+      "pattern": "W*3",
+      "ground_floor": {
+        "kind": "entrance",
+        "pattern": "W W D"
+      },
+      "window_module": "win_1960_double",
+      "door_module": "door_entrance_metal",
+      "inferred": false
+    },
+    "n": { "copy_of": "s", "simplify": true, "inferred": true },
+    "e": {
+      "material": "brick_red",
+      "pattern": "W*3",
+      "inferred": true
+    },
+    "w": { "mirror_of": "e", "inferred": true }
+  },
+  "details": [
+    {
+      "kind": "sign",
+      "facade": "s",
+      "bay": 2,
+      "floor": 1,
+      "texture_request": "small grocery sign, fictional name"
+    }
+  ],
+  "colors": {
+    "brick_red": { "palette": 37 },
+    "roof_tile_red": { "palette": 36 }
+  },
+  "sockets": [
+    { "id": "roof_ac", "mass": "main", "on": "roof", "tags": ["hvac"] }
+  ],
+  "confidence": {
+    "masses.main.floors": 0.95,
+    "masses.main.floors": 0.95,
+    "facades.e": 0.6,
+    "masses.main.roof.type": 0.7
+  },
+  "source": { "type": "own_photo", "author": "asset test", "rights": "owned" }
+}

@@ -15,6 +15,10 @@ const roadProfileOutputPath = resolve(
   repositoryRoot,
   "assets/roads/profiles.json",
 );
+const buildingValidationOutputPath = resolve(
+  repositoryRoot,
+  "packages/shared/generated/building-validation-constants.json",
+);
 const generatedHeader =
   "// Generated from packages/shared/constants.ts. Do not edit by hand.\n\n";
 
@@ -96,6 +100,9 @@ function findProperty(objectLiteral, name) {
 function toJsonValue(expression) {
   if (ts.isNumericLiteral(expression)) {
     return parseNumericLiteral(expression);
+  }
+  if (ts.isArrayLiteralExpression(expression)) {
+    return expression.elements.map(toJsonValue);
   }
   if (!ts.isObjectLiteralExpression(expression)) {
     throw new Error(
@@ -183,6 +190,29 @@ const constantsObject = findConstantsObject(sourceText);
 const generatedText = `${generatedHeader}${renderModule(constantsObject).join("\n")}\n`;
 const roadsObject = findProperty(constantsObject, "roads");
 const profileObject = findProperty(roadsObject, "profiles");
+const buildingValidationConstants = {
+  building: toJsonValue(findProperty(constantsObject, "building")),
+  grid: {
+    texturePixelsPerTile: toJsonValue(
+      findProperty(constantsObject, "grid").properties.find(
+        (property) =>
+          ts.isPropertyAssignment(property) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === "texturePixelsPerTile",
+      ).initializer,
+    ),
+  },
+  palette: {
+    coreColorCount: toJsonValue(
+      findProperty(constantsObject, "palette").properties.find(
+        (property) =>
+          ts.isPropertyAssignment(property) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === "coreColorCount",
+      ).initializer,
+    ),
+  },
+};
 const profileIds = {
   local2: "local_2",
   local2Oneway: "local_2_oneway",
@@ -242,6 +272,7 @@ const generatedRoadProfiles = {
   ),
 };
 const generatedRoadProfilesText = `${JSON.stringify(generatedRoadProfiles, null, 2)}\n`;
+const generatedBuildingValidationConstantsText = `${JSON.stringify(buildingValidationConstants, null, 2)}\n`;
 const checkOnly = process.argv.includes("--check");
 const unknownArguments = process.argv
   .slice(2)
@@ -281,6 +312,27 @@ if (checkOnly) {
   mkdirSync(dirname(roadProfileOutputPath), { recursive: true });
   writeFileSync(roadProfileOutputPath, generatedRoadProfilesText, "utf8");
   console.log(`Generated ${relative(repositoryRoot, roadProfileOutputPath)}`);
+}
+
+if (checkOnly) {
+  const relativePath = relative(repositoryRoot, buildingValidationOutputPath);
+  const actualText = existsSync(buildingValidationOutputPath)
+    ? readFileSync(buildingValidationOutputPath, "utf8").replace(/\r\n/g, "\n")
+    : "";
+  if (actualText !== generatedBuildingValidationConstantsText) {
+    console.error(`${relativePath} is out of date; run "pnpm codegen".`);
+    isOutOfDate = true;
+  }
+} else {
+  mkdirSync(dirname(buildingValidationOutputPath), { recursive: true });
+  writeFileSync(
+    buildingValidationOutputPath,
+    generatedBuildingValidationConstantsText,
+    "utf8",
+  );
+  console.log(
+    `Generated ${relative(repositoryRoot, buildingValidationOutputPath)}`,
+  );
 }
 
 if (checkOnly && isOutOfDate) {

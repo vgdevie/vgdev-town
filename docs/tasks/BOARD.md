@@ -51,7 +51,7 @@
 | [M3-02](A-engine/M3-02.md)  | Проверка прототипа на Android-устройстве                 | A     | agent+human | M3-01                                   | todo   |
 | [M3-03](A-engine/M3-03.md)  | Бенчмарк-оверлей и отчёты на устройстве                  | A     | agent+human | M3-01                                   | todo   |
 | [M3-04](A-engine/M3-04.md)  | Тест большой карты на устройстве                         | A     | agent+human | M3-03                                   | todo   |
-| [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | todo |
+| [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | done |
 | [C-02](C-buildings/C-02.md) | Генератор: геометрия                                     | C     | agent       | C-01                                    | todo   |
 | [C-03](C-buildings/C-03.md) | Генератор: текстуры фасадов                              | C     | agent       | C-02                                    | todo   |
 | [C-04](C-buildings/C-04.md) | Headless-рендер                                          | C     | agent       | M0-07, C-02                             | todo   |

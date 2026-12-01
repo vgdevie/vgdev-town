@@ -1,0 +1,14 @@
+{
+  "name": "@vgdev/building-description",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "bin": {
+    "building": "./cli.mjs"
+  },
+  "dependencies": {
+    "ajv": "8.17.1",
+    "jpeg-js": "0.4.4",
+    "pngjs": "7.0.0"
+  }
+}
