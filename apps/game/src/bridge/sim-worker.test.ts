@@ -213,6 +213,56 @@ afterEach(() => {
   vi.resetModules();
 });
 
+it("accepts building quarter-turn indices and rejects degree values", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const place = {
+    t: "building.place",
+    assetId: "core:building/test",
+    size: [2, 1],
+    origin: [0, 0],
+    terrace: "none",
+  };
+  for (const rotation of [1, 90]) {
+    send({
+      t: "world.command",
+      worldId: 0,
+      command: { ...place, rotation },
+    });
+  }
+  await vi.waitFor(() =>
+    expect(messages.filter((message) => message.t === "error")).toHaveLength(2),
+  );
+  expect(
+    messages
+      .filter((message) => message.t === "error")
+      .map((message) => message.code),
+  ).toEqual(["not_implemented", "UNSUPPORTED_MESSAGE"]);
+});
+
 it("reports road-only undo and redo as road deltas", async () => {
   const messages: WorkerToMainMessage[] = [];
   let listener: ((event: MessageEvent<unknown>) => void) | undefined;

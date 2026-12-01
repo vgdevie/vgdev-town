@@ -154,16 +154,19 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
 });
 
 it("validates the deferred building command shapes", () => {
-  expect(
-    isBuildingCommand({
-      t: "building.place",
-      assetId: "core:building/test",
-      size: [2, 1],
-      origin: [0, 0],
-      rotation: 90,
-      terrace: "none",
-    }),
-  ).toBe(true);
+  const place = {
+    t: "building.place",
+    assetId: "core:building/test",
+    size: [2, 1],
+    origin: [0, 0],
+    terrace: "none",
+  };
+  for (const rotation of [0, 1, 2, 3]) {
+    expect(isBuildingCommand({ ...place, rotation })).toBe(true);
+  }
+  for (const rotation of [-1, 4, 90, 180, 270, 0.5]) {
+    expect(isBuildingCommand({ ...place, rotation })).toBe(false);
+  }
   expect(isBuildingCommand({ t: "building.remove", tile: [0, 0] })).toBe(true);
   expect(
     isBuildingCommand({

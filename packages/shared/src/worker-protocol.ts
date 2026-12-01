@@ -10,6 +10,7 @@ export interface SavedChunk {
 }
 export type TileCoordinate = readonly [tx: number, tz: number];
 export type QuarterTurn = 0 | 90 | 180 | 270;
+export type BuildingRotation = 0 | 1 | 2 | 3;
 export type RoadHeightMode = "follow" | "hold" | "fixed";
 export type EdgeSide = "north" | "east" | "south" | "west";
 export type EdgeOverrideWallType = "auto" | "retaining_wall" | "cliff" | "quay";
@@ -107,7 +108,7 @@ export type SimWorkerCommand =
       assetId: string;
       size: readonly [widthTiles: number, depthTiles: number];
       origin: TileCoordinate;
-      rotation: QuarterTurn;
+      rotation: BuildingRotation;
       terrace: "none";
     }
   | { t: "building.remove"; tile: TileCoordinate }
@@ -411,7 +412,7 @@ export function isBuildingCommand(value: unknown): value is BuildingCommand {
         typeof size === "number" && Number.isSafeInteger(size) && size > 0,
     ) &&
     isTileCoordinate(value.origin) &&
-    isQuarterTurn(value.rotation) &&
+    isBuildingRotation(value.rotation) &&
     value.terrace === "none"
   );
 }
@@ -506,8 +507,8 @@ function isRoadHeightMode(value: unknown): value is RoadHeightMode {
   return value === "follow" || value === "hold" || value === "fixed";
 }
 
-function isQuarterTurn(value: unknown): value is QuarterTurn {
-  return value === 0 || value === 90 || value === 180 || value === 270;
+function isBuildingRotation(value: unknown): value is BuildingRotation {
+  return value === 0 || value === 1 || value === 2 || value === 3;
 }
 
 function isNonEmptyString(value: unknown): value is string {
