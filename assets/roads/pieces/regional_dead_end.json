@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 3,
+  "id": "core:regional/dead_end",
+  "profile": "regional",
+  "shape": "dead_end",
+  "footprint": {
+    "widthTiles": 1,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "regional",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -5.5
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 5.5
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 90,
+      "from": "south",
+      "to": "south",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 21.5,
+            "z": 32
+          },
+          "end": {
+            "x": 21.5,
+            "z": 24
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 21.5,
+            "z": 24
+          },
+          "end": {
+            "x": 10.5,
+            "z": 32
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": false,
+    "barriers": false
+  }
+}

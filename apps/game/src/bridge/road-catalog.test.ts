@@ -30,67 +30,36 @@ function endpointGap(
 describe("road catalog transforms", () => {
   it("rotates and mirrors occupied triangles with their tiles", () => {
     const source = ROAD_CATALOG.find(
-      (piece) => piece.id === "core:avenue_4/turn_90",
+      (piece) => piece.id === "core:street/turn_90",
     );
     if (!source) throw new Error("Missing test piece.");
     const piece = structuredClone(source);
     piece.footprint.triangles = [
       [0, 0, "n"],
-      [1, 0, "w"],
+      [0, 0, "w"],
     ];
     expect(rotateRoadPiece(piece, 1).footprint.triangles).toEqual([
-      [1, 0, "e"],
-      [1, 1, "n"],
+      [0, 0, "e"],
+      [0, 0, "n"],
     ]);
     expect(mirrorRoadPiece(piece).footprint.triangles).toEqual([
-      [1, 0, "n"],
+      [0, 0, "n"],
       [0, 0, "e"],
     ]);
     expect(rotateRoadPiece(rotateRoadPiece(piece, 1), 3)).toEqual(piece);
     expect(mirrorRoadPiece(mirrorRoadPiece(piece))).toEqual(piece);
   });
 
-  it("aligns both ends of each width transition to tile-anchored straights", () => {
-    const tilePx = GAME_CONSTANTS.grid.texturePixelsPerTile;
-    for (const piece of ROAD_CATALOG.filter(
-      (candidate) => candidate.shape === "transition",
-    )) {
-      for (const connector of piece.connectors) {
-        const straight = ROAD_CATALOG.find(
-          (candidate) =>
-            candidate.profile === connector.signature.profile &&
-            candidate.shape === "straight",
-        );
-        if (!straight) throw new Error("Missing straight road piece.");
-        const opposite = straight.connectors.find(
-          (candidate) =>
-            (connector.side === "north" && candidate.side === "south") ||
-            (connector.side === "south" && candidate.side === "north"),
-        );
-        if (!opposite) throw new Error("Missing opposite road connector.");
-        expect((connector.offsetPx - opposite.offsetPx) % tilePx).toBe(0);
-        for (const lane of connector.signature.lanes) {
-          expect(
-            opposite.signature.lanes.some(
-              (candidate) =>
-                candidate.type === lane.type &&
-                candidate.lateralOffsetPx === lane.lateralOffsetPx &&
-                candidate.direction !== lane.direction,
-            ),
-          ).toBe(true);
-        }
-      }
-    }
-  });
-
-  it("connects each transformed turn to straight pieces of its profile", () => {
+  it("connects each transformed 90-degree turn to straight pieces", () => {
     const opposites = {
       north: "south",
       east: "west",
       south: "north",
       west: "east",
     } as const;
-    for (const turn of ROAD_CATALOG.filter((piece) => piece.shape === "turn")) {
+    for (const turn of ROAD_CATALOG.filter(
+      (piece) => piece.shape === "turn_90",
+    )) {
       const straight = ROAD_CATALOG.find(
         (piece) => piece.profile === turn.profile && piece.shape === "straight",
       );

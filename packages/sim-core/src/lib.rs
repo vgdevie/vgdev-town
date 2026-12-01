@@ -12,6 +12,7 @@ pub mod terrain_edit;
 pub mod water;
 pub mod world;
 
+use crate::road_catalog::RoadTriangle;
 use terrain::TerrainChunk;
 use terrain_edit::{TerrainEditOperation, TileArea};
 use water::{DropKind, WaterSurface, WaterTile};
@@ -117,11 +118,23 @@ fn build_road_path<S: ChunkSource>(
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+fn road_triangle(value: &str) -> Result<Option<RoadTriangle>, JsValue> {
+    match value {
+        "" => Ok(None),
+        "n" => Ok(Some(RoadTriangle::North)),
+        "e" => Ok(Some(RoadTriangle::East)),
+        "s" => Ok(Some(RoadTriangle::South)),
+        "w" => Ok(Some(RoadTriangle::West)),
+        _ => Err(JsValue::from_str("invalid road triangle")),
+    }
+}
+
 fn set_oneway_at_tiles<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: Vec<i32>,
     reversed: bool,
     under_bridge: bool,
+    triangle: &str,
 ) -> Result<Vec<i32>, JsValue> {
     if tiles.len() % 2 != 0 {
         return Err(JsValue::from_str("road tile coordinates must be pairs"));
@@ -131,7 +144,7 @@ fn set_oneway_at_tiles<S: ChunkSource>(
         .map(|pair| (pair[0], pair[1]))
         .collect();
     world
-        .set_road_oneway_selected(&tiles, reversed, under_bridge)
+        .set_road_oneway_triangle_selected(&tiles, reversed, under_bridge, road_triangle(triangle)?)
         .map(flatten_chunks)
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
@@ -140,6 +153,7 @@ fn remove_roads_at_tiles<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: Vec<i32>,
     under_bridge: bool,
+    triangle: &str,
 ) -> Result<Vec<i32>, JsValue> {
     if tiles.len() % 2 != 0 {
         return Err(JsValue::from_str("road tile coordinates must be pairs"));
@@ -149,7 +163,7 @@ fn remove_roads_at_tiles<S: ChunkSource>(
         .map(|pair| (pair[0], pair[1]))
         .collect();
     world
-        .remove_roads_selected(&tiles, under_bridge)
+        .remove_roads_triangle_selected(&tiles, under_bridge, road_triangle(triangle)?)
         .map(flatten_chunks)
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
@@ -322,8 +336,9 @@ impl FlatWorld {
         &mut self,
         tiles: Vec<i32>,
         under_bridge: bool,
+        triangle: &str,
     ) -> Result<Vec<i32>, JsValue> {
-        remove_roads_at_tiles(&mut self.world, tiles, under_bridge)
+        remove_roads_at_tiles(&mut self.world, tiles, under_bridge, triangle)
     }
 
     #[wasm_bindgen(js_name = setRoadOneway)]
@@ -352,8 +367,9 @@ impl FlatWorld {
         tiles: Vec<i32>,
         reversed: bool,
         under_bridge: bool,
+        triangle: &str,
     ) -> Result<Vec<i32>, JsValue> {
-        set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge)
+        set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge, triangle)
     }
 
     /// Returns an empty array for dry tiles; wet tile data is documented in 12-water.md.
@@ -556,8 +572,9 @@ impl GeneratedWorld {
         &mut self,
         tiles: Vec<i32>,
         under_bridge: bool,
+        triangle: &str,
     ) -> Result<Vec<i32>, JsValue> {
-        remove_roads_at_tiles(&mut self.world, tiles, under_bridge)
+        remove_roads_at_tiles(&mut self.world, tiles, under_bridge, triangle)
     }
 
     #[wasm_bindgen(js_name = setRoadOneway)]
@@ -586,8 +603,9 @@ impl GeneratedWorld {
         tiles: Vec<i32>,
         reversed: bool,
         under_bridge: bool,
+        triangle: &str,
     ) -> Result<Vec<i32>, JsValue> {
-        set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge)
+        set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge, triangle)
     }
 
     pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {

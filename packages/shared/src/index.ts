@@ -23,10 +23,12 @@ export type {
   RoadPoint,
   RoadShape,
   RoadSide,
+  RoadTriangle,
 } from "./road-catalog.js";
 export type {
   BufferTransferResultMessage,
   BlueprintSavedMessage,
+  BuildingCommand,
   ChunkDataMessage,
   ChunkCoordinate,
   DebugLanesDataMessage,
@@ -56,6 +58,7 @@ export type {
   WorldDeltaMessage,
 } from "./worker-protocol.js";
 export {
+  isBuildingCommand,
   isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,

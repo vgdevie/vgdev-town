@@ -7,9 +7,12 @@ use world_format::{
     RoadPieceInstance, RoadSection, CHUNK_SIDE,
 };
 
+#[cfg(test)]
+use crate::road_catalog::RoadCatalog;
 use crate::road_catalog::{
     load_builtin_road_catalog, RoadConnector, RoadLaneType, RoadPiece, RoadSide, RoadTriangle,
 };
+use crate::road_profiles::road_profile;
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
@@ -44,24 +47,15 @@ struct CatalogIndex {
 }
 
 fn validate_supported_footprint(piece: &RoadPiece) -> Result<(), String> {
-    if let Some(triangles) = &piece.footprint.triangles {
-        let sides = [
-            RoadTriangle::North,
-            RoadTriangle::East,
-            RoadTriangle::South,
-            RoadTriangle::West,
-        ];
-        if triangles.len() != piece.footprint.mask.len() * sides.len()
-            || piece
-                .footprint
-                .mask
-                .iter()
-                .any(|&[x, z]| sides.iter().any(|&side| !triangles.contains(&(x, z, side))))
-        {
-            return Err(format!(
-                "partial triangle occupancy is not yet supported for {}",
-                piece.id
-            ));
+    let Some(triangles) = &piece.footprint.triangles else {
+        return Err(format!("missing triangle footprint for {}", piece.id));
+    };
+    if triangles.is_empty() {
+        return Err(format!("empty triangle footprint for {}", piece.id));
+    }
+    for &[x, z] in &piece.footprint.mask {
+        if !triangles.iter().any(|&(tx, tz, _)| tx == x && tz == z) {
+            return Err(format!("triangle footprint omits a tile for {}", piece.id));
         }
     }
     Ok(())
@@ -72,6 +66,12 @@ fn catalog() -> Result<&'static CatalogIndex, WorldError> {
     CATALOG
         .get_or_init(|| {
             let source = load_builtin_road_catalog().map_err(|error| error.to_string())?;
+            #[cfg(test)]
+            let source = {
+                let mut source = source;
+                append_triangle_occupancy_fixtures(&mut source);
+                source
+            };
             let mut variants = BTreeMap::new();
             let mut max_width = 0;
             let mut max_depth = 0;
@@ -117,6 +117,25 @@ fn catalog() -> Result<&'static CatalogIndex, WorldError> {
         .map_err(|error| WorldError::InvalidEdit(format!("road catalog: {error}")))
 }
 
+#[cfg(test)]
+fn append_triangle_occupancy_fixtures(source: &mut RoadCatalog) {
+    let base = source
+        .pieces
+        .iter()
+        .find(|piece| piece.id == "core:ramp/straight")
+        .expect("built-in catalog has a ramp straight")
+        .clone();
+    for (name, side) in [
+        ("north_half", RoadTriangle::North),
+        ("south_half", RoadTriangle::South),
+    ] {
+        let mut piece = base.clone();
+        piece.id = format!("core:test_triangle/{name}");
+        piece.footprint.triangles = Some(vec![(0, 0, side)]);
+        source.pieces.push(piece);
+    }
+}
+
 fn definition<'a>(index: &'a CatalogIndex, road: &PlacedRoad) -> Result<&'a RoadPiece, WorldError> {
     let rotation = road.rot_mirror & ((1 << 3) - 1);
     index
@@ -126,27 +145,120 @@ fn definition<'a>(index: &'a CatalogIndex, road: &PlacedRoad) -> Result<&'a Road
         .ok_or_else(|| WorldError::InvalidEdit(format!("unknown road piece {}", road.id)))
 }
 
-pub(crate) fn validate_loaded_roads(chunk: &ChunkData) -> Result<(), WorldError> {
+pub(crate) fn migrate_loaded_roads(chunk: &mut ChunkData) -> Result<Vec<String>, WorldError> {
     if chunk.roads.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let section = decode_roads_section(&chunk.roads)
         .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-    for piece in &section.pieces {
-        let id = section
+    let catalog = catalog()?;
+    let mut ids = Vec::new();
+    let mut id_indices = BTreeMap::new();
+    let mut pieces = Vec::new();
+    let mut removed = BTreeSet::new();
+    let mut changed = false;
+    for mut piece in section.pieces {
+        let old_id = section
             .ids
             .get(usize::from(piece.id_index))
             .ok_or_else(|| WorldError::InvalidChunk("road piece has an invalid id index".into()))?;
-        if !catalog()?.variants.contains_key(id) {
+        let Some(id) = migrated_road_id(old_id, &catalog.variants) else {
+            if is_removed_legacy_road_id(old_id) {
+                removed.insert(old_id.clone());
+                changed = true;
+                continue;
+            }
             return Err(WorldError::InvalidChunk(format!(
-                "road piece {id} is not in the built-in catalog"
+                "road piece {old_id} is not in the built-in catalog"
             )));
-        }
+        };
+        changed |= id != *old_id;
+        let next_index = if let Some(&index) = id_indices.get(&id) {
+            index
+        } else {
+            let index = u16::try_from(ids.len())
+                .map_err(|_| WorldError::InvalidChunk("too many road piece ids".into()))?;
+            ids.push(id.clone());
+            id_indices.insert(id, index);
+            index
+        };
+        piece.id_index = next_index;
+        pieces.push(piece);
     }
-    Ok(())
+    if changed {
+        let migrated = RoadSection {
+            ids,
+            pieces,
+            overrides: section.overrides,
+        };
+        chunk.roads = encode_roads_section(&migrated)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    }
+    Ok(removed.into_iter().collect())
 }
 
-fn footprint(index: &CatalogIndex, road: &PlacedRoad) -> Result<Vec<(i32, i32)>, WorldError> {
+fn migrated_road_id(id: &str, catalog: &BTreeMap<String, Vec<RoadPiece>>) -> Option<String> {
+    let (profile, shape) = id.strip_prefix("core:")?.split_once('/')?;
+    let (next_profile, next_shape) = match profile {
+        "local_2" => ("street", if shape == "turn" { "turn_90" } else { shape }),
+        "local_2_oneway" => (
+            "street_oneway",
+            if shape == "turn" { "turn_90" } else { shape },
+        ),
+        "ramp_1" => ("ramp", if shape == "turn" { "turn_90" } else { shape }),
+        _ => return catalog.contains_key(id).then(|| id.to_owned()),
+    };
+    let candidate = format!("core:{next_profile}/{next_shape}");
+    catalog.contains_key(&candidate).then_some(candidate)
+}
+
+fn is_removed_legacy_road_id(id: &str) -> bool {
+    let Some((profile, shape)) = id
+        .strip_prefix("core:")
+        .and_then(|value| value.split_once('/'))
+    else {
+        return false;
+    };
+    matches!(profile, "avenue_4" | "highway_4" | "highway_6")
+        || (matches!(profile, "local_2" | "local_2_oneway" | "ramp_1")
+            && matches!(
+                shape,
+                "transition"
+                    | "aux_start"
+                    | "aux"
+                    | "aux_end"
+                    | "diverge"
+                    | "merge"
+                    | "ramp_junction"
+            ))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn log_road_migration_warning(id: &str) {
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = console, js_name = warn)]
+        fn console_warn(message: &str);
+    }
+    console_warn(&format!(
+        "Removed legacy road piece {id} while migrating roads v1."
+    ));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn log_road_migration_warning(id: &str) {
+    eprintln!("Removed legacy road piece {id} while migrating roads v1.");
+}
+
+pub(crate) fn log_road_migration_warnings(ids: &[String]) {
+    for id in ids {
+        log_road_migration_warning(id);
+    }
+}
+
+fn footprint_tiles(index: &CatalogIndex, road: &PlacedRoad) -> Result<Vec<(i32, i32)>, WorldError> {
     definition(index, road)?
         .footprint
         .mask
@@ -159,6 +271,38 @@ fn footprint(index: &CatalogIndex, road: &PlacedRoad) -> Result<Vec<(i32, i32)>,
                     .map_err(|_| WorldError::InvalidEdit("road footprint outside int32".into()))?,
                 i32::try_from(z)
                     .map_err(|_| WorldError::InvalidEdit("road footprint outside int32".into()))?,
+            ))
+        })
+        .collect()
+}
+
+type FootprintTriangle = ((i32, i32), RoadTriangle);
+
+fn footprint_triangles(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+) -> Result<Vec<FootprintTriangle>, WorldError> {
+    let shape = definition(index, road)?;
+    let triangles = shape
+        .footprint
+        .triangles
+        .as_ref()
+        .ok_or_else(|| WorldError::InvalidEdit("road has no triangle footprint".into()))?;
+    triangles
+        .iter()
+        .map(|&(dx, dz, side)| {
+            let x = i64::from(road.x) + i64::from(dx);
+            let z = i64::from(road.z) - i64::from(dz);
+            Ok((
+                (
+                    i32::try_from(x).map_err(|_| {
+                        WorldError::InvalidEdit("road footprint outside int32".into())
+                    })?,
+                    i32::try_from(z).map_err(|_| {
+                        WorldError::InvalidEdit("road footprint outside int32".into())
+                    })?,
+                ),
+                side,
             ))
         })
         .collect()
@@ -200,25 +344,65 @@ fn local_of(value: i32) -> u8 {
     value.rem_euclid(CHUNK_SIDE as i32) as u8
 }
 
-fn local2_id_for(neighbors: [bool; 4]) -> (&'static str, u8) {
+fn road_profile_id(id: &str) -> Option<&str> {
+    id.strip_prefix("core:")?
+        .split_once('/')
+        .map(|(profile, _)| profile)
+}
+
+fn is_tile_road(id: &str) -> bool {
+    matches!(
+        road_profile_id(id),
+        Some(
+            "dirt"
+                | "street"
+                | "street_oneway"
+                | "regional"
+                | "transit"
+                | "transit_oneway"
+                | "highway"
+                | "ramp"
+        )
+    )
+}
+
+fn tile_piece_for_neighbors(
+    profile: &str,
+    neighbors: [bool; 4],
+) -> Result<(String, u8), WorldError> {
     let count = neighbors.iter().filter(|&&present| present).count();
-    match count {
+    let (shape, rotation) = match count {
         0 | 1 => {
             let direction = neighbors
                 .iter()
                 .position(|&present| present)
                 .unwrap_or(SOUTH);
-            let rotation = match direction {
-                NORTH => 2,
-                EAST => 3,
-                SOUTH => 0,
-                WEST => 1,
-                _ => 0,
+            let rotation = if profile == "highway" {
+                if direction == EAST || direction == WEST {
+                    1
+                } else {
+                    0
+                }
+            } else {
+                match direction {
+                    NORTH => 2,
+                    EAST => 3,
+                    SOUTH => 0,
+                    WEST => 1,
+                    _ => 0,
+                }
             };
-            ("core:local_2/dead_end", rotation)
+            (
+                if profile == "highway" {
+                    "straight"
+                } else {
+                    "dead_end"
+                },
+                rotation,
+            )
         }
-        2 if neighbors[NORTH] && neighbors[SOUTH] => ("core:local_2/straight", 0),
-        2 if neighbors[EAST] && neighbors[WEST] => ("core:local_2/straight", 1),
+        2 if neighbors[NORTH] && neighbors[SOUTH] => ("straight", 0),
+        2 if neighbors[EAST] && neighbors[WEST] => ("straight", 1),
         2 => {
             let pair = [
                 neighbors[NORTH] && neighbors[EAST],
@@ -226,10 +410,20 @@ fn local2_id_for(neighbors: [bool; 4]) -> (&'static str, u8) {
                 neighbors[SOUTH] && neighbors[WEST],
                 neighbors[WEST] && neighbors[NORTH],
             ];
-            let rotation = pair.iter().position(|&present| present).unwrap_or(0) as u8;
-            ("core:local_2/turn_90", rotation)
+            let rotation = match pair.iter().position(|&present| present).unwrap_or(0) {
+                0 => 3,
+                1 => 0,
+                2 => 1,
+                _ => 2,
+            };
+            ("turn_90", rotation)
         }
         3 => {
+            if profile == "highway" {
+                return Err(WorldError::InvalidEdit(
+                    "highway intersections are not allowed".into(),
+                ));
+            }
             let missing = neighbors
                 .iter()
                 .position(|&present| !present)
@@ -241,18 +435,16 @@ fn local2_id_for(neighbors: [bool; 4]) -> (&'static str, u8) {
                 EAST => 3,
                 _ => 0,
             };
-            ("core:local_2/t", rotation)
+            ("t", rotation)
         }
-        _ => ("core:local_2/x", 0),
-    }
-}
-
-fn is_local2(id: &str) -> bool {
-    id == "core:local_2/straight"
-        || id == "core:local_2/dead_end"
-        || id == "core:local_2/turn_90"
-        || id == "core:local_2/t"
-        || id == "core:local_2/x"
+        _ if profile == "highway" => {
+            return Err(WorldError::InvalidEdit(
+                "highway intersections are not allowed".into(),
+            ));
+        }
+        _ => ("x", 0),
+    };
+    Ok((format!("core:{profile}/{shape}"), rotation))
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
@@ -267,12 +459,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let tiles = BTreeSet::from([(x, z)]);
         let keys = candidate_anchor_chunks(index, self.bounds(), &tiles);
         let (_, pieces) = existing_global_pieces(self, &keys)?;
-        let occupied = occupancy(index, &pieces, &tiles)?;
-        let mut result = occupied
+        let occupied = occupancy(index, &pieces)?;
+        let piece_indices: BTreeSet<_> = occupied
             .get(&(x, z))
             .into_iter()
-            .flatten()
-            .map(|&piece| pieces[piece].placed())
+            .flat_map(|tile| tile.triangles.iter().flatten())
+            .copied()
+            .collect();
+        let mut result = piece_indices
+            .into_iter()
+            .map(|piece| pieces[piece].placed())
             .collect::<Vec<_>>();
         result.sort();
         Ok(result)
@@ -295,7 +491,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                     "road anchor is outside the world".into(),
                 ));
             }
-            for tile in footprint(index, road)? {
+            for tile in footprint_tiles(index, road)? {
                 if !bounds.contains_tile(tile.0, tile.1) {
                     return Err(WorldError::InvalidEdit(
                         "road footprint is outside the world".into(),
@@ -310,11 +506,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
         let keys = candidate_anchor_chunks(index, bounds, &query);
         let (original_chunks, mut pieces) = existing_global_pieces(self, &keys)?;
-        let mut occupied = occupancy(index, &pieces, &tiles)?;
+        let mut occupied = occupancy(index, &pieces)?;
         for road in placements {
             let shape = definition(index, road)?;
             if matches!(shape.shape.as_str(), "t" | "x") {
-                if shape.profile.starts_with("highway_") {
+                if shape.profile == "highway" {
                     return Err(WorldError::InvalidEdit(
                         "highway intersection is not allowed".into(),
                     ));
@@ -330,10 +526,19 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 }
                 require_flat_intersection(&original_chunks, index, road)?;
             }
-            for tile in footprint(index, road)? {
+            let level = road_height_range(index, road)?;
+            let piece_index = pieces.len();
+            let mut tile_triangles: BTreeMap<(i32, i32), Vec<RoadTriangle>> = BTreeMap::new();
+            for (tile, side) in footprint_triangles(index, road)? {
+                tile_triangles.entry(tile).or_default().push(side);
+            }
+            for (tile, sides) in tile_triangles {
                 let existing = occupied.entry(tile).or_default();
-                require_clearance(index, &pieces, existing, road)?;
-                existing.push(pieces.len());
+                require_clearance(existing, road, &sides, index)?;
+                for side in sides {
+                    existing.triangles[triangle_index(side)].push(piece_index);
+                }
+                existing.levels.entry(level).or_default().push(piece_index);
             }
             pieces.push(GlobalRoadPiece::from_placed(road));
         }
@@ -371,11 +576,20 @@ impl<S: ChunkSource> ChunkWorld<S> {
         tiles: &[(i32, i32)],
         under_bridge: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.remove_roads_triangle_selected(tiles, under_bridge, None)
+    }
+
+    pub fn remove_roads_triangle_selected(
+        &mut self,
+        tiles: &[(i32, i32)],
+        under_bridge: bool,
+        triangle: Option<RoadTriangle>,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         if tiles.is_empty() {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_removal_patch(self, tiles, under_bridge)
+        apply_removal_patch(self, tiles, under_bridge, triangle)
     }
 
     pub fn set_road_oneway(
@@ -388,7 +602,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_oneway_patch(self, tiles, RoadSelection::Height(base_height), reversed)
+        apply_oneway_patch(
+            self,
+            tiles,
+            RoadSelection::Height(base_height),
+            reversed,
+            None,
+        )
     }
 
     pub fn set_road_oneway_at_tiles(
@@ -405,6 +625,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         reversed: bool,
         under_bridge: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.set_road_oneway_triangle_selected(tiles, reversed, under_bridge, None)
+    }
+
+    pub fn set_road_oneway_triangle_selected(
+        &mut self,
+        tiles: &[(i32, i32)],
+        reversed: bool,
+        under_bridge: bool,
+        triangle: Option<RoadTriangle>,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         if tiles.is_empty() {
             return Ok(Vec::new());
         }
@@ -414,6 +644,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             tiles,
             RoadSelection::from_under_bridge(under_bridge),
             reversed,
+            triangle,
         )
     }
 }
@@ -476,6 +707,16 @@ impl GlobalRoadPiece {
 type RoadEditSnapshot = (BTreeMap<(i32, i32), ChunkData>, Vec<GlobalRoadPiece>);
 type PreparedRoadChanges = (Vec<ChunkEdit>, Vec<(i32, i32)>);
 
+trait TileOccupancy {
+    fn building_occupies(&mut self, tile: (i32, i32)) -> Result<bool, WorldError>;
+}
+
+impl<S: ChunkSource> TileOccupancy for ChunkWorld<S> {
+    fn building_occupies(&mut self, _tile: (i32, i32)) -> Result<bool, WorldError> {
+        Ok(false)
+    }
+}
+
 fn existing_global_pieces<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     keys: &BTreeSet<(i32, i32)>,
@@ -517,20 +758,96 @@ fn existing_global_pieces<S: ChunkSource>(
     Ok((chunks, pieces))
 }
 
+#[derive(Default)]
+struct TileRoadOccupancy {
+    triangles: [Vec<usize>; 4],
+    levels: BTreeMap<(i32, i32), Vec<usize>>,
+}
+
+fn triangle_index(side: RoadTriangle) -> usize {
+    match side {
+        RoadTriangle::North => 0,
+        RoadTriangle::East => 1,
+        RoadTriangle::South => 2,
+        RoadTriangle::West => 3,
+    }
+}
+
 fn occupancy(
     index: &CatalogIndex,
     pieces: &[GlobalRoadPiece],
-    tiles: &BTreeSet<(i32, i32)>,
-) -> Result<BTreeMap<(i32, i32), Vec<usize>>, WorldError> {
-    let mut result: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+) -> Result<BTreeMap<(i32, i32), TileRoadOccupancy>, WorldError> {
+    let mut result: BTreeMap<(i32, i32), TileRoadOccupancy> = BTreeMap::new();
     for (piece_index, piece) in pieces.iter().enumerate() {
-        for tile in footprint(index, &piece.placed())? {
-            if tiles.contains(&tile) {
-                result.entry(tile).or_default().push(piece_index);
-            }
+        let road = piece.placed();
+        let level = road_height_range(index, &road)?;
+        for (tile, side) in footprint_triangles(index, &road)? {
+            let occupied = result.entry(tile).or_default();
+            occupied.triangles[triangle_index(side)].push(piece_index);
+            occupied.levels.entry(level).or_default().push(piece_index);
         }
     }
     Ok(result)
+}
+
+fn select_road_pieces(
+    index: &CatalogIndex,
+    pieces: &[GlobalRoadPiece],
+    tiles: &BTreeSet<(i32, i32)>,
+    selection: RoadSelection,
+    triangle: Option<RoadTriangle>,
+) -> Result<BTreeSet<PlacedRoad>, WorldError> {
+    let occupied = occupancy(index, pieces)?;
+    let mut selected = BTreeSet::new();
+    for tile in tiles {
+        let Some(tile_occupancy) = occupied.get(tile) else {
+            continue;
+        };
+        let candidates: BTreeSet<_> = match triangle {
+            Some(side) => tile_occupancy.triangles[triangle_index(side)]
+                .iter()
+                .copied()
+                .collect(),
+            None => tile_occupancy.triangles.iter().flatten().copied().collect(),
+        };
+        match selection {
+            RoadSelection::Height(height) => {
+                selected.extend(candidates.into_iter().filter_map(|piece| {
+                    let road = pieces[piece].placed();
+                    (road.base_height == height).then_some(road)
+                }));
+            }
+            RoadSelection::Upper | RoadSelection::Lower => {
+                let layers = candidates
+                    .iter()
+                    .map(|&piece| {
+                        let road = pieces[piece].placed();
+                        Ok((road_height_range(index, &road)?, road))
+                    })
+                    .collect::<Result<Vec<_>, WorldError>>()?;
+                let target_level = match selection {
+                    RoadSelection::Upper => layers
+                        .iter()
+                        .max_by_key(|(range, _)| range.1)
+                        .map(|(range, _)| *range),
+                    RoadSelection::Lower => layers
+                        .iter()
+                        .min_by_key(|(range, _)| range.0)
+                        .map(|(range, _)| *range),
+                    RoadSelection::Height(_) => unreachable!(),
+                };
+                if let Some(target_level) = target_level {
+                    selected.extend(
+                        layers
+                            .into_iter()
+                            .filter(|(level, _)| *level == target_level)
+                            .map(|(_, road)| road),
+                    );
+                }
+            }
+        }
+    }
+    Ok(selected)
 }
 
 #[derive(Clone, Copy)]
@@ -550,61 +867,39 @@ impl RoadSelection {
     }
 }
 
-fn select_road_pieces(
-    index: &CatalogIndex,
-    pieces: &[GlobalRoadPiece],
-    tiles: &BTreeSet<(i32, i32)>,
-    selection: RoadSelection,
-) -> Result<BTreeSet<PlacedRoad>, WorldError> {
-    let mut selected = BTreeSet::new();
-    for candidates in occupancy(index, pieces, tiles)?.values() {
-        let mut chosen: Option<(i32, PlacedRoad)> = None;
-        for &piece in candidates {
-            let road = pieces[piece].placed();
-            if let RoadSelection::Height(height) = selection {
-                if road.base_height == height {
-                    selected.insert(road);
-                }
-                continue;
-            }
-            let (height, _) = road_height_range(index, &road)?;
-            let replace = match &chosen {
-                None => true,
-                Some((previous, _)) => match selection {
-                    RoadSelection::Upper => height > *previous,
-                    RoadSelection::Lower => height < *previous,
-                    RoadSelection::Height(_) => unreachable!(),
-                },
-            };
-            if replace {
-                chosen = Some((height, road));
-            }
-        }
-        if let Some((_, road)) = chosen {
-            selected.insert(road);
-        }
-    }
-    Ok(selected)
-}
-
 fn require_clearance(
-    index: &CatalogIndex,
-    pieces: &[GlobalRoadPiece],
-    existing: &[usize],
+    occupied: &TileRoadOccupancy,
     road: &PlacedRoad,
+    triangles: &[RoadTriangle],
+    index: &CatalogIndex,
 ) -> Result<(), WorldError> {
-    if existing.len() >= crate::constants::roads::MAX_ROADS_PER_TILE as usize {
+    let level = road_height_range(index, road)?;
+    let high = level.1;
+    if !occupied.levels.contains_key(&level)
+        && occupied.levels.len() >= crate::constants::roads::MAX_ROADS_PER_TILE as usize
+    {
         return Err(WorldError::InvalidEdit(
             "too many road levels on a tile".into(),
         ));
     }
-    let (low, high) = road_height_range(index, road)?;
-    for &piece in existing {
-        let (other_low, other_high) = road_height_range(index, &pieces[piece].placed())?;
+    if let Some(existing) = occupied.levels.get(&level) {
+        if triangles.iter().any(|&side| {
+            let owners = &occupied.triangles[triangle_index(side)];
+            existing.iter().any(|owner| owners.contains(owner))
+        }) {
+            return Err(WorldError::InvalidEdit(
+                "road triangle is already occupied".into(),
+            ));
+        }
+    }
+    for &(other_low, other_high) in occupied.levels.keys() {
+        if (other_low, other_high) == level {
+            continue;
+        }
         let clearance = if high < other_low {
             other_low - high
-        } else if other_high < low {
-            low - other_high
+        } else if other_high < level.0 {
+            level.0 - other_high
         } else {
             0
         };
@@ -645,7 +940,7 @@ fn require_flat_intersection(
     road: &PlacedRoad,
 ) -> Result<(), WorldError> {
     let mut height = None;
-    for (x, z) in footprint(index, road)? {
+    for (x, z) in footprint_tiles(index, road)? {
         let key = (
             x.div_euclid(CHUNK_SIDE as i32),
             z.div_euclid(CHUNK_SIDE as i32),
@@ -679,7 +974,7 @@ fn validate_local_intersections(
     for piece in pieces {
         let road = piece.placed();
         if affected.contains(&(road.x, road.z))
-            && matches!(road.id.as_str(), "core:local_2/t" | "core:local_2/x")
+            && matches!(definition(index, &road)?.shape.as_str(), "t" | "x")
         {
             require_flat_intersection(chunks, index, &road)?;
         }
@@ -738,7 +1033,7 @@ pub(crate) fn changed_road_chunks(
     let new = section_placements(cx, cz, &after)?;
     let mut changed = BTreeSet::from([(cx, cz)]);
     for road in old.symmetric_difference(&new) {
-        for (x, z) in footprint(catalog()?, road)? {
+        for (x, z) in footprint_tiles(catalog()?, road)? {
             if bounds.contains_tile(x, z) {
                 changed.insert((
                     x.div_euclid(CHUNK_SIDE as i32),
@@ -844,19 +1139,14 @@ pub fn roads_connected(left: &PlacedRoad, right: &PlacedRoad) -> Result<bool, Wo
     }))
 }
 
-fn neighbors_for_local(
+fn neighbors_for_tile_road(
     index: &CatalogIndex,
     pieces: &[GlobalRoadPiece],
-    occupied: &BTreeMap<(i32, i32), Vec<usize>>,
+    occupied: &BTreeMap<(i32, i32), TileRoadOccupancy>,
     current: &PlacedRoad,
+    profile: &str,
 ) -> Result<[bool; 4], WorldError> {
     let mut result = [false; 4];
-    let candidate = PlacedRoad {
-        id: "core:local_2/x".into(),
-        rot_mirror: 0,
-        ..current.clone()
-    };
-    let shape = definition(index, &candidate)?;
     for &(dx, dz, direction) in &[(0, 1, NORTH), (1, 0, EAST), (0, -1, SOUTH), (-1, 0, WEST)] {
         let (Some(nx), Some(nz)) = (current.x.checked_add(dx), current.z.checked_add(dz)) else {
             continue;
@@ -868,27 +1158,59 @@ fn neighbors_for_local(
             WEST => RoadSide::West,
             _ => unreachable!(),
         };
-        let Some(connector) = shape.connectors.iter().find(|c| c.side == desired_side) else {
-            return Err(WorldError::InvalidEdit(
-                "local intersection lacks a required connector".into(),
-            ));
+        let current_shape = definition(index, current)?;
+        let candidate = if current_shape
+            .connectors
+            .iter()
+            .any(|connector| connector.side == desired_side)
+        {
+            current.clone()
+        } else {
+            connector_candidate(index, profile, current, desired_side)
         };
-        for &piece in occupied.get(&(nx, nz)).into_iter().flatten() {
-            let mut other = pieces[piece].placed();
+        let shape = definition(index, &candidate)?;
+        let Some(connector) = shape
+            .connectors
+            .iter()
+            .find(|connector| connector.side == desired_side)
+        else {
+            continue;
+        };
+        let owners: BTreeSet<_> = occupied
+            .get(&(nx, nz))
+            .into_iter()
+            .flat_map(|tile| tile.triangles.iter().flatten())
+            .copied()
+            .collect();
+        for piece in owners {
+            let other = pieces[piece].placed();
             if other.x == current.x && other.z == current.z {
                 continue;
             }
-            if is_local2(&other.id) {
-                other.id = "core:local_2/x".into();
-                other.rot_mirror &= !((1 << 3) - 1);
-            }
+            let other_profile = road_profile_id(&other.id).unwrap_or_default();
+            let other_side = match desired_side {
+                RoadSide::North => RoadSide::South,
+                RoadSide::East => RoadSide::West,
+                RoadSide::South => RoadSide::North,
+                RoadSide::West => RoadSide::East,
+            };
             let other_shape = definition(index, &other)?;
+            let other_candidate = if other_shape
+                .connectors
+                .iter()
+                .any(|connector| connector.side == other_side)
+            {
+                other
+            } else {
+                connector_candidate(index, other_profile, &other, other_side)
+            };
+            let other_shape = definition(index, &other_candidate)?;
             if other_shape.connectors.iter().any(|other_connector| {
                 connectors_match(
                     &candidate,
                     shape,
                     connector,
-                    &other,
+                    &other_candidate,
                     other_shape,
                     other_connector,
                 )
@@ -901,23 +1223,83 @@ fn neighbors_for_local(
     Ok(result)
 }
 
+fn connector_candidate(
+    index: &CatalogIndex,
+    profile: &str,
+    road: &PlacedRoad,
+    side: RoadSide,
+) -> PlacedRoad {
+    let has_x = index.variants.contains_key(&format!("core:{profile}/x"));
+    let id = if has_x { "x" } else { "straight" };
+    let rotation = if has_x {
+        0
+    } else if matches!(side, RoadSide::East | RoadSide::West) {
+        1
+    } else {
+        0
+    };
+    PlacedRoad {
+        id: format!("core:{profile}/{id}"),
+        rot_mirror: rotation,
+        ..road.clone()
+    }
+}
+
 fn recalc_local_pieces(
     index: &CatalogIndex,
     pieces: &mut [GlobalRoadPiece],
     affected: &BTreeSet<(i32, i32)>,
 ) -> Result<(), WorldError> {
     let snapshot = pieces.to_vec();
-    let neighbors = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
-    let occupied = occupancy(index, &snapshot, &neighbors)?;
+    let occupied = occupancy(index, &snapshot)?;
     for global in pieces {
         let (x, z) = global_position(global.cx, global.cz, &global.piece);
-        if !is_local2(&global.id) || !affected.contains(&(x, z)) {
+        if !is_tile_road(&global.id) || !affected.contains(&(x, z)) {
             continue;
         }
-        let neighbors = neighbors_for_local(index, &snapshot, &occupied, &global.placed())?;
-        let (id, rotation) = local2_id_for(neighbors);
-        global.id = id.to_owned();
+        let profile = road_profile_id(&global.id).unwrap_or_default().to_owned();
+        let neighbors =
+            neighbors_for_tile_road(index, &snapshot, &occupied, &global.placed(), &profile)?;
+        let (id, rotation) = tile_piece_for_neighbors(&profile, neighbors)?;
+        global.id = id;
         global.piece.rot_mirror = (global.piece.rot_mirror & !((1 << 3) - 1)) | rotation;
+        if road_profile(&profile).is_some_and(|profile| profile.backward_lanes == 0) {
+            let road = global.placed();
+            let adjacent = snapshot
+                .iter()
+                .filter_map(|piece| {
+                    let other = piece.placed();
+                    let (other_x, other_z) = global_position(piece.cx, piece.cz, &piece.piece);
+                    (other.base_height == road.base_height
+                        && road_profile_id(&other.id) == Some(profile.as_str())
+                        && (i64::from(other_x) - i64::from(x)).abs()
+                            + (i64::from(other_z) - i64::from(z)).abs()
+                            == 1)
+                        .then_some(other)
+                })
+                .collect::<Vec<_>>();
+            if !adjacent.is_empty() {
+                for reversed in [false, true] {
+                    let mut candidate = road.clone();
+                    if reversed {
+                        candidate.flags |= ONEWAY_REVERSE;
+                    } else {
+                        candidate.flags &= !ONEWAY_REVERSE;
+                    }
+                    let mut compatible = true;
+                    for other in &adjacent {
+                        if !roads_connected(&candidate, other)? {
+                            compatible = false;
+                            break;
+                        }
+                    }
+                    if compatible {
+                        global.piece.flags = candidate.flags;
+                        break;
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1055,34 +1437,45 @@ fn apply_road_patch<S: ChunkSource>(
     let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
     let touched = candidate_anchor_chunks(index, bounds, &query);
     let (original_chunks, mut pieces) = existing_global_pieces(world, &touched)?;
-    let target_tiles = tiles.iter().copied().collect();
-    let mut occupied = occupancy(index, &pieces, &target_tiles)?;
+    let mut occupied = occupancy(index, &pieces)?;
 
     for build in builds {
-        let existing = occupied.entry((build.x, build.z)).or_default();
-        let same_level = existing.iter().any(|&piece| {
-            let global = &pieces[piece];
-            global.piece.base_height == build.base_height && is_local2(&global.id)
-        });
-        if same_level {
-            continue;
-        }
+        let is_oneway = build.one_way || one_way.unwrap_or(false);
         let road = PlacedRoad {
-            id: "core:local_2/straight".into(),
+            id: if is_oneway {
+                "core:street_oneway/straight".into()
+            } else {
+                "core:street/straight".into()
+            },
             x: build.x,
             z: build.z,
             rot_mirror: 0,
             base_height: build.base_height,
-            flags: if build.one_way || one_way.unwrap_or(false) {
-                ONEWAY_REVERSE
-            } else {
-                0
-            },
+            flags: if is_oneway { ONEWAY_REVERSE } else { 0 },
             regional_id: 0,
             overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
         };
-        require_clearance(index, &pieces, existing, &road)?;
-        existing.push(pieces.len());
+        if pieces.iter().any(|existing| {
+            existing.id == road.id
+                && existing.piece.base_height == road.base_height
+                && global_position(existing.cx, existing.cz, &existing.piece) == (road.x, road.z)
+        }) {
+            continue;
+        }
+        let level = road_height_range(index, &road)?;
+        let mut tile_triangles: BTreeMap<(i32, i32), Vec<RoadTriangle>> = BTreeMap::new();
+        for (tile, side) in footprint_triangles(index, &road)? {
+            tile_triangles.entry(tile).or_default().push(side);
+        }
+        let piece_index = pieces.len();
+        for (tile, sides) in tile_triangles {
+            let existing = occupied.entry(tile).or_default();
+            require_clearance(existing, &road, &sides, index)?;
+            for side in sides {
+                existing.triangles[triangle_index(side)].push(piece_index);
+            }
+            existing.levels.entry(level).or_default().push(piece_index);
+        }
         pieces.push(GlobalRoadPiece::from_placed(&road));
     }
 
@@ -1096,6 +1489,7 @@ fn apply_removal_patch<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: &[(i32, i32)],
     under_bridge: bool,
+    triangle: Option<RoadTriangle>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
     for &(x, z) in tiles {
@@ -1114,11 +1508,12 @@ fn apply_removal_patch<S: ChunkSource>(
         &initial,
         &targets,
         RoadSelection::from_under_bridge(under_bridge),
+        triangle,
     )?;
     let mut removed_tiles = BTreeSet::new();
     for global in &initial {
         if selected.contains(&global.placed()) {
-            removed_tiles.extend(footprint(index, &global.placed())?);
+            removed_tiles.extend(footprint_tiles(index, &global.placed())?);
         }
     }
     if removed_tiles.is_empty() {
@@ -1144,6 +1539,7 @@ fn apply_oneway_patch<S: ChunkSource>(
     tiles: &[(i32, i32)],
     selection: RoadSelection,
     reversed: bool,
+    triangle: Option<RoadTriangle>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
     for &(x, z) in tiles {
@@ -1157,14 +1553,13 @@ fn apply_oneway_patch<S: ChunkSource>(
     let targets: BTreeSet<_> = tiles.iter().copied().collect();
     let touched = candidate_anchor_chunks(index, bounds, &targets);
     let (original_chunks, mut pieces) = existing_global_pieces(world, &touched)?;
-    let selected = select_road_pieces(index, &pieces, &targets, selection)?;
+    let selected = select_road_pieces(index, &pieces, &targets, selection, triangle)?;
     for global in &mut pieces {
         let road = global.placed();
         let shape = definition(index, &road)?;
         if selected.contains(&road)
-            && (is_local2(&road.id)
-                || (!shape.connectors.is_empty()
-                    && shape.connectors.iter().all(connector_is_oneway)))
+            && !shape.connectors.is_empty()
+            && shape.connectors.iter().all(connector_is_oneway)
         {
             if reversed {
                 global.piece.flags |= ONEWAY_REVERSE;
@@ -1182,25 +1577,226 @@ mod tests {
     use crate::world::{FlatSource, WorldBounds};
 
     #[test]
-    fn rejects_partial_triangle_occupancy_until_tile_layer_supports_it() {
+    fn catalog_accepts_partial_triangle_footprints() {
         let mut piece = load_builtin_road_catalog()
             .unwrap()
             .pieces
             .into_iter()
-            .find(|piece| piece.id == "core:local_2/straight")
+            .find(|piece| piece.id == "core:street/straight")
             .unwrap();
         assert!(validate_supported_footprint(&piece).is_ok());
-        piece.footprint.triangles = Some(vec![
-            (0, 0, RoadTriangle::North),
-            (0, 0, RoadTriangle::East),
-            (0, 0, RoadTriangle::South),
-            (0, 0, RoadTriangle::West),
-        ]);
+        piece.footprint.triangles = Some(vec![(0, 0, RoadTriangle::North)]);
         assert!(validate_supported_footprint(&piece).is_ok());
-        piece.footprint.triangles.as_mut().unwrap().pop();
-        assert!(validate_supported_footprint(&piece)
-            .unwrap_err()
-            .contains("partial triangle occupancy"));
+    }
+
+    #[test]
+    fn migration_rewrites_legacy_ids_and_drops_wide_pieces() {
+        let mut world = road_world();
+        let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        chunk.roads = encode_roads_section(&RoadSection {
+            ids: vec![
+                "core:local_2/turn".into(),
+                "core:ramp_1/straight".into(),
+                "core:avenue_4/straight".into(),
+            ],
+            pieces: vec![
+                RoadPieceInstance {
+                    id_index: 0,
+                    x: 0,
+                    z: 0,
+                    rot_mirror: 0,
+                    base_height: 0,
+                    flags: 0,
+                    regional_id: 0,
+                    overrides_index: 0xffff,
+                },
+                RoadPieceInstance {
+                    id_index: 1,
+                    x: 1,
+                    z: 0,
+                    rot_mirror: 0,
+                    base_height: 0,
+                    flags: 0,
+                    regional_id: 0,
+                    overrides_index: 0xffff,
+                },
+                RoadPieceInstance {
+                    id_index: 2,
+                    x: 2,
+                    z: 0,
+                    rot_mirror: 0,
+                    base_height: 0,
+                    flags: 0,
+                    regional_id: 0,
+                    overrides_index: 0xffff,
+                },
+            ],
+            overrides: Vec::new(),
+        })
+        .unwrap();
+
+        assert_eq!(
+            migrate_loaded_roads(&mut chunk).unwrap(),
+            vec!["core:avenue_4/straight"]
+        );
+        let section = decode_roads_section(&chunk.roads).unwrap();
+        assert_eq!(
+            section.ids,
+            vec!["core:street/turn_90", "core:ramp/straight"]
+        );
+        assert_eq!(section.pieces.len(), 2);
+    }
+
+    #[test]
+    fn loading_a_legacy_chunk_persists_migrated_road_ids() {
+        struct LegacyRoadSource(Vec<u8>);
+        impl ChunkSource for LegacyRoadSource {
+            fn load(&self, _cx: i32, _cz: i32) -> Result<Vec<u8>, WorldError> {
+                Ok(self.0.clone())
+            }
+        }
+
+        let flat = FlatSource::new().unwrap();
+        let mut chunk = decode_chunk(&flat.load(0, 0).unwrap()).unwrap();
+        chunk.roads = encode_roads_section(&RoadSection {
+            ids: vec!["core:local_2/straight".into()],
+            pieces: vec![RoadPieceInstance {
+                id_index: 0,
+                x: 0,
+                z: 0,
+                rot_mirror: 0,
+                base_height: 0,
+                flags: 0,
+                regional_id: 0,
+                overrides_index: 0xffff,
+            }],
+            overrides: Vec::new(),
+        })
+        .unwrap();
+        let source = LegacyRoadSource(encode_chunk(&chunk).unwrap());
+        let mut world = ChunkWorld::new(
+            WorldBounds {
+                min_x: 0,
+                min_z: 0,
+                max_x: CHUNK_SIDE as i32 - 1,
+                max_z: CHUNK_SIDE as i32 - 1,
+            },
+            source,
+        )
+        .unwrap();
+
+        let migrated = world.get(0, 0).unwrap().to_vec();
+        assert_eq!(world.modified_chunks().len(), 1);
+        assert_eq!(
+            decode_roads_section(&decode_chunk(&migrated).unwrap().roads)
+                .unwrap()
+                .ids,
+            vec!["core:street/straight"]
+        );
+        world.release(0, 0);
+        assert_eq!(world.get(0, 0).unwrap(), migrated);
+    }
+
+    #[test]
+    fn partial_triangle_occupancy_selects_each_half_and_shares_one_level() {
+        let catalog = load_builtin_road_catalog().unwrap();
+        let base = catalog
+            .pieces
+            .into_iter()
+            .find(|piece| piece.id == "core:ramp/straight")
+            .unwrap();
+        let mut north = base.clone();
+        north.id = "core:test/north_half".into();
+        north.footprint.triangles = Some(vec![(0, 0, RoadTriangle::North)]);
+        let mut south = base;
+        south.id = "core:test/south_half".into();
+        south.footprint.triangles = Some(vec![(0, 0, RoadTriangle::South)]);
+        let mut variants = BTreeMap::new();
+        for piece in [north, south] {
+            let transformed = (0..8)
+                .map(|rotation| {
+                    if rotation < 4 {
+                        piece.rotated(rotation)
+                    } else {
+                        piece.mirrored().rotated(rotation - 4)
+                    }
+                })
+                .collect();
+            variants.insert(piece.id.clone(), transformed);
+        }
+        let index = CatalogIndex {
+            variants,
+            max_width: 1,
+            max_depth: 1,
+        };
+        let roads = vec![
+            GlobalRoadPiece::from_placed(&placed("core:test/north_half", 0, 0)),
+            GlobalRoadPiece::from_placed(&placed("core:test/south_half", 0, 0)),
+        ];
+        let north_only = occupancy(&index, &roads[..1]).unwrap();
+        assert!(require_clearance(
+            north_only.get(&(0, 0)).unwrap(),
+            &placed("core:test/south_half", 0, 0),
+            &[RoadTriangle::South],
+            &index,
+        )
+        .is_ok());
+        let occupied = occupancy(&index, &roads).unwrap();
+        let tile = occupied.get(&(0, 0)).unwrap();
+        assert_eq!(tile.levels.len(), 1);
+        assert_eq!(tile.levels.values().next().unwrap().len(), 2);
+        assert!(require_clearance(
+            tile,
+            &placed("core:test/north_half", 0, 0),
+            &[RoadTriangle::North],
+            &index,
+        )
+        .is_err());
+        let north_selected = select_road_pieces(
+            &index,
+            &roads,
+            &BTreeSet::from([(0, 0)]),
+            RoadSelection::Height(0),
+            Some(RoadTriangle::North),
+        )
+        .unwrap();
+        assert_eq!(north_selected.len(), 1);
+        assert_eq!(
+            north_selected.iter().next().unwrap().id,
+            "core:test/north_half"
+        );
+    }
+
+    #[test]
+    fn persisted_triangle_halves_share_a_level_and_remove_independently() {
+        let mut world = road_world();
+        let north = placed("core:test_triangle/north_half", 0, 0);
+        let south = placed("core:test_triangle/south_half", 0, 0);
+        world
+            .place_road_pieces(&[north.clone(), south.clone()])
+            .unwrap();
+        world.release(0, 0);
+        assert_eq!(
+            world.road_pieces_at(0, 0).unwrap(),
+            vec![north.clone(), south.clone()]
+        );
+
+        let encoded = world.get(0, 0).unwrap().to_vec();
+        let data = decode_chunk(&encoded).unwrap();
+        let section = decode_roads_section(&data.roads).unwrap();
+        let roads = section_placements(0, 0, &section)
+            .unwrap()
+            .iter()
+            .map(GlobalRoadPiece::from_placed)
+            .collect::<Vec<_>>();
+        let occupied = occupancy(catalog().unwrap(), &roads).unwrap();
+        assert_eq!(occupied[&(0, 0)].levels.len(), 1);
+
+        world
+            .remove_roads_triangle_selected(&[(0, 0)], false, Some(RoadTriangle::North))
+            .unwrap();
+        world.release(0, 0);
+        assert_eq!(world.road_pieces_at(0, 0).unwrap(), vec![south]);
     }
 
     fn road_world() -> ChunkWorld<FlatSource> {
@@ -1256,31 +1852,31 @@ mod tests {
     }
 
     #[test]
-    fn wide_footprint_crosses_chunks_and_removes_as_one_undoable_piece() {
+    fn tile_piece_removal_and_undo_preserve_chunk_boundaries() {
         let mut world = road_world();
-        let mut wide = placed("core:avenue_4/turn_90", 15, 0);
-        wide.flags = 0b1000_0010;
-        wide.regional_id = 37;
-        let expected = vec![(0, -1), (0, 0), (1, -1), (1, 0)];
-        assert_eq!(world.place_road_pieces(&[wide.clone()]).unwrap(), expected);
+        let mut road = placed("core:regional/dead_end", 15, 0);
+        road.flags = 0b1000_0010;
+        road.regional_id = 37;
+        let expected = vec![(0, 0)];
+        assert_eq!(world.place_road_pieces(&[road.clone()]).unwrap(), expected);
         world.release(0, 0);
-        assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![wide.clone()]);
+        assert_eq!(world.road_pieces_at(15, 0).unwrap(), vec![road.clone()]);
         let before = world.modified_chunks();
-        assert!(world.build_roads(&[(16, -1, 0)]).is_err());
+        assert!(world.build_roads(&[(15, 0, 0)]).is_err());
         assert_eq!(world.modified_chunks(), before);
 
-        assert_eq!(world.remove_roads(&[(16, -1)]).unwrap(), expected);
+        assert_eq!(world.remove_roads(&[(15, 0)]).unwrap(), expected);
         assert!(world.road_pieces_at(15, 0).unwrap().is_empty());
         assert_eq!(world.undo().unwrap(), expected);
-        assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![wide]);
+        assert_eq!(world.road_pieces_at(15, 0).unwrap(), vec![road]);
         assert_eq!(world.redo().unwrap(), expected);
-        assert!(world.road_pieces_at(16, -1).unwrap().is_empty());
+        assert!(world.road_pieces_at(15, 0).unwrap().is_empty());
     }
 
     #[test]
     fn connector_matching_checks_position_profile_height_and_lane_directions() {
-        let a = placed("core:local_2/straight", 0, 0);
-        let mut b = placed("core:local_2/straight", 0, 1);
+        let a = placed("core:street/straight", 0, 0);
+        let mut b = placed("core:street/straight", 0, 1);
         assert!(roads_connected(&a, &b).unwrap());
         b.base_height = 1;
         assert!(!roads_connected(&a, &b).unwrap());
@@ -1288,10 +1884,10 @@ mod tests {
         b.x = 1;
         assert!(!roads_connected(&a, &b).unwrap());
         b.x = 0;
-        b.id = "core:local_2_oneway/straight".into();
+        b.id = "core:street_oneway/straight".into();
         assert!(!roads_connected(&a, &b).unwrap());
 
-        let mut a = placed("core:local_2_oneway/straight", 0, 0);
+        let mut a = placed("core:street_oneway/straight", 0, 0);
         assert!(roads_connected(&a, &b).unwrap());
         b.flags |= ONEWAY_REVERSE;
         assert!(!roads_connected(&a, &b).unwrap());
@@ -1331,7 +1927,14 @@ mod tests {
                         .iter()
                         .any(|connector| connector.side == side),
                     expected,
-                    "mask {mask:04b}, side {side:?}",
+                    "mask {mask:04b}, side {side:?}, piece {}, rotation {}, connectors {:?}",
+                    center.id,
+                    center.rot_mirror,
+                    shape
+                        .connectors
+                        .iter()
+                        .map(|connector| connector.side)
+                        .collect::<Vec<_>>(),
                 );
                 if expected {
                     let adjacent = world.road_pieces_at(2 + dx, 2 + dz).unwrap();
@@ -1342,18 +1945,17 @@ mod tests {
     }
 
     #[test]
-    fn local_autotiling_connects_transition_and_updates_when_it_is_removed() {
+    fn local_autotiling_connects_street_tiles_and_updates_after_removal() {
         let mut world = road_world();
-        let transition = placed("core:avenue_4/transition_local_2", 0, 0);
-        world.place_road_pieces(&[transition.clone()]).unwrap();
-        world.build_roads(&[(0, 1, 0), (0, 2, 0)]).unwrap();
-        let local = world.road_pieces_at(0, 1).unwrap().pop().unwrap();
-        assert_eq!(local.id, "core:local_2/straight");
-        assert!(roads_connected(&local, &transition).unwrap());
-        world.remove_roads(&[(1, -1)]).unwrap();
-        let local = world.road_pieces_at(0, 1).unwrap().pop().unwrap();
-        assert_eq!(local.id, "core:local_2/dead_end");
-        assert!(roads_connected(&local, &world.road_pieces_at(0, 2).unwrap()[0]).unwrap());
+        world
+            .build_roads(&[(0, 0, 0), (0, 1, 0), (0, 2, 0)])
+            .unwrap();
+        let middle = world.road_pieces_at(0, 1).unwrap().pop().unwrap();
+        assert_eq!(middle.id, "core:street/straight");
+        world.remove_roads(&[(0, 0)]).unwrap();
+        let middle = world.road_pieces_at(0, 1).unwrap().pop().unwrap();
+        assert_eq!(middle.id, "core:street/dead_end");
+        assert!(roads_connected(&middle, &world.road_pieces_at(0, 2).unwrap()[0]).unwrap());
     }
 
     #[test]
@@ -1361,7 +1963,7 @@ mod tests {
         let mut world = road_world();
         let mut roads = Vec::new();
         for height in [0, 2, 4] {
-            let mut road = placed("core:ramp_1/straight", 0, 0);
+            let mut road = placed("core:ramp/straight", 0, 0);
             road.base_height = height;
             roads.push(road);
         }
@@ -1377,15 +1979,15 @@ mod tests {
         other_world.place_road_pieces(&roads[1..]).unwrap();
         assert_eq!(other_world.road_pieces_at(0, 0).unwrap().len(), 2);
         other_world = road_world();
-        let mut too_close = placed("core:ramp_1/straight", 0, 0);
+        let mut too_close = placed("core:ramp/straight", 0, 0);
         too_close.base_height = 1;
         assert!(other_world
             .place_road_pieces(&[roads[0].clone(), too_close])
             .is_err());
         assert!(other_world.modified_chunks().is_empty());
 
-        let slope = placed("core:ramp_1/slope", 0, 0);
-        let mut above = placed("core:ramp_1/straight", 0, 0);
+        let slope = placed("core:ramp/slope", 0, 0);
+        let mut above = placed("core:ramp/straight", 0, 0);
         above.base_height = 2;
         assert!(other_world
             .place_road_pieces(&[slope.clone(), above.clone()])
@@ -1395,25 +1997,25 @@ mod tests {
     }
 
     #[test]
-    fn third_level_on_wide_footprint_across_chunks_fails_atomically() {
+    fn third_road_level_on_a_tile_fails_atomically() {
         let mut world = road_world();
-        let lower = placed("core:ramp_1/straight", 16, -1);
-        let mut wide = placed("core:avenue_4/turn_90", 15, 0);
-        wide.base_height = 2;
-        world.place_road_pieces(&[lower, wide]).unwrap();
+        let lower = placed("core:ramp/straight", 16, -1);
+        let mut upper = lower.clone();
+        upper.base_height = 2;
+        world.place_road_pieces(&[lower, upper]).unwrap();
         let before = world.modified_chunks();
-        let mut third = placed("core:ramp_1/straight", 16, -1);
+        let mut third = placed("core:ramp/straight", 16, -1);
         third.base_height = 4;
         assert!(world.place_road_pieces(&[third]).is_err());
         assert_eq!(world.modified_chunks(), before);
     }
 
     #[test]
-    fn removal_selects_levels_per_tile_and_removes_wide_pieces_atomically() {
+    fn removal_selects_levels_per_tile_and_removes_pieces_atomically() {
         let mut world = road_world();
-        let mut upper = placed("core:avenue_4/turn_90", 15, 0);
+        let mut upper = placed("core:regional/dead_end", 16, -1);
         upper.base_height = 2;
-        let lower = placed("core:ramp_1/straight", 16, -1);
+        let lower = placed("core:ramp/dead_end", 16, -1);
         world
             .place_road_pieces(&[upper.clone(), lower.clone()])
             .unwrap();
@@ -1425,11 +2027,14 @@ mod tests {
 
         assert_eq!(
             world.remove_roads(&[(16, -1), (15, 0)]).unwrap(),
-            vec![(0, -1), (0, 0), (1, -1), (1, 0)]
+            vec![(1, -1)]
         );
         assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![lower.clone()]);
         world.undo().unwrap();
-        assert_eq!(world.road_pieces_at(15, 0).unwrap(), vec![upper.clone()]);
+        assert_eq!(
+            world.road_pieces_at(16, -1).unwrap(),
+            vec![lower.clone(), upper.clone()]
+        );
         world.redo().unwrap();
         assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![lower.clone()]);
         world.undo().unwrap();
@@ -1446,7 +2051,7 @@ mod tests {
         let mut roads = Vec::new();
         for x in [0, 1] {
             for height in [0, 2] {
-                let mut road = placed("core:ramp_1/straight", x, 0);
+                let mut road = placed("core:street_oneway/straight", x, 0);
                 road.base_height = height;
                 road.flags = 0b1000_0010;
                 roads.push(road);
@@ -1487,20 +2092,22 @@ mod tests {
     fn highway_cannot_intersect_another_piece_at_the_same_level() {
         let mut world = road_world();
         world
-            .place_road_pieces(&[placed("core:highway_4/straight", 0, 0)])
+            .preview_road(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        let before = world.modified_chunks();
-        let mut crossing = placed("core:local_2/straight", 1, 0);
-        assert!(world.place_road_pieces(&[crossing.clone()]).is_err());
-        assert_eq!(world.modified_chunks(), before);
-        crossing.base_height = crate::constants::roads::BRIDGE_CLEARANCE_STEPS as i16;
-        assert!(world.place_road_pieces(&[crossing]).is_ok());
+        world
+            .build_road_path(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let crossing = world
+            .preview_road(&[(-2, 0), (2, 0)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(crossing.status, "red");
+        assert_eq!(crossing.reasons[0].code, "highway_crossing_not_allowed");
     }
 
     #[test]
     fn oneway_command_reverses_oneway_profiles_and_preserves_unknown_metadata() {
         let mut world = road_world();
-        let mut one_way = placed("core:local_2_oneway/straight", 0, 0);
+        let mut one_way = placed("core:street_oneway/straight", 0, 0);
         one_way.base_height = 2;
         world.place_road_pieces(&[one_way]).unwrap();
         world.set_road_oneway_at_tiles(&[(0, 0)], true).unwrap();
@@ -1511,7 +2118,7 @@ mod tests {
 
         let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
         chunk.roads = encode_roads_section(&RoadSection {
-            ids: vec!["core:local_2/straight".into()],
+            ids: vec!["core:street/straight".into()],
             pieces: vec![RoadPieceInstance {
                 id_index: 0,
                 x: 4,
@@ -1547,7 +2154,7 @@ mod tests {
         world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
         let before = world.modified_chunks();
         assert!(world
-            .place_road_pieces(&[placed("core:local_2/x", 0, 0)])
+            .place_road_pieces(&[placed("core:street/x", 0, 0)])
             .is_err());
         assert_eq!(world.modified_chunks(), before);
 
@@ -1666,9 +2273,7 @@ mod tests {
         world.build_roads(&builds).unwrap();
         let left = road_ids(&mut world, 0, 0);
         assert_eq!(left.len(), 25);
-        assert!(left
-            .iter()
-            .all(|(_, _, _, id)| id.contains("core:local_2/")));
+        assert!(left.iter().all(|(_, _, _, id)| id.contains("core:street/")));
 
         let mut border_world = road_world();
         border_world.build_roads(&[(15, 0, 0), (16, 0, 0)]).unwrap();
@@ -1677,6 +2282,60 @@ mod tests {
         border_world.remove_roads(&[(15, 0)]).unwrap();
         assert!(road_ids(&mut border_world, 0, 0).is_empty());
         assert_eq!(road_ids(&mut border_world, 1, 0).len(), 1);
+    }
+
+    #[test]
+    fn autotiles_5x5_grids_for_every_profile() {
+        for profile in crate::road_profiles::ROAD_PROFILES
+            .iter()
+            .filter(|profile| profile.id != "highway")
+        {
+            let mut world = road_world();
+            let roads = (0..5)
+                .flat_map(|z| {
+                    (0..5).map(move |x| placed(&format!("core:{}/straight", profile.id), x, z))
+                })
+                .collect::<Vec<_>>();
+            world.place_road_pieces(&roads).unwrap();
+
+            let roads = road_ids(&mut world, 0, 0);
+            assert_eq!(roads.len(), 25, "{}", profile.id);
+            assert_eq!(
+                roads.iter().filter(|road| road.3.ends_with("/x")).count(),
+                9,
+                "{}",
+                profile.id
+            );
+            assert_eq!(
+                roads.iter().filter(|road| road.3.ends_with("/t")).count(),
+                12,
+                "{}",
+                profile.id
+            );
+            assert_eq!(
+                roads
+                    .iter()
+                    .filter(|road| road.3.ends_with("/turn_90"))
+                    .count(),
+                4,
+                "{}",
+                profile.id
+            );
+        }
+
+        let mut world = road_world();
+        let highways = [0, 2, 4]
+            .into_iter()
+            .flat_map(|z| (0..5).map(move |x| placed("core:highway/straight", x, z)))
+            .collect::<Vec<_>>();
+        world.place_road_pieces(&highways).unwrap();
+        let highways = road_ids(&mut world, 0, 0);
+        assert_eq!(highways.len(), 15);
+        assert!(highways
+            .iter()
+            .all(|road| road.3 == "core:highway/straight"));
+        assert!(tile_piece_for_neighbors("highway", [true, true, true, false]).is_err());
+        assert!(tile_piece_for_neighbors("highway", [true, true, true, true]).is_err());
     }
 
     #[test]
@@ -1704,30 +2363,25 @@ mod tests {
     }
 
     #[test]
-    fn autotiling_uses_all_neighbors_and_preserves_flags() {
+    fn oneway_autotiling_preserves_unknown_flags() {
         let mut world = road_world();
         world
-            .build_roads(&[(0, 0, 0), (0, 1, 0), (1, 0, 0), (0, -1, 0), (-1, 0, 0)])
+            .place_road_pieces(
+                &[(0, 0), (0, 1)]
+                    .into_iter()
+                    .map(|(x, z)| {
+                        let mut road = placed("core:street_oneway/straight", x, z);
+                        road.flags = 0b1000_0000;
+                        road
+                    })
+                    .collect::<Vec<_>>(),
+            )
             .unwrap();
-        let center_id = |world: &mut ChunkWorld<FlatSource>| {
-            road_ids(world, 0, 0)
-                .into_iter()
-                .find(|(x, z, _, _)| *x == 0 && *z == 0)
-                .unwrap()
-                .3
-        };
-        assert_eq!(center_id(&mut world), "core:local_2/x");
         world.set_road_oneway(&[(0, 0)], 0, true).unwrap();
-        world.remove_roads(&[(0, -1)]).unwrap();
-        assert_eq!(center_id(&mut world), "core:local_2/t");
-        let chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
-        let section = decode_roads_section(&chunk.roads).unwrap();
-        let center = section
-            .pieces
-            .iter()
-            .find(|piece| piece.x == 0 && piece.z == 0)
-            .unwrap();
-        assert_ne!(center.flags & ONEWAY_REVERSE, 0);
+        world.remove_roads(&[(0, 1)]).unwrap();
+        let road = world.road_pieces_at(0, 0).unwrap().pop().unwrap();
+        assert_eq!(road.id, "core:street_oneway/dead_end");
+        assert_ne!(road.flags & 0b1000_0000, 0);
     }
 
     #[test]
@@ -1750,7 +2404,7 @@ mod tests {
         let mut world = road_world();
         let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
         chunk.roads = encode_roads_section(&RoadSection {
-            ids: vec!["core:ramp_1/straight".to_owned()],
+            ids: vec!["core:ramp/straight".to_owned()],
             pieces: vec![RoadPieceInstance {
                 id_index: 0,
                 x: 0,
@@ -1774,7 +2428,12 @@ mod tests {
     fn sparse_edits_load_only_nearby_chunks() {
         let mut world = road_world();
         let tiles = [(-56, -56), (56, 56)];
-        world.build_roads(&[(-56, -56, 0), (56, 56, 0)]).unwrap();
+        world
+            .place_road_pieces(&[
+                placed("core:street_oneway/straight", -56, -56),
+                placed("core:street_oneway/straight", 56, 56),
+            ])
+            .unwrap();
         assert_eq!(world.resident.len(), 2);
         world.release(-4, -4);
         world.release(3, 3);
@@ -1800,7 +2459,7 @@ mod tests {
         let pieces = road_ids(&mut world, 1, 0);
         assert_eq!(
             pieces.iter().find(|piece| piece.0 == 16).unwrap().3,
-            "core:local_2/dead_end"
+            "core:street/dead_end"
         );
     }
 }

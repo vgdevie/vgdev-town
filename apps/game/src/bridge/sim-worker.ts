@@ -13,6 +13,7 @@ import type {
 } from "@vgdev/shared";
 import {
   GAME_CONSTANTS,
+  isBuildingCommand,
   isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,
@@ -738,6 +739,25 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
+  if (input.t === "building.place" || input.t === "building.remove") {
+    if (!isBuildingCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: `Invalid "${input.t}" command.`,
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    postError({
+      t: "error",
+      code: "not_implemented",
+      message: `Command "${input.t}" is not implemented yet.`,
+      worldId: activeWorldId,
+    });
+    return;
+  }
+
   if (isRoadCommandType(input.t)) {
     if (!isRoadCommand(input)) {
       postError({
@@ -812,7 +832,11 @@ async function handleMessage(input: unknown): Promise<void> {
       const currentWorld = world;
       const tiles = Int32Array.from(input.tiles.flat());
       const changed = changeWorld(() =>
-        currentWorld.removeRoads(tiles, input.underBridge ?? false),
+        currentWorld.removeRoads(
+          tiles,
+          input.underBridge ?? false,
+          input.triangle ?? "",
+        ),
       );
       postChangedChunks(changed, ["roads"]);
       return;
@@ -843,6 +867,7 @@ async function handleMessage(input: unknown): Promise<void> {
           tiles,
           input.reversed,
           input.underBridge ?? false,
+          input.triangle ?? "",
         ),
       );
       postChangedChunks(changed, ["roads"]);

@@ -101,12 +101,14 @@ function toJsonValue(expression) {
   if (ts.isNumericLiteral(expression)) {
     return parseNumericLiteral(expression);
   }
+  if (expression.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (expression.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (ts.isArrayLiteralExpression(expression)) {
     return expression.elements.map(toJsonValue);
   }
   if (!ts.isObjectLiteralExpression(expression)) {
     throw new Error(
-      "Road profile data must contain only numeric values and objects.",
+      "Constant data may contain only numbers, booleans, arrays, and objects.",
     );
   }
   return Object.fromEntries(
@@ -139,6 +141,18 @@ function renderNumber(name, expression, indentation) {
   const rustValue =
     value === Math.PI * 2 ? "std::f64::consts::TAU" : String(value);
   return `${indentation}pub const ${constantName}: ${rustType} = ${rustValue};`;
+}
+
+function renderBoolean(name, expression, indentation) {
+  if (
+    expression.kind !== ts.SyntaxKind.TrueKeyword &&
+    expression.kind !== ts.SyntaxKind.FalseKeyword
+  ) {
+    throw new Error(`Boolean constant ${name} must be a boolean literal.`);
+  }
+  const constantName = toSnakeCase(name).toUpperCase();
+  const value = expression.kind === ts.SyntaxKind.TrueKeyword;
+  return `${indentation}pub const ${constantName}: bool = ${value};`;
 }
 
 function renderArray(name, expression, indentation) {
@@ -178,6 +192,11 @@ function renderModule(objectLiteral, indentation = "") {
       lines.push(`${indentation}}`);
     } else if (ts.isArrayLiteralExpression(value)) {
       lines.push(renderArray(name, value, indentation));
+    } else if (
+      value.kind === ts.SyntaxKind.TrueKeyword ||
+      value.kind === ts.SyntaxKind.FalseKeyword
+    ) {
+      lines.push(renderBoolean(name, value, indentation));
     } else {
       lines.push(renderNumber(name, value, indentation));
     }
@@ -214,12 +233,14 @@ const buildingValidationConstants = {
   },
 };
 const profileIds = {
-  local2: "local_2",
-  local2Oneway: "local_2_oneway",
-  avenue4: "avenue_4",
-  highway4: "highway_4",
-  highway6: "highway_6",
-  ramp1: "ramp_1",
+  dirt: "dirt",
+  street: "street",
+  streetOneway: "street_oneway",
+  regional: "regional",
+  transit: "transit",
+  transitOneway: "transit_oneway",
+  highway: "highway",
+  ramp: "ramp",
 };
 const generatedRoadProfiles = {
   schemaVersion: 1,

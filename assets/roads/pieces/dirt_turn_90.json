@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 3,
+  "id": "core:dirt/turn_90",
+  "profile": "dirt",
+  "shape": "turn_90",
+  "footprint": {
+    "widthTiles": 1,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "dirt",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -6.5
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 6.5
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "east",
+      "side": "east",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "dirt",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": -6.5
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 6.5
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 30,
+      "from": "south",
+      "to": "east",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 22.5,
+            "z": 32
+          },
+          "end": {
+            "x": 22.5,
+            "z": 22.5
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 22.5,
+            "z": 22.5
+          },
+          "end": {
+            "x": 32,
+            "z": 22.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 30,
+      "from": "east",
+      "to": "south",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 9.5
+          },
+          "end": {
+            "x": 9.5,
+            "z": 9.5
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 9.5,
+            "z": 9.5
+          },
+          "end": {
+            "x": 9.5,
+            "z": 32
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "none",
+    "sidewalks": false,
+    "barriers": false
+  }
+}

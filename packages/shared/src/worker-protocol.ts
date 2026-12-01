@@ -1,5 +1,6 @@
 import { GAME_CONSTANTS } from "../constants.js";
 import { ROAD_PROFILES, type RoadProfileId } from "./road-profiles.js";
+import type { RoadTriangle } from "./road-catalog.js";
 
 export type ChunkCoordinate = readonly [cx: number, cz: number];
 export interface SavedChunk {
@@ -28,8 +29,11 @@ export const ROAD_PREVIEW_REASON_CODES = [
   "terrain_above_road",
   "insufficient_bridge_clearance",
   "bridge_span_too_long",
-  "auxiliary_lane_no_space",
-  "invalid_profile_transition",
+  "highway_crossing_not_allowed",
+  "diagonal_requires_flat",
+  "diagonal_intersection_not_allowed",
+  "merge_left_not_allowed",
+  "short_merge_lane",
   "unsupported_piece",
 ] as const;
 export type RoadPreviewReasonCode = (typeof ROAD_PREVIEW_REASON_CODES)[number];
@@ -76,22 +80,18 @@ export type SimWorkerCommand =
       heightMode: RoadHeightMode;
       level: number;
     }
-  | { t: "road.aux"; path: readonly TileCoordinate[]; side: "left" | "right" }
-  | {
-      t: "road.upgrade";
-      path: readonly TileCoordinate[];
-      profile: RoadProfileId;
-    }
   | {
       t: "road.remove";
       tiles: readonly TileCoordinate[];
       underBridge?: boolean;
+      triangle?: RoadTriangle;
     }
   | {
       t: "road.setOneway";
       tiles: readonly TileCoordinate[];
       reversed: boolean;
       underBridge?: boolean;
+      triangle?: RoadTriangle;
     }
   | { t: "blueprint.save"; area: TerrainEditArea; name: string }
   | { t: "debug.lanes"; enabled: boolean; area: TerrainEditArea }
@@ -105,10 +105,12 @@ export type SimWorkerCommand =
   | {
       t: "building.place";
       assetId: string;
+      size: readonly [widthTiles: number, depthTiles: number];
       origin: TileCoordinate;
       rotation: QuarterTurn;
-      terrace: unknown;
+      terrace: "none";
     }
+  | { t: "building.remove"; tile: TileCoordinate }
   | { t: "sim.speed"; value: number }
   | {
       t: "view.update";
@@ -293,8 +295,6 @@ export type RoadCommand = Extract<
     t:
       | "road.preview"
       | "road.build"
-      | "road.aux"
-      | "road.upgrade"
       | "road.remove"
       | "road.setOneway"
       | "blueprint.save"
@@ -319,8 +319,6 @@ const debugTrafficLayers = new Set<string>([
 const roadCommandTypes = new Set([
   "road.preview",
   "road.build",
-  "road.aux",
-  "road.upgrade",
   "road.remove",
   "road.setOneway",
   "blueprint.save",
@@ -361,25 +359,20 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
         isRoadHeightMode(value.heightMode) &&
         Number.isSafeInteger(value.level)
       );
-    case "road.aux":
-      return (
-        isTileCoordinateList(value.path) &&
-        (value.side === "left" || value.side === "right")
-      );
-    case "road.upgrade":
-      return isTileCoordinateList(value.path) && isRoadProfileId(value.profile);
     case "road.remove":
       return (
         isTileCoordinateList(value.tiles) &&
         (value.underBridge === undefined ||
-          typeof value.underBridge === "boolean")
+          typeof value.underBridge === "boolean") &&
+        (value.triangle === undefined || isRoadTriangle(value.triangle))
       );
     case "road.setOneway":
       return (
         isTileCoordinateList(value.tiles) &&
         typeof value.reversed === "boolean" &&
         (value.underBridge === undefined ||
-          typeof value.underBridge === "boolean")
+          typeof value.underBridge === "boolean") &&
+        (value.triangle === undefined || isRoadTriangle(value.triangle))
       );
     case "blueprint.save":
       return isTerrainEditArea(value.area) && isNonEmptyString(value.name);
@@ -398,6 +391,29 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
     default:
       return false;
   }
+}
+
+export type BuildingCommand = Extract<
+  SimWorkerCommand,
+  { t: "building.place" | "building.remove" }
+>;
+
+export function isBuildingCommand(value: unknown): value is BuildingCommand {
+  if (!isRecord(value) || typeof value.t !== "string") return false;
+  if (value.t === "building.remove") return isTileCoordinate(value.tile);
+  return (
+    value.t === "building.place" &&
+    isNonEmptyString(value.assetId) &&
+    Array.isArray(value.size) &&
+    value.size.length === 2 &&
+    value.size.every(
+      (size: unknown) =>
+        typeof size === "number" && Number.isSafeInteger(size) && size > 0,
+    ) &&
+    isTileCoordinate(value.origin) &&
+    isQuarterTurn(value.rotation) &&
+    value.terrace === "none"
+  );
 }
 
 export function isRoadResponseMessage(
@@ -482,8 +498,16 @@ function isRoadProfileId(value: unknown): value is RoadProfileId {
   return typeof value === "string" && roadProfileIds.has(value);
 }
 
+function isRoadTriangle(value: unknown): value is RoadTriangle {
+  return value === "n" || value === "e" || value === "s" || value === "w";
+}
+
 function isRoadHeightMode(value: unknown): value is RoadHeightMode {
   return value === "follow" || value === "hold" || value === "fixed";
+}
+
+function isQuarterTurn(value: unknown): value is QuarterTurn {
+  return value === 0 || value === 90 || value === 180 || value === 270;
 }
 
 function isNonEmptyString(value: unknown): value is string {

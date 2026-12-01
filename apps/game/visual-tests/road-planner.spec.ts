@@ -98,7 +98,7 @@ test("real worker previews, builds, undoes and restores roads", async ({
       ] as const;
       const options = {
         path,
-        profile: "avenue_4",
+        profile: "regional",
         heightMode: "follow",
         level: 0,
       } as const;
@@ -124,7 +124,7 @@ test("real worker previews, builds, undoes and restores roads", async ({
           [12, 12],
           [12, 14],
         ],
-        profile: "local_2",
+        profile: "street",
         heightMode: "follow",
         level: 0,
       } as const;
@@ -146,7 +146,7 @@ test("real worker previews, builds, undoes and restores roads", async ({
           [-17, 0],
           [0, 0],
         ],
-        profile: "local_2",
+        profile: "street",
         heightMode: "follow",
         level: 0,
       });
@@ -167,7 +167,7 @@ test("real worker previews, builds, undoes and restores roads", async ({
           [-32, -32],
           [-32, -30],
         ],
-        profile: "local_2",
+        profile: "street",
         heightMode: "follow",
         level: 0,
       } as const;

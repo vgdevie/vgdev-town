@@ -67,9 +67,9 @@
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
 | [M4-01](A-engine/M4-01.md) | Каталог кусков дорог и разъёмов | A | agent | M0-02, M1-01 | heavy | review |
-| [M4-02](A-engine/M4-02.md) | Контракт: секция roads v1 и команды дорог | A | agent | M4-01, B-02, M1-09 | standard | todo |
-| [M4-03](A-engine/M4-03.md) | Тайловый слой дорог и автостыковка | A | agent | M4-01, M4-02, M4-16 | heavy | todo |
-| [M4-04](A-engine/M4-04.md) | Протягивание дороги и предпросмотр | A | agent | M4-03, M4-15 | heavy | todo |
+| [M4-02](A-engine/M4-02.md) | Контракт: секция roads v1 и команды дорог | A | agent | M4-01, B-02, M1-09 | standard | review |
+| [M4-03](A-engine/M4-03.md) | Тайловый слой дорог и автостыковка | A | agent | M4-01, M4-02, M4-16 | heavy | review |
+| [M4-04](A-engine/M4-04.md) | Протягивание дороги и предпросмотр | A | agent | M4-03, M4-15 | heavy | review |
 | [M4-05](A-engine/M4-05.md) | Дороги на рельефе: уклон, выемки, насыпи | A | agent | M4-04, M1-05 | heavy | todo |
 | [M4-06](A-engine/M4-06.md) | Мосты: режимы высоты, опоры, зазоры | A | agent | M4-05 | heavy | todo |
 | [M4-07](A-engine/M4-07.md) | Меши дорог на земле | A | agent | M4-19, M4-17, M1-03 | standard | todo |

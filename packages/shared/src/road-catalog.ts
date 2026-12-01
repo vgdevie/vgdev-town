@@ -7,19 +7,7 @@ export type RoadDirection = "in" | "out";
 export type RoadLaneDirection = "forward" | "reverse";
 export type RoadLaneType = "drive" | "aux" | "sidewalk" | "stop";
 export type RoadShape =
-  | "straight"
-  | "dead_end"
-  | "t"
-  | "x"
-  | "turn"
-  | "slope"
-  | "transition"
-  | "aux_start"
-  | "aux"
-  | "aux_end"
-  | "diverge"
-  | "merge"
-  | "ramp_junction";
+  "straight" | "dead_end" | "turn_90" | "slope" | "t" | "x";
 
 export interface RoadPoint {
   x: number;

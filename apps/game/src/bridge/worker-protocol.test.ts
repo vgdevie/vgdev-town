@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import {
   isEdgeOverrideCommand,
+  isBuildingCommand,
   isRoadCommand,
+  isRoadCommandType,
   isRoadResponseMessage,
   ROAD_PREVIEW_REASON_CODES,
   type RoadCommand,
@@ -50,27 +52,27 @@ const roadCommands: RoadCommand[] = [
       [0, 0],
       [1, 0],
     ],
-    profile: "local_2",
+    profile: "street",
     heightMode: "follow",
     level: 0,
   },
   {
     t: "road.build",
     path: [[0, 0]],
-    profile: "highway_4",
+    profile: "highway",
     heightMode: "fixed",
     level: 1,
   },
-  { t: "road.aux", path: [[0, 0]], side: "right" },
-  { t: "road.upgrade", path: [[0, 0]], profile: "avenue_4" },
   { t: "road.remove", tiles: [[0, 0]] },
   { t: "road.remove", tiles: [[0, 0]], underBridge: true },
+  { t: "road.remove", tiles: [[0, 0]], triangle: "w" },
   { t: "road.setOneway", tiles: [[0, 0]], reversed: true },
   {
     t: "road.setOneway",
     tiles: [[0, 0]],
     reversed: false,
     underBridge: false,
+    triangle: "n",
   },
   {
     t: "blueprint.save",
@@ -117,7 +119,7 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
     isRoadCommand({
       t: "road.preview",
       path: [[0.5, 0]],
-      profile: "local_2",
+      profile: "street",
       heightMode: "follow",
       level: 0,
     }),
@@ -129,6 +131,9 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
     isRoadCommand({ t: "road.remove", tiles: [[0, 0]], underBridge: 1 }),
   ).toBe(false);
   expect(
+    isRoadCommand({ t: "road.remove", tiles: [[0, 0]], triangle: "north" }),
+  ).toBe(false);
+  expect(
     isRoadCommand({
       t: "road.setOneway",
       tiles: [[0, 0]],
@@ -137,6 +142,42 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
     }),
   ).toBe(false);
   expect(ROAD_PREVIEW_REASON_CODES).toContain("terrain_not_supported_yet");
+  expect(ROAD_PREVIEW_REASON_CODES).toContain("highway_crossing_not_allowed");
+  expect(ROAD_PREVIEW_REASON_CODES.map(String)).not.toContain(
+    "invalid_profile_transition",
+  );
+  expect(isRoadCommandType("road.aux")).toBe(false);
+  expect(isRoadCommandType("road.upgrade")).toBe(false);
+  expect(isRoadCommand({ t: "road.aux", path: [[0, 0]], side: "left" })).toBe(
+    false,
+  );
+});
+
+it("validates the deferred building command shapes", () => {
+  expect(
+    isBuildingCommand({
+      t: "building.place",
+      assetId: "core:building/test",
+      size: [2, 1],
+      origin: [0, 0],
+      rotation: 90,
+      terrace: "none",
+    }),
+  ).toBe(true);
+  expect(isBuildingCommand({ t: "building.remove", tile: [0, 0] })).toBe(true);
+  expect(
+    isBuildingCommand({
+      t: "building.place",
+      assetId: "core:building/test",
+      size: [0, 1],
+      origin: [0, 0],
+      rotation: 45,
+      terrace: "none",
+    }),
+  ).toBe(false);
+  expect(isBuildingCommand({ t: "building.remove", tile: [0.5, 0] })).toBe(
+    false,
+  );
 });
 
 it("structured-clones every new worker response", () => {

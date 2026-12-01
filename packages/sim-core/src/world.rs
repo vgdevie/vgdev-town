@@ -275,11 +275,24 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         let key = (cx, cz);
         if let std::collections::hash_map::Entry::Vacant(entry) = self.resident.entry(key) {
-            let data = match self.modified.get(&key) {
+            let encoded = match self.modified.get(&key) {
                 Some(data) => data.clone(),
                 None => self.source.load(cx, cz)?,
             };
-            entry.insert(data);
+            let mut data = decode_chunk(&encoded)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let old_roads = data.roads.clone();
+            let warnings = crate::roads::migrate_loaded_roads(&mut data)?;
+            crate::roads::log_road_migration_warnings(&warnings);
+            let migrated = if data.roads == old_roads {
+                encoded
+            } else {
+                let encoded = encode_chunk(&data)
+                    .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+                self.modified.insert(key, encoded.clone());
+                encoded
+            };
+            entry.insert(migrated);
         }
         Ok(&self.resident[&key])
     }
@@ -288,8 +301,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if !self.bounds.contains_chunk(cx, cz) {
             return Err(WorldError::OutsideWorld(cx, cz));
         }
-        let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
-        crate::roads::validate_loaded_roads(&data)?;
+        let mut data =
+            decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        let old_roads = data.roads.clone();
+        let warnings = crate::roads::migrate_loaded_roads(&mut data)?;
+        crate::roads::log_road_migration_warnings(&warnings);
+        let encoded = if data.roads == old_roads {
+            encoded
+        } else {
+            encode_chunk(&data).map_err(|e| WorldError::InvalidChunk(e.to_string()))?
+        };
         TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
         self.modified.insert((cx, cz), encoded.clone());
@@ -306,8 +327,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if !self.bounds.contains_chunk(cx, cz) {
             return Err(WorldError::OutsideWorld(cx, cz));
         }
-        let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
-        crate::roads::validate_loaded_roads(&data)?;
+        let mut data =
+            decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        let old_roads = data.roads.clone();
+        let warnings = crate::roads::migrate_loaded_roads(&mut data)?;
+        crate::roads::log_road_migration_warnings(&warnings);
+        let encoded = if data.roads == old_roads {
+            encoded
+        } else {
+            encode_chunk(&data).map_err(|e| WorldError::InvalidChunk(e.to_string()))?
+        };
         TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
         if self.source.load(cx, cz)? == encoded {

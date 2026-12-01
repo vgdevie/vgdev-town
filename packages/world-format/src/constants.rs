@@ -81,7 +81,7 @@ pub mod terrain {
 }
 
 pub mod roads {
-    pub const CATALOG_SCHEMA_VERSION: i32 = 2;
+    pub const CATALOG_SCHEMA_VERSION: i32 = 3;
     pub const LANE_WIDTH_PIXELS: i32 = 10;
     pub const TURN_CORNER_SPEED_KMH: i32 = 15;
     pub const AUX_LANE_WARN_TILES: i32 = 3;
@@ -95,72 +95,117 @@ pub mod roads {
     pub const AUX_FOOTPRINT_PADDING_TILES: i32 = 1;
     pub const RAMP_JUNCTION_FOOTPRINT_TILES: i32 = 2;
     pub mod profiles {
-        pub mod local2 {
+        pub mod dirt {
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;
             pub const BACKWARD_LANES: i32 = 1;
+            pub const LANE_WIDTH_PIXELS: i32 = 13;
+            pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 0;
+            pub const SHOULDER_PIXELS_TOTAL: i32 = 6;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 0;
+            pub const SPEED_KMH: i32 = 30;
+            pub const PRIORITY_CLASS: i32 = 1;
+            pub const MERGEABLE: bool = false;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
+        }
+        pub mod street {
+            pub const WIDTH_PIXELS: i32 = 32;
+            pub const WIDTH_TILES: i32 = 1;
+            pub const FORWARD_LANES: i32 = 1;
+            pub const BACKWARD_LANES: i32 = 1;
+            pub const LANE_WIDTH_PIXELS: i32 = 10;
             pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 6;
             pub const SHOULDER_PIXELS_TOTAL: i32 = 0;
-            pub const MEDIAN_PIXELS: i32 = 0;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 0;
             pub const SPEED_KMH: i32 = 50;
-            pub const PRIORITY_CLASS: i32 = 1;
+            pub const PRIORITY_CLASS: i32 = 2;
+            pub const MERGEABLE: bool = false;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
-        pub mod local2_oneway {
+        pub mod street_oneway {
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 2;
             pub const BACKWARD_LANES: i32 = 0;
+            pub const LANE_WIDTH_PIXELS: i32 = 10;
             pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 6;
             pub const SHOULDER_PIXELS_TOTAL: i32 = 0;
-            pub const MEDIAN_PIXELS: i32 = 0;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 0;
             pub const SPEED_KMH: i32 = 50;
-            pub const PRIORITY_CLASS: i32 = 1;
-        }
-        pub mod avenue4 {
-            pub const WIDTH_PIXELS: i32 = 64;
-            pub const WIDTH_TILES: i32 = 2;
-            pub const FORWARD_LANES: i32 = 2;
-            pub const BACKWARD_LANES: i32 = 2;
-            pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 6;
-            pub const SHOULDER_PIXELS_TOTAL: i32 = 0;
-            pub const MEDIAN_PIXELS: i32 = 12;
-            pub const SPEED_KMH: i32 = 60;
             pub const PRIORITY_CLASS: i32 = 2;
+            pub const MERGEABLE: bool = true;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
-        pub mod highway4 {
-            pub const WIDTH_PIXELS: i32 = 64;
-            pub const WIDTH_TILES: i32 = 2;
+        pub mod regional {
+            pub const WIDTH_PIXELS: i32 = 32;
+            pub const WIDTH_TILES: i32 = 1;
+            pub const FORWARD_LANES: i32 = 1;
+            pub const BACKWARD_LANES: i32 = 1;
+            pub const LANE_WIDTH_PIXELS: i32 = 11;
+            pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 0;
+            pub const SHOULDER_PIXELS_TOTAL: i32 = 10;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 0;
+            pub const SPEED_KMH: i32 = 90;
+            pub const PRIORITY_CLASS: i32 = 3;
+            pub const MERGEABLE: bool = false;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
+        }
+        pub mod transit {
+            pub const WIDTH_PIXELS: i32 = 32;
+            pub const WIDTH_TILES: i32 = 1;
+            pub const FORWARD_LANES: i32 = 1;
+            pub const BACKWARD_LANES: i32 = 1;
+            pub const LANE_WIDTH_PIXELS: i32 = 10;
+            pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 4;
+            pub const SHOULDER_PIXELS_TOTAL: i32 = 0;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 4;
+            pub const SPEED_KMH: i32 = 90;
+            pub const PRIORITY_CLASS: i32 = 4;
+            pub const MERGEABLE: bool = false;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
+        }
+        pub mod transit_oneway {
+            pub const WIDTH_PIXELS: i32 = 32;
+            pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 2;
-            pub const BACKWARD_LANES: i32 = 2;
+            pub const BACKWARD_LANES: i32 = 0;
+            pub const LANE_WIDTH_PIXELS: i32 = 10;
+            pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 4;
+            pub const SHOULDER_PIXELS_TOTAL: i32 = 0;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 4;
+            pub const SPEED_KMH: i32 = 90;
+            pub const PRIORITY_CLASS: i32 = 4;
+            pub const MERGEABLE: bool = true;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
+        }
+        pub mod highway {
+            pub const WIDTH_PIXELS: i32 = 32;
+            pub const WIDTH_TILES: i32 = 1;
+            pub const FORWARD_LANES: i32 = 2;
+            pub const BACKWARD_LANES: i32 = 0;
+            pub const LANE_WIDTH_PIXELS: i32 = 10;
             pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 0;
             pub const SHOULDER_PIXELS_TOTAL: i32 = 12;
-            pub const MEDIAN_PIXELS: i32 = 12;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 0;
             pub const SPEED_KMH: i32 = 110;
-            pub const PRIORITY_CLASS: i32 = 3;
+            pub const PRIORITY_CLASS: i32 = 5;
+            pub const MERGEABLE: bool = true;
+            pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
-        pub mod highway6 {
-            pub const WIDTH_PIXELS: i32 = 96;
-            pub const WIDTH_TILES: i32 = 3;
-            pub const FORWARD_LANES: i32 = 3;
-            pub const BACKWARD_LANES: i32 = 3;
-            pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 0;
-            pub const SHOULDER_PIXELS_TOTAL: i32 = 16;
-            pub const MEDIAN_PIXELS: i32 = 20;
-            pub const SPEED_KMH: i32 = 110;
-            pub const PRIORITY_CLASS: i32 = 3;
-        }
-        pub mod ramp1 {
+        pub mod ramp {
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;
             pub const BACKWARD_LANES: i32 = 0;
+            pub const LANE_WIDTH_PIXELS: i32 = 12;
             pub const SIDEWALK_PIXELS_PER_SIDE: i32 = 0;
-            pub const SHOULDER_PIXELS_TOTAL: i32 = 22;
-            pub const MEDIAN_PIXELS: i32 = 0;
+            pub const SHOULDER_PIXELS_TOTAL: i32 = 20;
+            pub const BARRIER_PIXELS_TOTAL: i32 = 0;
             pub const SPEED_KMH: i32 = 60;
-            pub const PRIORITY_CLASS: i32 = 2;
-            pub const HIGHWAY_PRIORITY_CLASS: i32 = 3;
+            pub const PRIORITY_CLASS: i32 = 3;
+            pub const MERGEABLE: bool = false;
+            pub const MERGE_TARGET_HIGHWAY: bool = true;
         }
     }
 }

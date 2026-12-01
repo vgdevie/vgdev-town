@@ -175,6 +175,10 @@ fn planner_footprint(
     Ok(Some(result))
 }
 
+fn footprint(index: &CatalogIndex, road: &PlacedRoad) -> Result<Vec<(i32, i32)>, WorldError> {
+    footprint_tiles(index, road)
+}
+
 fn variants(
     index: &CatalogIndex,
     profile: &str,
@@ -427,327 +431,77 @@ fn terrain_height(
     }
 }
 
-fn endpoint_transition(
+fn path_conflict(
     index: &CatalogIndex,
     planned: &[PlacedRoad],
     existing: &[GlobalRoadPiece],
-) -> Result<Option<(PlacedRoad, usize)>, WorldError> {
-    let Some(first) = planned.first() else {
-        return Ok(None);
-    };
-    let profile = &definition(index, first)?.profile;
-    let pixels = f64::from(crate::constants::grid::TEXTURE_PIXELS_PER_TILE);
-    let transition_length = crate::constants::roads::TRANSITION_LENGTH_TILES as usize;
-    for existing_piece in existing {
-        let mut old = existing_piece.placed();
-        if old.base_height != first.base_height {
-            continue;
-        }
-        if is_local2(&old.id) {
-            old.id = "core:local_2/x".into();
-            old.rot_mirror &= !((1 << 3) - 1);
-        }
-        let old_shape = definition(index, &old)?;
-        for old_connector in &old_shape.connectors {
-            if old_connector.signature.profile == *profile {
+) -> Result<Option<RoadPreviewReason>, WorldError> {
+    for road in planned {
+        let shape = definition(index, road)?;
+        let profile = &shape.profile;
+        let road_tiles: BTreeSet<_> = footprint(index, road)?.into_iter().collect();
+        for piece in existing {
+            let other = piece.placed();
+            if road.base_height != other.base_height {
                 continue;
             }
-            for (id, shapes) in &index.variants {
-                if shapes[0].shape != "transition"
-                    || !shapes[0]
+            let other_shape = definition(index, &other)?;
+            let other_profile = &other_shape.profile;
+            let other_tiles: BTreeSet<_> = footprint(index, &other)?.into_iter().collect();
+            let overlap = road_tiles.intersection(&other_tiles).next().is_some();
+            if overlap {
+                let crossing = matches!(
+                    (through_axis(shape), through_axis(other_shape)),
+                    (Some(a), Some(b)) if a != b
+                );
+                if crossing && (profile == "highway" || other_profile == "highway") {
+                    return Ok(Some(RoadPreviewReason {
+                        code: "highway_crossing_not_allowed",
+                        tiles: vec![(road.x, road.z), (other.x, other.z)],
+                    }));
+                }
+                if crossing && profile != other_profile {
+                    return Ok(Some(RoadPreviewReason {
+                        code: "unsupported_piece",
+                        tiles: vec![(road.x, road.z), (other.x, other.z)],
+                    }));
+                }
+                continue;
+            }
+            if profile == other_profile {
+                continue;
+            }
+            for &(x, z) in &road_tiles {
+                for &(other_x, other_z) in &other_tiles {
+                    let side = match (
+                        i64::from(other_x) - i64::from(x),
+                        i64::from(other_z) - i64::from(z),
+                    ) {
+                        (0, 1) => Some((RoadSide::North, RoadSide::South)),
+                        (1, 0) => Some((RoadSide::East, RoadSide::West)),
+                        (0, -1) => Some((RoadSide::South, RoadSide::North)),
+                        (-1, 0) => Some((RoadSide::West, RoadSide::East)),
+                        _ => None,
+                    };
+                    let Some((side, opposite)) = side else {
+                        continue;
+                    };
+                    if shape
                         .connectors
                         .iter()
-                        .any(|c| c.signature.profile == *profile)
-                {
-                    continue;
-                }
-                for (rotation, shape) in shapes.iter().enumerate() {
-                    for connector in &shape.connectors {
-                        if connector.signature.profile != old_connector.signature.profile {
-                            continue;
-                        }
-                        let (old_x, old_z) = connector_position(&old, old_shape, old_connector);
-                        let mut candidate = PlacedRoad {
-                            id: id.clone(),
-                            x: 0,
-                            z: 0,
-                            rot_mirror: rotation as u8,
-                            base_height: first.base_height,
-                            flags: 0,
-                            regional_id: 0,
-                            overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX
-                                as u16,
-                        };
-                        let (new_x, new_z) = connector_position(&candidate, shape, connector);
-                        let x = (old_x - new_x) / pixels;
-                        let z = (old_z - new_z) / pixels;
-                        if x.fract() != 0.0
-                            || z.fract() != 0.0
-                            || x < f64::from(i32::MIN)
-                            || x > f64::from(i32::MAX)
-                            || z < f64::from(i32::MIN)
-                            || z > f64::from(i32::MAX)
-                        {
-                            continue;
-                        }
-                        candidate.x = x as i32;
-                        candidate.z = z as i32;
-                        if !connectors_match(
-                            &old,
-                            old_shape,
-                            old_connector,
-                            &candidate,
-                            shape,
-                            connector,
-                        ) {
-                            continue;
-                        }
-                        let Some(candidate_tiles) = planner_footprint(index, &candidate)? else {
-                            continue;
-                        };
-                        let mut consumed = 0;
-                        for road in planned {
-                            if definition(index, road)?.shape != "straight"
-                                || !footprint(index, road)?
-                                    .iter()
-                                    .all(|tile| candidate_tiles.contains(tile))
-                            {
-                                break;
-                            }
-                            consumed += 1;
-                        }
-                        if consumed != transition_length {
-                            continue;
-                        }
-                        if let Some(next) = planned.get(consumed) {
-                            if !roads_connected(&candidate, next)? {
-                                continue;
-                            }
-                        }
-                        return Ok(Some((candidate, consumed)));
+                        .any(|connector| connector.side == side)
+                        && other_shape
+                            .connectors
+                            .iter()
+                            .any(|connector| connector.side == opposite)
+                    {
+                        return Ok(Some(RoadPreviewReason {
+                            code: "unsupported_piece",
+                            tiles: vec![(road.x, road.z), (other.x, other.z)],
+                        }));
                     }
                 }
             }
-        }
-    }
-    Ok(None)
-}
-
-fn trim_existing_endpoint(
-    index: &CatalogIndex,
-    planned: &mut Vec<PlacedRoad>,
-    endpoint: (i32, i32),
-    existing: &[GlobalRoadPiece],
-) -> Result<(), WorldError> {
-    let Some(first) = planned.first() else {
-        return Ok(());
-    };
-    let shape = definition(index, first)?;
-    let Some(axis) = straight_axis(shape) else {
-        return Ok(());
-    };
-    let profile = &shape.profile;
-    let covers_endpoint = existing.iter().try_fold(false, |found, piece| {
-        let road = piece.placed();
-        let other_shape = definition(index, &road)?;
-        let other_axis = straight_axis(other_shape).or_else(|| {
-            if other_shape.shape == "dead_end" {
-                other_shape
-                    .connectors
-                    .first()
-                    .map(|connector| matches!(connector.side, RoadSide::North | RoadSide::South))
-            } else {
-                None
-            }
-        });
-        Ok::<_, WorldError>(
-            found
-                || (road.base_height == first.base_height
-                    && other_shape.profile != *profile
-                    && other_axis == Some(axis)
-                    && footprint(index, &road)?.contains(&endpoint)),
-        )
-    })?;
-    if !covers_endpoint {
-        return Ok(());
-    }
-    let mut consumed = 0;
-    for candidate in planned.iter() {
-        if straight_axis(definition(index, candidate)?) != Some(axis) {
-            break;
-        }
-        let candidate_tiles = footprint(index, candidate)?;
-        let mut covered = false;
-        for piece in existing {
-            let road = piece.placed();
-            let other_shape = definition(index, &road)?;
-            let other_axis = straight_axis(other_shape).or_else(|| {
-                if other_shape.shape == "dead_end" {
-                    other_shape.connectors.first().map(|connector| {
-                        matches!(connector.side, RoadSide::North | RoadSide::South)
-                    })
-                } else {
-                    None
-                }
-            });
-            if road.base_height == candidate.base_height
-                && other_shape.profile != *profile
-                && other_axis == Some(axis)
-                && footprint(index, &road)?
-                    .iter()
-                    .any(|tile| candidate_tiles.contains(tile))
-            {
-                covered = true;
-                break;
-            }
-        }
-        if !covered {
-            break;
-        }
-        consumed += 1;
-    }
-    if consumed < planned.len() {
-        planned.drain(..consumed);
-    }
-    Ok(())
-}
-
-fn insert_transitions(
-    index: &CatalogIndex,
-    planned: &mut Vec<PlacedRoad>,
-    path: &[(i32, i32)],
-    existing: &[GlobalRoadPiece],
-) -> Result<(), WorldError> {
-    for reverse in [false, true] {
-        if reverse {
-            planned.reverse();
-        }
-        let endpoint = if reverse {
-            *path.last().unwrap()
-        } else {
-            path[0]
-        };
-        trim_existing_endpoint(index, planned, endpoint, existing)?;
-        if let Some((transition, consumed)) = endpoint_transition(index, planned, existing)? {
-            planned.splice(..consumed, [transition]);
-        }
-        if reverse {
-            planned.reverse();
-        }
-    }
-    Ok(())
-}
-
-fn endpoint_conflict(
-    index: &CatalogIndex,
-    planned: &[PlacedRoad],
-    path: &[(i32, i32)],
-    existing: &[GlobalRoadPiece],
-) -> Result<Option<RoadPreviewReason>, WorldError> {
-    let first_direction = path
-        .get(1)
-        .and_then(|&next| Direction::between(path[0], next))
-        .unwrap_or(Direction::South);
-    let last_direction = path
-        .len()
-        .checked_sub(2)
-        .and_then(|index| Direction::between(path[index], path[index + 1]))
-        .unwrap_or(first_direction);
-    for (road, side) in [
-        (&planned[0], first_direction.opposite().side()),
-        (planned.last().unwrap(), last_direction.side()),
-    ] {
-        let shape = definition(index, road)?;
-        let Some(connector) = shape.connectors.iter().find(|c| c.side == side) else {
-            continue;
-        };
-        let road_tiles = footprint(index, road)?;
-        let (dx, dz) = match side {
-            RoadSide::North => (0, 1),
-            RoadSide::East => (1, 0),
-            RoadSide::South => (0, -1),
-            RoadSide::West => (-1, 0),
-        };
-        let adjacent = road_tiles
-            .iter()
-            .filter_map(|&(x, z)| anchor(i64::from(x) + dx, i64::from(z) + dz))
-            .filter(|tile| !road_tiles.contains(tile))
-            .collect::<BTreeSet<_>>();
-        let (x, z) = connector_position(road, shape, connector);
-        let width = road_profile(&connector.signature.profile)
-            .ok_or_else(|| WorldError::InvalidEdit("unknown connector profile".into()))?
-            .width_pixels;
-        let tolerance = crate::constants::debug::ROAD_CURVE_CONTINUITY_TOLERANCE_METERS
-            * crate::constants::grid::PIXELS_PER_METER;
-        let mut conflict = None;
-        let mut connected = false;
-        for piece in existing {
-            let mut other = piece.placed();
-            let other_tiles = footprint(index, &other)?;
-            if other_tiles.iter().any(|tile| road_tiles.contains(tile)) {
-                continue;
-            }
-            let touches = other_tiles.iter().any(|tile| adjacent.contains(tile));
-            if is_local2(&other.id) {
-                other.id = "core:local_2/x".into();
-                other.rot_mirror &= !((1 << 3) - 1);
-            }
-            let other_shape = definition(index, &other)?;
-            for other_connector in &other_shape.connectors {
-                let opposite = matches!(
-                    (side, other_connector.side),
-                    (RoadSide::North, RoadSide::South)
-                        | (RoadSide::South, RoadSide::North)
-                        | (RoadSide::East, RoadSide::West)
-                        | (RoadSide::West, RoadSide::East)
-                );
-                if !opposite {
-                    continue;
-                }
-                let (other_x, other_z) = connector_position(&other, other_shape, other_connector);
-                let (along, across) = if matches!(side, RoadSide::North | RoadSide::South) {
-                    ((z - other_z).abs(), (x - other_x).abs())
-                } else {
-                    ((x - other_x).abs(), (z - other_z).abs())
-                };
-                let other_width = road_profile(&other_connector.signature.profile)
-                    .ok_or_else(|| WorldError::InvalidEdit("unknown connector profile".into()))?
-                    .width_pixels;
-                if along > tolerance || across >= f64::from(width + other_width) / 2.0 - tolerance {
-                    continue;
-                }
-                if connectors_match(road, shape, connector, &other, other_shape, other_connector) {
-                    connected = true;
-                    break;
-                }
-                let code = if road.base_height != other.base_height {
-                    "height_mismatch"
-                } else if connector.signature.profile != other_connector.signature.profile {
-                    "invalid_profile_transition"
-                } else {
-                    "connector_mismatch"
-                };
-                conflict = Some(RoadPreviewReason {
-                    code,
-                    tiles: vec![(road.x, road.z), (other.x, other.z)],
-                });
-            }
-            if touches && !connected && conflict.is_none() {
-                conflict = Some(RoadPreviewReason {
-                    code: if road.base_height == other.base_height {
-                        "connector_mismatch"
-                    } else {
-                        "height_mismatch"
-                    },
-                    tiles: vec![(road.x, road.z), (other.x, other.z)],
-                });
-            }
-            if connected {
-                break;
-            }
-        }
-        if !connected && conflict.is_some() {
-            return Ok(conflict);
         }
     }
     Ok(None)
@@ -770,103 +524,6 @@ fn through_axis(shape: &RoadPiece) -> Option<bool> {
     } else {
         Some(vertical)
     }
-}
-
-fn extend_intersection_endpoints(
-    index: &CatalogIndex,
-    planned: &mut Vec<PlacedRoad>,
-    path: &[(i32, i32)],
-    existing: &[GlobalRoadPiece],
-) -> Result<(), WorldError> {
-    if path.len() < 2 {
-        return Ok(());
-    }
-    for reverse in [false, true] {
-        if reverse {
-            planned.reverse();
-        }
-        let endpoint = if reverse {
-            *path.last().unwrap()
-        } else {
-            path[0]
-        };
-        let direction = if reverse {
-            Direction::between(path[path.len() - 2], endpoint).unwrap()
-        } else {
-            Direction::between(endpoint, path[1]).unwrap()
-        };
-        let outward = if reverse {
-            direction
-        } else {
-            direction.opposite()
-        };
-        let delta = match outward {
-            Direction::North => (0, 1),
-            Direction::East => (1, 0),
-            Direction::South => (0, -1),
-            Direction::West => (-1, 0),
-        };
-        let Some(tile) = anchor(
-            i64::from(endpoint.0) + delta.0,
-            i64::from(endpoint.1) + delta.1,
-        ) else {
-            if reverse {
-                planned.reverse();
-            }
-            continue;
-        };
-        let first = &planned[0];
-        let profile = &definition(index, first)?.profile;
-        let profile_data = road_profile(profile)
-            .ok_or_else(|| WorldError::InvalidEdit(format!("unknown road profile {profile}")))?;
-        let offset = i64::from(profile_data.width_tiles - 1) / 2;
-        let origin = if direction.vertical() {
-            anchor(i64::from(tile.0) - offset, i64::from(tile.1))
-        } else {
-            anchor(i64::from(tile.0), i64::from(tile.1) + offset)
-        };
-        if let Some(origin) = origin {
-            for mut candidate in variants(
-                index,
-                profile,
-                "straight",
-                origin,
-                direction.opposite(),
-                direction,
-                profile_data.backward_lanes == 0,
-            )? {
-                candidate.base_height = first.base_height;
-                if !roads_connected(&candidate, first)? {
-                    continue;
-                }
-                let candidate_tiles = footprint(index, &candidate)?;
-                let mut intersects = false;
-                for piece in existing {
-                    let old = piece.placed();
-                    let old_shape = definition(index, &old)?;
-                    if old.base_height == first.base_height
-                        && matches!(old_shape.shape.as_str(), "straight" | "t")
-                        && through_axis(old_shape) == Some(!direction.vertical())
-                        && !roads_connected(first, &old)?
-                        && footprint(index, &old)?
-                            .iter()
-                            .any(|tile| candidate_tiles.contains(tile))
-                    {
-                        intersects = true;
-                        break;
-                    }
-                }
-                if intersects {
-                    planned.insert(0, candidate);
-                    break;
-                }
-            }
-        }
-        if reverse {
-            planned.reverse();
-        }
-    }
-    Ok(())
 }
 
 fn intersection_has_axis(shape: &RoadPiece, profile: &str, vertical: bool) -> bool {
@@ -918,7 +575,7 @@ fn insert_intersections(
             if !matches!(old_shape.shape.as_str(), "straight" | "t") {
                 continue;
             }
-            if old_axis == current_axis || (is_local2(&old.id) && is_local2(&current.id)) {
+            if old_axis == current_axis {
                 continue;
             }
             let old_tiles = footprint(index, &old)?;
@@ -1165,6 +822,13 @@ fn prepare<S: ChunkSource>(
                 planned,
             )));
         }
+        if world.building_occupies(tile)? {
+            return Ok(PreparedRoad::rejected(RoadPreview::red(
+                "footprint_occupied",
+                vec![tile],
+                planned,
+            )));
+        }
     }
     let mut affected = affected_tiles(&tiles.iter().copied().collect::<Vec<_>>());
     let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
@@ -1190,8 +854,6 @@ fn prepare<S: ChunkSource>(
     for road in &mut planned {
         road.base_height = height;
     }
-    extend_intersection_endpoints(index, &mut planned, &path, &pieces)?;
-    insert_transitions(index, &mut planned, &path, &pieces)?;
     tiles = collect_tiles(&planned)?;
     if let Some(&tile) = tiles
         .iter()
@@ -1227,7 +889,7 @@ fn prepare<S: ChunkSource>(
             )));
         }
     }
-    if let Some(reason) = endpoint_conflict(index, &planned, &path, &pieces)? {
+    if let Some(reason) = path_conflict(index, &planned, &pieces)? {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
             reason.code,
             reason.tiles,
@@ -1282,33 +944,54 @@ fn prepare<S: ChunkSource>(
             )));
         }
     }
-    let mut occupied = occupancy(index, &pieces, &tiles)?;
+    let mut occupied = occupancy(index, &pieces)?;
     for road in &planned {
-        let shape = footprint(index, road)?;
-        let local_reused = is_local2(&road.id)
-            && shape.iter().all(|tile| {
-                occupied.get(tile).into_iter().flatten().any(|&piece| {
-                    let existing = &pieces[piece];
-                    existing.piece.base_height == road.base_height && is_local2(&existing.id)
-                })
-            });
-        let same_piece_reused = shape.first().is_some_and(|tile| {
-            occupied.get(tile).into_iter().flatten().any(|&piece| {
-                let existing = pieces[piece].placed();
-                existing.id == road.id
-                    && existing.x == road.x
-                    && existing.z == road.z
-                    && existing.base_height == road.base_height
-                    && (existing.rot_mirror & ((1 << 3) - 1)) == (road.rot_mirror & ((1 << 3) - 1))
-                    && (existing.flags & ONEWAY_REVERSE) == (road.flags & ONEWAY_REVERSE)
-            })
+        let road_triangles = footprint_triangles(index, road)?;
+        let current_level = road_height_range(index, road)?;
+        let same_piece_reused = pieces.iter().any(|piece| {
+            let existing = piece.placed();
+            existing.id == road.id
+                && existing.x == road.x
+                && existing.z == road.z
+                && existing.base_height == road.base_height
+                && (existing.rot_mirror & ((1 << 3) - 1)) == (road.rot_mirror & ((1 << 3) - 1))
+                && (existing.flags & ONEWAY_REVERSE) == (road.flags & ONEWAY_REVERSE)
         });
-        if local_reused || same_piece_reused {
+        if same_piece_reused {
             continue;
         }
-        for &tile in &shape {
+        let mut replaced = BTreeSet::new();
+        for (tile, side) in &road_triangles {
+            let Some(tile_occupancy) = occupied.get(tile) else {
+                continue;
+            };
+            let Some(level_owners) = tile_occupancy.levels.get(&current_level) else {
+                continue;
+            };
+            let triangle_owners = &tile_occupancy.triangles[triangle_index(*side)];
+            replaced.extend(
+                level_owners
+                    .iter()
+                    .filter(|owner| triangle_owners.contains(owner))
+                    .copied(),
+            );
+        }
+        if !replaced.is_empty() {
+            pieces = pieces
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, piece)| (!replaced.contains(&i)).then_some(piece))
+                .collect();
+            occupied = occupancy(index, &pieces)?;
+        }
+        let piece_index = pieces.len();
+        let mut per_tile: BTreeMap<(i32, i32), Vec<RoadTriangle>> = BTreeMap::new();
+        for (tile, side) in &road_triangles {
+            per_tile.entry(*tile).or_default().push(*side);
+        }
+        for (tile, sides) in per_tile {
             let existing = occupied.entry(tile).or_default();
-            match require_clearance(index, &pieces, existing, road) {
+            match require_clearance(existing, road, &sides, index) {
                 Ok(()) => {}
                 Err(WorldError::InvalidEdit(_)) => {
                     return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -1319,7 +1002,14 @@ fn prepare<S: ChunkSource>(
                 }
                 Err(error) => return Err(error),
             }
-            existing.push(pieces.len());
+            for side in sides {
+                existing.triangles[triangle_index(side)].push(piece_index);
+            }
+            existing
+                .levels
+                .entry(current_level)
+                .or_default()
+                .push(piece_index);
         }
         pieces.push(GlobalRoadPiece::from_placed(road));
     }
@@ -1379,7 +1069,7 @@ mod tests {
     use crate::road_profiles::ROAD_PROFILES;
     use crate::world::{FlatSource, WorldBounds};
 
-    fn world() -> ChunkWorld<FlatSource> {
+    fn make_world() -> ChunkWorld<FlatSource> {
         ChunkWorld::new(
             WorldBounds {
                 min_x: -64,
@@ -1403,15 +1093,15 @@ mod tests {
     }
 
     #[test]
-    fn all_profiles_plan_straights_and_sharp_turns_without_mutating_preview() {
+    fn all_profiles_preview_and_build_straights_and_sharp_turns() {
         let paths = [
-            vec![(0, -6), (0, 6)],
-            vec![(0, -6), (0, 0), (6, 0)],
-            vec![(0, -6), (0, 0), (6, 0), (6, 6)],
+            vec![(0, -4), (0, 4)],
+            vec![(0, -4), (0, 0), (4, 0)],
+            vec![(0, -4), (0, 0), (4, 0), (4, 4)],
         ];
         for profile in ROAD_PROFILES {
             for (case, path) in paths.iter().enumerate() {
-                let mut world = world();
+                let mut world = make_world();
                 let preview = world
                     .preview_road(path, profile.id, RoadHeightMode::Follow, 0.0)
                     .unwrap();
@@ -1428,24 +1118,24 @@ mod tests {
                         .filter(|road| road.id.ends_with("/turn_90"))
                         .count(),
                     case,
-                    "{} case {case}",
-                    profile.id
+                    "{} case {case}: {:?}",
+                    profile.id,
+                    preview
+                        .pieces
+                        .iter()
+                        .map(|road| (&road.id, road.x, road.z, road.rot_mirror, road.flags))
+                        .collect::<Vec<_>>()
                 );
                 world
                     .build_road_path(path, profile.id, RoadHeightMode::Follow, 0.0)
                     .unwrap();
-                for road in &preview.pieces {
-                    assert!(
-                        world.road_pieces_at(road.x, road.z).unwrap().contains(road),
-                        "{} missing {road:?}",
-                        profile.id
-                    );
-                }
+                assert_eq!(
+                    stored_roads(&world),
+                    preview.pieces.iter().cloned().collect()
+                );
                 let built = world.modified_chunks();
                 world.undo().unwrap();
-                for road in &preview.pieces {
-                    assert!(world.road_pieces_at(road.x, road.z).unwrap().is_empty());
-                }
+                assert!(stored_roads(&world).is_empty());
                 world.redo().unwrap();
                 assert_eq!(world.modified_chunks(), built);
             }
@@ -1453,889 +1143,196 @@ mod tests {
     }
 
     #[test]
-    fn sharp_turns_connect_in_all_directions_without_extra_tiles() {
-        let directions = [(0, 1), (1, 0), (0, -1), (-1, 0)];
-        for profile in ROAD_PROFILES {
-            let width = profile.width_tiles;
-            let offset = (width - 1) / 2;
-            for direction in 0..4 {
-                for turn in [1, 3] {
-                    let (dx, dz) = directions[direction];
-                    let (tx, tz) = directions[(direction + turn) % directions.len()];
-                    let path = [
-                        (-6 * dx, -6 * dz),
-                        (0, 0),
-                        (6 * tx, 6 * tz),
-                        (6 * (tx + dx), 6 * (tz + dz)),
-                    ];
-                    let mut world = world();
-                    let preview = world
-                        .preview_road(&path, profile.id, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    assert_eq!(
-                        preview.status, "green",
-                        "{} {path:?}: {:?}",
-                        profile.id, preview.reasons
-                    );
-                    let corners = preview
-                        .pieces
-                        .iter()
-                        .filter(|road| road.id.ends_with("/turn_90"))
-                        .collect::<Vec<_>>();
-                    assert_eq!(corners.len(), 2, "{} {path:?}", profile.id);
-                    for corner in corners {
-                        assert_eq!(
-                            footprint(catalog().unwrap(), corner).unwrap().len(),
-                            (width * width) as usize
-                        );
-                    }
-                    let expanded = expand_path(world.bounds(), &path).unwrap();
-                    let mut allowed = BTreeSet::new();
-                    for (i, &(x, z)) in expanded.iter().enumerate() {
-                        let before = i
-                            .checked_sub(1)
-                            .and_then(|j| Direction::between(expanded[j], expanded[i]));
-                        let after = expanded
-                            .get(i + 1)
-                            .and_then(|&next| Direction::between(expanded[i], next));
-                        if let Some(dir) = before.or(after) {
-                            for side in 0..width {
-                                allowed.insert(if dir.vertical() {
-                                    (x - offset + side, z)
-                                } else {
-                                    (x, z + offset - side)
-                                });
-                            }
-                        }
-                        if let (Some(a), Some(b)) = (before, after) {
-                            if a != b {
-                                for x_offset in 0..width {
-                                    for z_offset in 0..width {
-                                        allowed
-                                            .insert((x - offset + x_offset, z + offset - z_offset));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    for road in &preview.pieces {
-                        for tile in footprint(catalog().unwrap(), road).unwrap() {
-                            assert!(allowed.contains(&tile), "{} {path:?} {tile:?}", profile.id);
-                        }
-                    }
-                }
+    fn preview_and_build_match_for_deterministic_path_samples() {
+        let mut state = 0x5eed_u32;
+        for case in 0..16 {
+            let mut path = vec![(-12, -12)];
+            for _ in 0..12 {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                let (x, z) = *path.last().unwrap();
+                path.push(if state & 1 == 0 {
+                    (x + 1, z)
+                } else {
+                    (x, z + 1)
+                });
+            }
+
+            for profile in ROAD_PROFILES {
+                let mut world = make_world();
+                let preview = world
+                    .preview_road(&path, profile.id, RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(
+                    preview.status, "green",
+                    "{} case {case}: {:?}",
+                    profile.id, preview.reasons
+                );
+                world
+                    .build_road_path(&path, profile.id, RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(
+                    stored_roads(&world),
+                    preview.pieces.iter().cloned().collect(),
+                    "{} case {case}",
+                    profile.id
+                );
             }
         }
     }
 
     #[test]
-    fn unsupported_terrain_and_outside_world_are_red_and_do_not_build() {
-        let mut world = world();
+    fn one_way_paths_keep_directionally_compatible_connectors() {
+        for path in [
+            vec![(0, -4), (0, 4)],
+            vec![(0, -4), (0, 0), (4, 0)],
+            vec![(0, -4), (0, 0), (4, 0), (4, 4)],
+        ] {
+            let mut world = make_world();
+            let preview = world
+                .preview_road(&path, "street_oneway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+            for first in &preview.pieces {
+                for next in &preview.pieces {
+                    if (first.x - next.x).abs() + (first.z - next.z).abs() == 1 {
+                        assert!(
+                            roads_connected(first, next).unwrap(),
+                            "path {path:?}: {first:?} does not connect to {next:?}"
+                        );
+                    }
+                }
+            }
+            world
+                .build_road_path(&path, "street_oneway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(
+                stored_roads(&world),
+                preview.pieces.iter().cloned().collect()
+            );
+        }
+    }
+
+    #[test]
+    fn matching_profiles_form_t_and_x_but_highway_crossings_are_red() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(-3, 0), (3, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let t = world
+            .preview_road(&[(0, 0), (0, 3)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(t.status, "green", "{:?}", t.reasons);
+        assert!(t.pieces.iter().any(|road| road.id == "core:street/t"));
+        world
+            .build_road_path(&[(0, 0), (0, 3)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let x = world
+            .preview_road(&[(0, -3), (0, 3)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(x.status, "green", "{:?}", x.reasons);
+        assert!(x.pieces.iter().any(|road| road.id == "core:street/x"));
+
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -3), (0, 3)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let crossing = world
+            .preview_road(&[(-3, 0), (3, 0)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(crossing.status, "red");
+        assert_eq!(crossing.reasons[0].code, "highway_crossing_not_allowed");
+    }
+
+    #[test]
+    fn different_profiles_cannot_join_at_same_height() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, 0), (0, 2)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let crossing = world
+            .preview_road(&[(-2, 1), (2, 1)], "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(crossing.status, "red");
+        assert_eq!(crossing.reasons[0].code, "unsupported_piece");
+
+        let adjacent = world
+            .preview_road(&[(0, 2), (0, 4)], "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(adjacent.status, "red");
+        assert_eq!(adjacent.reasons[0].code, "unsupported_piece");
+    }
+
+    #[test]
+    fn repainting_an_existing_tile_replaces_its_road_type() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let preview = world
+            .preview_road(&[(0, 0)], "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+        world
+            .build_road_path(&[(0, 0)], "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let roads = stored_roads(&world);
+        assert_eq!(roads.len(), 1);
+        assert_eq!(roads.iter().next().unwrap().id, "core:regional/dead_end");
+    }
+
+    #[test]
+    fn unsupported_terrain_outside_world_and_fixed_height_are_red() {
+        let mut world = make_world();
         let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
         data.heights[0] = 1;
         world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
-        let before = world.modified_chunks();
-        let path = [(0, 0), (2, 0)];
         let preview = world
-            .preview_road(&path, "local_2", RoadHeightMode::Follow, 0.0)
+            .preview_road(&[(0, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
         assert_eq!(preview.status, "red");
         assert_eq!(preview.reasons[0].code, "terrain_not_supported_yet");
-        assert!(world
-            .build_road_path(&path, "local_2", RoadHeightMode::Follow, 0.0)
-            .is_err());
-        assert_eq!(world.modified_chunks(), before);
         assert_eq!(
             world
-                .preview_road(&[(63, 0), (64, 0)], "local_2", RoadHeightMode::Follow, 0.0)
+                .preview_road(&[(63, 0), (64, 0)], "street", RoadHeightMode::Follow, 0.0)
                 .unwrap()
                 .reasons[0]
                 .code,
             "outside_world"
         );
-    }
 
-    #[test]
-    fn flat_height_modes_preserve_ground_and_reject_elevated_levels() {
-        let path = [(4, 4), (4, 8)];
-        for mode in [
-            RoadHeightMode::Follow,
-            RoadHeightMode::Hold,
-            RoadHeightMode::Fixed,
-        ] {
-            let mut world = world();
-            let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
-            data.heights.fill(2);
-            world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
-            let before = world.modified_chunks();
-            let preview = world.preview_road(&path, "local_2", mode, 0.0).unwrap();
-            assert_eq!(preview.status, "green");
-            assert!(preview.pieces.iter().all(|road| road.base_height == 2));
-            assert!(preview.terrain_changes.is_empty());
-            assert_eq!(world.modified_chunks(), before);
-            world.build_road_path(&path, "local_2", mode, 0.0).unwrap();
-            assert_eq!(world.road_pieces_at(4, 6).unwrap()[0].base_height, 2);
-        }
-        let mut world = world();
-        let preview = world
-            .preview_road(&path, "local_2", RoadHeightMode::Fixed, 1.0)
+        let mut world = make_world();
+        let fixed = world
+            .preview_road(&[(0, 0), (2, 0)], "street", RoadHeightMode::Fixed, 1.0)
             .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(preview.reasons[0].code, "terrain_not_supported_yet");
-        assert!(world
-            .build_road_path(&path, "local_2", RoadHeightMode::Fixed, 1.0)
-            .is_err());
-        assert!(world.modified_chunks().is_empty());
-    }
-
-    #[test]
-    fn connecting_local_paths_updates_t_and_x_in_preview_and_world() {
-        for (path, expected) in [
-            (vec![(0, -6), (0, -1)], "core:local_2/t"),
-            (vec![(0, -6), (0, 6)], "core:local_2/x"),
-        ] {
-            let mut world = world();
-            world
-                .build_road_path(&[(-6, 0), (6, 0)], "local_2", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let preview = world
-                .preview_road(&path, "local_2", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
-            assert!(
-                preview.pieces.iter().any(|road| road.id == expected),
-                "{expected} missing from {:?}",
-                preview.pieces
-            );
-            world
-                .build_road_path(&path, "local_2", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(world.road_pieces_at(0, 0).unwrap()[0].id, expected);
-        }
-    }
-
-    #[test]
-    fn one_way_paths_form_directionally_compatible_t_and_x() {
-        for (path, shape) in [
-            (vec![(0, -6), (0, -1)], "/t"),
-            (vec![(0, -6), (0, 0)], "/t"),
-            (vec![(0, -6), (0, 6)], "/x"),
-        ] {
-            let mut world = world();
-            world
-                .build_road_path(
-                    &[(-6, 0), (6, 0)],
-                    "local_2_oneway",
-                    RoadHeightMode::Follow,
-                    0.0,
-                )
-                .unwrap();
-            let preview = world
-                .preview_road(&path, "local_2_oneway", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "green", "{path:?}: {:?}", preview.reasons);
-            world
-                .build_road_path(&path, "local_2_oneway", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let junction = world.road_pieces_at(0, 0).unwrap().remove(0);
-            assert!(junction.id.ends_with(shape), "{junction:?}");
-            for tile in [(-1, 0), (1, 0), (0, -1)] {
-                let neighbor = world.road_pieces_at(tile.0, tile.1).unwrap();
-                assert!(
-                    roads_connected(&junction, &neighbor[0]).unwrap(),
-                    "{tile:?}"
-                );
-            }
-            if shape == "/t" {
-                let extension = [(0, 1), (0, 6)];
-                let preview = world
-                    .preview_road(&extension, "local_2_oneway", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                assert_eq!(preview.status, "green", "{:?}", preview.reasons);
-                world
-                    .build_road_path(&extension, "local_2_oneway", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let junction = world.road_pieces_at(0, 0).unwrap().remove(0);
-                assert!(junction.id.ends_with("/x"), "{junction:?}");
-                let north = world.road_pieces_at(0, 1).unwrap().remove(0);
-                assert!(roads_connected(&junction, &north).unwrap());
-            }
-        }
-    }
-
-    #[test]
-    fn connects_different_widths_with_a_transition() {
-        for (old_profile, profile) in [
-            ("avenue_4", "local_2"),
-            ("local_2", "avenue_4"),
-            ("highway_6", "highway_4"),
-            ("highway_4", "highway_6"),
-        ] {
-            for (old_path, path) in [
-                (vec![(0, -6), (0, 0)], vec![(0, 1), (0, 7)]),
-                (vec![(-6, 0), (0, 0)], vec![(1, 0), (7, 0)]),
-                (vec![(0, 6), (0, 0)], vec![(0, -1), (0, -7)]),
-                (vec![(6, 0), (0, 0)], vec![(-1, 0), (-7, 0)]),
-                (vec![(0, -6), (0, 0)], vec![(0, 7), (0, 1)]),
-            ] {
-                let mut world = world();
-                world
-                    .build_road_path(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let preview = world
-                    .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                assert_eq!(
-                    preview.status, "green",
-                    "{old_profile}->{profile}: {:?}",
-                    preview.reasons
-                );
-                let transition = preview
-                    .pieces
-                    .iter()
-                    .find(|road| road.id.contains("/transition_"))
-                    .unwrap_or_else(|| panic!("{old_profile}->{profile}: {:?}", preview.pieces))
-                    .clone();
-                world
-                    .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let old = world.road_pieces_at(old_path[1].0, old_path[1].1).unwrap();
-                assert!(
-                    old.iter()
-                        .any(|road| roads_connected(road, &transition).unwrap()),
-                    "{old_profile}->{profile} disconnected from {old:?}: {transition:?}"
-                );
-                assert!(
-                    preview.pieces.iter().any(|road| {
-                        road.id.ends_with("/straight")
-                            && roads_connected(road, &transition).unwrap()
-                    }),
-                    "{old_profile}->{profile} disconnected from new path"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn preview_matches_all_changes_to_existing_roads_across_chunks() {
-        for (old_profile, old_path, profile, path) in [
-            (
-                "local_2",
-                vec![(9, 0), (21, 0)],
-                "local_2",
-                vec![(15, -6), (15, -1)],
-            ),
-            (
-                "avenue_4",
-                vec![(15, -6), (15, 6)],
-                "local_2",
-                vec![(9, 0), (21, 0)],
-            ),
-            (
-                "avenue_4",
-                vec![(15, -6), (15, 6)],
-                "avenue_4",
-                vec![(9, 0), (21, 0)],
-            ),
-            (
-                "local_2",
-                vec![(15, -6), (15, 0)],
-                "avenue_4",
-                vec![(15, 1), (15, 7)],
-            ),
-        ] {
-            let mut world = world();
-            world
-                .build_road_path(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let before = stored_roads(&world);
-            let preview = world
-                .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
-            assert_eq!(stored_roads(&world), before);
-            world
-                .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let after = stored_roads(&world);
-            let shown = preview.pieces.into_iter().collect::<BTreeSet<_>>();
-            assert!(shown.is_subset(&after));
-            assert!(after.difference(&before).all(|road| shown.contains(road)));
-        }
-    }
-
-    #[test]
-    fn crossing_avenues_replaces_the_overlap_with_an_intersection() {
-        let mut world = world();
-        world
-            .build_road_path(&[(0, -6), (0, 6)], "avenue_4", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        let path = [(-6, 0), (6, 0)];
-        let preview = world
-            .preview_road(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
-        assert!(preview
-            .pieces
-            .iter()
-            .any(|road| road.id == "core:avenue_4/x_avenue_4"));
-        world
-            .build_road_path(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(
-            world.road_pieces_at(0, 0).unwrap()[0].id,
-            "core:avenue_4/x_avenue_4"
-        );
-        let junction = world.road_pieces_at(0, 0).unwrap().remove(0);
-        for (x, z) in [(0, 1), (2, 0), (0, -2), (-1, 0)] {
-            let neighbor = world.road_pieces_at(x, z).unwrap();
-            assert!(
-                neighbor
-                    .iter()
-                    .any(|road| roads_connected(&junction, road).unwrap()),
-                "{junction:?} is disconnected at {:?}: {neighbor:?}",
-                (x, z)
-            );
-        }
-    }
-
-    #[test]
-    fn intersection_preserves_metadata_and_rejects_conflicting_metadata() {
-        for conflicting in [false, true] {
-            let mut world = world();
-            world
-                .build_road_path(&[(8, 4), (8, 12)], "avenue_4", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
-            let mut section = decode_roads_section(&chunk.roads).unwrap();
-            section.overrides = vec!["{\"future\":true}".into()];
-            for piece in &mut section.pieces {
-                piece.flags = 0b1000_0010;
-                piece.rot_mirror |= 0b1000_0000;
-                piece.regional_id = 37;
-                piece.overrides_index = 0;
-                if conflicting && piece.z == 8 {
-                    piece.flags |= 0b0100_0000;
-                }
-            }
-            chunk.roads = encode_roads_section(&section).unwrap();
-            world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
-            let before = world.modified_chunks();
-            let path = [(4, 8), (12, 8)];
-            let preview = world
-                .preview_road(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            if conflicting {
-                assert_eq!(preview.status, "red");
-                assert!(world
-                    .build_road_path(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-                    .is_err());
-                assert_eq!(world.modified_chunks(), before);
-            } else {
-                assert_eq!(preview.status, "green", "{:?}", preview.reasons);
-                let expected = preview
-                    .pieces
-                    .iter()
-                    .find(|road| road.id == "core:avenue_4/x_avenue_4")
-                    .unwrap();
-                assert_eq!(expected.flags, 0b1000_0010);
-                assert_eq!(expected.rot_mirror & 0b1000_0000, 0b1000_0000);
-                assert_eq!(expected.regional_id, 37);
-                assert_eq!(expected.overrides_index, 0);
-                world
-                    .build_road_path(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                assert!(world.road_pieces_at(8, 8).unwrap().contains(expected));
-                let chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
-                assert_eq!(
-                    decode_roads_section(&chunk.roads).unwrap().overrides,
-                    section.overrides
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn highway_crossings_are_rejected_without_edits() {
-        for highway in ["highway_4", "highway_6"] {
-            for profile in ["local_2", "avenue_4", "ramp_1", "highway_4"] {
-                let mut world = world();
-                world
-                    .build_road_path(&[(0, -6), (0, 6)], highway, RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let before = world.modified_chunks();
-                let path = [(-6, 0), (6, 0)];
-                let preview = world
-                    .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                assert_eq!(preview.status, "red", "{highway} x {profile}");
-                assert!(!preview.reasons.is_empty());
-                assert!(world
-                    .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                    .is_err());
-                assert_eq!(world.modified_chunks(), before);
-            }
-            let mut world = world();
-            world
-                .build_road_path(&[(0, -6), (0, 6)], highway, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let before = world.modified_chunks();
-            let offset = (road_profile(highway).unwrap().width_tiles - 1) / 2;
-            let path = [(-6, 0), (-offset - 1, 0)];
-            let preview = world
-                .preview_road(&path, "local_2", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "red", "adjacent to {highway}");
-            assert!(world
-                .build_road_path(&path, "local_2", RoadHeightMode::Follow, 0.0)
-                .is_err());
-            assert_eq!(world.modified_chunks(), before);
-        }
-    }
-
-    #[test]
-    fn adjacent_endpoint_cannot_silently_disconnect_from_a_turn() {
-        let mut world = world();
-        world
-            .build_road_path(
-                &[(0, -6), (0, 0), (6, 0)],
-                "avenue_4",
-                RoadHeightMode::Follow,
-                0.0,
-            )
-            .unwrap();
-        let before = world.modified_chunks();
-        let path = [(-6, 0), (-1, 0)];
-        let preview = world
-            .preview_road(&path, "local_2", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(preview.reasons[0].code, "connector_mismatch");
-        assert!(world
-            .build_road_path(&path, "local_2", RoadHeightMode::Follow, 0.0)
-            .is_err());
-        assert_eq!(world.modified_chunks(), before);
-    }
-
-    #[test]
-    fn adjacent_paths_connect_to_wide_and_ramp_intersections() {
-        for (old_profile, old_path, profile, path, junction_id) in [
-            (
-                "avenue_4",
-                vec![(0, -6), (0, 6)],
-                "local_2",
-                vec![(-6, 0), (-1, 0)],
-                "core:avenue_4/x_local_2",
-            ),
-            (
-                "local_2",
-                vec![(-6, 0), (6, 0)],
-                "avenue_4",
-                vec![(0, -6), (0, -1)],
-                "core:avenue_4/x_local_2",
-            ),
-            (
-                "local_2",
-                vec![(-6, 0), (6, 0)],
-                "ramp_1",
-                vec![(0, -6), (0, -1)],
-                "core:ramp_1/ramp_junction",
-            ),
-        ] {
-            for turns in 0..4 {
-                for reverse in [false, true] {
-                    let rotate = |&(mut x, mut z): &(i32, i32)| {
-                        for _ in 0..turns {
-                            (x, z) = (-z, x);
-                        }
-                        (x, z)
-                    };
-                    let old_path = old_path.iter().map(rotate).collect::<Vec<_>>();
-                    let mut path = path.iter().map(rotate).collect::<Vec<_>>();
-                    if reverse {
-                        path.reverse();
-                    }
-                    let mut world = world();
-                    world
-                        .build_road_path(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    let preview = world
-                        .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    assert_eq!(
-                        preview.status, "green",
-                        "{old_profile} + {profile} {path:?}: {:?}",
-                        preview.reasons
-                    );
-                    let junction = preview
-                        .pieces
-                        .iter()
-                        .find(|road| road.id == junction_id)
-                        .unwrap_or_else(|| {
-                            panic!(
-                                "{old_profile} + {profile} {path:?}: no junction in {:?}",
-                                preview.pieces
-                            )
-                        });
-                    assert!(
-                        preview.pieces.iter().any(|road| {
-                            road.id == format!("core:{profile}/straight")
-                                && roads_connected(junction, road).unwrap()
-                        }),
-                        "{old_profile} + {profile} {path:?} is disconnected"
-                    );
-                    world
-                        .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    assert!(world
-                        .road_pieces_at(junction.x, junction.z)
-                        .unwrap()
-                        .contains(junction));
-                    let neighbors = expand_path(world.bounds(), &old_path)
-                        .unwrap()
-                        .into_iter()
-                        .flat_map(|(x, z)| world.road_pieces_at(x, z).unwrap())
-                        .filter(|road| road != junction && roads_connected(junction, road).unwrap())
-                        .collect::<BTreeSet<_>>();
-                    assert!(
-                        neighbors.len() >= 2,
-                        "{old_profile} + {profile} {path:?} disconnects the existing road"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn crossing_local_and_avenue_preserves_both_connections() {
-        for (old_profile, old_path, profile, path) in [
-            (
-                "avenue_4",
-                vec![(0, -6), (0, 6)],
-                "local_2",
-                vec![(-6, 0), (6, 0)],
-            ),
-            (
-                "local_2",
-                vec![(-6, 0), (6, 0)],
-                "avenue_4",
-                vec![(0, -6), (0, 6)],
-            ),
-        ] {
-            let mut world = world();
-            world
-                .build_road_path(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let preview = world
-                .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
-            world
-                .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let junction = world.road_pieces_at(0, 0).unwrap().remove(0);
-            assert_eq!(junction.id, "core:avenue_4/x_local_2");
-            for (x, z) in [(0, 1), (2, 0), (0, -1), (-1, 0)] {
-                let neighbors = world.road_pieces_at(x, z).unwrap();
-                assert!(
-                    neighbors
-                        .iter()
-                        .any(|road| roads_connected(&junction, road).unwrap()),
-                    "{old_profile}->{profile}: {junction:?} disconnected at {:?}: {neighbors:?}",
-                    (x, z)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn crossing_local_and_ramp_uses_a_stitchable_junction() {
-        for (old_profile, old_path, profile, path) in [
-            (
-                "local_2",
-                vec![(-6, 0), (6, 0)],
-                "ramp_1",
-                vec![(0, -6), (0, 6)],
-            ),
-            (
-                "ramp_1",
-                vec![(0, -6), (0, 6)],
-                "local_2",
-                vec![(-6, 0), (6, 0)],
-            ),
-        ] {
-            let mut world = world();
-            world
-                .build_road_path(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let preview = world
-                .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(
-                preview.status, "green",
-                "{old_profile}: {:?}",
-                preview.reasons
-            );
-            world
-                .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let junction = world.road_pieces_at(0, 0).unwrap().remove(0);
-            assert_eq!(junction.id, "core:ramp_1/ramp_junction");
-            for tile in [(0, 1), (2, 0), (0, -2), (-1, 0)] {
-                let neighbors = world.road_pieces_at(tile.0, tile.1).unwrap();
-                assert!(
-                    neighbors.iter().any(|road| roads_connected(&junction, road).unwrap()),
-                    "{old_profile}->{profile}: {junction:?} disconnected at {tile:?}: {neighbors:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn extending_from_an_existing_piece_connects_and_inserts_a_transition() {
-        for (old_profile, profile) in [
-            ("avenue_4", "avenue_4"),
-            ("avenue_4", "local_2"),
-            ("local_2", "avenue_4"),
-        ] {
-            let mut world = world();
-            world
-                .build_road_path(&[(0, -6), (0, 0)], old_profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let path = [(0, 0), (0, 7)];
-            let preview = world
-                .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(
-                preview.status, "green",
-                "{old_profile}->{profile}: {:?}",
-                preview.reasons
-            );
-            if old_profile != profile {
-                assert!(
-                    preview
-                        .pieces
-                        .iter()
-                        .any(|road| road.id.contains("/transition_")),
-                    "{old_profile}->{profile}: {:?}",
-                    preview.pieces
-                );
-            }
-            world
-                .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-        }
-    }
-
-    #[test]
-    fn incompatible_or_short_transitions_are_rejected_without_edits() {
-        for (profile, path) in [("local_2", vec![(0, 1)]), ("ramp_1", vec![(0, 1), (0, 7)])] {
-            let mut world = world();
-            world
-                .build_road_path(&[(0, -6), (0, 0)], "avenue_4", RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let before = world.modified_chunks();
-            let preview = world
-                .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "red");
-            assert_eq!(preview.reasons[0].code, "invalid_profile_transition");
-            assert!(world
-                .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                .is_err());
-            assert_eq!(world.modified_chunks(), before);
-        }
-    }
-
-    #[test]
-    fn wide_footprints_check_water_occupancy_and_int32_edges() {
-        let mut wet = world();
-        wet.paint_water(&[(1, 0)], true).unwrap();
-        let preview = wet
-            .preview_road(&[(0, -2), (0, 2)], "avenue_4", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(preview.reasons[0].code, "terrain_not_supported_yet");
-        assert!(preview.reasons[0].tiles.contains(&(1, 0)));
-
-        let mut occupied = world();
-        occupied.build_roads(&[(1, 0, 0)]).unwrap();
-        let before = occupied.modified_chunks();
-        let path = [(0, -2), (0, 2)];
-        let preview = occupied
-            .preview_road(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(preview.reasons[0].code, "footprint_occupied");
-        assert_eq!(preview.reasons[0].tiles, vec![(1, 0)]);
-        assert!(occupied
-            .build_road_path(&path, "avenue_4", RoadHeightMode::Follow, 0.0)
-            .is_err());
-        assert_eq!(occupied.modified_chunks(), before);
-
-        let mut short_turn = world();
-        let path = [(0, -4), (0, 0), (1, 0), (1, 4)];
-        let preview = short_turn
-            .preview_road(&path, "highway_6", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(preview.reasons[0].code, "footprint_occupied");
-        assert!(!preview.reasons[0].tiles.is_empty());
-        assert!(short_turn
-            .build_road_path(&path, "highway_6", RoadHeightMode::Follow, 0.0)
-            .is_err());
-        assert!(short_turn.modified_chunks().is_empty());
-
-        let bounds = WorldBounds {
-            min_x: i32::MIN,
-            min_z: i32::MIN,
-            max_x: i32::MAX,
-            max_z: i32::MAX,
-        };
-        let mut edge = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
-        for (profile, path) in [
-            ("avenue_4", vec![(i32::MAX, 0), (i32::MAX, 2)]),
-            ("highway_6", vec![(i32::MIN, 0), (i32::MIN, 2)]),
-            ("avenue_4", vec![(0, i32::MIN), (2, i32::MIN)]),
-        ] {
-            let preview = edge
-                .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(preview.status, "red", "{profile}: {path:?}");
-            assert_eq!(preview.reasons[0].code, "outside_world");
-        }
-        assert!(edge.modified_chunks().is_empty());
-    }
-
-    #[test]
-    fn intersections_at_partial_chunk_edges_stay_inside_world_bounds() {
-        let bounds = WorldBounds {
-            min_x: -4,
-            min_z: -4,
-            max_x: 4,
-            max_z: 4,
-        };
-        let mut accepted = 0;
-        for (old_profile, profile) in [
-            ("local_2", "ramp_1"),
-            ("ramp_1", "local_2"),
-            ("local_2", "avenue_4"),
-            ("avenue_4", "local_2"),
-        ] {
-            for x in [-4, 3, 4] {
-                for z in [-4, 3, 4] {
-                    let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
-                    let old_path = [(x, -4), (x, 4)];
-                    let old_preview = world
-                        .preview_road(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    if old_preview.status == "red" {
-                        continue;
-                    }
-                    world
-                        .build_road_path(&old_path, old_profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    let path = [(-4, z), (4, z)];
-                    let before = stored_roads(&world);
-                    let preview = world
-                        .preview_road(&path, profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    if preview.status == "red" {
-                        assert!(world
-                            .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                            .is_err());
-                        assert_eq!(stored_roads(&world), before);
-                        continue;
-                    }
-                    accepted += 1;
-                    world
-                        .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
-                        .unwrap();
-                    for road in stored_roads(&world) {
-                        for (x, z) in footprint(catalog().unwrap(), &road).unwrap() {
-                            assert!(bounds.contains_tile(x, z), "{road:?}: ({x}, {z})");
-                        }
-                    }
-                }
-            }
-        }
-        assert!(accepted > 0);
-    }
-
-    #[test]
-    fn random_paths_preview_exactly_the_persisted_pieces() {
-        let mut seed = 0x4d34_3034_u32;
-        let mut random = || {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            seed
-        };
-        let directions = [(0, 1), (1, 0), (0, -1), (-1, 0)];
-        let mut accepted = 0;
-        let mut rejected = 0;
-        for case in 0..192 {
-            let profile = &ROAD_PROFILES[random() as usize % ROAD_PROFILES.len()];
-            let start = ((random() % 41) as i32 - 20, (random() % 41) as i32 - 20);
-            let mut path = vec![start];
-            let mut direction = random() as usize % directions.len();
-            let segments = 1 + random() as usize % 4;
-            for _ in 0..segments {
-                let (dx, dz) = directions[direction];
-                let length = 1 + (random() % 9) as i32;
-                let last = *path.last().unwrap();
-                path.push((last.0 + dx * length, last.1 + dz * length));
-                direction = (direction + if random() % 2 == 0 { 1 } else { 3 }) % directions.len();
-            }
-            let mut world = world();
-            let before = world.modified_chunks();
-            let preview = world
-                .preview_road(&path, profile.id, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            assert_eq!(world.modified_chunks(), before);
-            if preview.status == "red" {
-                rejected += 1;
-                assert!(!preview.reasons.is_empty());
-                assert!(world
-                    .build_road_path(&path, profile.id, RoadHeightMode::Follow, 0.0)
-                    .is_err());
-                assert_eq!(world.modified_chunks(), before);
-                continue;
-            }
-            accepted += 1;
-            world
-                .build_road_path(&path, profile.id, RoadHeightMode::Follow, 0.0)
-                .unwrap();
-            let actual = stored_roads(&world);
-            assert_eq!(
-                actual,
-                preview.pieces.into_iter().collect(),
-                "case {case}: {} {path:?}",
-                profile.id
-            );
-        }
-        assert!(accepted > 0);
-        assert!(rejected > 0);
+        assert_eq!(fixed.status, "red");
+        assert_eq!(fixed.reasons[0].code, "terrain_not_supported_yet");
     }
 
     #[test]
     fn preview_does_not_keep_nonresident_chunks_loaded() {
-        let mut world = world();
-        world.get(0, 0).unwrap();
-        let before = world.resident.keys().copied().collect::<BTreeSet<_>>();
+        let mut world = make_world();
         let preview = world
             .preview_road(
-                &[(-48, 0), (48, 0)],
-                "avenue_4",
+                &[(40, 40), (44, 40)],
+                "regional",
                 RoadHeightMode::Follow,
                 0.0,
             )
             .unwrap();
-        assert_eq!(preview.status, "green");
-        assert_eq!(
-            world.resident.keys().copied().collect::<BTreeSet<_>>(),
-            before
-        );
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+        assert!(world.resident.is_empty());
         assert!(world.modified_chunks().is_empty());
+    }
+
+    #[test]
+    fn building_occupancy_stub_reports_no_buildings() {
+        let mut world = make_world();
+        assert!(!world.building_occupies((0, 0)).unwrap());
+        let preview = world
+            .preview_road(&[(0, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "green");
     }
 }

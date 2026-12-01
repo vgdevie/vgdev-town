@@ -59,11 +59,11 @@
 `height_mismatch`, `grade_too_steep`, `intersection_not_allowed`,
 `terrain_not_supported_yet`, `terrain_above_road`,
 `insufficient_bridge_clearance`, `bridge_span_too_long`,
-`auxiliary_lane_no_space`, `invalid_profile_transition`, `unsupported_piece`.
-Добавляются (ADR 0017, M4-02 доработка): `highway_crossing_not_allowed`,
+`highway_crossing_not_allowed`,
 `diagonal_requires_flat`, `diagonal_intersection_not_allowed`,
-`merge_left_not_allowed`, `short_merge_lane` (жёлтое); `auxiliary_lane_no_space`
-и `invalid_profile_transition` удаляются.
+`merge_left_not_allowed`, `short_merge_lane`, `unsupported_piece`
+(`short_merge_lane` — жёлтое); `auxiliary_lane_no_space`
+и `invalid_profile_transition` удалены в ADR 0017.
 UI показывает локализованный текст по коду причины; Worker передаёт только код.
 
 ## Worker → главный

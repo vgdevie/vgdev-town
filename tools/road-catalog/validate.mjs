@@ -9,17 +9,10 @@ const config = JSON.parse(
 const allowedShapes = new Set([
   "straight",
   "dead_end",
+  "turn_90",
+  "slope",
   "t",
   "x",
-  "turn",
-  "slope",
-  "transition",
-  "aux_start",
-  "aux",
-  "aux_end",
-  "diverge",
-  "merge",
-  "ramp_junction",
 ]);
 const allowedLaneTypes = new Set(["drive", "aux", "sidewalk", "stop"]);
 const pixelTolerance =
@@ -221,7 +214,9 @@ export function validateRoadPiece(piece) {
     occupiedTiles.add(key);
   }
   let triangles;
-  if (footprint.triangles !== undefined) {
+  if (footprint.triangles === undefined) {
+    error("footprint.triangles", "is required");
+  } else {
     if (
       !Array.isArray(footprint.triangles) ||
       footprint.triangles.length === 0
@@ -261,16 +256,25 @@ export function validateRoadPiece(piece) {
           "each masked tile requires an occupied triangle",
         );
       }
+      for (const tile of occupiedTiles) {
+        const count = triangles.filter(([x, z]) => `${x},${z}` === tile).length;
+        if (count !== 4) {
+          error(
+            "footprint.triangles",
+            "each road tile must occupy all four triangles",
+          );
+        }
+      }
     }
   }
-  if (piece.shape === "turn" && config.profiles[piece.profile]) {
+  if (piece.shape === "turn_90" && config.profiles[piece.profile]) {
     const width = config.profiles[piece.profile].widthTiles;
     if (
       footprint.widthTiles !== width ||
       footprint.heightTiles !== width ||
       occupiedTiles.size !== width * width
     ) {
-      error("footprint", "turn must occupy the full W×W profile footprint");
+      error("footprint", "turn_90 must occupy the full W×W profile footprint");
     }
   }
 
@@ -409,6 +413,12 @@ export function validateRoadPiece(piece) {
   if (!Array.isArray(piece.lanes)) {
     error("lanes", "must be an array");
     return errors;
+  }
+  const oneWayDeadEnd =
+    piece.shape === "dead_end" &&
+    config.profiles[piece.profile]?.backwardLanes === 0;
+  if (oneWayDeadEnd && piece.lanes.some((lane) => lane?.type === "drive")) {
+    error("lanes", "one-way dead_end cannot contain a drive curve");
   }
   const laneIds = new Set();
   const usedSignatures = new Set();
@@ -579,7 +589,7 @@ export function validateRoadPiece(piece) {
   for (const connector of connectors.values()) {
     for (const signature of connector.signature.lanes) {
       const key = `${connector.id}|${signature.direction}|${signature.type}|${signature.lateralOffsetPx}`;
-      if (!usedSignatures.has(key)) {
+      if (!usedSignatures.has(key) && !oneWayDeadEnd) {
         error(
           `connectors.${connector.id}.signature`,
           "lane has no connecting curve",

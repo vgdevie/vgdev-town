@@ -537,8 +537,10 @@ mod tests {
         let mut piece = catalog
             .pieces
             .into_iter()
-            .find(|piece| piece.id == "core:avenue_4/turn_90")
+            .find(|piece| piece.id == "core:regional/turn_90")
             .unwrap();
+        piece.footprint.width_tiles = 2;
+        piece.footprint.height_tiles = 2;
         piece.footprint.triangles = Some(vec![
             (0, 0, RoadTriangle::North),
             (1, 0, RoadTriangle::West),

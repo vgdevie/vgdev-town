@@ -44,26 +44,21 @@ test("generates every required profile and piece family", () => {
   const profiles = new Set(catalog.pieces.map((piece) => piece.profile));
   const shapes = new Set(catalog.pieces.map((piece) => piece.shape));
   assert.deepEqual([...profiles].sort(), [
-    "avenue_4",
-    "highway_4",
-    "highway_6",
-    "local_2",
-    "local_2_oneway",
-    "ramp_1",
+    "dirt",
+    "highway",
+    "ramp",
+    "regional",
+    "street",
+    "street_oneway",
+    "transit",
+    "transit_oneway",
   ]);
   assert.deepEqual([...shapes].sort(), [
-    "aux",
-    "aux_end",
-    "aux_start",
     "dead_end",
-    "diverge",
-    "merge",
-    "ramp_junction",
     "slope",
     "straight",
     "t",
-    "transition",
-    "turn",
+    "turn_90",
     "x",
   ]);
   for (const [profile, data] of Object.entries(config.profiles)) {
@@ -71,16 +66,38 @@ test("generates every required profile and piece family", () => {
       (piece) => piece.id === `core:${profile}/turn_90`,
     );
     assert.ok(turn, profile);
-    assert.equal(turn.shape, "turn");
+    assert.equal(turn.shape, "turn_90");
     assert.equal(turn.footprint.widthTiles, data.widthTiles);
     assert.equal(turn.footprint.heightTiles, data.widthTiles);
     assert.equal(turn.footprint.mask.length, data.widthTiles ** 2);
+    if (profile === "highway") {
+      assert.equal(
+        catalog.pieces.some(
+          (piece) =>
+            piece.profile === profile &&
+            ["dead_end", "t", "x"].includes(piece.shape),
+        ),
+        false,
+      );
+    } else {
+      for (const shape of ["dead_end", "t", "x"]) {
+        assert.ok(
+          catalog.pieces.some(
+            (piece) => piece.profile === profile && piece.shape === shape,
+          ),
+        );
+      }
+    }
   }
   for (const piece of catalog.pieces) {
     assert.ok(!piece.id.includes("curve_"));
+    assert.equal(
+      piece.footprint.triangles.length,
+      piece.footprint.mask.length * 4,
+    );
     for (const lane of piece.lanes) {
       assert.ok(lane.segments.every((segment) => segment.type === "line"));
-      if (!["turn", "t", "x"].includes(piece.shape)) continue;
+      if (!["turn_90", "t", "x"].includes(piece.shape)) continue;
       const from = piece.connectors.find(
         (connector) => connector.id === lane.from,
       );
@@ -104,7 +121,7 @@ test("generates every required profile and piece family", () => {
 
 test("rejects curved segments and incomplete turn footprints", () => {
   const piece = structuredClone(
-    catalog.pieces.find((candidate) => candidate.shape === "turn"),
+    catalog.pieces.find((candidate) => candidate.shape === "turn_90"),
   );
   for (const type of ["cubic", "arc"]) {
     const invalid = structuredClone(piece);
@@ -115,7 +132,7 @@ test("rejects curved segments and incomplete turn footprints", () => {
       ),
     );
   }
-  piece.footprint.mask.pop();
+  piece.footprint.widthTiles += 1;
   assert.ok(
     validateRoadPiece(piece).some((message) => message.includes("full W×W")),
   );
@@ -152,9 +169,7 @@ test("rejects disconnected lane curve segments", () => {
 
 test("validates the whole lane against occupied triangles", () => {
   const piece = structuredClone(
-    catalog.pieces.find(
-      (candidate) => candidate.id === "core:local_2/straight",
-    ),
+    catalog.pieces.find((candidate) => candidate.id === "core:street/straight"),
   );
   piece.footprint.triangles = ["n", "e", "s", "w"].map((side) => [0, 0, side]);
   assert.deepEqual(validateRoadPiece(piece), []);
@@ -167,6 +182,28 @@ test("validates the whole lane against occupied triangles", () => {
   assert.ok(
     validateRoadPiece(piece).some((message) =>
       message.includes("lies outside the occupied triangles"),
+    ),
+  );
+});
+
+test("one-way dead ends terminate without a drive turnaround", () => {
+  const piece = structuredClone(
+    catalog.pieces.find(
+      (candidate) => candidate.id === "core:street_oneway/dead_end",
+    ),
+  );
+  assert.deepEqual(piece.lanes, []);
+  assert.deepEqual(validateRoadPiece(piece), []);
+
+  const twoWayDeadEnd = catalog.pieces.find(
+    (candidate) => candidate.id === "core:street/dead_end",
+  );
+  piece.lanes = [
+    structuredClone(twoWayDeadEnd.lanes.find((lane) => lane.type === "drive")),
+  ];
+  assert.ok(
+    validateRoadPiece(piece).some((message) =>
+      message.includes("one-way dead_end cannot contain a drive curve"),
     ),
   );
 });

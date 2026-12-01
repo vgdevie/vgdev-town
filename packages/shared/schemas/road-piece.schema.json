@@ -16,42 +16,30 @@
     "mesh_hints"
   ],
   "properties": {
-    "schemaVersion": { "const": 2 },
+    "schemaVersion": { "const": 3 },
     "id": {
       "type": "string",
       "pattern": "^core:[a-z0-9_]+/[a-z0-9_]+$"
     },
     "profile": {
       "enum": [
-        "local_2",
-        "local_2_oneway",
-        "avenue_4",
-        "highway_4",
-        "highway_6",
-        "ramp_1"
+        "dirt",
+        "street",
+        "street_oneway",
+        "regional",
+        "transit",
+        "transit_oneway",
+        "highway",
+        "ramp"
       ]
     },
     "shape": {
-      "enum": [
-        "straight",
-        "dead_end",
-        "t",
-        "x",
-        "turn",
-        "slope",
-        "transition",
-        "aux_start",
-        "aux",
-        "aux_end",
-        "diverge",
-        "merge",
-        "ramp_junction"
-      ]
+      "enum": ["straight", "dead_end", "turn_90", "t", "x", "slope"]
     },
     "footprint": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["widthTiles", "heightTiles", "mask"],
+      "required": ["widthTiles", "heightTiles", "mask", "triangles"],
       "properties": {
         "widthTiles": { "type": "integer", "minimum": 1 },
         "heightTiles": { "type": "integer", "minimum": 1 },
@@ -111,12 +99,14 @@
       "properties": {
         "profile": {
           "enum": [
-            "local_2",
-            "local_2_oneway",
-            "avenue_4",
-            "highway_4",
-            "highway_6",
-            "ramp_1"
+            "dirt",
+            "street",
+            "street_oneway",
+            "regional",
+            "transit",
+            "transit_oneway",
+            "highway",
+            "ramp"
           ]
         },
         "lanes": {

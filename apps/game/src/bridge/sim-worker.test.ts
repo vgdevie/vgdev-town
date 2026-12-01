@@ -7,8 +7,13 @@ const source = vi.hoisted(() => ({
     tiles: number[];
     reversed: boolean;
     underBridge: boolean;
+    triangle: string;
   }[],
-  removeCalls: [] as { tiles: number[]; underBridge: boolean }[],
+  removeCalls: [] as {
+    tiles: number[];
+    underBridge: boolean;
+    triangle: string;
+  }[],
   edgeOverrideCalls: [] as {
     x: number;
     z: number;
@@ -101,16 +106,22 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.redoStack.length = 0;
       return this.shift(changed, 1);
     }
-    removeRoads(tiles: Int32Array, underBridge: boolean) {
-      source.removeCalls.push({ tiles: [...tiles], underBridge });
+    removeRoads(tiles: Int32Array, underBridge: boolean, triangle: string) {
+      source.removeCalls.push({ tiles: [...tiles], underBridge, triangle });
       return new Int32Array();
     }
     setRoadOnewayAtTiles(
       tiles: Int32Array,
       reversed: boolean,
       underBridge: boolean,
+      triangle: string,
     ) {
-      source.onewayCalls.push({ tiles: [...tiles], reversed, underBridge });
+      source.onewayCalls.push({
+        tiles: [...tiles],
+        reversed,
+        underBridge,
+        triangle,
+      });
       const changed = [Math.floor(tiles[0] / 16), Math.floor(tiles[1] / 16)];
       this.undoStack.push({ changed, kind: 2 });
       this.redoStack.length = 0;
@@ -237,7 +248,7 @@ it("reports road-only undo and redo as road deltas", async () => {
   command({
     t: "road.build",
     path: [[0, 0]],
-    profile: "avenue_4",
+    profile: "regional",
     heightMode: "hold",
     level: 1,
   });
@@ -263,13 +274,13 @@ it("reports road-only undo and redo as road deltas", async () => {
       .map((message) => message.kinds),
   ).toEqual([["roads"], ["roads"], ["roads"], ["roads"]]);
   expect(source.onewayCalls).toEqual([
-    { tiles: [0, 0], reversed: true, underBridge: false },
+    { tiles: [0, 0], reversed: true, underBridge: false, triangle: "" },
   ]);
   expect(source.roadPathCalls).toEqual([
     {
       action: "build",
       path: [0, 0],
-      profile: "avenue_4",
+      profile: "regional",
       heightMode: "hold",
       level: 1,
     },
@@ -306,11 +317,13 @@ it("forwards the selected road level and rejects invalid flags", async () => {
     send({ t: "world.command", worldId: 0, command: value });
   command({ t: "road.remove", tiles: [[0, 0]] });
   command({ t: "road.remove", tiles: [[1, 0]], underBridge: true });
+  command({ t: "road.remove", tiles: [[2, 0]], triangle: "n" });
   command({
     t: "road.setOneway",
     tiles: [[2, 0]],
     reversed: true,
     underBridge: true,
+    triangle: "w",
   });
   command({ t: "road.remove", tiles: [[0, 0]], underBridge: "true" });
   await vi.waitFor(() =>
@@ -322,11 +335,12 @@ it("forwards the selected road level and rejects invalid flags", async () => {
     ).toBe(true),
   );
   expect(source.removeCalls).toEqual([
-    { tiles: [0, 0], underBridge: false },
-    { tiles: [1, 0], underBridge: true },
+    { tiles: [0, 0], underBridge: false, triangle: "" },
+    { tiles: [1, 0], underBridge: true, triangle: "" },
+    { tiles: [2, 0], underBridge: false, triangle: "n" },
   ]);
   expect(source.onewayCalls).toEqual([
-    { tiles: [2, 0], reversed: true, underBridge: true },
+    { tiles: [2, 0], reversed: true, underBridge: true, triangle: "w" },
   ]);
 });
 
@@ -492,14 +506,14 @@ it("routes water painting and history, validates tiles and reports source errors
   command({
     t: "road.preview",
     path: [[0, 0]],
-    profile: "local_2",
+    profile: "street",
     heightMode: "follow",
     level: 0,
   });
   command({
     t: "road.preview",
     path: [[0.5, 0]],
-    profile: "local_2",
+    profile: "street",
     heightMode: "follow",
     level: 0,
   });
@@ -528,7 +542,7 @@ it("routes water painting and history, validates tiles and reports source errors
     {
       action: "preview",
       path: [0, 0],
-      profile: "local_2",
+      profile: "street",
       heightMode: "follow",
       level: 0,
     },
