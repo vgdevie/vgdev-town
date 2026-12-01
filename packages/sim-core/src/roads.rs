@@ -502,6 +502,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
             road_height_range(index, road)?;
         }
+        for &tile in &tiles {
+            if self.building_occupies(tile)? {
+                return Err(WorldError::Building("footprint_occupied"));
+            }
+        }
         let changed_tiles = tiles.iter().copied().collect::<Vec<_>>();
         let affected = affected_tiles(&changed_tiles);
         let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
@@ -713,8 +718,8 @@ trait TileOccupancy {
 }
 
 impl<S: ChunkSource> TileOccupancy for ChunkWorld<S> {
-    fn building_occupies(&mut self, _tile: (i32, i32)) -> Result<bool, WorldError> {
-        Ok(false)
+    fn building_occupies(&mut self, tile: (i32, i32)) -> Result<bool, WorldError> {
+        Ok(self.building_at(tile.0, tile.1)?.is_some())
     }
 }
 
@@ -1448,6 +1453,11 @@ fn apply_road_patch<S: ChunkSource>(
             ));
         }
         tiles.push((build.x, build.z));
+    }
+    for &tile in &tiles {
+        if world.building_occupies(tile)? {
+            return Err(WorldError::Building("footprint_occupied"));
+        }
     }
     let index = catalog()?;
     let affected = affected_tiles(&tiles);

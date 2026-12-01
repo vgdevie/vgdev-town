@@ -7,10 +7,11 @@ use flate2::Compression;
 use world_format::constants::{edge, world_format as limits};
 use world_format::directory::{SaveOutcome, WorldDirectory};
 use world_format::{
-    decode_chunk, decode_manifest, decode_roads_section, encode_chunk, encode_chunk_for_storage,
-    encode_manifest, encode_roads_section, ChunkData, ChunkStorage, EdgeOverride, EdgeSide,
-    EdgeWallType, FormatError, MapBounds, MapSize, RoadPieceInstance, RoadSection, SourceKind,
-    WorldKind, WorldManifest, WorldSource,
+    decode_buildings_section, decode_chunk, decode_manifest, decode_roads_section,
+    encode_buildings_section, encode_chunk, encode_chunk_for_storage, encode_manifest,
+    encode_roads_section, BuildingInstance, BuildingSection, ChunkData, ChunkStorage, EdgeOverride,
+    EdgeSide, EdgeWallType, FormatError, MapBounds, MapSize, RoadPieceInstance, RoadSection,
+    SourceKind, WorldKind, WorldManifest, WorldSource,
 };
 
 fn manifest(kind: SourceKind) -> WorldManifest {
@@ -32,6 +33,67 @@ fn manifest(kind: SourceKind) -> WorldManifest {
         },
         attribution: Some("Example data, CC BY 4.0".to_owned()),
     }
+}
+
+#[test]
+fn buildings_roundtrip_empty_maximum_and_unknown_versions() {
+    let empty = BuildingSection::V1 {
+        ids: vec![],
+        instances: vec![],
+    };
+    assert_eq!(decode_buildings_section(&[]).unwrap(), empty);
+    assert!(encode_buildings_section(&empty).unwrap().is_empty());
+    let ids = vec![format!("core:building/{}", "a".repeat(82))];
+    let instances = (0..128)
+        .map(|index| BuildingInstance {
+            id_index: 0,
+            x: (index % 16) as u8,
+            z: (index / 16) as u8,
+            width: 8,
+            depth: 8,
+            rotation: (index % 4) as u8,
+            base_height: i16::MIN,
+            flags: u8::MAX,
+        })
+        .collect();
+    let section = BuildingSection::V1 { ids, instances };
+    let bytes = encode_buildings_section(&section).unwrap();
+    assert_eq!(decode_buildings_section(&bytes).unwrap(), section);
+
+    let unknown = BuildingSection::Unknown(vec![2, 0, 255]);
+    let bytes = encode_buildings_section(&unknown).unwrap();
+    assert_eq!(decode_buildings_section(&bytes).unwrap(), unknown);
+    let chunk = ChunkData {
+        buildings: bytes,
+        ..ChunkData::default()
+    };
+    assert_eq!(decode_chunk(&encode_chunk(&chunk).unwrap()).unwrap(), chunk);
+}
+
+#[test]
+fn buildings_reject_corrupt_v1_sections_and_invalid_instances() {
+    for bytes in [&[1][..], &[1, 0, 0, 1, 0][..], &[1, 0, 0, 0, 0, 1][..]] {
+        assert!(matches!(
+            decode_buildings_section(bytes),
+            Err(FormatError::InvalidBuildings(_))
+        ));
+    }
+    let chunk = ChunkData {
+        buildings: vec![1],
+        ..ChunkData::default()
+    };
+    assert!(matches!(
+        encode_chunk(&chunk),
+        Err(FormatError::InvalidBuildings(_))
+    ));
+    let section = BuildingSection::V1 {
+        ids: vec!["invalid id".into()],
+        instances: vec![],
+    };
+    assert!(matches!(
+        encode_buildings_section(&section),
+        Err(FormatError::InvalidBuildings(_))
+    ));
 }
 
 fn populated_chunk() -> ChunkData {

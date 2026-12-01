@@ -3,6 +3,7 @@ import { GAME_CONSTANTS, type WorkerToMainMessage } from "@vgdev/shared";
 
 const source = vi.hoisted(() => ({
   fail: false,
+  failMask: false,
   onewayCalls: [] as {
     tiles: number[];
     reversed: boolean;
@@ -39,7 +40,20 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       if (source.fail) throw new Error("source unavailable");
       return new Uint8Array([this.chunks.get(`${cx},${cz}`) ?? 0]);
     }
+    buildingOccupancyMask() {
+      if (source.failMask) throw new Error("unsupported_buildings_version");
+      return new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
+    }
     releaseChunk() {}
+    placeBuilding(_id: string, _w: number, _d: number, x: number, z: number) {
+      const changed = [Math.floor(x / 16), Math.floor(z / 16)];
+      this.undoStack.push({ changed, kind: 4 });
+      this.redoStack.length = 0;
+      return this.shift(changed, 1);
+    }
+    removeBuilding(x: number, z: number) {
+      return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
+    }
     editTerrain(_operation: number, minX: number, minZ: number) {
       if (source.fail) throw new Error("chunk source failed: missing");
       const cx = Math.floor(minX / 16);
@@ -166,6 +180,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       private readonly seaLevelSteps: number,
     ) {}
     private readonly chunks = new Map<string, number>();
+    buildingOccupancyMask() {
+      return new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
+    }
     getChunk(cx: number, cz: number) {
       if (source.fail) throw new Error("source unavailable");
       const key = `${cx},${cz}`;
@@ -205,12 +222,58 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
 
 afterEach(() => {
   source.fail = false;
+  source.failMask = false;
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
   source.roadPathCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it("loads and reports chunks whose building occupancy is unsupported", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: 0, minZ: 0, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.t === "world.ready")).toBe(true),
+  );
+  source.failMask = true;
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: { t: "chunks.want", list: [[0, 0, 0]] },
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.some(
+        (m) => m.t === "error" && m.code === "unsupported_buildings_version",
+      ),
+    ).toBe(true),
+  );
+  expect(messages.find((m) => m.t === "chunk.data")).toMatchObject({
+    buildingMaskError: "unsupported_buildings_version",
+    buffers: [expect.any(ArrayBuffer)],
+  });
 });
 
 it("accepts building quarter-turn indices and rejects degree values", async () => {
@@ -254,13 +317,16 @@ it("accepts building quarter-turn indices and rejects degree values", async () =
     });
   }
   await vi.waitFor(() =>
-    expect(messages.filter((message) => message.t === "error")).toHaveLength(2),
+    expect(messages.filter((message) => message.t === "error")).toHaveLength(1),
   );
   expect(
     messages
       .filter((message) => message.t === "error")
       .map((message) => message.code),
-  ).toEqual(["not_implemented", "UNSUPPORTED_MESSAGE"]);
+  ).toEqual(["UNSUPPORTED_MESSAGE"]);
+  expect(
+    messages.filter((message) => message.t === "world.delta"),
+  ).toMatchObject([{ chunks: [[0, 0, ["buildings"]]] }]);
 });
 
 it("reports road-only undo and redo as road deltas", async () => {

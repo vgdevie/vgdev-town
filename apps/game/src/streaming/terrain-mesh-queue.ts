@@ -74,7 +74,13 @@ export class TerrainMeshQueue {
     worker.postMessage({ t: "configure", bounds, seaLevelSteps });
   }
 
-  setChunk(cx: number, cz: number, buffer: ArrayBuffer, render = true): void {
+  setChunk(
+    cx: number,
+    cz: number,
+    buffer: ArrayBuffer,
+    render: boolean,
+    buildingMask: ArrayBuffer,
+  ): void {
     this.assertActive();
     const id = key(cx, cz);
     let entry = this.entries.get(id);
@@ -84,7 +90,10 @@ export class TerrainMeshQueue {
     } else if (entry.render !== render) {
       this.setRenderable(cx, cz, render);
     }
-    this.worker.postMessage({ t: "store", cx, cz, buffer }, [buffer]);
+    this.worker.postMessage({ t: "store", cx, cz, buffer, buildingMask }, [
+      buffer,
+      buildingMask,
+    ]);
     this.schedule(entry);
     this.scheduleNeighbors(cx, cz);
   }

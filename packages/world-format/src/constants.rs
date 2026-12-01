@@ -451,6 +451,10 @@ pub mod rotation {
 }
 
 pub mod building {
+    pub const SECTION_VERSION: i32 = 1;
+    pub const MAX_BUILDINGS_PER_CHUNK: i32 = 128;
+    pub const MAX_FOOTPRINT_TILES: i32 = 8;
+    pub const MAX_ID_BYTES: i32 = 96;
     pub const DEFAULT_FLOOR_HEIGHT_PIXELS: i32 = 10;
     pub const DEFAULT_FLOOR_HEIGHT_METERS: f64 = 3.125;
     pub const ALLOWED_FLOOR_HEIGHT_PIXELS: [i32; 3] = [10, 12, 14];

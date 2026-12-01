@@ -64,6 +64,7 @@ pub enum WorldError {
     Source(String),
     InvalidChunk(String),
     InvalidEdit(String),
+    Building(&'static str),
 }
 
 impl fmt::Display for WorldError {
@@ -74,6 +75,7 @@ impl fmt::Display for WorldError {
             Self::Source(message) => write!(f, "chunk source failed: {message}"),
             Self::InvalidChunk(message) => write!(f, "invalid chunk: {message}"),
             Self::InvalidEdit(message) => write!(f, "invalid edit: {message}"),
+            Self::Building(code) => write!(f, "{code}"),
         }
     }
 }
@@ -162,11 +164,18 @@ pub struct ChunkWorld<S: ChunkSource> {
 pub(crate) struct HistoryDelta {
     pub(crate) terrain: BTreeSet<(i32, i32)>,
     pub(crate) roads: BTreeSet<(i32, i32)>,
+    pub(crate) buildings: BTreeSet<(i32, i32)>,
 }
 
 impl HistoryDelta {
     fn chunks(self) -> Vec<(i32, i32)> {
-        self.terrain.union(&self.roads).copied().collect()
+        self.terrain
+            .union(&self.roads)
+            .copied()
+            .chain(self.buildings)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
     }
 }
 
@@ -223,6 +232,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut changed = HistoryDelta {
             terrain: prepare_changes(self, &edits, !undo)?.into_iter().collect(),
             roads: BTreeSet::new(),
+            buildings: BTreeSet::new(),
         };
         for edit in &edits {
             let before = decode_chunk(&edit.before)
@@ -236,6 +246,15 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 &before,
                 &after,
             )?);
+            changed
+                .buildings
+                .extend(crate::buildings::changed_building_chunks(
+                    self.bounds,
+                    edit.cx,
+                    edit.cz,
+                    &before,
+                    &after,
+                )?);
         }
         for edit in &edits {
             let data = if undo { &edit.before } else { &edit.after };

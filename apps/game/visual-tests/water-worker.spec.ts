@@ -73,9 +73,16 @@ test("water edits and history rebuild both sides of a chunk seam", async ({
       client.onChunkData(
         (message: { cx: number; cz: number; buffers: ArrayBuffer[] }) => {
           const buffer = message.buffers[0];
+          const buildingMask = message.buffers[1];
           worker.postMessage(
-            { t: "store", cx: message.cx, cz: message.cz, buffer },
-            [buffer],
+            {
+              t: "store",
+              cx: message.cx,
+              cz: message.cz,
+              buffer,
+              buildingMask,
+            },
+            [buffer, buildingMask],
           );
           loaded.add(`${message.cx},${message.cz}`);
           if (loaded.size === chunks.length) loadedResolve?.();

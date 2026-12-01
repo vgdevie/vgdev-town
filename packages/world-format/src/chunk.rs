@@ -5,7 +5,7 @@ use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
 
 use crate::constants::{edge, grid, terrain, world_format};
-use crate::decode_roads_section;
+use crate::{decode_buildings_section, decode_roads_section};
 use crate::{FormatError, SourceKind, WorldManifest};
 
 pub const CHUNK_SIDE: usize = grid::TILES_PER_CHUNK_EDGE as usize;
@@ -154,6 +154,7 @@ pub fn encode_chunk(chunk: &ChunkData) -> Result<Vec<u8>, FormatError> {
     if !chunk.roads.is_empty() {
         decode_roads_section(&chunk.roads)?;
     }
+    decode_buildings_section(&chunk.buildings)?;
 
     let mut payload = Vec::with_capacity(payload_len);
     write_header(&mut payload, world_format::SECTION_HEIGHTS, HEIGHT_BYTES)?;
@@ -317,6 +318,7 @@ fn decode_sections(payload: &[u8], version: u16) -> Result<ChunkData, FormatErro
         decode_roads_section(&chunk.roads)?;
     }
     chunk.buildings = get(5)?.to_vec();
+    decode_buildings_section(&chunk.buildings)?;
     chunk.props = get(6)?.to_vec();
     if version == world_format::CHUNK_VERSION as u16 {
         chunk.edge_overrides = decode_edge_overrides(get(7)?)?;

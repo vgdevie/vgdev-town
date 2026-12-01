@@ -161,6 +161,33 @@ describe("sharp edge geometry", () => {
     }
   });
 
+  it("uses building occupancy on either side without overriding water or manual choice", () => {
+    const terrain = GAME_CONSTANTS.terrain;
+    for (const [buildingX, water, override, expected] of [
+      [0, false, undefined, terrain.wallRetainingTint],
+      [1, false, undefined, terrain.wallRetainingTint],
+      [1, true, undefined, terrain.wallQuayTint],
+      [0, true, "cliff", terrain.wallCliffTint],
+    ] as const) {
+      const walls = buildWallGeometry(
+        (x) => tileAt(x),
+        (x) => ({
+          edgeFlag: terrain.edgeCliff,
+          isWater: water && x === 1,
+          hasBuilding: x === buildingX,
+          override: x === 1 ? override : undefined,
+        }),
+      );
+      const actual = walls.colors.slice(
+        terrain.cornersPerTile * 4,
+        terrain.cornersPerTile * 4 + 3,
+      );
+      expected.forEach((value, index) =>
+        expect(actual[index]).toBeCloseTo(value),
+      );
+    }
+  });
+
   it("adds a textured top cap and darker plinth band", () => {
     const terrain = GAME_CONSTANTS.terrain;
     const geometry = buildWallGeometry((x) => tileAt(x));

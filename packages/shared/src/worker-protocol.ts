@@ -211,6 +211,7 @@ export interface ChunkDataMessage {
   cz: number;
   kinds: unknown;
   buffers: ArrayBuffer[];
+  buildingMaskError?: "unsupported_buildings_version";
 }
 
 export interface WorldDeltaMessage {
@@ -268,6 +269,14 @@ export interface ErrorMessage {
     | "CHUNK_OUTSIDE_WORLD"
     | "CHUNK_SOURCE_FAILED"
     | "WORKER_COMMAND_FAILED"
+    | "outside_world"
+    | "footprint_occupied"
+    | "road_on_footprint"
+    | "water_on_footprint"
+    | "terrace_not_supported"
+    | "unsupported_terrace"
+    | "chunk_not_loaded"
+    | "unsupported_buildings_version"
     | "not_implemented";
   message: string;
   worldId?: number;
@@ -409,7 +418,10 @@ export function isBuildingCommand(value: unknown): value is BuildingCommand {
     value.size.length === 2 &&
     value.size.every(
       (size: unknown) =>
-        typeof size === "number" && Number.isSafeInteger(size) && size > 0,
+        typeof size === "number" &&
+        Number.isSafeInteger(size) &&
+        size > 0 &&
+        size <= GAME_CONSTANTS.building.maxFootprintTiles,
     ) &&
     isTileCoordinate(value.origin) &&
     isBuildingRotation(value.rotation) &&

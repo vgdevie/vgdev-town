@@ -46,7 +46,7 @@ test("edited terrain meshes stay seamless across chunk corners", async ({
       [-1, 0],
       [0, 0],
     ];
-    const latest = new Map<string, ArrayBuffer>();
+    const latest = new Map<string, ArrayBuffer[]>();
     try {
       await client.waitUntilReady();
       await client.initializeWorld({
@@ -55,7 +55,7 @@ test("edited terrain meshes stay seamless across chunk corners", async ({
       });
       client.onChunkData(
         (message: { cx: number; cz: number; buffers: ArrayBuffer[] }) => {
-          latest.set(`${message.cx},${message.cz}`, message.buffers[0]);
+          latest.set(`${message.cx},${message.cz}`, message.buffers);
         },
       );
       const loaded = new Promise<void>((resolve) => {
@@ -126,7 +126,8 @@ test("edited terrain meshes stay seamless across chunk corners", async ({
           t: "store",
           cx,
           cz,
-          buffer: latest.get(`${cx},${cz}`),
+          buffer: latest.get(`${cx},${cz}`)?.[0],
+          buildingMask: latest.get(`${cx},${cz}`)?.[1],
         });
       }
       chunks.forEach(([cx, cz], requestId) =>

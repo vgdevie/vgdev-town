@@ -17,7 +17,13 @@ export interface ChunkTransport {
 }
 
 export interface ChunkMeshes {
-  setChunk(cx: number, cz: number, buffer: ArrayBuffer, render: boolean): void;
+  setChunk(
+    cx: number,
+    cz: number,
+    buffer: ArrayBuffer,
+    render: boolean,
+    buildingMask: ArrayBuffer,
+  ): void;
   setRenderable(cx: number, cz: number, render: boolean): void;
   remove(cx: number, cz: number): void;
   updateCamera(camera: CameraFootprint): void;
@@ -126,13 +132,24 @@ export class ChunkStreamer {
     if (!entry) {
       return;
     }
+    if (message.buildingMaskError) {
+      throw new Error(
+        `Cannot build chunk ${message.cx},${message.cz}: ${message.buildingMaskError}.`,
+      );
+    }
     if (
       !Array.isArray(message.kinds) ||
       message.kinds.length === 0 ||
-      message.kinds.some((kind) => kind !== "terrain" && kind !== "roads") ||
+      message.kinds.some(
+        (kind) =>
+          kind !== "terrain" && kind !== "roads" && kind !== "buildings",
+      ) ||
       new Set(message.kinds).size !== message.kinds.length ||
-      message.buffers.length !== 1 ||
-      !(message.buffers[0] instanceof ArrayBuffer)
+      message.buffers.length !== 2 ||
+      !(message.buffers[0] instanceof ArrayBuffer) ||
+      !(message.buffers[1] instanceof ArrayBuffer) ||
+      message.buffers[1].byteLength !==
+        GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8
     ) {
       throw new Error("Invalid terrain chunk data.");
     }
@@ -141,6 +158,7 @@ export class ChunkStreamer {
       message.cz,
       message.buffers[0],
       entry.render,
+      message.buffers[1],
     );
     entry.state = "resident";
   }

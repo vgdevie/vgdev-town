@@ -89,15 +89,38 @@ function postError(message: ErrorMessage): void {
   workerScope.postMessage(message);
 }
 
-/** Sends data for changed chunks the client holds and a delta for all of them. */
-function postChunkDeltas(
-  chunks: [number, number, ("terrain" | "roads")[]][],
+function buildingErrorCode(error: unknown): ErrorMessage["code"] | undefined {
+  const message = getErrorMessage(error);
+  switch (message) {
+    case "outside_world":
+    case "footprint_occupied":
+    case "road_on_footprint":
+    case "water_on_footprint":
+    case "terrace_not_supported":
+    case "chunk_not_loaded":
+    case "unsupported_buildings_version":
+      return message;
+    default:
+      return undefined;
+  }
+}
+
+function postChunkData(
+  currentWorld: SimulationWorld,
+  cx: number,
+  cz: number,
+  kinds: ("terrain" | "roads" | "buildings")[],
 ): void {
-  if (!world || activeWorldId === undefined)
-    throw new Error("World is not initialized.");
-  for (const [cx, cz, kinds] of chunks) {
-    if (!residentChunks.has(`${cx},${cz}`)) continue;
-    const buffer = new Uint8Array(getChunk(world, cx, cz));
+  if (activeWorldId === undefined) throw new Error("World is not initialized.");
+  const buffer = new Uint8Array(getChunk(currentWorld, cx, cz));
+  let mask: Uint8Array<ArrayBuffer>;
+  try {
+    mask = new Uint8Array(
+      changeWorld(() => currentWorld.buildingOccupancyMask(cx, cz)),
+    );
+  } catch (error) {
+    if (buildingErrorCode(error) !== "unsupported_buildings_version")
+      throw error;
     workerScope.postMessage(
       {
         t: "chunk.data",
@@ -106,9 +129,40 @@ function postChunkDeltas(
         cz,
         kinds,
         buffers: [buffer.buffer],
+        buildingMaskError: "unsupported_buildings_version",
       },
       [buffer.buffer],
     );
+    postError({
+      t: "error",
+      code: "unsupported_buildings_version",
+      message: `Building occupancy is unavailable for chunk (${cx}, ${cz}).`,
+      worldId: activeWorldId,
+    });
+    return;
+  }
+  workerScope.postMessage(
+    {
+      t: "chunk.data",
+      worldId: activeWorldId,
+      cx,
+      cz,
+      kinds,
+      buffers: [buffer.buffer, mask.buffer],
+    },
+    [buffer.buffer, mask.buffer],
+  );
+}
+
+/** Sends data for changed chunks the client holds and a delta for all of them. */
+function postChunkDeltas(
+  chunks: [number, number, ("terrain" | "roads" | "buildings")[]][],
+): void {
+  if (!world || activeWorldId === undefined)
+    throw new Error("World is not initialized.");
+  for (const [cx, cz, kinds] of chunks) {
+    if (!residentChunks.has(`${cx},${cz}`)) continue;
+    postChunkData(world, cx, cz, kinds);
   }
   if (chunks.length > 0) {
     workerScope.postMessage({
@@ -121,10 +175,10 @@ function postChunkDeltas(
 
 function postChangedChunks(
   changed: Int32Array,
-  kinds: ("terrain" | "roads")[] = ["terrain"],
+  kinds: ("terrain" | "roads" | "buildings")[] = ["terrain"],
 ): void {
   if (changed.length % 2 !== 0) throw new Error("Invalid chunk change list.");
-  const chunks: [number, number, ("terrain" | "roads")[]][] = [];
+  const chunks: [number, number, ("terrain" | "roads" | "buildings")[]][] = [];
   for (let index = 0; index < changed.length; index += 2) {
     chunks.push([changed[index], changed[index + 1], kinds]);
   }
@@ -133,13 +187,14 @@ function postChangedChunks(
 
 function postHistoryChanges(changed: Int32Array): void {
   if (changed.length % 3 !== 0) throw new Error("Invalid history change list.");
-  const chunks: [number, number, ("terrain" | "roads")[]][] = [];
+  const chunks: [number, number, ("terrain" | "roads" | "buildings")[]][] = [];
   for (let index = 0; index < changed.length; index += 3) {
     const mask = changed[index + 2];
-    if (mask < 1 || mask > 3) throw new Error("Invalid history change kind.");
-    const kinds: ("terrain" | "roads")[] = [];
+    if (mask < 1 || mask > 7) throw new Error("Invalid history change kind.");
+    const kinds: ("terrain" | "roads" | "buildings")[] = [];
     if ((mask & 1) !== 0) kinds.push("terrain");
     if ((mask & 2) !== 0) kinds.push("roads");
+    if ((mask & 4) !== 0) kinds.push("buildings");
     chunks.push([changed[index], changed[index + 1], kinds]);
   }
   postChunkDeltas(chunks);
@@ -187,7 +242,7 @@ workerScope.addEventListener("message", (event) => {
         ? "WASM_PANIC"
         : error instanceof ChunkSourceError
           ? "CHUNK_SOURCE_FAILED"
-          : "WORKER_COMMAND_FAILED";
+          : (buildingErrorCode(error) ?? "WORKER_COMMAND_FAILED");
     postError({
       t: "error",
       code,
@@ -516,19 +571,8 @@ async function handleMessage(input: unknown): Promise<void> {
           });
           continue;
         }
-        const buffer = new Uint8Array(getChunk(world, cx, cz));
+        postChunkData(world, cx, cz, ["terrain"]);
         residentChunks.add(key);
-        workerScope.postMessage(
-          {
-            t: "chunk.data",
-            worldId: activeWorldId,
-            cx,
-            cz,
-            kinds: ["terrain"],
-            buffers: [buffer.buffer],
-          },
-          [buffer.buffer],
-        );
       }
     } else {
       for (const [cx, cz] of input.list) {
@@ -740,6 +784,15 @@ async function handleMessage(input: unknown): Promise<void> {
   }
 
   if (input.t === "building.place" || input.t === "building.remove") {
+    if (input.t === "building.place" && input.terrace !== "none") {
+      postError({
+        t: "error",
+        code: "unsupported_terrace",
+        message: "Only terrace 'none' is supported.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
     if (!isBuildingCommand(input)) {
       postError({
         t: "error",
@@ -749,12 +802,20 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    postError({
-      t: "error",
-      code: "not_implemented",
-      message: `Command "${input.t}" is not implemented yet.`,
-      worldId: activeWorldId,
-    });
+    const currentWorld = world;
+    const changed = changeWorld(() =>
+      input.t === "building.place"
+        ? currentWorld.placeBuilding(
+            input.assetId,
+            input.size[0],
+            input.size[1],
+            input.origin[0],
+            input.origin[1],
+            input.rotation,
+          )
+        : currentWorld.removeBuilding(input.tile[0], input.tile[1]),
+    );
+    postChangedChunks(changed, ["buildings"]);
     return;
   }
 

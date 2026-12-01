@@ -1327,7 +1327,7 @@ mod tests {
     }
 
     #[test]
-    fn building_occupancy_stub_reports_no_buildings() {
+    fn empty_building_layer_does_not_block_roads() {
         let mut world = make_world();
         assert!(!world.building_occupies((0, 0)).unwrap());
         let preview = world

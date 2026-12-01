@@ -21,14 +21,14 @@
 | [M1-02](A-engine/M1-02.md)  | Операции рельефа                                         | A     | agent       | M1-01, M1-09                            | done   |
 | [M1-03](A-engine/M1-03.md)  | Меш рельефа                                              | A     | agent       | M1-01, M0-07                            | done   |
 | [M1-04](A-engine/M1-04.md)  | Материал рельефа и палитра                               | A     | agent+human | M1-03                                   | done   |
-| [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06, M1-11, M4-03, M1-12 | review |
+| [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06, M1-11, M4-03, M1-12 | done |
 | [M1-06](A-engine/M1-06.md)  | Тайловая модель воды                                     | A     | agent       | M1-02                                   | done   |
 | [M1-07](A-engine/M1-07.md)  | Отрисовка воды                                           | A     | agent+human | M1-06, M1-04                            | done   |
 | [M1-08](A-engine/M1-08.md)  | Отладочные инструменты рельефа и воды                    | A     | agent+human | M1-02, M1-06                            | done   |
 | [M1-09](A-engine/M1-09.md)  | Инициализация мира и доступ к чанкам в Sim Worker        | A     | agent       | M0-05, M1-01, B-02                      | done   |
 | [M1-10](A-engine/M1-10.md)  | LOD процедурных деревьев                                 | A     | agent       | B-12, M0-03                             | review |
 | [M1-11](A-engine/M1-11.md)  | Контракт сохранения ручного типа стены                   | A     | agent       | B-02, M1-01, M1-09                      | done   |
-| [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | todo |
+| [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | done |
 | [B-01](B-maps/B-01.md)      | Нормализатор map-core                                    | B     | agent       | M0-01, M0-02                            | done   |
 | [B-02](B-maps/B-02.md)      | Формат мира                                              | B     | agent       | M0-01                                   | done   |
 | [B-03](B-maps/B-03.md)      | Импорт PNG карты высот (CLI)                             | B     | agent       | B-01, B-02                              | done   |
@@ -68,7 +68,7 @@
 |---|---|---|---|---|---|---|
 | [M4-01](A-engine/M4-01.md) | Каталог кусков дорог и разъёмов | A | agent | M0-02, M1-01 | heavy | done |
 | [M4-02](A-engine/M4-02.md) | Контракт: секция roads v1 и команды дорог | A | agent | M4-01, B-02, M1-09 | standard | done |
-| [M4-03](A-engine/M4-03.md) | Тайловый слой дорог и автостыковка | A | agent | M4-01, M4-02, M4-16 | heavy | review |
+| [M4-03](A-engine/M4-03.md) | Тайловый слой дорог и автостыковка | A | agent | M4-01, M4-02, M4-16 | heavy | done |
 | [M4-04](A-engine/M4-04.md) | Протягивание дороги и предпросмотр | A | agent | M4-03, M4-15 | heavy | review |
 | [M4-05](A-engine/M4-05.md) | Дороги на рельефе: уклон, выемки, насыпи | A | agent | M4-04, M1-05 | heavy | todo |
 | [M4-06](A-engine/M4-06.md) | Мосты: режимы высоты, опоры, зазоры | A | agent | M4-05 | heavy | todo |

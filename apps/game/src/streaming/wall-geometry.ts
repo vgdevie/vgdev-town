@@ -8,6 +8,7 @@ export interface WallEdgeContext {
   edgeFlag: number;
   isWater: boolean;
   hasRoad?: boolean;
+  hasBuilding?: boolean;
   override?: WallType;
 }
 
@@ -123,12 +124,14 @@ export function buildWallGeometry(
         const override = context?.override ?? neighborContext?.override;
         const isWater = context?.isWater || neighborContext?.isWater;
         const hasRoad = context?.hasRoad || neighborContext?.hasRoad;
+        const hasBuilding =
+          context?.hasBuilding || neighborContext?.hasBuilding;
         const edgeFlag = context?.edgeFlag ?? neighborContext?.edgeFlag;
         const type: WallType =
           override ??
           (isWater
             ? "quay"
-            : hasRoad || edgeFlag === terrain.edgeRetainingWall
+            : hasRoad || hasBuilding || edgeFlag === terrain.edgeRetainingWall
               ? "retaining_wall"
               : edgeFlag === terrain.edgeCliff ||
                   Math.max(...differences) >= terrain.naturalCliffMinSteps

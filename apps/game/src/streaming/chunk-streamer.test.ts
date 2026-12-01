@@ -4,6 +4,8 @@ import { planChunks, shiftedOrigin } from "./chunk-plan";
 import { ChunkStreamer } from "./chunk-streamer";
 
 const camera = { x: 0, z: 0, alpha: 0, width: 160, height: 160 };
+const buildingMask = () =>
+  new ArrayBuffer(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
 
 describe("chunk streaming", () => {
   it("limits the visible and preload zones to the finite map", () => {
@@ -47,9 +49,15 @@ describe("chunk streaming", () => {
       cx,
       cz,
       kinds: ["terrain"],
-      buffers: [buffer],
+      buffers: [buffer, buildingMask()],
     });
-    expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer, true);
+    expect(setChunk).toHaveBeenCalledWith(
+      cx,
+      cz,
+      buffer,
+      true,
+      expect.any(ArrayBuffer),
+    );
     streamer.update({ ...camera, x: 5000 });
     expect(streamer.hasChunk(cx, cz)).toBe(false);
     expect(remove).toHaveBeenCalledWith(cx, cz);
@@ -60,7 +68,7 @@ describe("chunk streaming", () => {
       cx,
       cz,
       kinds: ["terrain"],
-      buffers: [buffer],
+      buffers: [buffer, buildingMask()],
     });
     expect(setChunk).toHaveBeenCalledTimes(1);
     streamer.dispose();
@@ -89,20 +97,28 @@ describe("chunk streaming", () => {
       cx,
       cz,
       kinds: ["terrain"],
-      buffers: [new ArrayBuffer(1)],
+      buffers: [new ArrayBuffer(1), buildingMask()],
     };
     streamer.receive(message);
     streamer.receive(message);
     expect(setChunk).toHaveBeenCalledTimes(2);
     streamer.receive({ ...message, kinds: ["roads"] });
     streamer.receive({ ...message, kinds: ["terrain", "roads"] });
-    expect(setChunk).toHaveBeenCalledTimes(4);
+    streamer.receive({ ...message, kinds: ["buildings"] });
+    expect(setChunk).toHaveBeenCalledTimes(5);
     expect(() =>
       streamer.receive({ ...message, kinds: ["roads", "roads"] }),
     ).toThrow("Invalid terrain chunk data.");
     expect(() => streamer.receive({ ...message, buffers: [] })).toThrow(
       "Invalid terrain chunk data.",
     );
+    expect(() =>
+      streamer.receive({
+        ...message,
+        buffers: [message.buffers[0]],
+        buildingMaskError: "unsupported_buildings_version",
+      }),
+    ).toThrow("unsupported_buildings_version");
     streamer.dispose();
   });
 
@@ -127,7 +143,7 @@ describe("chunk streaming", () => {
           cx,
           cz,
           kinds: ["terrain"],
-          buffers: [new ArrayBuffer(1)],
+          buffers: [new ArrayBuffer(1), buildingMask()],
         });
       }
     });
@@ -196,9 +212,15 @@ describe("chunk streaming", () => {
       cx,
       cz,
       kinds: ["terrain"],
-      buffers: [buffer],
+      buffers: [buffer, buildingMask()],
     });
-    expect(setChunk).toHaveBeenCalledWith(cx, cz, buffer, false);
+    expect(setChunk).toHaveBeenCalledWith(
+      cx,
+      cz,
+      buffer,
+      false,
+      expect.any(ArrayBuffer),
+    );
     streamer.dispose();
   });
 });

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod buildings;
 mod chunk;
 pub mod constants;
 mod manifest;
@@ -11,6 +12,10 @@ pub mod directory;
 use std::error::Error;
 use std::fmt;
 
+pub use buildings::{
+    decode_buildings_section, encode_buildings_section, valid_building_asset_id, BuildingInstance,
+    BuildingSection,
+};
 pub use chunk::{
     decode_chunk, encode_chunk, encode_chunk_for_storage, ChunkData, ChunkStorage, EdgeOverride,
     EdgeSide, EdgeWallType, CHUNK_SIDE, HEIGHT_COUNT, TILE_COUNT, WATER_MASK_BYTES,
@@ -30,6 +35,7 @@ pub enum FormatError {
     UnsupportedVersion(u32),
     InvalidChunk(&'static str),
     InvalidRoads(&'static str),
+    InvalidBuildings(&'static str),
     DataTooLarge(&'static str),
     InvalidCoordinates { cx: i32, cz: i32 },
     MissingImportedChunk { cx: i32, cz: i32 },
@@ -45,6 +51,7 @@ impl fmt::Display for FormatError {
             Self::UnsupportedVersion(version) => write!(f, "unsupported world version: {version}"),
             Self::InvalidChunk(reason) => write!(f, "invalid chunk: {reason}"),
             Self::InvalidRoads(reason) => write!(f, "invalid roads section: {reason}"),
+            Self::InvalidBuildings(reason) => write!(f, "invalid buildings section: {reason}"),
             Self::DataTooLarge(what) => write!(f, "{what} exceeds the world-format size limit"),
             Self::InvalidCoordinates { cx, cz } => {
                 write!(f, "chunk ({cx}, {cz}) is outside the world")

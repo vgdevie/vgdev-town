@@ -485,7 +485,13 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
               await import("./streaming/chunk-seams-fixture")
             ).chunkSeamsFixture();
     for (const { cx, cz, buffer } of chunks) {
-      meshQueue.setChunk(cx, cz, buffer);
+      meshQueue.setChunk(
+        cx,
+        cz,
+        buffer,
+        true,
+        new ArrayBuffer(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8),
+      );
     }
     meshes?.setBordersVisible(false);
   }

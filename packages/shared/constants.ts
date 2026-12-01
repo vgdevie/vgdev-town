@@ -443,6 +443,10 @@ export const GAME_CONSTANTS = {
     objectQuarterTurnDegrees: 90,
   },
   building: {
+    sectionVersion: 1,
+    maxBuildingsPerChunk: 128,
+    maxFootprintTiles: 8,
+    maxIdBytes: 96,
     defaultFloorHeightPixels: 10,
     defaultFloorHeightMeters: 3.125,
     allowedFloorHeightPixels: [10, 12, 14],

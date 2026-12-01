@@ -264,6 +264,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
         tiles: &[(i32, i32)],
         add: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        if add {
+            for &(x, z) in tiles {
+                if self.bounds().contains_tile(x, z) && self.building_at(x, z)?.is_some() {
+                    return Err(WorldError::Building("footprint_occupied"));
+                }
+            }
+        }
         let mut reader = Reader::new(self, BTreeMap::new());
         let mut originals = BTreeMap::new();
         for &(x, z) in tiles {

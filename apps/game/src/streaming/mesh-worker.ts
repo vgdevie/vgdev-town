@@ -26,6 +26,7 @@ interface MeshChunk {
   surfaces: Uint8Array;
   edges: Uint8Array;
   waterMask: Uint8Array;
+  buildingMask: Uint8Array;
   edgeOverrides: Map<number, number>;
   roadTiles: string[];
 }
@@ -78,6 +79,8 @@ async function handle(message: MeshRequest): Promise<void> {
       const maskBytes = Math.ceil(
         tileCount / (Uint8Array.BYTES_PER_ELEMENT * 8),
       );
+      if (message.buildingMask.byteLength !== maskBytes)
+        throw new Error("Invalid building occupancy mask.");
       const overrideCount = metadata[tileCount + maskBytes];
       const edgeOverrides = new Map<number, number>();
       for (let index = 0; index < overrideCount; index++) {
@@ -99,6 +102,7 @@ async function handle(message: MeshRequest): Promise<void> {
         waterMask: Uint8Array.from(
           metadata.slice(tileCount, tileCount + maskBytes),
         ),
+        buildingMask: new Uint8Array(message.buildingMask),
         edgeOverrides,
         roadTiles,
       });
@@ -156,6 +160,12 @@ async function handle(message: MeshRequest): Promise<void> {
         hasRoad: roadTileCounts.has(
           key(message.cx * side + x, message.cz * side + z),
         ),
+        hasBuilding:
+          (adjacent.buildingMask[
+            Math.floor(bitIndex / (Uint8Array.BYTES_PER_ELEMENT * 8))
+          ] &
+            (1 << (bitIndex % (Uint8Array.BYTES_PER_ELEMENT * 8)))) !==
+          0,
         isWater:
           (adjacent.waterMask[
             Math.floor(bitIndex / (Uint8Array.BYTES_PER_ELEMENT * 8))
@@ -198,6 +208,7 @@ async function handle(message: MeshRequest): Promise<void> {
           ownKind !== GAME_CONSTANTS.terrain.edgeNone ? ownKind : otherKind,
         isWater: Boolean(own?.isWater || other?.isWater),
         hasRoad: Boolean(own?.hasRoad || other?.hasRoad),
+        hasBuilding: Boolean(own?.hasBuilding || other?.hasBuilding),
         override,
       };
     };

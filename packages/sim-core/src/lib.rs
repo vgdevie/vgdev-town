@@ -2,6 +2,7 @@
 
 use wasm_bindgen::prelude::*;
 
+pub mod buildings;
 pub mod constants;
 pub mod road_catalog;
 pub mod road_profiles;
@@ -23,6 +24,21 @@ use world_format::{EdgeSide, EdgeWallType};
 
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
     chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
+}
+
+fn place_building<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    asset_id: &str,
+    width: u8,
+    depth: u8,
+    x: i32,
+    z: i32,
+    rotation: u8,
+) -> Result<Vec<i32>, JsValue> {
+    world
+        .place_building(asset_id, (width, depth), (x, z), rotation)
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 fn set_edge_override<S: ChunkSource>(
@@ -54,6 +70,9 @@ fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
     }
     for chunk in delta.roads {
         *chunks.entry(chunk).or_insert(0) |= 2;
+    }
+    for chunk in delta.buildings {
+        *chunks.entry(chunk).or_insert(0) |= 4;
     }
     chunks
         .into_iter()
@@ -232,6 +251,34 @@ impl FlatWorld {
     #[wasm_bindgen(js_name = releaseChunk)]
     pub fn release_chunk(&mut self, cx: i32, cz: i32) {
         self.world.release(cx, cz);
+    }
+
+    #[wasm_bindgen(js_name = placeBuilding)]
+    pub fn place_building(
+        &mut self,
+        asset_id: &str,
+        width: u8,
+        depth: u8,
+        x: i32,
+        z: i32,
+        rotation: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        place_building(&mut self.world, asset_id, width, depth, x, z, rotation)
+    }
+
+    #[wasm_bindgen(js_name = removeBuilding)]
+    pub fn remove_building(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .remove_building(x, z)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = buildingOccupancyMask)]
+    pub fn building_occupancy_mask(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
+        self.world
+            .building_occupancy_mask(cx, cz)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     /// Edits terrain in global tile coordinates; returns changed chunks as `[cx, cz, ...]`.
@@ -469,6 +516,34 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = releaseChunk)]
     pub fn release_chunk(&mut self, cx: i32, cz: i32) {
         self.world.release(cx, cz);
+    }
+
+    #[wasm_bindgen(js_name = placeBuilding)]
+    pub fn place_building(
+        &mut self,
+        asset_id: &str,
+        width: u8,
+        depth: u8,
+        x: i32,
+        z: i32,
+        rotation: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        place_building(&mut self.world, asset_id, width, depth, x, z, rotation)
+    }
+
+    #[wasm_bindgen(js_name = removeBuilding)]
+    pub fn remove_building(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .remove_building(x, z)
+            .map(flatten_chunks)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = buildingOccupancyMask)]
+    pub fn building_occupancy_mask(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
+        self.world
+            .building_occupancy_mask(cx, cz)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     #[wasm_bindgen(js_name = editTerrain)]
