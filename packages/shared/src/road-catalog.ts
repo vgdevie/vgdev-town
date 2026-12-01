@@ -2,6 +2,7 @@ import { GAME_CONSTANTS } from "../constants.js";
 import type { RoadProfileId } from "./road-profiles.js";
 
 export type RoadSide = "north" | "east" | "south" | "west";
+export type RoadTriangle = "n" | "e" | "s" | "w";
 export type RoadDirection = "in" | "out";
 export type RoadLaneDirection = "forward" | "reverse";
 export type RoadLaneType = "drive" | "aux" | "sidewalk" | "stop";
@@ -69,6 +70,7 @@ export interface RoadPiece {
     widthTiles: number;
     heightTiles: number;
     mask: Array<[number, number]>;
+    triangles?: Array<[number, number, RoadTriangle]>;
   };
   heights: { baseSteps: number };
   connectors: RoadConnector[];
@@ -133,7 +135,7 @@ function transformPiece(
   mirror: boolean,
 ): RoadPiece {
   const tilePx = GAME_CONSTANTS.grid.texturePixelsPerTile;
-  const mask = piece.footprint.mask.map(([x, z]) => {
+  const mapTile = (x: number, z: number): [number, number] => {
     let widthTiles = piece.footprint.widthTiles;
     let heightTiles = piece.footprint.heightTiles;
     if (mirror) x = widthTiles - 1 - x;
@@ -141,8 +143,31 @@ function transformPiece(
       [x, z] = [heightTiles - 1 - z, x];
       [widthTiles, heightTiles] = [heightTiles, widthTiles];
     }
-    return [x, z] as [number, number];
-  });
+    return [x, z];
+  };
+  const mask = piece.footprint.mask.map(([x, z]) => mapTile(x, z));
+  const triangleSides: Record<RoadTriangle, RoadSide> = {
+    n: "north",
+    e: "east",
+    s: "south",
+    w: "west",
+  };
+  const sideTriangles: Record<RoadSide, RoadTriangle> = {
+    north: "n",
+    east: "e",
+    south: "s",
+    west: "w",
+  };
+  const triangles = piece.footprint.triangles?.map(
+    ([x, z, side]): [number, number, RoadTriangle] => {
+      const [mappedX, mappedZ] = mapTile(x, z);
+      return [
+        mappedX,
+        mappedZ,
+        sideTriangles[transformSide(triangleSides[side], rotation, mirror)],
+      ];
+    },
+  );
 
   let widthTiles = piece.footprint.widthTiles;
   let heightTiles = piece.footprint.heightTiles;
@@ -215,6 +240,7 @@ function transformPiece(
       widthTiles,
       heightTiles,
       mask,
+      ...(triangles === undefined ? {} : { triangles }),
     },
     connectors,
     lanes,

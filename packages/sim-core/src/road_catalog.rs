@@ -28,6 +28,20 @@ pub struct RoadFootprint {
     pub width_tiles: u32,
     pub height_tiles: u32,
     pub mask: Vec<[u32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub triangles: Option<Vec<(u32, u32, RoadTriangle)>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoadTriangle {
+    #[serde(rename = "n")]
+    North,
+    #[serde(rename = "e")]
+    East,
+    #[serde(rename = "s")]
+    South,
+    #[serde(rename = "w")]
+    West,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -190,6 +204,17 @@ impl RoadPiece {
         for _ in 0..turns {
             (width_tiles, height_tiles) = (height_tiles, width_tiles);
         }
+        let map_tile = |mut x, mut z| {
+            let (mut width, mut height) = (self.footprint.width_tiles, self.footprint.height_tiles);
+            if mirror {
+                x = width - 1 - x;
+            }
+            for _ in 0..turns {
+                (x, z) = (height - 1 - z, x);
+                (width, height) = (height, width);
+            }
+            [x, z]
+        };
         let footprint = RoadFootprint {
             width_tiles,
             height_tiles,
@@ -197,21 +222,37 @@ impl RoadPiece {
                 .footprint
                 .mask
                 .iter()
-                .map(|[source_x, source_z]| {
-                    let mut x = *source_x;
-                    let mut z = *source_z;
-                    let (mut width, mut height) =
-                        (self.footprint.width_tiles, self.footprint.height_tiles);
-                    if mirror {
-                        x = width - 1 - x;
-                    }
-                    for _ in 0..turns {
-                        (x, z) = (height - 1 - z, x);
-                        (width, height) = (height, width);
-                    }
-                    [x, z]
-                })
+                .map(|&[x, z]| map_tile(x, z))
                 .collect(),
+            triangles: self.footprint.triangles.as_ref().map(|triangles| {
+                triangles
+                    .iter()
+                    .map(|&(x, z, triangle)| {
+                        let [x, z] = map_tile(x, z);
+                        let mut side = match triangle {
+                            RoadTriangle::North => RoadSide::North,
+                            RoadTriangle::East => RoadSide::East,
+                            RoadTriangle::South => RoadSide::South,
+                            RoadTriangle::West => RoadSide::West,
+                        };
+                        if mirror {
+                            side = match side {
+                                RoadSide::East => RoadSide::West,
+                                RoadSide::West => RoadSide::East,
+                                side => side,
+                            };
+                        }
+                        let triangle = match RoadSide::from_index(side.index() + usize::from(turns))
+                        {
+                            RoadSide::North => RoadTriangle::North,
+                            RoadSide::East => RoadTriangle::East,
+                            RoadSide::South => RoadTriangle::South,
+                            RoadSide::West => RoadTriangle::West,
+                        };
+                        (x, z, triangle)
+                    })
+                    .collect()
+            }),
         };
         let connectors =
             self.connectors
@@ -488,6 +529,38 @@ mod tests {
             }
             assert_lane_endpoints_match_signatures(&piece.mirrored());
         }
+    }
+
+    #[test]
+    fn transforms_and_round_trips_occupied_triangles() {
+        let catalog = load_builtin_road_catalog().unwrap();
+        let mut piece = catalog
+            .pieces
+            .into_iter()
+            .find(|piece| piece.id == "core:avenue_4/turn_90")
+            .unwrap();
+        piece.footprint.triangles = Some(vec![
+            (0, 0, RoadTriangle::North),
+            (1, 0, RoadTriangle::West),
+        ]);
+        assert_eq!(
+            piece.rotated(1).footprint.triangles,
+            Some(vec![
+                (1, 0, RoadTriangle::East),
+                (1, 1, RoadTriangle::North),
+            ])
+        );
+        assert_eq!(
+            piece.mirrored().footprint.triangles,
+            Some(vec![
+                (1, 0, RoadTriangle::North),
+                (0, 0, RoadTriangle::East),
+            ])
+        );
+        assert_eq!(piece.rotated(1).rotated(3), piece);
+        assert_eq!(piece.mirrored().mirrored(), piece);
+        let json = serde_json::to_string(&piece).unwrap();
+        assert_eq!(serde_json::from_str::<RoadPiece>(&json).unwrap(), piece);
     }
 
     #[test]

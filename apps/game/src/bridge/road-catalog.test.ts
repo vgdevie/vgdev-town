@@ -28,6 +28,28 @@ function endpointGap(
 }
 
 describe("road catalog transforms", () => {
+  it("rotates and mirrors occupied triangles with their tiles", () => {
+    const source = ROAD_CATALOG.find(
+      (piece) => piece.id === "core:avenue_4/turn_90",
+    );
+    if (!source) throw new Error("Missing test piece.");
+    const piece = structuredClone(source);
+    piece.footprint.triangles = [
+      [0, 0, "n"],
+      [1, 0, "w"],
+    ];
+    expect(rotateRoadPiece(piece, 1).footprint.triangles).toEqual([
+      [1, 0, "e"],
+      [1, 1, "n"],
+    ]);
+    expect(mirrorRoadPiece(piece).footprint.triangles).toEqual([
+      [1, 0, "n"],
+      [0, 0, "e"],
+    ]);
+    expect(rotateRoadPiece(rotateRoadPiece(piece, 1), 3)).toEqual(piece);
+    expect(mirrorRoadPiece(mirrorRoadPiece(piece))).toEqual(piece);
+  });
+
   it("aligns both ends of each width transition to tile-anchored straights", () => {
     const tilePx = GAME_CONSTANTS.grid.texturePixelsPerTile;
     for (const piece of ROAD_CATALOG.filter(

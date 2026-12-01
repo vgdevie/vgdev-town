@@ -149,3 +149,42 @@ test("rejects disconnected lane curve segments", () => {
     ),
   );
 });
+
+test("validates the whole lane against occupied triangles", () => {
+  const piece = structuredClone(
+    catalog.pieces.find(
+      (candidate) => candidate.id === "core:local_2/straight",
+    ),
+  );
+  piece.footprint.triangles = ["n", "e", "s", "w"].map((side) => [0, 0, side]);
+  assert.deepEqual(validateRoadPiece(piece), []);
+
+  // Both ends are on occupied triangles, but the middle crosses a gap.
+  piece.footprint.triangles = [
+    [0, 0, "n"],
+    [0, 0, "s"],
+  ];
+  assert.ok(
+    validateRoadPiece(piece).some((message) =>
+      message.includes("lies outside the occupied triangles"),
+    ),
+  );
+});
+
+test("rejects invalid and duplicate footprint triangles", () => {
+  const piece = structuredClone(catalog.pieces[0]);
+  const [x, z] = piece.footprint.mask[0];
+  piece.footprint.triangles = [
+    [x, z, "n"],
+    [x, z, "n"],
+    [x + piece.footprint.widthTiles, z, "e"],
+    [x, z, "invalid"],
+  ];
+  const errors = validateRoadPiece(piece);
+  assert.ok(errors.some((message) => message.includes("duplicate triangle")));
+  assert.ok(
+    errors.some((message) =>
+      message.includes("triangle must belong to a masked tile"),
+    ),
+  );
+});

@@ -64,6 +64,60 @@ function segmentLength(segment) {
   return distance(segment.start, segment.end);
 }
 
+function triangleVertices(x, z, side) {
+  const size = config.tilePixels;
+  const left = x * size;
+  const top = z * size;
+  const nw = { x: left, z: top };
+  const ne = { x: left + size, z: top };
+  const se = { x: left + size, z: top + size };
+  const sw = { x: left, z: top + size };
+  const center = { x: left + size / 2, z: top + size / 2 };
+  return {
+    n: [nw, ne, center],
+    e: [ne, se, center],
+    s: [se, sw, center],
+    w: [sw, nw, center],
+  }[side];
+}
+
+function triangleInterval(segment, vertices) {
+  let first = 0;
+  let last = 1;
+  for (let index = 0; index < vertices.length; index += 1) {
+    const a = vertices[index];
+    const b = vertices[(index + 1) % vertices.length];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const length = Math.hypot(dx, dz);
+    const signedDistance = (point) =>
+      (dx * (point.z - a.z) - dz * (point.x - a.x)) / length + pixelTolerance;
+    const start = signedDistance(segment.start);
+    const end = signedDistance(segment.end);
+    if (start < 0 && end < 0) return undefined;
+    if (start < 0) first = Math.max(first, start / (start - end));
+    if (end < 0) last = Math.min(last, start / (start - end));
+    if (first > last) return undefined;
+  }
+  return [first, last];
+}
+
+function segmentWithinTriangles(segment, triangles) {
+  const intervals = triangles
+    .map(([x, z, side]) =>
+      triangleInterval(segment, triangleVertices(x, z, side)),
+    )
+    .filter((interval) => interval !== undefined)
+    .sort((left, right) => left[0] - right[0]);
+  let covered = 0;
+  for (const [first, last] of intervals) {
+    if (first > covered) return false;
+    covered = Math.max(covered, last);
+    if (covered >= 1) return true;
+  }
+  return false;
+}
+
 function connectorLane(connector, direction, type, point, widthPx, heightPx) {
   if (!Array.isArray(connector?.signature?.lanes)) return undefined;
   return connector.signature.lanes
@@ -126,7 +180,7 @@ export function validateRoadPiece(piece) {
       footprint,
       "footprint",
       ["widthTiles", "heightTiles", "mask"],
-      ["widthTiles", "heightTiles", "mask"],
+      ["widthTiles", "heightTiles", "mask", "triangles"],
       error,
     );
   }
@@ -165,6 +219,49 @@ export function validateRoadPiece(piece) {
     if (occupiedTiles.has(key))
       error(`footprint.mask[${index}]`, "duplicate tile");
     occupiedTiles.add(key);
+  }
+  let triangles;
+  if (footprint.triangles !== undefined) {
+    if (
+      !Array.isArray(footprint.triangles) ||
+      footprint.triangles.length === 0
+    ) {
+      error("footprint.triangles", "requires a non-empty triangle mask");
+    } else {
+      triangles = [];
+      const occupiedTriangles = new Set();
+      const triangleTiles = new Set();
+      for (const [index, triangle] of footprint.triangles.entries()) {
+        if (
+          !Array.isArray(triangle) ||
+          triangle.length !== 3 ||
+          !Number.isInteger(triangle[0]) ||
+          !Number.isInteger(triangle[1]) ||
+          !["n", "e", "s", "w"].includes(triangle[2]) ||
+          !occupiedTiles.has(`${triangle[0]},${triangle[1]}`)
+        ) {
+          error(
+            `footprint.triangles[${index}]`,
+            "triangle must belong to a masked tile",
+          );
+          continue;
+        }
+        const key = triangle.join(",");
+        if (occupiedTriangles.has(key)) {
+          error(`footprint.triangles[${index}]`, "duplicate triangle");
+          continue;
+        }
+        occupiedTriangles.add(key);
+        triangleTiles.add(`${triangle[0]},${triangle[1]}`);
+        triangles.push(triangle);
+      }
+      if (triangleTiles.size !== occupiedTiles.size) {
+        error(
+          "footprint.triangles",
+          "each masked tile requires an occupied triangle",
+        );
+      }
+    }
   }
   if (piece.shape === "turn" && config.profiles[piece.profile]) {
     const width = config.profiles[piece.profile].widthTiles;
@@ -455,7 +552,12 @@ export function validateRoadPiece(piece) {
           error(`${segmentPath}.start`, "curve gap exceeds 1 mm");
         }
       }
-      if (hasValidPoints) lengthPx += segmentLength(segment);
+      if (hasValidPoints) {
+        lengthPx += segmentLength(segment);
+        if (triangles && !segmentWithinTriangles(segment, triangles)) {
+          error(segmentPath, "lies outside the occupied triangles");
+        }
+      }
     }
     if (
       from &&

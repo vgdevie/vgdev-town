@@ -8,7 +8,7 @@ use world_format::{
 };
 
 use crate::road_catalog::{
-    load_builtin_road_catalog, RoadConnector, RoadLaneType, RoadPiece, RoadSide,
+    load_builtin_road_catalog, RoadConnector, RoadLaneType, RoadPiece, RoadSide, RoadTriangle,
 };
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
@@ -43,6 +43,30 @@ struct CatalogIndex {
     max_depth: i64,
 }
 
+fn validate_supported_footprint(piece: &RoadPiece) -> Result<(), String> {
+    if let Some(triangles) = &piece.footprint.triangles {
+        let sides = [
+            RoadTriangle::North,
+            RoadTriangle::East,
+            RoadTriangle::South,
+            RoadTriangle::West,
+        ];
+        if triangles.len() != piece.footprint.mask.len() * sides.len()
+            || piece
+                .footprint
+                .mask
+                .iter()
+                .any(|&[x, z]| sides.iter().any(|&side| !triangles.contains(&(x, z, side))))
+        {
+            return Err(format!(
+                "partial triangle occupancy is not yet supported for {}",
+                piece.id
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn catalog() -> Result<&'static CatalogIndex, WorldError> {
     static CATALOG: OnceLock<Result<CatalogIndex, String>> = OnceLock::new();
     CATALOG
@@ -52,6 +76,7 @@ fn catalog() -> Result<&'static CatalogIndex, WorldError> {
             let mut max_width = 0;
             let mut max_depth = 0;
             for piece in source.pieces {
+                validate_supported_footprint(&piece)?;
                 let mut transformed = Vec::with_capacity(8);
                 for mirror in [false, true] {
                     for turns in 0..4u8 {
@@ -1155,6 +1180,28 @@ fn apply_oneway_patch<S: ChunkSource>(
 mod tests {
     use super::*;
     use crate::world::{FlatSource, WorldBounds};
+
+    #[test]
+    fn rejects_partial_triangle_occupancy_until_tile_layer_supports_it() {
+        let mut piece = load_builtin_road_catalog()
+            .unwrap()
+            .pieces
+            .into_iter()
+            .find(|piece| piece.id == "core:local_2/straight")
+            .unwrap();
+        assert!(validate_supported_footprint(&piece).is_ok());
+        piece.footprint.triangles = Some(vec![
+            (0, 0, RoadTriangle::North),
+            (0, 0, RoadTriangle::East),
+            (0, 0, RoadTriangle::South),
+            (0, 0, RoadTriangle::West),
+        ]);
+        assert!(validate_supported_footprint(&piece).is_ok());
+        piece.footprint.triangles.as_mut().unwrap().pop();
+        assert!(validate_supported_footprint(&piece)
+            .unwrap_err()
+            .contains("partial triangle occupancy"));
+    }
 
     fn road_world() -> ChunkWorld<FlatSource> {
         ChunkWorld::new(
