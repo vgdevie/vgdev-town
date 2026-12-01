@@ -38,6 +38,6 @@
 
 ## Прочее
 - Правостороннее движение.
-- ID ассетов: `namespace:category/name_vNN`; моды: `author.modname`.
+- ID ассетов: `namespace:category/name`, где `name` — `[a-z0-9_]+`, допускается суффикс варианта `_NN` (`res_lowrise_03` — третий вариант, **не версия**). Версия ассета — только поле `version` в `asset.json`; ID в сохранениях стабилен. Моды: `author.modname` как `namespace`. (Изменено 2026-12-01, Q53.)
 - TS — camelCase, Rust — snake_case, файлы — kebab-case.
 - Палитра: `assets/palette/core.png` (96–128 цветов; сейчас 112 — 7 рамп по 16: трава, грунт, песок, скала, мостовая, снег, вода).

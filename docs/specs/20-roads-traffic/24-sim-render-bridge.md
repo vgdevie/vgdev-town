@@ -2,6 +2,8 @@
 
 Изменено 2026-11-29: команды дорог, предпросмотра, чертежей и отладочных оверлеев (M4-02).
 
+Изменено 2026-12-01 (ADR 0017): `road.aux` и `road.upgrade` удалены (склейка и смена типа повторным протягиванием); `profile` — один из `dirt | street | street_oneway | regional | transit | transit_oneway | highway | ramp`; `path` — последовательность тайлов, соседних по стороне или по диагонали (диагональный шаг = участок 45°). Команды зданий `building.place`/`building.remove` уточнены (M1-12).
+
 ## Главный → Worker (JSON, редко)
 
 Команды мира ниже передаются внутри
@@ -15,15 +17,14 @@
 { t: "edge.override", tile, edge, wallType }
 { t: "road.preview", path, profile, heightMode, level }   // ответ: preview
 { t: "road.build", path, profile, heightMode, level }
-{ t: "road.aux", path, side }                       // доп. полоса вдоль существующей дороги
-{ t: "road.upgrade", path, profile }
 { t: "road.remove", tiles, underBridge? }
 { t: "road.setOneway", tiles, reversed, underBridge? }
 { t: "blueprint.save", area, name }                 // ответ: blueprint.saved
 { t: "template.place", id, origin, rotation }
 { t: "debug.lanes", enabled, area }                 // оверлей полос
 { t: "debug.traffic", layers }                      // загрузка, маршрут выбранной машины, счётчики
-{ t: "building.place", assetId, origin, rotation, terrace }
+{ t: "building.place", assetId, size: [w, d], origin, rotation, terrace: "none" }   // M1-12
+{ t: "building.remove", tile }                                                       // M1-12
 { t: "sim.speed", value }
 { t: "view.update", frustum: Float32Array(24), cameraChunk: [cx, cz], cameraLocal: [x, y, z] }  // ≤ 10 раз/с
 { t: "origin.set", chunk: [cx, cz] }
@@ -40,7 +41,7 @@
 `road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
 (`follow | hold | fixed`) и `level`; профиль берётся из каталога
 `ROAD_PROFILES`. Изменено 2026-11-29 (ADR 0016, M4-15): поле `radius` удалено —
-повороты только резкие 90°. У `road.aux.side` значения `left | right`. Область чертежа и
+повороты только резкие 90° (диагонали 45° — ADR 0017). Область чертежа и
 отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
 содержит `load`, `selected_vehicle_route` и/или `counters`.
 
@@ -48,6 +49,10 @@
 `road.remove` и `road.setOneway` выбирает нижнюю дорогу на каждом тайле;
 отсутствие поля или `false` выбирает верхнюю. Если дорога одна, оба режима
 выбирают её. Многотайловый кусок обрабатывается целиком.
+Изменено 2026-12-01 (ADR 0017): если на тайле на одной высоте две половины
+диагоналей, `road.remove`/`road.setOneway` принимают необязательное поле
+`triangle: n | e | s | w` (треугольник тайла под пальцем); без него
+действие применяется к обеим половинам.
 
 Коды причин `preview` — `ROAD_PREVIEW_REASON_CODES` в `packages/shared`:
 `outside_world`, `footprint_occupied`, `connector_mismatch`,
@@ -55,6 +60,10 @@
 `terrain_not_supported_yet`, `terrain_above_road`,
 `insufficient_bridge_clearance`, `bridge_span_too_long`,
 `auxiliary_lane_no_space`, `invalid_profile_transition`, `unsupported_piece`.
+Добавляются (ADR 0017, M4-02 доработка): `highway_crossing_not_allowed`,
+`diagonal_requires_flat`, `diagonal_intersection_not_allowed`,
+`merge_left_not_allowed`, `short_merge_lane` (жёлтое); `auxiliary_lane_no_space`
+и `invalid_profile_transition` удаляются.
 UI показывает локализованный текст по коду причины; Worker передаёт только код.
 
 ## Worker → главный

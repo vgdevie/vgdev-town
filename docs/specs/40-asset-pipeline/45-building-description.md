@@ -1,5 +1,7 @@
 # 45. Схема описания здания
 
+Изменено 2026-12-01: точные правила v1 для схемы и валидатора C-01 (раздел «Правила v1»), ответы на Q46, Q47, Q54, Q56–Q62. Размещение в мире — не здесь, а в `../10-world/16-buildings-layer.md`.
+
 Описание — небольшой JSON, понятный человеку и моддеру. Модель заполняет его, выбирая из перечислений; свободных геометрических параметров минимум.
 
 ## Структура
@@ -39,7 +41,7 @@
   "details": [
     { "kind": "sign", "facade": "s", "bay": 2, "floor": 1, "texture_request": "small grocery sign, fictional name" }
   ],
-  "colors": { "brick_red": [143, 76, 62] },
+  "colors": { "brick_red": { "sample": "s1" }, "roof_tile_red": { "palette": 37 } },
   "sockets": [{ "id": "roof_ac", "mass": "main", "on": "roof", "tags": ["hvac"] }],
   "confidence": { "floors": 0.95, "roof.type": 0.7, "facades.e": 0.4 },
   "source": { "type": "own_photo", "author": "…", "rights": "owned" }
@@ -60,3 +62,61 @@
 - Все 4 фасада заданы (напрямую, `copy_of` или `mirror_of`).
 - `colors` — только из `img.sample_colors` или палитры, не придуманные.
 - `confidence` < 0,5 → поле подсвечивается в галерее.
+
+## Правила v1 (C-01)
+
+### Общее
+- Неизвестное поле верхнего уровня или внутри известного объекта — ошибка (`additionalProperties: false`), кроме `x_*` (расширения модов, игнорируются).
+- `id` — грамматика `01` (Q53).
+- Ссылки на модули и материалы (`window_module`, `material`, …) в C-01 проверяются **только синтаксически** (`[a-z0-9_]+`, допускается `namespace:`); существование в библиотеке — валидатор `42` в M7 (Q54).
+
+### Массы (Q57)
+- `rect_px = [x, z, ширина, глубина]` в пикселях от минимального угла footprint при `rotation = 0`; X — на восток, Z — на север. Масса целиком внутри footprint (`footprint_tiles × 32`), ширина и глубина ≥ 8.
+- `floors` 1…60; `floor_height_px` ∈ {10, 12, 14}; `ground_floor_height_px` ∈ {10, 12, 14, 16} (по умолчанию = `floor_height_px`); `setback_px` 0…min(ширина, глубина)/2.
+- `id` массы уникален, `[a-z0-9_]+`.
+- Крыша — обязательные поля по типу:
+  | `roof.type` | обязательно | допустимо |
+  |---|---|---|
+  | `flat` | `material` | `parapet_px` 0…4 |
+  | `gable` | `material`, `ridge_axis` (`x`/`z`), `pitch` | `overhang_px` 0…4 |
+  | `shed` | `material`, `slope_dir` (`n/e/s/w`), `pitch` | `overhang_px` |
+  | `hip`, `pyramid`, `mansard` | `material`, `pitch` | `overhang_px` |
+  | `sawtooth` | `material`, `ridge_axis`, `pitch`, `count` 2…12 | — |
+
+### Фасады (Q46, Q58)
+- Ключи `n/e/s/w` — стороны здания при `rotation = 0`. Фасад описывает **все наружные стены масс с этой ориентацией**; раскладку по массам делает генератор (C-02), валидатор проверяет длину по самой длинной такой стене.
+- `pattern` — токены через пробел: `W` окно, `D` дверь, `S` витрина, `G` ворота гаража, `B` глухой пролёт, `A` арка; повтор `TOKEN*N` (N 1…64). Пример: `"W*2 D W*3"`.
+- `bay_width_px` — 8…12, необязателен (по умолчанию 10).
+- **Правило длины:** `n · bay_width ≤ L` и `L − n · bay_width < bay_width`, где `n` — число пролётов, `L` — длина стены в px. Остаток делится на простенки по краям генератором.
+- `ground_floor.pattern` — та же грамматика и то же правило длины; по умолчанию = `pattern`.
+- `balconies.floors` — номера этажей 2…`floors`; `bays` — номера пролётов 1…n.
+- `copy_of` и `mirror_of` — взаимоисключающие; ссылаются только на фасад, заданный напрямую (без `copy_of`/`mirror_of`) — цепочек и циклов нет. `simplify` (bool) допустим только вместе с `copy_of`. `inferred` (bool) — у любого фасада. Все 4 фасада обязательны.
+
+### Детали, сокеты, confidence (Q59–Q61)
+- `details[].kind` v1: `sign` (`facade`, `bay`, `floor`, `texture_request` ≤ 200 символов), `awning` (`facade`, `bays[]`, `floor`, `material`). Номера: `bay` с 1, `floor` 1 = первый этаж. Другие `kind` — ошибка; остальные детали — через сокеты.
+- `sockets[].on` ∈ {`roof`, `facade_n`, `facade_e`, `facade_s`, `facade_w`, `ground`}; `id` уникален; `mass` существует; `tags` — `[a-z0-9_]+`, ≤ 8 штук.
+- `confidence` — объект «путь → число 0…1»; путь — точечная нотация по полям описания (`roof.type`, `facades.e`, `masses.main.floors`). Путь к несуществующему полю — **предупреждение**, не ошибка.
+
+### Источник (Q62)
+| `source.type` | `rights` | обязательно |
+|---|---|---|
+| `own_photo`, `own_drawing` | `owned` | `author` |
+| `licensed_photo` | `licensed`, `cc_by`, `cc0` | `author`, `license_url` |
+| `public_domain` | `public_domain` | — |
+| `game_screenshot_reference` | `reference_only` | в `asset.json` обязательно `release_blocked: true` |
+
+### Цвета и доказательства (Q47)
+- В описании цвет **не записывается числом**: `{ "sample": "<id>" }` (образец с фото) или `{ "palette": <индекс> }`.
+- Образцы — в отдельном файле `<asset>/evidence.json`:
+  ```json
+  { "schema": "building-evidence/1",
+    "images": { "ref1": { "path": "refs/front.jpg", "sha256": "…" } },
+    "samples": { "s1": { "image": "ref1", "px": [412, 233], "radius": 3, "rgb": [143, 76, 62] } } }
+  ```
+- Валидатор: каждый `sample` существует; каждая палитра-ссылка — валидный индекс палитры; если изображение доступно и `sha256` совпадает — пересчитывает среднее по кругу `radius` и сравнивает с `rgb` (допуск ±2 на канал). Изображения нет — предупреждение, не ошибка (изображения могут не храниться в репозитории по правам).
+
+### CLI (Q56)
+- `building validate-description <файл…|->`; `-` — stdin.
+- По умолчанию — текст для человека; `--json` — `[{ "file", "ok", "errors": [{ "code", "path", "message" }], "warnings": [...] }]`, `path` — JSON Pointer.
+- Коды выхода: `0` — все валидны (предупреждения допустимы), `1` — есть ошибки в описаниях, `2` — ошибка аргументов или чтения.
+- Коды ошибок — перечисление в `packages/shared` (стабильные строки).
