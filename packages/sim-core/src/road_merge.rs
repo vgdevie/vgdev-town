@@ -1,0 +1,655 @@
+use std::collections::{BTreeSet, VecDeque};
+
+use super::*;
+use crate::road_catalog::{RoadCurveSegment, RoadLaneDirection};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RoadSeamType {
+    LaneDivider,
+    AuxLane,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoadMergeSeam {
+    pub first: PlacedRoad,
+    pub second: PlacedRoad,
+    pub seam_type: RoadSeamType,
+    pub normal: (i8, i8),
+    pub aux_start: bool,
+    pub aux_end: bool,
+    pub gore: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuxiliaryLaneGroup {
+    pub ramp_pieces: Vec<PlacedRoad>,
+    pub highway_pieces: Vec<PlacedRoad>,
+    pub seam_indices: Vec<usize>,
+    pub length_tiles: usize,
+    pub short: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParallelRoadGroup {
+    pub members: Vec<PlacedRoad>,
+    pub seam_indices: Vec<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoadMergeMap {
+    pub seams: Vec<RoadMergeSeam>,
+    pub parallel_groups: Vec<ParallelRoadGroup>,
+    pub auxiliary_lanes: Vec<AuxiliaryLaneGroup>,
+    pub invalid_left_ramps: Vec<PlacedRoad>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Direction {
+    x: i8,
+    z: i8,
+}
+
+impl Direction {
+    fn right(self) -> Self {
+        Self {
+            x: self.z,
+            z: -self.x,
+        }
+    }
+
+    fn length(self) -> f64 {
+        (f64::from(self.x * self.x + self.z * self.z)).sqrt()
+    }
+}
+
+#[derive(Clone, Debug)]
+struct MergeGeometry {
+    direction: Direction,
+    center: (f64, f64),
+    width_pixels: f64,
+    height: i32,
+}
+
+fn sign(value: f64) -> i8 {
+    if value > 0.0 {
+        1
+    } else if value < 0.0 {
+        -1
+    } else {
+        0
+    }
+}
+
+fn merge_geometry(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+) -> Result<Option<MergeGeometry>, WorldError> {
+    let shape = definition(index, road)?;
+    if !matches!(shape.shape.as_str(), "straight" | "diag") {
+        return Ok(None);
+    }
+    let profile = road_profile(&shape.profile).ok_or_else(|| {
+        WorldError::InvalidEdit(format!("unknown road profile {}", shape.profile))
+    })?;
+    if !profile.mergeable && !profile.merge_target_highway {
+        return Ok(None);
+    }
+    let height = road_height_range(index, road)?;
+    if height.0 != height.1 {
+        return Ok(None);
+    }
+
+    let mut lane_centers = Vec::new();
+    let mut direction = None;
+    for lane in shape
+        .lanes
+        .iter()
+        .filter(|lane| lane.lane_type == RoadLaneType::Drive)
+    {
+        let Some(segment) = lane.segments.first() else {
+            continue;
+        };
+        let RoadCurveSegment::Line { start, end } = *segment;
+        if direction.is_none() {
+            let mut dx = sign(end.x - start.x);
+            let mut dz = sign(start.z - end.z);
+            if (lane.direction == RoadLaneDirection::Reverse) ^ (road.flags & ONEWAY_REVERSE != 0) {
+                dx = -dx;
+                dz = -dz;
+            }
+            if dx != 0 || dz != 0 {
+                direction = Some(Direction { x: dx, z: dz });
+            }
+        }
+        lane_centers.push(((start.x + end.x) / 2.0, (start.z + end.z) / 2.0));
+    }
+    let Some(direction) = direction else {
+        return Ok(None);
+    };
+    if lane_centers.is_empty() {
+        return Ok(None);
+    }
+
+    let center_x =
+        lane_centers.iter().map(|point| point.0).sum::<f64>() / lane_centers.len() as f64;
+    let center_z =
+        lane_centers.iter().map(|point| point.1).sum::<f64>() / lane_centers.len() as f64;
+    let tile_pixels = f64::from(crate::constants::grid::TEXTURE_PIXELS_PER_TILE);
+    let width_pixels = f64::from(profile.width_pixels) / direction.length();
+    let center = (
+        f64::from(road.x) * tile_pixels + center_x,
+        (f64::from(road.z) + 1.0) * tile_pixels - center_z,
+    );
+    Ok(Some(MergeGeometry {
+        direction,
+        center,
+        width_pixels,
+        height: height.0,
+    }))
+}
+
+fn separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> {
+    if first.direction != second.direction || first.height != second.height {
+        return None;
+    }
+    let delta_x = second.center.0 - first.center.0;
+    let delta_z = second.center.1 - first.center.1;
+    let tolerance = crate::constants::debug::ROAD_CURVE_CONTINUITY_TOLERANCE_METERS
+        * crate::constants::grid::PIXELS_PER_METER;
+    let along = delta_x * f64::from(first.direction.x) + delta_z * f64::from(first.direction.z);
+    if along.abs() > tolerance {
+        return None;
+    }
+    let right = first.direction.right();
+    let across = delta_x * f64::from(right.x) + delta_z * f64::from(right.z);
+    let distance = across.abs() / first.direction.length();
+    let expected = (first.width_pixels + second.width_pixels) / 2.0;
+    if (distance - expected).abs() > tolerance {
+        return None;
+    }
+    Some(sign(across))
+}
+
+fn seam_normal(direction: Direction, side: i8) -> (i8, i8) {
+    let right = direction.right();
+    (right.x * side, right.z * side)
+}
+
+fn same_height_and_direction(
+    first: &Option<MergeGeometry>,
+    second: &Option<MergeGeometry>,
+) -> bool {
+    matches!((first, second), (Some(a), Some(b)) if a.direction == b.direction && a.height == b.height)
+}
+
+fn are_connected(first: &PlacedRoad, second: &PlacedRoad) -> Result<bool, WorldError> {
+    roads_connected(first, second)
+}
+
+fn build_parallel_groups(seams: &[RoadMergeSeam]) -> Vec<ParallelRoadGroup> {
+    let candidates = seams
+        .iter()
+        .enumerate()
+        .filter_map(|(index, seam)| (seam.seam_type == RoadSeamType::LaneDivider).then_some(index))
+        .collect::<Vec<_>>();
+    let mut by_road: BTreeMap<PlacedRoad, Vec<usize>> = BTreeMap::new();
+    for &index in &candidates {
+        by_road
+            .entry(seams[index].first.clone())
+            .or_default()
+            .push(index);
+        by_road
+            .entry(seams[index].second.clone())
+            .or_default()
+            .push(index);
+    }
+    let mut adjacent = vec![Vec::new(); seams.len()];
+    for indices in by_road.values() {
+        for (offset, &first_index) in indices.iter().enumerate() {
+            for &second_index in &indices[offset + 1..] {
+                adjacent[first_index].push(second_index);
+                adjacent[second_index].push(first_index);
+            }
+        }
+    }
+
+    let mut visited = BTreeSet::new();
+    let mut groups = Vec::new();
+    for &start in &candidates {
+        if !visited.insert(start) {
+            continue;
+        }
+        let mut queue = VecDeque::from([start]);
+        let mut seam_indices = Vec::new();
+        while let Some(index) = queue.pop_front() {
+            seam_indices.push(index);
+            for &next in &adjacent[index] {
+                if visited.insert(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+        seam_indices.sort_unstable();
+        let members = seam_indices
+            .iter()
+            .flat_map(|&index| [&seams[index].first, &seams[index].second])
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        groups.push(ParallelRoadGroup {
+            members,
+            seam_indices,
+        });
+    }
+    groups
+}
+
+fn build_auxiliary_groups(
+    seams: &mut [RoadMergeSeam],
+) -> Result<Vec<AuxiliaryLaneGroup>, WorldError> {
+    let candidates = seams
+        .iter()
+        .enumerate()
+        .filter_map(|(index, seam)| (seam.seam_type == RoadSeamType::AuxLane).then_some(index))
+        .collect::<Vec<_>>();
+    let mut by_ramp_tile: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+    for &index in &candidates {
+        let ramp = &seams[index].second;
+        by_ramp_tile
+            .entry((ramp.x, ramp.z))
+            .or_default()
+            .push(index);
+    }
+    let mut candidate_pairs = BTreeSet::new();
+    for &first_index in &candidates {
+        let ramp = &seams[first_index].second;
+        let radius = crate::constants::roads::ROAD_MERGE_RECALC_RADIUS_TILES;
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                let (Some(x), Some(z)) = (ramp.x.checked_add(dx), ramp.z.checked_add(dz)) else {
+                    continue;
+                };
+                if let Some(neighbors) = by_ramp_tile.get(&(x, z)) {
+                    candidate_pairs.extend(
+                        neighbors
+                            .iter()
+                            .filter(|&&second_index| second_index > first_index)
+                            .map(|&second_index| (first_index, second_index)),
+                    );
+                }
+            }
+        }
+    }
+    let mut adjacent = vec![Vec::new(); seams.len()];
+    for (first_index, second_index) in candidate_pairs {
+        let first = &seams[first_index];
+        let second = &seams[second_index];
+        if are_connected(&first.first, &second.first)?
+            && are_connected(&first.second, &second.second)?
+        {
+            adjacent[first_index].push(second_index);
+            adjacent[second_index].push(first_index);
+        }
+    }
+
+    let mut visited = BTreeSet::new();
+    let mut groups = Vec::new();
+    for &start in &candidates {
+        if !visited.insert(start) {
+            continue;
+        }
+        let mut queue = VecDeque::from([start]);
+        let mut seam_indices = Vec::new();
+        while let Some(index) = queue.pop_front() {
+            seam_indices.push(index);
+            for &next in &adjacent[index] {
+                if visited.insert(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+        seam_indices.sort_unstable();
+        let ramp_pieces = seam_indices
+            .iter()
+            .map(|&index| seams[index].second.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let highway_pieces = seam_indices
+            .iter()
+            .map(|&index| seams[index].first.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let index = catalog()?;
+        let mut progress = seam_indices
+            .iter()
+            .map(|&seam_index| {
+                let road = &seams[seam_index].second;
+                let geometry = merge_geometry(index, road)?.ok_or_else(|| {
+                    WorldError::InvalidEdit(format!(
+                        "road {} cannot form an auxiliary lane",
+                        road.id
+                    ))
+                })?;
+                let value = geometry.center.0 * f64::from(geometry.direction.x)
+                    + geometry.center.1 * f64::from(geometry.direction.z);
+                Ok((value, seam_index))
+            })
+            .collect::<Result<Vec<_>, WorldError>>()?;
+        progress.sort_by(|first, second| {
+            first
+                .0
+                .total_cmp(&second.0)
+                .then_with(|| first.1.cmp(&second.1))
+        });
+        if let Some((_, seam_index)) = progress.first() {
+            seams[*seam_index].aux_start = true;
+        }
+        if let Some((_, seam_index)) = progress.last() {
+            seams[*seam_index].aux_end = true;
+            seams[*seam_index].gore = true;
+        }
+        let length_tiles = ramp_pieces.len();
+        groups.push(AuxiliaryLaneGroup {
+            ramp_pieces,
+            highway_pieces,
+            seam_indices,
+            length_tiles,
+            short: length_tiles < crate::constants::roads::AUX_LANE_WARN_TILES as usize,
+        });
+    }
+    Ok(groups)
+}
+
+pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldError> {
+    let index = catalog()?;
+    let roads = roads.iter().cloned().collect::<BTreeSet<_>>();
+    let geometries = roads
+        .iter()
+        .map(|road| merge_geometry(index, road))
+        .collect::<Result<Vec<_>, _>>()?;
+    let roads = roads.into_iter().collect::<Vec<_>>();
+    let mut by_tile: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
+    for (road_index, road) in roads.iter().enumerate() {
+        by_tile
+            .entry((road.x, road.z))
+            .or_default()
+            .push(road_index);
+    }
+    let mut candidate_pairs = BTreeSet::new();
+    for (first_index, road) in roads.iter().enumerate() {
+        let radius = crate::constants::roads::ROAD_MERGE_RECALC_RADIUS_TILES;
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                let (Some(x), Some(z)) = (road.x.checked_add(dx), road.z.checked_add(dz)) else {
+                    continue;
+                };
+                if let Some(neighbors) = by_tile.get(&(x, z)) {
+                    candidate_pairs.extend(
+                        neighbors
+                            .iter()
+                            .filter(|&&second_index| second_index > first_index)
+                            .map(|&second_index| (first_index, second_index)),
+                    );
+                }
+            }
+        }
+    }
+    let mut seams = Vec::new();
+    let mut invalid_left_ramps = BTreeSet::new();
+
+    for (first_index, second_index) in candidate_pairs {
+        let first = &roads[first_index];
+        let first_shape = definition(index, first)?;
+        let first_profile = road_profile(&first_shape.profile).ok_or_else(|| {
+            WorldError::InvalidEdit(format!("unknown road profile {}", first_shape.profile))
+        })?;
+        let second = &roads[second_index];
+        let second_shape = definition(index, second)?;
+        let second_profile = road_profile(&second_shape.profile).ok_or_else(|| {
+            WorldError::InvalidEdit(format!("unknown road profile {}", second_shape.profile))
+        })?;
+        if !same_height_and_direction(&geometries[first_index], &geometries[second_index]) {
+            continue;
+        }
+        let (Some(first_geometry), Some(second_geometry)) =
+            (&geometries[first_index], &geometries[second_index])
+        else {
+            continue;
+        };
+
+        if first_profile.id == second_profile.id && first_profile.mergeable {
+            if let Some(side) = separation_side(first_geometry, second_geometry) {
+                seams.push(RoadMergeSeam {
+                    first: first.clone(),
+                    second: second.clone(),
+                    seam_type: RoadSeamType::LaneDivider,
+                    normal: seam_normal(first_geometry.direction, side),
+                    aux_start: false,
+                    aux_end: false,
+                    gore: false,
+                });
+            }
+            continue;
+        }
+
+        let (highway, highway_geometry, ramp, ramp_geometry, ramp_profile) =
+            if first_profile.id == "highway" && second_profile.merge_target_highway {
+                (
+                    first,
+                    first_geometry,
+                    second,
+                    second_geometry,
+                    second_profile,
+                )
+            } else if second_profile.id == "highway" && first_profile.merge_target_highway {
+                (
+                    second,
+                    second_geometry,
+                    first,
+                    first_geometry,
+                    first_profile,
+                )
+            } else {
+                continue;
+            };
+        if ramp_profile.id != "ramp" {
+            continue;
+        }
+        let Some(side) = separation_side(highway_geometry, ramp_geometry) else {
+            continue;
+        };
+        match side {
+            1 => seams.push(RoadMergeSeam {
+                first: highway.clone(),
+                second: ramp.clone(),
+                seam_type: RoadSeamType::AuxLane,
+                normal: seam_normal(highway_geometry.direction, side),
+                aux_start: false,
+                aux_end: false,
+                gore: false,
+            }),
+            -1 => {
+                invalid_left_ramps.insert(ramp.clone());
+            }
+            _ => {}
+        }
+    }
+    let auxiliary_lanes = build_auxiliary_groups(&mut seams)?;
+    let parallel_groups = build_parallel_groups(&seams);
+    Ok(RoadMergeMap {
+        seams,
+        parallel_groups,
+        auxiliary_lanes,
+        invalid_left_ramps: invalid_left_ramps.into_iter().collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn placed(id: &str, x: i32, z: i32, rotation: u8, flags: u8) -> PlacedRoad {
+        PlacedRoad {
+            id: id.into(),
+            x,
+            z,
+            rot_mirror: rotation,
+            base_height: 0,
+            flags,
+            regional_id: 0,
+            overrides_index: 0xffff,
+        }
+    }
+
+    #[test]
+    fn same_direction_one_way_roads_merge_across_two_and_three_tiles() {
+        for count in [2, 3] {
+            let roads = (0..count)
+                .map(|x| placed("core:highway/straight", x, 0, 0, 0))
+                .collect::<Vec<_>>();
+            let merges = compute_road_merges(&roads).unwrap();
+            assert_eq!(merges.seams.len(), count as usize - 1);
+            assert_eq!(merges.parallel_groups.len(), 1);
+            assert_eq!(merges.parallel_groups[0].members.len(), count as usize);
+            assert!(merges
+                .seams
+                .iter()
+                .all(|seam| seam.seam_type == RoadSeamType::LaneDivider));
+        }
+    }
+
+    #[test]
+    fn parallel_merge_uses_the_right_side_for_each_cardinal_direction() {
+        for (rotation, offset) in [(0, (1, 0)), (1, (0, -1)), (2, (-1, 0)), (3, (0, 1))] {
+            let roads = [
+                placed("core:highway/straight", 0, 0, rotation, 0),
+                placed("core:highway/straight", offset.0, offset.1, rotation, 0),
+            ];
+            let merges = compute_road_merges(&roads).unwrap();
+            assert_eq!(merges.seams.len(), 1, "rotation {rotation}");
+            assert_eq!(merges.seams[0].seam_type, RoadSeamType::LaneDivider);
+        }
+    }
+
+    #[test]
+    fn opposing_or_different_one_way_roads_do_not_merge() {
+        let same_profile = [
+            placed("core:highway/straight", 0, 0, 0, 0),
+            placed("core:highway/straight", 1, 0, 0, ONEWAY_REVERSE),
+        ];
+        assert!(compute_road_merges(&same_profile).unwrap().seams.is_empty());
+        let opposing_streets = [
+            placed("core:street_oneway/straight", 0, 0, 0, 0),
+            placed("core:street_oneway/straight", 1, 0, 0, ONEWAY_REVERSE),
+        ];
+        assert!(compute_road_merges(&opposing_streets)
+            .unwrap()
+            .seams
+            .is_empty());
+
+        let different_profiles = [
+            placed("core:highway/straight", 0, 0, 0, 0),
+            placed("core:street_oneway/straight", 1, 0, 0, 0),
+        ];
+        assert!(compute_road_merges(&different_profiles)
+            .unwrap()
+            .seams
+            .is_empty());
+    }
+
+    #[test]
+    fn corners_break_parallel_merge_groups() {
+        let roads = [
+            placed("core:highway/straight", 0, 0, 0, 0),
+            placed("core:highway/turn_90", 1, 0, 0, 0),
+        ];
+        assert!(compute_road_merges(&roads).unwrap().seams.is_empty());
+    }
+
+    #[test]
+    fn parallel_diagonal_halves_in_one_tile_merge() {
+        let roads = [
+            placed("core:highway/diag", 0, 0, 0, 0),
+            placed("core:highway/diag", 0, 0, 2, ONEWAY_REVERSE),
+        ];
+        let merges = compute_road_merges(&roads).unwrap();
+        assert_eq!(merges.seams.len(), 1);
+        assert_eq!(merges.seams[0].seam_type, RoadSeamType::LaneDivider);
+    }
+
+    #[test]
+    fn diagonal_ramp_merges_with_a_parallel_highway_half() {
+        let roads = [
+            placed("core:highway/diag", 0, 0, 0, 0),
+            placed("core:ramp/diag", 0, 0, 2, ONEWAY_REVERSE),
+        ];
+        let merges = compute_road_merges(&roads).unwrap();
+        assert_eq!(merges.seams.len(), 1);
+        assert_eq!(merges.seams[0].seam_type, RoadSeamType::AuxLane);
+    }
+
+    #[test]
+    fn ramp_merges_only_on_highways_right_and_reports_length() {
+        for (length, expected_short) in [(2, true), (5, false)] {
+            let mut roads = Vec::new();
+            for z in 0..length {
+                roads.push(placed("core:highway/straight", 0, z, 0, 0));
+                roads.push(placed("core:ramp/straight", 1, z, 0, 0));
+            }
+            let merges = compute_road_merges(&roads).unwrap();
+            assert_eq!(merges.auxiliary_lanes.len(), 1);
+            let group = &merges.auxiliary_lanes[0];
+            assert_eq!(group.length_tiles, length as usize);
+            assert_eq!(group.short, expected_short);
+            assert_eq!(group.seam_indices.len(), length as usize);
+            assert_eq!(merges.seams.iter().filter(|seam| seam.aux_start).count(), 1);
+            assert_eq!(
+                merges
+                    .seams
+                    .iter()
+                    .filter(|seam| seam.aux_end && seam.gore)
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn ramp_on_left_is_reported_but_not_merged() {
+        let roads = [
+            placed("core:highway/straight", 0, 0, 0, 0),
+            placed("core:ramp/straight", -1, 0, 0, 0),
+        ];
+        let merges = compute_road_merges(&roads).unwrap();
+        assert!(merges.seams.is_empty());
+        assert_eq!(merges.invalid_left_ramps.len(), 1);
+        assert_eq!(merges.invalid_left_ramps[0].x, -1);
+    }
+
+    #[test]
+    fn different_heights_do_not_merge() {
+        let mut ramp = placed("core:ramp/straight", 1, 0, 0, 0);
+        ramp.base_height = 1;
+        let roads = [placed("core:highway/straight", 0, 0, 0, 0), ramp];
+        let merges = compute_road_merges(&roads).unwrap();
+        assert!(merges.seams.is_empty());
+        assert!(merges.invalid_left_ramps.is_empty());
+    }
+
+    #[test]
+    fn removing_a_middle_road_breaks_and_restores_the_parallel_group() {
+        let roads = (0..3)
+            .map(|x| placed("core:highway/straight", x, 0, 0, 0))
+            .collect::<Vec<_>>();
+        let before = compute_road_merges(&roads).unwrap();
+        let broken = compute_road_merges(&[roads[0].clone(), roads[2].clone()]).unwrap();
+        let restored = compute_road_merges(&roads).unwrap();
+
+        assert_eq!(before.seams.len(), 2);
+        assert!(broken.seams.is_empty());
+        assert_eq!(restored, before);
+    }
+}

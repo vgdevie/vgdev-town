@@ -17,6 +17,13 @@ use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+#[path = "road_merge.rs"]
+mod road_merge;
+pub use road_merge::{
+    compute_road_merges, AuxiliaryLaneGroup, ParallelRoadGroup, RoadMergeMap, RoadMergeSeam,
+    RoadSeamType,
+};
+
 #[path = "road_planner.rs"]
 mod planner;
 pub use planner::{RoadHeightMode, RoadPreview, RoadPreviewReason};
@@ -1085,11 +1092,19 @@ pub(crate) fn changed_road_chunks(
     let mut changed = BTreeSet::from([(cx, cz)]);
     for road in old.symmetric_difference(&new) {
         for (x, z) in footprint_tiles(catalog()?, road)? {
-            if bounds.contains_tile(x, z) {
-                changed.insert((
-                    x.div_euclid(CHUNK_SIDE as i32),
-                    z.div_euclid(CHUNK_SIDE as i32),
-                ));
+            let radius = crate::constants::roads::ROAD_MERGE_RECALC_RADIUS_TILES;
+            for dx in -radius..=radius {
+                for dz in -radius..=radius {
+                    let (Some(x), Some(z)) = (x.checked_add(dx), z.checked_add(dz)) else {
+                        continue;
+                    };
+                    if bounds.contains_tile(x, z) {
+                        changed.insert((
+                            x.div_euclid(CHUNK_SIDE as i32),
+                            z.div_euclid(CHUNK_SIDE as i32),
+                        ));
+                    }
+                }
             }
         }
     }
@@ -2000,7 +2015,7 @@ mod tests {
         let mut road = placed("core:regional/dead_end", 15, 0);
         road.flags = 0b1000_0010;
         road.regional_id = 37;
-        let expected = vec![(0, 0)];
+        let expected = vec![(0, -1), (0, 0), (1, -1), (1, 0)];
         assert_eq!(world.place_road_pieces(&[road.clone()]).unwrap(), expected);
         world.release(0, 0);
         assert_eq!(world.road_pieces_at(15, 0).unwrap(), vec![road.clone()]);
@@ -2031,6 +2046,76 @@ mod tests {
         assert_eq!(tiles(&mut world), vec![(-1, 0)]);
         world.redo().unwrap();
         assert!(tiles(&mut world).is_empty());
+    }
+
+    #[test]
+    fn road_changes_invalidate_neighbor_chunks_for_merge_seams() {
+        let mut world = road_world();
+        let before = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let mut after = before.clone();
+        after.roads = encode_roads_section(&RoadSection {
+            ids: vec!["core:street_oneway/straight".into()],
+            pieces: vec![RoadPieceInstance {
+                id_index: 0,
+                x: 15,
+                z: 15,
+                rot_mirror: 0,
+                base_height: 0,
+                flags: 0,
+                regional_id: 0,
+                overrides_index: 0xffff,
+            }],
+            overrides: Vec::new(),
+        })
+        .unwrap();
+
+        let changed = changed_road_chunks(world.bounds(), 0, 0, &before, &after).unwrap();
+        assert!(changed.contains(&(0, 0)));
+        assert!(changed.contains(&(1, 0)));
+        assert!(changed.contains(&(0, 1)));
+        assert!(changed.contains(&(1, 1)));
+    }
+
+    #[test]
+    fn removing_and_undoing_a_parallel_road_recomputes_its_merge_group() {
+        let mut world = road_world();
+        let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        chunk.roads = encode_roads_section(&RoadSection {
+            ids: vec!["core:highway/straight".into()],
+            pieces: (0..3)
+                .map(|x| RoadPieceInstance {
+                    id_index: 0,
+                    x,
+                    z: 0,
+                    rot_mirror: 0,
+                    base_height: 0,
+                    flags: 0,
+                    regional_id: 0,
+                    overrides_index: 0xffff,
+                })
+                .collect(),
+            overrides: Vec::new(),
+        })
+        .unwrap();
+        world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
+        let collect = |world: &mut ChunkWorld<FlatSource>| {
+            [0, 1, 2]
+                .into_iter()
+                .flat_map(|x| world.road_pieces_at(x, 0).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let placed = collect(&mut world);
+        assert_eq!(placed.len(), 3, "{placed:?}");
+        let original = compute_road_merges(&placed).unwrap();
+        assert_eq!(original.seams.len(), 2, "{placed:?}");
+
+        world.remove_roads(&[(1, 0)]).unwrap();
+        assert!(compute_road_merges(&collect(&mut world))
+            .unwrap()
+            .seams
+            .is_empty());
+        world.undo().unwrap();
+        assert_eq!(compute_road_merges(&collect(&mut world)).unwrap(), original);
     }
 
     #[test]
@@ -2187,7 +2272,7 @@ mod tests {
 
         assert_eq!(
             world.remove_roads(&[(16, -1), (15, 0)]).unwrap(),
-            vec![(1, -1)]
+            vec![(0, -1), (0, 0), (1, -1), (1, 0)]
         );
         assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![lower.clone()]);
         world.undo().unwrap();

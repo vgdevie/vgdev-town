@@ -85,6 +85,7 @@ pub mod roads {
     pub const LANE_WIDTH_PIXELS: i32 = 10;
     pub const TURN_CORNER_SPEED_KMH: i32 = 15;
     pub const AUX_LANE_WARN_TILES: i32 = 3;
+    pub const ROAD_MERGE_RECALC_RADIUS_TILES: i32 = 1;
     pub const BRIDGE_CLEARANCE_STEPS: i32 = 2;
     pub const MAX_BRIDGE_LEVELS: i32 = 2;
     pub const MAX_ROADS_PER_TILE: i32 = 2;

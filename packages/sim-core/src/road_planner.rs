@@ -1281,13 +1281,47 @@ fn prepare<S: ChunkSource>(
             visible.insert(road);
         }
     }
+    let visible = visible.into_iter().collect::<Vec<_>>();
+    let merge_map = compute_road_merges(
+        &pieces
+            .iter()
+            .map(GlobalRoadPiece::placed)
+            .collect::<Vec<_>>(),
+    )?;
+    if let Some(ramp) = merge_map
+        .invalid_left_ramps
+        .iter()
+        .find(|ramp| visible.contains(ramp))
+    {
+        return Ok(PreparedRoad::rejected(RoadPreview::red(
+            "merge_left_not_allowed",
+            vec![(ramp.x, ramp.z)],
+            visible,
+        )));
+    }
     let (edits, changed) = prepare_road_changes(world, &chunks, &pieces, &keys)?;
-    let visible = visible.into_iter().collect();
-    let preview = if diagonal_fallback {
+    let mut preview = if diagonal_fallback {
         RoadPreview::warn("diagonal_requires_flat", path.tiles, visible)
     } else {
         RoadPreview::green(visible)
     };
+    for group in merge_map.auxiliary_lanes.iter().filter(|group| {
+        group.short
+            && group
+                .ramp_pieces
+                .iter()
+                .any(|ramp| preview.pieces.contains(ramp))
+    }) {
+        preview.status = "yellow";
+        preview.reasons.push(RoadPreviewReason {
+            code: "short_merge_lane",
+            tiles: group
+                .ramp_pieces
+                .iter()
+                .map(|ramp| (ramp.x, ramp.z))
+                .collect(),
+        });
+    }
     Ok(PreparedRoad {
         preview,
         edits,
@@ -1444,6 +1478,38 @@ mod tests {
                 preview.pieces.iter().cloned().collect()
             );
         }
+    }
+
+    #[test]
+    fn preview_warns_for_short_auxiliary_lanes_and_rejects_left_ramps() {
+        let mut short_world = make_world();
+        short_world
+            .build_road_path(&[(0, 0), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let short = short_world
+            .preview_road(&[(1, 0), (1, 2)], "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(short.status, "yellow", "{:?}", short.reasons);
+        assert_eq!(short.reasons[0].code, "short_merge_lane");
+
+        let mut long_world = make_world();
+        long_world
+            .build_road_path(&[(0, 0), (0, 4)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let long = long_world
+            .preview_road(&[(1, 0), (1, 4)], "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(long.status, "green", "{:?}", long.reasons);
+
+        let mut left_world = make_world();
+        left_world
+            .build_road_path(&[(0, 0), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let left = left_world
+            .preview_road(&[(-1, 0), (-1, 2)], "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(left.status, "red");
+        assert_eq!(left.reasons[0].code, "merge_left_not_allowed");
     }
 
     #[test]

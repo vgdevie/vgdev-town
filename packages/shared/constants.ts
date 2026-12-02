@@ -82,6 +82,7 @@ export const GAME_CONSTANTS = {
     laneWidthPixels: 10,
     turnCornerSpeedKmh: 15,
     auxLaneWarnTiles: 3,
+    roadMergeRecalcRadiusTiles: 1,
     bridgeClearanceSteps: 2,
     maxBridgeLevels: 2,
     maxRoadsPerTile: 2,
