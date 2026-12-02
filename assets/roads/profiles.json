@@ -35,6 +35,7 @@
     "meshMarkingPaletteIndex": 79,
     "meshDirtPaletteIndex": 23,
     "laneGraphCacheEntries": 16,
+    "laneTurnMinSine": 0.5,
     "profiles": {
       "dirt": {
         "diagonalLaneWidthPixels": 10,

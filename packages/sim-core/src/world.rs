@@ -454,8 +454,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(vec![(cx, cz)])
     }
 
+    /// Выгрузка не меняет данных чанка, поэтому кэш графа полос (ограниченный
+    /// `LANE_GRAPH_CACHE_ENTRIES`) не сбрасывается; его сбрасывают только правки.
     pub fn release(&mut self, cx: i32, cz: i32) {
-        self.lane_graph_cache.invalidate_chunk(cx, cz);
         self.resident.remove(&(cx, cz));
     }
 }

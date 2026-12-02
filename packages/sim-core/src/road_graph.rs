@@ -31,6 +31,8 @@ pub struct GraphLane {
     pub points: Vec<GraphPoint>,
     pub kink45: bool,
     pub closed: bool,
+    /// Регион-владелец по середине полосы; полоса целиком принадлежит одному региону.
+    pub region: [i32; 2],
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -64,6 +66,19 @@ pub struct IntersectionNode {
     pub members: Vec<PlacedRoad>,
     pub priority: i32,
     pub control: String,
+    pub lane_ids: Vec<String>,
+}
+
+/// Цепочка полос между узлами (кластерами, развилками, концами) внутри одного региона.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaneSegment {
+    pub id: String,
+    pub lane_ids: Vec<String>,
+    pub region: [i32; 2],
+    pub from_node: Option<String>,
+    pub to_node: Option<String>,
+    pub length_meters: f64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
@@ -72,12 +87,15 @@ pub struct LaneRegion {
     pub x: i32,
     pub z: i32,
     pub lane_ids: Vec<String>,
+    pub segment_ids: Vec<String>,
 }
 
+/// Связь `continue` между полосами разных регионов-владельцев.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LanePortal {
-    pub lane_id: String,
+    pub from_lane: String,
+    pub to_lane: String,
     pub from_region: [i32; 2],
     pub to_region: [i32; 2],
     pub point: GraphPoint,
@@ -90,11 +108,68 @@ pub struct LaneGraph {
     pub connections: Vec<GraphConnection>,
     pub intersections: Vec<IntersectionNode>,
     pub conflicts: Vec<ConflictZone>,
+    pub segments: Vec<LaneSegment>,
     pub regions: Vec<LaneRegion>,
     pub portals: Vec<LanePortal>,
 }
 
 impl LaneGraph {
+    /// Часть графа, принадлежащая региону: его полосы, сегменты и узлы,
+    /// а также связи и порталы, у которых хотя бы одна сторона в регионе.
+    pub fn region_view(&self, region: [i32; 2]) -> LaneGraph {
+        let owned = self
+            .lanes
+            .iter()
+            .filter(|lane| lane.region == region)
+            .map(|lane| lane.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let touches = |first: &str, second: &str| owned.contains(first) || owned.contains(second);
+        LaneGraph {
+            lanes: self
+                .lanes
+                .iter()
+                .filter(|lane| lane.region == region)
+                .cloned()
+                .collect(),
+            connections: self
+                .connections
+                .iter()
+                .filter(|connection| touches(&connection.from_lane, &connection.to_lane))
+                .cloned()
+                .collect(),
+            intersections: self
+                .intersections
+                .iter()
+                .filter(|node| node.lane_ids.iter().any(|id| owned.contains(id.as_str())))
+                .cloned()
+                .collect(),
+            conflicts: self
+                .conflicts
+                .iter()
+                .filter(|zone| touches(&zone.first_lane, &zone.second_lane))
+                .cloned()
+                .collect(),
+            segments: self
+                .segments
+                .iter()
+                .filter(|segment| segment.region == region)
+                .cloned()
+                .collect(),
+            regions: self
+                .regions
+                .iter()
+                .filter(|entry| [entry.x, entry.z] == region)
+                .cloned()
+                .collect(),
+            portals: self
+                .portals
+                .iter()
+                .filter(|portal| portal.from_region == region || portal.to_region == region)
+                .cloned()
+                .collect(),
+        }
+    }
+
     pub fn close_lane(&mut self, lane_id: &str) -> bool {
         let Some(lane) = self.lanes.iter_mut().find(|lane| lane.id == lane_id) else {
             return false;
@@ -209,6 +284,7 @@ fn lane_geometry(road: &PlacedRoad, piece: &RoadPiece) -> Result<Vec<LaneGeometr
             }
         }
         let lane_id = lane_id(road, &lane.id);
+        let region = points_midpoint(&points).map_or([0, 0], region_of);
         let approach_connector = if reverse { &lane.to } else { &lane.from };
         let approach_profile = piece
             .connectors
@@ -237,6 +313,7 @@ fn lane_geometry(road: &PlacedRoad, piece: &RoadPiece) -> Result<Vec<LaneGeometr
                 points,
                 kink45: piece.shape == "diag_in",
                 closed: false,
+                region,
             },
             road: road.clone(),
             shape: piece.shape.clone(),
@@ -309,14 +386,18 @@ fn lane_direction(lane: &GraphLane) -> Option<(f64, f64)> {
     (length > f64::EPSILON).then_some((dx / length, dz / length))
 }
 
-fn lane_midpoint(lane: &GraphLane) -> Option<GraphPoint> {
-    let first = *lane.points.first()?;
-    let last = *lane.points.last()?;
+fn points_midpoint(points: &[GraphPoint]) -> Option<GraphPoint> {
+    let first = *points.first()?;
+    let last = *points.last()?;
     Some(GraphPoint {
         x: (first.x + last.x) / 2.0,
         y: (first.y + last.y) / 2.0,
         z: (first.z + last.z) / 2.0,
     })
+}
+
+fn lane_midpoint(lane: &GraphLane) -> Option<GraphPoint> {
+    points_midpoint(&lane.points)
 }
 
 fn lane_change_allowed(first: &LaneGeometry, second: &LaneGeometry) -> bool {
@@ -362,17 +443,18 @@ fn lane_change_allowed(first: &LaneGeometry, second: &LaneGeometry) -> bool {
 fn add_lane_change(
     first: &LaneGeometry,
     second: &LaneGeometry,
+    directions: (bool, bool),
     graph: &mut LaneGraph,
     seen: &mut BTreeSet<(String, String)>,
 ) {
     if !lane_change_allowed(first, second) {
         return;
     }
-    for (from, to) in [
-        (&first.lane.id, &second.lane.id),
-        (&second.lane.id, &first.lane.id),
+    for (allowed, from, to) in [
+        (directions.0, &first.lane.id, &second.lane.id),
+        (directions.1, &second.lane.id, &first.lane.id),
     ] {
-        if seen.insert((from.clone(), to.clone())) {
+        if allowed && seen.insert((from.clone(), to.clone())) {
             graph.connections.push(GraphConnection {
                 from_lane: from.clone(),
                 to_lane: to.clone(),
@@ -385,6 +467,7 @@ fn add_lane_change(
 fn add_merged_lane_changes(
     first: &[&LaneGeometry],
     second: &[&LaneGeometry],
+    directions: (bool, bool),
     graph: &mut LaneGraph,
     seen: &mut BTreeSet<(String, String)>,
 ) {
@@ -421,12 +504,53 @@ fn add_merged_lane_changes(
             .map(|(distance, _, _)| *distance)
             .fold(f64::INFINITY, f64::min);
         if *distance == nearest_first && *distance == nearest_second {
-            add_lane_change(first_lane, second_lane, graph, seen);
+            add_lane_change(first_lane, second_lane, directions, graph, seen);
         }
     }
 }
 
+/// Разрешённые направления перестроения через шов «шоссе → съезд» группы `aux`:
+/// полоса разгона ведёт только из своего въезда (съезд → шоссе), торможения —
+/// только в свой выезд (шоссе → съезд). Если съезд и входит, и выходит, разрешены оба.
+fn auxiliary_directions(
+    lanes: &[LaneGeometry],
+    merges: &RoadMergeMap,
+    graph: &LaneGraph,
+) -> BTreeMap<usize, (bool, bool)> {
+    let road_of = lanes
+        .iter()
+        .map(|lane| (lane.lane.id.as_str(), &lane.road))
+        .collect::<BTreeMap<_, _>>();
+    let mut result = BTreeMap::new();
+    for group in &merges.auxiliary_lanes {
+        let ramps = group.ramp_pieces.iter().collect::<BTreeSet<_>>();
+        let in_group = |id: &str| road_of.get(id).is_some_and(|road| ramps.contains(road));
+        let continues = graph
+            .connections
+            .iter()
+            .filter(|connection| connection.kind == GraphConnectionKind::Continue);
+        let mut from_ramp = false;
+        let mut to_ramp = false;
+        for connection in continues {
+            let from = in_group(&connection.from_lane);
+            let to = in_group(&connection.to_lane);
+            from_ramp |= to && !from;
+            to_ramp |= from && !to;
+        }
+        let directions = match (from_ramp, to_ramp) {
+            (true, false) => (false, true),
+            (false, true) => (true, false),
+            _ => (true, true),
+        };
+        for &seam_index in &group.seam_indices {
+            result.insert(seam_index, directions);
+        }
+    }
+    result
+}
+
 fn add_lane_changes(lanes: &[LaneGeometry], merges: &RoadMergeMap, graph: &mut LaneGraph) {
+    let auxiliary = auxiliary_directions(lanes, merges, graph);
     let mut seen = BTreeSet::new();
     let mut by_road = BTreeMap::<_, Vec<&LaneGeometry>>::new();
     for lane in lanes {
@@ -435,16 +559,17 @@ fn add_lane_changes(lanes: &[LaneGeometry], merges: &RoadMergeMap, graph: &mut L
     for road_lanes in by_road.values() {
         for (index, first) in road_lanes.iter().enumerate() {
             for second in &road_lanes[index + 1..] {
-                add_lane_change(first, second, graph, &mut seen);
+                add_lane_change(first, second, (true, true), graph, &mut seen);
             }
         }
     }
-    for seam in &merges.seams {
+    for (seam_index, seam) in merges.seams.iter().enumerate() {
         let (Some(first), Some(second)) = (by_road.get(&seam.first), by_road.get(&seam.second))
         else {
             continue;
         };
-        add_merged_lane_changes(first, second, graph, &mut seen);
+        let directions = auxiliary.get(&seam_index).copied().unwrap_or((true, true));
+        add_merged_lane_changes(first, second, directions, graph, &mut seen);
     }
 }
 
@@ -502,13 +627,121 @@ fn conflict_points(first: &GraphLane, second: &GraphLane) -> Vec<GraphPoint> {
     points
 }
 
+fn segment_direction(start: GraphPoint, end: GraphPoint) -> Option<(f64, f64)> {
+    let dx = end.x - start.x;
+    let dz = end.z - start.z;
+    let length = dx.hypot(dz);
+    (length > f64::EPSILON).then_some((dx / length, dz / length))
+}
+
+/// Синус поворота от первого к последнему отрезку; отрицательный — направо
+/// (x на восток, z на север).
+fn turn_sine(lane: &GraphLane) -> f64 {
+    let points = &lane.points;
+    if points.len() < 2 {
+        return 0.0;
+    }
+    let (Some(first), Some(last)) = (
+        segment_direction(points[0], points[1]),
+        segment_direction(points[points.len() - 2], points[points.len() - 1]),
+    ) else {
+        return 0.0;
+    };
+    first.0 * last.1 - first.1 * last.0
+}
+
+/// Правило `20`: в каждом подходе к узлу (включая склеенную группу целиком)
+/// направо поворачивает только крайняя правая полоса, налево — крайняя левая.
+/// Возвращает ID поворотных полос узла, которые нарушают правило.
+fn restricted_cluster_turns(cluster_lanes: &[&LaneGeometry]) -> BTreeSet<String> {
+    let tolerance = crate::constants::debug::ROAD_CURVE_CONTINUITY_TOLERANCE_METERS;
+    let min_sine = crate::constants::roads::LANE_TURN_MIN_SINE;
+    let is_internal = |start: GraphPoint| {
+        cluster_lanes.iter().any(|other| {
+            other
+                .lane
+                .points
+                .last()
+                .is_some_and(|&end| endpoint_matches(end, start))
+        })
+    };
+    let mut starts = Vec::<(GraphPoint, Vec<&LaneGeometry>)>::new();
+    for lane in cluster_lanes {
+        let Some(&start) = lane.lane.points.first() else {
+            continue;
+        };
+        if is_internal(start) {
+            continue;
+        }
+        match starts
+            .iter_mut()
+            .find(|(point, _)| endpoint_matches(*point, start))
+        {
+            Some((_, group)) => group.push(lane),
+            None => starts.push((start, vec![lane])),
+        }
+    }
+    let step = std::f64::consts::FRAC_PI_4;
+    let headings = (std::f64::consts::TAU / step).round() as i32;
+    let mut approaches = BTreeMap::<(i32, i64), Vec<(f64, &Vec<&LaneGeometry>)>>::new();
+    for (start, group) in &starts {
+        let Some(straightest) = group.iter().min_by(|first, second| {
+            turn_sine(&first.lane)
+                .abs()
+                .total_cmp(&turn_sine(&second.lane).abs())
+                .then_with(|| first.lane.id.cmp(&second.lane.id))
+        }) else {
+            continue;
+        };
+        let Some(direction) =
+            segment_direction(straightest.lane.points[0], straightest.lane.points[1])
+        else {
+            continue;
+        };
+        let heading = ((direction.1.atan2(direction.0) / step).round() as i32).rem_euclid(headings);
+        let angle = f64::from(heading) * step;
+        let (hx, hz) = (angle.cos(), angle.sin());
+        let along = ((start.x * hx + start.z * hz) / tolerance).round() as i64;
+        let lateral = start.x * hz - start.z * hx;
+        approaches
+            .entry((heading, along))
+            .or_default()
+            .push((lateral, group));
+    }
+    let mut restricted = BTreeSet::new();
+    for positions in approaches.values() {
+        let rightmost = positions
+            .iter()
+            .map(|(lateral, _)| *lateral)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let leftmost = positions
+            .iter()
+            .map(|(lateral, _)| *lateral)
+            .fold(f64::INFINITY, f64::min);
+        if rightmost - leftmost <= tolerance {
+            continue;
+        }
+        for (lateral, group) in positions {
+            for lane in group.iter() {
+                let sine = turn_sine(&lane.lane);
+                if (sine <= -min_sine && *lateral < rightmost - tolerance)
+                    || (sine >= min_sine && *lateral > leftmost + tolerance)
+                {
+                    restricted.insert(lane.lane.id.clone());
+                }
+            }
+        }
+    }
+    restricted
+}
+
 fn intersection_graph(
-    roads: &[PlacedRoad],
+    clusters: &[super::IntersectionCluster],
     lanes: &[LaneGeometry],
     controls: &BTreeMap<PlacedRoad, String>,
     graph: &mut LaneGraph,
-) -> Result<(), WorldError> {
-    for cluster in compute_intersection_clusters(roads)? {
+) {
+    for cluster in clusters {
         let members = cluster.members.iter().collect::<BTreeSet<_>>();
         let cluster_lanes = lanes
             .iter()
@@ -526,8 +759,12 @@ fn intersection_graph(
                 .find_map(|member| controls.get(member))
                 .cloned()
                 .unwrap_or_else(|| "auto".to_owned()),
-            members: cluster.members,
+            members: cluster.members.clone(),
             priority,
+            lane_ids: cluster_lanes
+                .iter()
+                .map(|lane| lane.lane.id.clone())
+                .collect(),
         });
         for (index, first) in cluster_lanes.iter().enumerate() {
             for second in &cluster_lanes[index + 1..] {
@@ -545,7 +782,6 @@ fn intersection_graph(
             }
         }
     }
-    Ok(())
 }
 
 fn region_of(point: GraphPoint) -> [i32; 2] {
@@ -556,96 +792,155 @@ fn region_of(point: GraphPoint) -> [i32; 2] {
     ]
 }
 
-fn add_region_portals(lanes: &[LaneGeometry], graph: &mut LaneGraph) {
-    let region_meters = f64::from(crate::constants::grid::METERS_PER_SIMULATION_REGION_EDGE);
-    let mut regions = BTreeMap::<[i32; 2], BTreeSet<String>>::new();
-    for lane in lanes {
-        for segment in lane.lane.points.windows(2) {
-            let start = segment[0];
-            let end = segment[1];
-            let dx = end.x - start.x;
-            let dz = end.z - start.z;
-            let length = dx.hypot(dz);
-            if length <= f64::EPSILON {
-                continue;
-            }
-            let from_region = region_of(start);
-            let to_region = region_of(end);
-            regions
-                .entry(from_region)
-                .or_default()
-                .insert(lane.lane.id.clone());
-            regions
-                .entry(to_region)
-                .or_default()
-                .insert(lane.lane.id.clone());
-            if from_region == to_region {
-                continue;
-            }
-            let mut crossings = Vec::new();
-            for (start_axis, end_axis) in [(start.x, end.x), (start.z, end.z)] {
-                if (start_axis - end_axis).abs() <= f64::EPSILON {
-                    continue;
-                }
-                let min_region = (start_axis.min(end_axis) / region_meters).floor() as i32;
-                let max_region = (start_axis.max(end_axis) / region_meters).floor() as i32;
-                for boundary_index in min_region + 1..=max_region {
-                    let boundary = f64::from(boundary_index) * region_meters;
-                    let t = (boundary - start_axis) / (end_axis - start_axis);
-                    if !(0.0..=1.0).contains(&t) {
-                        continue;
-                    }
-                    let point = GraphPoint {
-                        x: start.x + (end.x - start.x) * t,
-                        y: start.y + (end.y - start.y) * t,
-                        z: start.z + (end.z - start.z) * t,
-                    };
-                    let epsilon = crate::constants::debug::ROAD_CURVE_CONTINUITY_TOLERANCE_METERS;
-                    let before = region_of(GraphPoint {
-                        x: point.x - dx / length * epsilon,
-                        y: point.y,
-                        z: point.z - dz / length * epsilon,
-                    });
-                    let after = region_of(GraphPoint {
-                        x: point.x + dx / length * epsilon,
-                        y: point.y,
-                        z: point.z + dz / length * epsilon,
-                    });
-                    if before != after
-                        && !crossings.iter().any(|&(from, to, previous)| {
-                            from == before && to == after && endpoint_matches(previous, point)
-                        })
-                    {
-                        crossings.push((before, after, point));
-                    }
-                }
-            }
-            for (from_region, to_region, point) in crossings {
-                regions
-                    .entry(from_region)
-                    .or_default()
-                    .insert(lane.lane.id.clone());
-                regions
-                    .entry(to_region)
-                    .or_default()
-                    .insert(lane.lane.id.clone());
-                graph.portals.push(LanePortal {
-                    lane_id: lane.lane.id.clone(),
-                    from_region,
-                    to_region,
-                    point,
-                });
-            }
+fn lane_length(lane: &GraphLane) -> f64 {
+    lane.points
+        .windows(2)
+        .map(|pair| (pair[1].x - pair[0].x).hypot(pair[1].z - pair[0].z))
+        .sum()
+}
+
+/// Сегменты: цепочки полос вне узлов, где каждая связь `continue` единственная
+/// в обе стороны; цепочка режется на границе региона-владельца.
+fn add_segments_and_regions(graph: &mut LaneGraph) {
+    let node_of = graph
+        .intersections
+        .iter()
+        .flat_map(|node| {
+            node.lane_ids
+                .iter()
+                .map(move |lane_id| (lane_id.as_str(), node.id.as_str()))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let lanes = graph
+        .lanes
+        .iter()
+        .map(|lane| (lane.id.as_str(), lane))
+        .collect::<BTreeMap<_, _>>();
+    let mut successors = BTreeMap::<&str, Vec<&str>>::new();
+    let mut predecessors = BTreeMap::<&str, Vec<&str>>::new();
+    for connection in &graph.connections {
+        if connection.kind != GraphConnectionKind::Continue {
+            continue;
+        }
+        successors
+            .entry(connection.from_lane.as_str())
+            .or_default()
+            .push(connection.to_lane.as_str());
+        predecessors
+            .entry(connection.to_lane.as_str())
+            .or_default()
+            .push(connection.from_lane.as_str());
+    }
+    let chained_next = |id: &str| -> Option<&str> {
+        if node_of.contains_key(id) {
+            return None;
+        }
+        let [next] = successors.get(id)?.as_slice() else {
+            return None;
+        };
+        let [previous] = predecessors.get(next)?.as_slice() else {
+            return None;
+        };
+        (*previous == id
+            && !node_of.contains_key(next)
+            && lanes.get(id).map(|lane| lane.region) == lanes.get(next).map(|lane| lane.region))
+        .then_some(*next)
+    };
+    let mut has_chained_previous = BTreeSet::new();
+    for id in lanes.keys() {
+        if let Some(next) = chained_next(id) {
+            has_chained_previous.insert(next);
         }
     }
+    let free_lanes = lanes
+        .keys()
+        .copied()
+        .filter(|id| !node_of.contains_key(id))
+        .collect::<Vec<_>>();
+    // Кольца без узлов не имеют головы: их обходим с наименьшего ID.
+    let heads = free_lanes
+        .iter()
+        .copied()
+        .filter(|id| !has_chained_previous.contains(id))
+        .chain(free_lanes.iter().copied());
+    let mut visited = BTreeSet::new();
+    let mut segments = Vec::new();
+    for head in heads {
+        if !visited.insert(head) {
+            continue;
+        }
+        let mut chain = vec![head];
+        let mut current = head;
+        while let Some(next) = chained_next(current) {
+            if !visited.insert(next) {
+                break;
+            }
+            chain.push(next);
+            current = next;
+        }
+        let first = chain[0];
+        let last = chain[chain.len() - 1];
+        let neighbor_node = |ids: Option<&Vec<&str>>| {
+            ids.into_iter()
+                .flatten()
+                .filter_map(|id| node_of.get(id))
+                .min()
+                .map(|node| (*node).to_owned())
+        };
+        segments.push(LaneSegment {
+            id: format!("seg:{first}"),
+            lane_ids: chain.iter().map(|id| (*id).to_owned()).collect(),
+            region: lanes[first].region,
+            from_node: neighbor_node(predecessors.get(first)),
+            to_node: neighbor_node(successors.get(last)),
+            length_meters: chain.iter().map(|id| lane_length(lanes[id])).sum(),
+        });
+    }
+    segments.sort_by(|first, second| first.id.cmp(&second.id));
+
+    let mut regions = BTreeMap::<[i32; 2], (BTreeSet<String>, BTreeSet<String>)>::new();
+    for lane in &graph.lanes {
+        regions
+            .entry(lane.region)
+            .or_default()
+            .0
+            .insert(lane.id.clone());
+    }
+    for segment in &segments {
+        regions
+            .entry(segment.region)
+            .or_default()
+            .1
+            .insert(segment.id.clone());
+    }
+    let portals = graph
+        .connections
+        .iter()
+        .filter(|connection| connection.kind == GraphConnectionKind::Continue)
+        .filter_map(|connection| {
+            let from = lanes.get(connection.from_lane.as_str())?;
+            let to = lanes.get(connection.to_lane.as_str())?;
+            let point = *from.points.last()?;
+            (from.region != to.region).then(|| LanePortal {
+                from_lane: from.id.clone(),
+                to_lane: to.id.clone(),
+                from_region: from.region,
+                to_region: to.region,
+                point,
+            })
+        })
+        .collect();
     graph.regions = regions
         .into_iter()
-        .map(|(region, lane_ids)| LaneRegion {
+        .map(|(region, (lane_ids, segment_ids))| LaneRegion {
             x: region[0],
             z: region[1],
             lane_ids: lane_ids.into_iter().collect(),
+            segment_ids: segment_ids.into_iter().collect(),
         })
         .collect();
+    graph.portals = portals;
+    graph.segments = segments;
 }
 
 pub fn build_lane_graph(roads: &[PlacedRoad]) -> Result<LaneGraph, WorldError> {
@@ -663,6 +958,17 @@ pub fn build_lane_graph_with_controls(
     for road in &roads {
         lanes.extend(lane_geometry(road, definition(index, road)?)?);
     }
+    let clusters = compute_intersection_clusters(&roads)?;
+    let mut restricted = BTreeSet::new();
+    for cluster in &clusters {
+        let members = cluster.members.iter().collect::<BTreeSet<_>>();
+        let cluster_lanes = lanes
+            .iter()
+            .filter(|lane| members.contains(&lane.road))
+            .collect::<Vec<_>>();
+        restricted.extend(restricted_cluster_turns(&cluster_lanes));
+    }
+    lanes.retain(|lane| !restricted.contains(&lane.lane.id));
     let merges = compute_road_merges(&roads)?;
     let mut graph = LaneGraph {
         lanes: lanes.iter().map(|lane| lane.lane.clone()).collect(),
@@ -670,8 +976,7 @@ pub fn build_lane_graph_with_controls(
     };
     add_continuations(&lanes, &mut graph)?;
     add_lane_changes(&lanes, &merges, &mut graph);
-    intersection_graph(&roads, &lanes, controls, &mut graph)?;
-    add_region_portals(&lanes, &mut graph);
+    intersection_graph(&clusters, &lanes, controls, &mut graph);
     graph.connections.sort_by(|first, second| {
         first
             .from_lane
@@ -679,21 +984,13 @@ pub fn build_lane_graph_with_controls(
             .then_with(|| first.to_lane.cmp(&second.to_lane))
             .then_with(|| first.kind.cmp(&second.kind))
     });
+    add_segments_and_regions(&mut graph);
     graph.conflicts.sort_by(|first, second| {
         first
             .cluster_id
             .cmp(&second.cluster_id)
             .then_with(|| first.first_lane.cmp(&second.first_lane))
             .then_with(|| first.second_lane.cmp(&second.second_lane))
-            .then_with(|| first.point.x.total_cmp(&second.point.x))
-            .then_with(|| first.point.z.total_cmp(&second.point.z))
-    });
-    graph.portals.sort_by(|first, second| {
-        first
-            .lane_id
-            .cmp(&second.lane_id)
-            .then_with(|| first.from_region.cmp(&second.from_region))
-            .then_with(|| first.to_region.cmp(&second.to_region))
             .then_with(|| first.point.x.total_cmp(&second.point.x))
             .then_with(|| first.point.z.total_cmp(&second.point.z))
     });
@@ -889,24 +1186,200 @@ mod tests {
     }
 
     #[test]
-    fn graph_splits_region_membership_and_reports_portals() {
-        let roads = [
+    fn region_owned_lanes_meet_through_connection_portals() {
+        let graph = build_lane_graph(&[
             road("core:street/straight", 63, 0, 1),
             road("core:street/straight", 64, 0, 1),
-        ];
-        let graph = build_lane_graph(&roads).unwrap();
-        assert!(graph.regions.iter().any(|region| region.x == 0));
-        assert!(graph.regions.iter().any(|region| region.x == 1));
-        assert!(!graph.portals.is_empty());
+        ])
+        .unwrap();
+        let region_of_lane = |id: &str| {
+            graph
+                .lanes
+                .iter()
+                .find(|lane| lane.id == id)
+                .map(|lane| lane.region)
+                .unwrap()
+        };
+        assert_eq!(graph.portals.len(), 2);
+        for portal in &graph.portals {
+            assert_eq!(region_of_lane(&portal.from_lane), portal.from_region);
+            assert_eq!(region_of_lane(&portal.to_lane), portal.to_region);
+            assert_ne!(portal.from_region, portal.to_region);
+        }
+        assert!(graph
+            .segments
+            .iter()
+            .all(|segment| segment.lane_ids.len() == 1));
+        let view = graph.region_view([1, 0]);
+        assert!(view.lanes.iter().all(|lane| lane.region == [1, 0]));
+        assert_eq!(view.portals.len(), 2);
+        assert_eq!(view.regions.len(), 1);
     }
 
     #[test]
-    fn a_lane_ending_at_a_region_boundary_still_has_a_portal() {
-        let graph = build_lane_graph(&[road("core:street/straight", 63, 0, 1)]).unwrap();
-        assert!(graph
-            .portals
+    fn segments_chain_lanes_between_intersection_nodes() {
+        let free = build_lane_graph(&[
+            road("core:street/straight", 0, 0, 0),
+            road("core:street/straight", 0, 1, 0),
+            road("core:street/straight", 0, 2, 0),
+        ])
+        .unwrap();
+        assert_eq!(free.segments.len(), 2);
+        assert!(free.segments.iter().all(|segment| {
+            segment.lane_ids.len() == 3
+                && segment.from_node.is_none()
+                && segment.to_node.is_none()
+                && segment.length_meters
+                    >= 3.0 * f64::from(crate::constants::grid::METERS_PER_TILE) - 1e-9
+        }));
+
+        let junction = build_lane_graph(&[
+            road("core:street/straight", 0, -1, 0),
+            road("core:street/x", 0, 0, 0),
+            road("core:street/straight", 0, 1, 0),
+        ])
+        .unwrap();
+        let node = &junction.intersections[0];
+        assert!(!node.lane_ids.is_empty());
+        assert!(junction.segments.iter().all(|segment| {
+            segment
+                .lane_ids
+                .iter()
+                .all(|lane_id| !node.lane_ids.contains(lane_id))
+        }));
+        assert_eq!(
+            junction
+                .segments
+                .iter()
+                .filter(|segment| segment.to_node.as_ref() == Some(&node.id))
+                .count(),
+            2
+        );
+        assert_eq!(
+            junction
+                .segments
+                .iter()
+                .filter(|segment| segment.from_node.as_ref() == Some(&node.id))
+                .count(),
+            2
+        );
+    }
+
+    fn lanes_named<'a>(graph: &'a LaneGraph, catalog_lane: &str) -> Vec<&'a GraphLane> {
+        let suffix = format!(":{catalog_lane}");
+        graph
+            .lanes
             .iter()
-            .any(|portal| { portal.from_region == [0, 0] && portal.to_region == [1, 0] }));
+            .filter(|lane| lane.id.ends_with(&suffix))
+            .collect()
+    }
+
+    #[test]
+    fn only_outer_lanes_of_an_approach_turn_at_an_intersection() {
+        // В каталожном куске обе полосы односторонней улицы поворачивают в обе стороны:
+        // lane_9/lane_13 налево с левой/правой полосы, lane_10/lane_14 направо.
+        let single =
+            build_lane_graph(&[road("core:regional/x_street_oneway_00", 0, 0, 0)]).unwrap();
+        assert_eq!(lanes_named(&single, "lane_9").len(), 1);
+        assert_eq!(lanes_named(&single, "lane_14").len(), 1);
+        assert!(lanes_named(&single, "lane_10").is_empty());
+        assert!(lanes_named(&single, "lane_13").is_empty());
+        // Регион с одной полосой в каждую сторону сохраняет оба поворота.
+        assert_eq!(lanes_named(&single, "lane_1").len(), 1);
+        assert_eq!(lanes_named(&single, "lane_2").len(), 1);
+
+        let group = build_lane_graph(
+            &(0..3)
+                .map(|x| road("core:regional/x_street_oneway_00", x, 0, 1))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        let left = lanes_named(&group, "lane_9");
+        let right = lanes_named(&group, "lane_14");
+        assert_eq!(left.len(), 1);
+        assert_eq!(right.len(), 1);
+        let tile_x = |lane: &GraphLane| lane.id.split(['@', ',']).nth(1).unwrap().to_owned();
+        assert_ne!(
+            tile_x(left[0]),
+            tile_x(right[0]),
+            "left and right turns must come from opposite edges of the group"
+        );
+        assert!(lanes_named(&group, "lane_10").is_empty());
+        assert!(lanes_named(&group, "lane_13").is_empty());
+    }
+
+    #[test]
+    fn highway_exit_leaves_only_from_the_rightmost_lane() {
+        let graph = build_lane_graph(&[
+            road("core:highway/straight", 0, -1, 0),
+            road("core:highway/side_join_ramp_00", 0, 0, 0),
+            road("core:ramp/straight", 1, 0, 1),
+        ])
+        .unwrap();
+        assert!(lanes_named(&graph, "lane_2")
+            .iter()
+            .all(|lane| !lane.road_id.contains("side_join")));
+        let exit = lanes_named(&graph, "lane_5")
+            .into_iter()
+            .find(|lane| lane.road_id.contains("side_join"))
+            .unwrap();
+        assert!(graph.connections.iter().any(|connection| {
+            connection.kind == GraphConnectionKind::Continue && connection.to_lane == exit.id
+        }));
+    }
+
+    fn lane_changes_between(graph: &LaneGraph, from_x: i32, to_x: i32) -> usize {
+        let from = format!("@{from_x},");
+        let to = format!("@{to_x},");
+        graph
+            .connections
+            .iter()
+            .filter(|connection| {
+                connection.kind == GraphConnectionKind::LaneChange
+                    && connection.from_lane.contains(&from)
+                    && connection.to_lane.contains(&to)
+            })
+            .count()
+    }
+
+    #[test]
+    fn auxiliary_lane_changes_follow_their_own_ramp() {
+        let layout = |ramp_z: std::ops::RangeInclusive<i32>| {
+            let mut roads = (0..3)
+                .map(|z| road("core:highway/straight", 0, z, 0))
+                .collect::<Vec<_>>();
+            roads.extend(ramp_z.map(|z| road("core:ramp/straight", 1, z, 0)));
+            build_lane_graph(&roads).unwrap()
+        };
+        let acceleration = layout(-1..=2);
+        assert!(lane_changes_between(&acceleration, 1, 0) > 0);
+        assert_eq!(lane_changes_between(&acceleration, 0, 1), 0);
+        let deceleration = layout(0..=3);
+        assert!(lane_changes_between(&deceleration, 0, 1) > 0);
+        assert_eq!(lane_changes_between(&deceleration, 1, 0), 0);
+        let weaving = layout(-1..=3);
+        assert!(lane_changes_between(&weaving, 0, 1) > 0);
+        assert!(lane_changes_between(&weaving, 1, 0) > 0);
+    }
+
+    #[test]
+    fn merged_diagonal_halves_allow_lane_changes() {
+        let mut reversed = road("core:highway/diag", 0, 0, 2);
+        reversed.flags = ONEWAY_REVERSE;
+        let first = road("core:highway/diag", 0, 0, 0);
+        let graph = build_lane_graph(&[first.clone(), reversed.clone()]).unwrap();
+        let first_ids = lane_id(&first, "");
+        let second_ids = lane_id(&reversed, "");
+        assert!(graph.connections.iter().any(|connection| {
+            connection.kind == GraphConnectionKind::LaneChange
+                && connection.from_lane.starts_with(&first_ids)
+                && connection.to_lane.starts_with(&second_ids)
+        }));
+        assert!(graph.connections.iter().any(|connection| {
+            connection.kind == GraphConnectionKind::LaneChange
+                && connection.from_lane.starts_with(&second_ids)
+                && connection.to_lane.starts_with(&first_ids)
+        }));
     }
 
     #[test]

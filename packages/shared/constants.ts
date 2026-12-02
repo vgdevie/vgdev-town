@@ -108,6 +108,8 @@ export const GAME_CONSTANTS = {
     meshMarkingPaletteIndex: 79,
     meshDirtPaletteIndex: 23,
     laneGraphCacheEntries: 16,
+    /** |sin| угла между входом и выходом полосы, начиная с которого это поворот, а не прямо. */
+    laneTurnMinSine: 0.5,
     profiles: {
       dirt: {
         diagonalLaneWidthPixels: 10,

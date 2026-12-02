@@ -111,6 +111,7 @@ pub mod roads {
     pub const MESH_MARKING_PALETTE_INDEX: i32 = 79;
     pub const MESH_DIRT_PALETTE_INDEX: i32 = 23;
     pub const LANE_GRAPH_CACHE_ENTRIES: i32 = 16;
+    pub const LANE_TURN_MIN_SINE: f64 = 0.5;
     pub mod profiles {
         pub mod dirt {
             pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 10;

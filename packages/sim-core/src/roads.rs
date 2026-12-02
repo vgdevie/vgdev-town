@@ -94,17 +94,27 @@ pub(crate) fn render_road_merge_seams(
 #[derive(Default)]
 pub(crate) struct LaneGraphCache {
     entries: BTreeMap<[i32; 4], CachedLaneGraph>,
+    dirty_regions: BTreeSet<[i32; 2]>,
 }
 
 struct CachedLaneGraph {
     chunks: BTreeSet<(i32, i32)>,
+    region: Option<[i32; 2]>,
     graph: LaneGraph,
 }
 
 impl LaneGraphCache {
+    /// Правка чанка: сбрасывает зависящие от него области, а построенные регионы
+    /// (сам регион и соседи, чей halo захватывает чанк) помечает для пересборки.
     pub(crate) fn invalidate_chunk(&mut self, cx: i32, cz: i32) {
-        self.entries
-            .retain(|_, entry| !entry.chunks.contains(&(cx, cz)));
+        let dirty = &mut self.dirty_regions;
+        self.entries.retain(|_, entry| {
+            let keep = !entry.chunks.contains(&(cx, cz));
+            if !keep {
+                dirty.extend(entry.region);
+            }
+            keep
+        });
     }
 }
 
@@ -628,10 +638,48 @@ impl<S: ChunkSource> ChunkWorld<S> {
             area,
             CachedLaneGraph {
                 chunks: keys,
+                region: None,
                 graph: graph.clone(),
             },
         );
         Ok(graph)
+    }
+
+    /// Граф региона симуляции: полосы, сегменты и узлы, принадлежащие региону,
+    /// плюс связи и порталы к полосам соседей (из halo в 1 тайл).
+    pub fn lane_graph_region(&mut self, rx: i32, rz: i32) -> Result<LaneGraph, WorldError> {
+        let edge = crate::constants::grid::TILES_PER_SIMULATION_REGION_EDGE;
+        let corner = |region: i32| {
+            region
+                .checked_mul(edge)
+                .and_then(|min| min.checked_add(edge - 1).map(|max| (min, max)))
+                .ok_or_else(|| WorldError::InvalidEdit("simulation region is out of range".into()))
+        };
+        let (min_x, max_x) = corner(rx)?;
+        let (min_z, max_z) = corner(rz)?;
+        let graph = self.lane_graph_in_area(min_x, min_z, max_x, max_z)?;
+        let bounds = self.bounds();
+        let area = [
+            min_x.max(bounds.min_x),
+            min_z.max(bounds.min_z),
+            max_x.min(bounds.max_x),
+            max_z.min(bounds.max_z),
+        ];
+        if let Some(entry) = self.lane_graph_cache.entries.get_mut(&area) {
+            entry.region = Some([rx, rz]);
+        }
+        self.lane_graph_cache.dirty_regions.remove(&[rx, rz]);
+        Ok(graph.region_view([rx, rz]))
+    }
+
+    /// Пересобирает регионы, затронутые правками с момента прошлого вызова, и
+    /// возвращает их графы — для уведомления трафика.
+    pub fn refresh_dirty_lane_regions(&mut self) -> Result<Vec<([i32; 2], LaneGraph)>, WorldError> {
+        let dirty = std::mem::take(&mut self.lane_graph_cache.dirty_regions);
+        dirty
+            .into_iter()
+            .map(|region| Ok((region, self.lane_graph_region(region[0], region[1])?)))
+            .collect()
     }
 
     pub fn road_pieces_at(&mut self, x: i32, z: i32) -> Result<Vec<PlacedRoad>, WorldError> {
@@ -2201,7 +2249,45 @@ mod tests {
         world.redo().unwrap();
         assert_eq!(world.lane_graph_in_area(-1, -1, 1, 1).unwrap(), built);
         world.release(0, 0);
-        assert!(world.lane_graph_cache.entries.is_empty());
+        assert_eq!(world.lane_graph_cache.entries.len(), 1);
+        assert_eq!(world.lane_graph_in_area(-1, -1, 1, 1).unwrap(), built);
+    }
+
+    #[test]
+    fn edits_mark_built_regions_and_their_neighbors_for_rebuild() {
+        let mut world = ChunkWorld::new(
+            WorldBounds {
+                min_x: -128,
+                min_z: -64,
+                max_x: 127,
+                max_z: 63,
+            },
+            FlatSource::new().unwrap(),
+        )
+        .unwrap();
+        for rx in -1..=1 {
+            assert!(world.lane_graph_region(rx, 0).unwrap().lanes.is_empty());
+        }
+        assert!(world.refresh_dirty_lane_regions().unwrap().is_empty());
+        world
+            .place_road_pieces(&[placed("core:street/straight", 70, 5)])
+            .unwrap();
+        let refreshed = world.refresh_dirty_lane_regions().unwrap();
+        let regions = refreshed
+            .iter()
+            .map(|(region, _)| *region)
+            .collect::<Vec<_>>();
+        assert_eq!(regions, vec![[0, 0], [1, 0]]);
+        assert!(refreshed[0].1.lanes.is_empty());
+        assert!(!refreshed[1].1.lanes.is_empty());
+        assert!(refreshed[1]
+            .1
+            .lanes
+            .iter()
+            .all(|lane| lane.region == [1, 0]));
+        assert!(world.refresh_dirty_lane_regions().unwrap().is_empty());
+        world.release(4, 0);
+        assert!(world.refresh_dirty_lane_regions().unwrap().is_empty());
     }
 
     #[test]
