@@ -450,6 +450,24 @@ fn tile_piece_for_neighbors(
 
 impl<S: ChunkSource> ChunkWorld<S> {
     pub fn road_pieces_at(&mut self, x: i32, z: i32) -> Result<Vec<PlacedRoad>, WorldError> {
+        self.road_pieces_on_triangle(x, z, None)
+    }
+
+    pub fn road_pieces_at_triangle(
+        &mut self,
+        x: i32,
+        z: i32,
+        triangle: RoadTriangle,
+    ) -> Result<Vec<PlacedRoad>, WorldError> {
+        self.road_pieces_on_triangle(x, z, Some(triangle))
+    }
+
+    fn road_pieces_on_triangle(
+        &mut self,
+        x: i32,
+        z: i32,
+        triangle: Option<RoadTriangle>,
+    ) -> Result<Vec<PlacedRoad>, WorldError> {
         self.require_road_catalog()?;
         if !self.bounds().contains_tile(x, z) {
             return Err(WorldError::InvalidEdit(
@@ -461,12 +479,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let keys = candidate_anchor_chunks(index, self.bounds(), &tiles);
         let (_, pieces) = existing_global_pieces(self, &keys)?;
         let occupied = occupancy(index, &pieces)?;
-        let piece_indices: BTreeSet<_> = occupied
-            .get(&(x, z))
-            .into_iter()
-            .flat_map(|tile| tile.triangles.iter().flatten())
-            .copied()
-            .collect();
+        let piece_indices: BTreeSet<_> = match (occupied.get(&(x, z)), triangle) {
+            (Some(tile), Some(side)) => tile.triangles[triangle_index(side)]
+                .iter()
+                .copied()
+                .collect(),
+            (Some(tile), None) => tile.triangles.iter().flatten().copied().collect(),
+            (None, _) => BTreeSet::new(),
+        };
         let mut result = piece_indices
             .into_iter()
             .map(|piece| pieces[piece].placed())
@@ -1862,6 +1882,52 @@ mod tests {
             .unwrap();
         world.release(0, 0);
         assert_eq!(world.road_pieces_at(0, 0).unwrap(), vec![south]);
+    }
+
+    #[test]
+    fn triangle_query_tracks_free_and_occupied_halves() {
+        let mut world = road_world();
+        let north = placed("core:test_triangle/north_east_half", -1, 0);
+        let south = placed("core:test_triangle/south_west_half", -1, 0);
+        world
+            .place_road_pieces(std::slice::from_ref(&north))
+            .unwrap();
+        for side in [RoadTriangle::North, RoadTriangle::East] {
+            assert_eq!(
+                world.road_pieces_at_triangle(-1, 0, side).unwrap(),
+                vec![north.clone()]
+            );
+        }
+        for side in [RoadTriangle::South, RoadTriangle::West] {
+            assert!(world
+                .road_pieces_at_triangle(-1, 0, side)
+                .unwrap()
+                .is_empty());
+        }
+        world
+            .place_road_pieces(std::slice::from_ref(&south))
+            .unwrap();
+        world.release(-1, 0);
+        assert_eq!(
+            world
+                .road_pieces_at_triangle(-1, 0, RoadTriangle::West)
+                .unwrap(),
+            vec![south]
+        );
+        world.undo().unwrap();
+        assert!(world
+            .road_pieces_at_triangle(-1, 0, RoadTriangle::West)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            world
+                .road_pieces_at_triangle(-1, 0, RoadTriangle::East)
+                .unwrap(),
+            vec![north]
+        );
+        assert!(world
+            .road_pieces_at_triangle(64, 0, RoadTriangle::North)
+            .is_err());
     }
 
     fn road_world() -> ChunkWorld<FlatSource> {

@@ -82,7 +82,7 @@
 | [M4-14](A-engine/M4-14.md) | Приёмка дорог на устройстве: S4, S4b, замеры | A | agent+human | M4-12, M4-13, M3-03 | standard | todo |
 | [M4-15](A-engine/M4-15.md) | Резкие повороты вместо дуг: каталог и протокол | A | agent | M4-03 | standard | done |
 | [M4-16](A-engine/M4-16.md) | Контракт выбора дороги на двух уровнях | A | agent | M4-02 | standard | done |
-| [M4-17](A-engine/M4-17.md) | Диагонали 45°: куски, занятость, планировщик | A | agent | M4-04 | heavy | todo |
+| [M4-17](A-engine/M4-17.md) | Диагонали 45°: куски, занятость, планировщик | A | agent | M4-04 | heavy | review |
 | [M4-18](A-engine/M4-18.md) | Склейка параллельных односторонних дорог | A | agent | M4-04, M4-17 | heavy | todo |
 | [M4-19](A-engine/M4-19.md) | Перекрёстки разных типов и примыкания к шоссе | A | agent | M4-04, M4-18 | heavy | todo |
 | [M4-20](A-engine/M4-20.md) | Перекрёсток диагонали с прямой (T и X под 45°) | A | agent | M4-17, M4-19 | heavy | todo |

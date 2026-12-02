@@ -13,6 +13,8 @@ const allowedShapes = new Set([
   "slope",
   "t",
   "x",
+  "diag",
+  "diag_in",
 ]);
 const allowedLaneTypes = new Set(["drive", "aux", "sidewalk", "stop"]);
 const pixelTolerance =
@@ -257,13 +259,31 @@ export function validateRoadPiece(piece) {
         );
       }
       for (const tile of occupiedTiles) {
-        const count = triangles.filter(([x, z]) => `${x},${z}` === tile).length;
-        if (count !== 4) {
+        const sides = triangles
+          .filter(([x, z]) => `${x},${z}` === tile)
+          .map(([, , side]) => side);
+        const validHalf =
+          sides.length === 2 &&
+          !(
+            (sides.includes("n") && sides.includes("s")) ||
+            (sides.includes("e") && sides.includes("w"))
+          );
+        if (piece.shape === "diag" ? !validHalf : sides.length !== 4) {
           error(
             "footprint.triangles",
-            "each road tile must occupy all four triangles",
+            piece.shape === "diag"
+              ? "each diagonal tile must occupy two adjacent triangles"
+              : "each road tile must occupy all four triangles",
           );
         }
+      }
+      if (
+        ["diag", "diag_in"].includes(piece.shape) &&
+        (footprint.widthTiles !== 1 ||
+          footprint.heightTiles !== 1 ||
+          occupiedTiles.size !== 1)
+      ) {
+        error("footprint", "diagonal piece must occupy one tile");
       }
     }
   }

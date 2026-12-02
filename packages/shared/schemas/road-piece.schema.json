@@ -34,7 +34,16 @@
       ]
     },
     "shape": {
-      "enum": ["straight", "dead_end", "turn_90", "t", "x", "slope"]
+      "enum": [
+        "straight",
+        "dead_end",
+        "turn_90",
+        "t",
+        "x",
+        "slope",
+        "diag",
+        "diag_in"
+      ]
     },
     "footprint": {
       "type": "object",

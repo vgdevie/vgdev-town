@@ -17,6 +17,53 @@ test("validates the generated road catalog", () => {
   assert.deepEqual(validateRoadCatalog(catalog), []);
 });
 
+test("validates diagonal half-tile footprints", () => {
+  const piece = structuredClone(
+    catalog.pieces.find((candidate) => candidate.id === "core:ramp/straight"),
+  );
+  piece.shape = "diag";
+  piece.connectors = [];
+  piece.lanes = [];
+  for (const sides of [
+    ["n", "e"],
+    ["e", "s"],
+    ["s", "w"],
+    ["w", "n"],
+  ]) {
+    piece.footprint.triangles = sides.map((side) => [0, 0, side]);
+    assert.deepEqual(validateRoadPiece(piece), [], sides.join(""));
+  }
+  for (const sides of [["n", "s"], ["e", "w"], ["n"], ["n", "e", "s"]]) {
+    piece.footprint.triangles = sides.map((side) => [0, 0, side]);
+    assert.ok(
+      validateRoadPiece(piece).some((message) =>
+        message.includes("two adjacent triangles"),
+      ),
+      sides.join(""),
+    );
+  }
+  piece.shape = "diag_in";
+  piece.footprint.triangles = ["n", "e"].map((side) => [0, 0, side]);
+  assert.ok(
+    validateRoadPiece(piece).some((message) =>
+      message.includes("all four triangles"),
+    ),
+  );
+  piece.footprint.widthTiles = 2;
+  piece.footprint.mask = [
+    [0, 0],
+    [1, 0],
+  ];
+  piece.footprint.triangles = piece.footprint.mask.flatMap(([x, z]) =>
+    ["n", "e", "s", "w"].map((side) => [x, z, side]),
+  );
+  assert.ok(
+    validateRoadPiece(piece).some((message) =>
+      message.includes("must occupy one tile"),
+    ),
+  );
+});
+
 test("keeps bidirectional sidewalks on their own side of a straight road", () => {
   for (const [profile, data] of Object.entries(config.profiles)) {
     if (data.sidewalkPixelsPerSide === 0) continue;
