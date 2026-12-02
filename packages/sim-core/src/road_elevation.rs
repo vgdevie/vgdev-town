@@ -331,7 +331,16 @@ pub(super) fn apply(
                     let high = i16::try_from(previous.max(levels[position])).map_err(|_| {
                         WorldError::InvalidEdit("terrain height is out of range".into())
                     })?;
-                    slope_corners(directions[position - 1], low, high)
+                    let direction = directions[position - 1];
+                    slope_corners(
+                        if previous < levels[position] {
+                            direction
+                        } else {
+                            direction.opposite()
+                        },
+                        low,
+                        high,
+                    )
                 } else {
                     let height = i16::try_from(levels[position]).map_err(|_| {
                         WorldError::InvalidEdit("terrain height is out of range".into())

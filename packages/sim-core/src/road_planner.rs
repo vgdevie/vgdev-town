@@ -3136,6 +3136,70 @@ mod tests {
     }
 
     #[test]
+    fn ground_ramps_follow_connector_heights_in_both_directions_on_every_axis() {
+        for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+            let mut world = make_world();
+            world
+                .build_road_path(
+                    &[(-4 * dx, -4 * dz), (4 * dx, 4 * dz)],
+                    "street",
+                    RoadHeightMode::Fixed,
+                    f64::from(crate::constants::terrain::BRIDGE_LEVEL_STEPS),
+                )
+                .unwrap();
+            let mut ascending = 0;
+            let mut descending = 0;
+            for road in stored_roads(&world) {
+                if road.id != "core:street/slope"
+                    || road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                {
+                    continue;
+                }
+                let cx = road.x.div_euclid(CHUNK_SIDE as i32);
+                let cz = road.z.div_euclid(CHUNK_SIDE as i32);
+                let data = decode_chunk(world.get(cx, cz).unwrap()).unwrap();
+                let offset = (usize::from(local_of(road.z)) * CHUNK_SIDE
+                    + usize::from(local_of(road.x)))
+                    * crate::constants::terrain::CORNERS_PER_TILE as usize;
+                let corners = &data.heights[offset..offset + 4];
+                let shape = definition(catalog().unwrap(), &road).unwrap();
+                let direction = Direction::between((0, 0), (dx, dz)).unwrap();
+                let entry = shape
+                    .connectors
+                    .iter()
+                    .find(|connector| connector.side == direction.opposite().side())
+                    .unwrap();
+                let exit = shape
+                    .connectors
+                    .iter()
+                    .find(|connector| connector.side == direction.side())
+                    .unwrap();
+                if entry.height_steps < exit.height_steps {
+                    ascending += 1;
+                } else {
+                    descending += 1;
+                }
+                for connector in &shape.connectors {
+                    let indices = match connector.side {
+                        RoadSide::North => [0, 1],
+                        RoadSide::East => [1, 2],
+                        RoadSide::South => [2, 3],
+                        RoadSide::West => [3, 0],
+                    };
+                    for index in indices {
+                        assert_eq!(
+                            i32::from(corners[index]),
+                            i32::from(road.base_height) + connector.height_steps,
+                            "path ({dx},{dz}), road {road:?}, corners {corners:?}"
+                        );
+                    }
+                }
+            }
+            assert!(ascending > 0 && descending > 0, "path ({dx},{dz})");
+        }
+    }
+
+    #[test]
     fn fixed_mode_reports_water_clearance_and_preserves_outside_world_errors() {
         let mut world = make_world();
         set_tile_terrain(&mut world, (0, 0), 0, true);

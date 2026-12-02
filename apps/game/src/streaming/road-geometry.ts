@@ -419,16 +419,18 @@ function rasterize(piece: RoadPiece): Uint8Array {
             ? style.meshSidewalkPaletteIndex
             : style.meshShoulderPaletteIndex;
       }
-      const dash =
-        (x + z) % (style.meshMarkingDashPixels * 2) <
-        style.meshMarkingDashPixels;
       if (
-        dash &&
-        dividers.some(
-          (divider) =>
+        dividers.some((divider) => {
+          const dx = divider.end.x - divider.start.x;
+          const dz = divider.end.z - divider.start.z;
+          const along = Math.abs(dx) >= Math.abs(dz) ? x : z;
+          return (
+            along % (style.meshMarkingDashPixels * 2) <
+              style.meshMarkingDashPixels &&
             segmentDistance(point, divider.start, divider.end) <=
-            style.meshMarkingWidthPixels / 2,
-        )
+              style.meshMarkingWidthPixels / 2
+          );
+        })
       ) {
         paletteIndex = style.meshMarkingPaletteIndex;
       }

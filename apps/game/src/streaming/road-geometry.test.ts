@@ -72,6 +72,36 @@ describe("chunk road geometry", () => {
     expect(geometry.uvs.every((uv) => uv >= 0 && uv <= 1)).toBe(true);
   });
 
+  it("aligns both pixel columns of straight dashed markings in every rotation", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    for (const rotMirror of [0, 1, 2, 3]) {
+      const { textureIndices } = buildRoadGeometry(
+        [road("core:street/straight", { rotMirror })],
+        0,
+        0,
+      );
+      let markingCount = 0;
+      for (let along = 0; along < tile; along++) {
+        const first =
+          rotMirror % 2 === 0
+            ? along * atlas + tile / 2 - 1
+            : (tile / 2 - 1) * atlas + along;
+        const second = first + (rotMirror % 2 === 0 ? 1 : atlas);
+        const marked =
+          textureIndices[first] ===
+          GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+        expect(
+          textureIndices[second] ===
+            GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+        ).toBe(marked);
+        if (marked) markingCount++;
+      }
+      expect(markingCount).toBeGreaterThan(0);
+      expect(markingCount).toBeLessThan(tile);
+    }
+  });
+
   it("renders a one-way terminal without adding a return lane", () => {
     const geometry = buildRoadGeometry(
       [road("core:street_oneway/dead_end")],
