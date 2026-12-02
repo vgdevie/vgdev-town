@@ -137,6 +137,20 @@ fn build_road_path<S: ChunkSource>(
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+fn lane_graph_json<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    min_x: i32,
+    min_z: i32,
+    max_x: i32,
+    max_z: i32,
+) -> Result<String, JsValue> {
+    let graph = world
+        .lane_graph_in_area(min_x, min_z, max_x, max_z)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    serde_json::to_string(&graph)
+        .map_err(|error| JsValue::from_str(&format!("invalid lane graph: {error}")))
+}
+
 fn road_triangle(value: &str) -> Result<Option<RoadTriangle>, JsValue> {
     match value {
         "" => Ok(None),
@@ -349,6 +363,17 @@ impl FlatWorld {
             .build_roads(&tiles)
             .map(flatten_chunks)
             .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = laneGraph)]
+    pub fn lane_graph(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<String, JsValue> {
+        lane_graph_json(&mut self.world, min_x, min_z, max_x, max_z)
     }
 
     #[wasm_bindgen(js_name = placeRoadPieces)]
@@ -615,6 +640,17 @@ impl GeneratedWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = laneGraph)]
+    pub fn lane_graph(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<String, JsValue> {
+        lane_graph_json(&mut self.world, min_x, min_z, max_x, max_z)
+    }
+
     #[wasm_bindgen(js_name = placeRoadPieces)]
     pub fn place_road_pieces(&mut self, placements: &str) -> Result<Vec<i32>, JsValue> {
         place_named_roads(&mut self.world, placements)
@@ -784,6 +820,15 @@ impl WaterRenderWorld {
         }
         Ok(result)
     }
+
+    #[wasm_bindgen(js_name = getBridgeParts)]
+    pub fn get_bridge_parts(&mut self, cx: i32, cz: i32) -> Result<String, JsValue> {
+        let parts = self
+            .world
+            .bridge_render_parts(cx, cz)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        serde_json::to_string(&parts).map_err(|error| JsValue::from_str(&error.to_string()))
+    }
 }
 
 #[wasm_bindgen(start)]
@@ -842,6 +887,24 @@ pub fn decode_road_render_tiles(cx: i32, cz: i32, encoded: Vec<u8>) -> Result<Ve
     let tiles = roads::render_road_tiles(cx, cz, &encoded)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     Ok(tiles.into_iter().flat_map(|(x, z)| [x, z]).collect())
+}
+
+#[wasm_bindgen(js_name = decodeRoadRenderPieces)]
+pub fn decode_road_render_pieces(cx: i32, cz: i32, encoded: Vec<u8>) -> Result<String, JsValue> {
+    let pieces = roads::render_road_placements(cx, cz, &encoded)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    serde_json::to_string(&pieces)
+        .map_err(|error| JsValue::from_str(&format!("invalid road render data: {error}")))
+}
+
+#[wasm_bindgen(js_name = roadRenderMergeSeams)]
+pub fn road_render_merge_seams(placements: &str) -> Result<String, JsValue> {
+    let placements: Vec<roads::RoadRenderPlacement> = serde_json::from_str(placements)
+        .map_err(|error| JsValue::from_str(&format!("invalid road render data: {error}")))?;
+    let seams = roads::render_road_merge_seams(&placements)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    serde_json::to_string(&seams)
+        .map_err(|error| JsValue::from_str(&format!("invalid road merge data: {error}")))
 }
 
 fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {

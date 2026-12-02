@@ -48,6 +48,7 @@ import {
   type SavedWorldMetadata,
 } from "./ui/autosave";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { LaneOverlay } from "./render/lane-overlay";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -291,6 +292,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene !== "chunk_streaming" &&
     testScene !== "cliff_corners" &&
     testScene !== "road_catalog" &&
+    testScene !== "road_surfaces" &&
+    testScene !== "road_bridges" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -349,6 +352,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene === "chunk_seams" ||
     testScene === "surface_smoothing" ||
     testScene === "cliff_corners" ||
+    testScene === "road_surfaces" ||
+    testScene === "road_bridges" ||
     waterScene !== undefined;
   const isStreaming =
     !isFixture && (testScene === null || testScene === "chunk_streaming");
@@ -367,6 +372,12 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     overlay.root.style.display = "none";
   }
   const camera = createCamera("city-camera", scene, canvas);
+  if (testScene === "road_bridges") {
+    const angle = Number(parameters.get("camera") ?? "0");
+    if (!Number.isInteger(angle) || angle < 0 || angle > 2)
+      throw new Error("Road bridge preview camera must be 0, 1, or 2.");
+    camera.alpha += (angle * Math.PI) / 2;
+  }
   scene.activeCamera = camera;
 
   let originX = 0;
@@ -417,6 +428,25 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       )
     : undefined;
   client.onError(reportMeshError);
+  const laneOverlay =
+    meshes && parameters.get("lanes") === "1"
+      ? new LaneOverlay(scene)
+      : undefined;
+  if (laneOverlay) {
+    const unsubscribe = client.onDebugLanes((message) => {
+      try {
+        laneOverlay.update(message.buffers);
+      } catch (error) {
+        reportMeshError(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
+    });
+    scene.onDisposeObservable.addOnce(() => {
+      unsubscribe();
+      laneOverlay.dispose();
+    });
+  }
   if (meshQueue) {
     gridTexture.uScale = 1;
     gridTexture.vScale = 1;
@@ -488,9 +518,21 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         ? await (await import("./streaming/wall-fixture")).wallFixture()
         : testScene === "surface_smoothing"
           ? await (await import("./streaming/surface-fixture")).surfaceFixture()
-          : await (
-              await import("./streaming/chunk-seams-fixture")
-            ).chunkSeamsFixture();
+          : testScene === "road_surfaces" || testScene === "road_bridges"
+            ? await (
+                await import("./streaming/road-mesh-fixture")
+              ).roadMeshFixture(
+                testScene === "road_bridges",
+                laneOverlay
+                  ? (serialized) =>
+                      laneOverlay.update([
+                        new TextEncoder().encode(serialized).buffer,
+                      ])
+                  : undefined,
+              )
+            : await (
+                await import("./streaming/chunk-seams-fixture")
+              ).chunkSeamsFixture();
     for (const { cx, cz, buffer } of chunks) {
       meshQueue.setChunk(
         cx,
@@ -628,6 +670,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   }
 
   let lastOverlayUpdate = 0;
+  let lastLaneUpdate = 0;
   const animationStart = performance.now();
   renderer.engine.runRenderLoop(() => {
     if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
@@ -658,6 +701,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         camera.target.z -= nextOrigin[1] - originZ;
         [originX, originZ] = nextOrigin;
         meshes.setOrigin(originX, originZ);
+        laneOverlay?.setOrigin(originX, originZ);
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
         client.sendCommand({
           t: "origin.set",
@@ -680,6 +724,27 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         height: camera.orthoTop - camera.orthoBottom,
       });
       miniMap?.updateCamera(globalX, globalZ);
+      if (
+        laneOverlay &&
+        performance.now() - lastLaneUpdate >=
+          GAME_CONSTANTS.debug.overlayRefreshIntervalMs
+      ) {
+        lastLaneUpdate = performance.now();
+        const regionSide = GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge;
+        const tileX = Math.floor(globalX / GAME_CONSTANTS.grid.metersPerTile);
+        const tileZ = Math.floor(globalZ / GAME_CONSTANTS.grid.metersPerTile);
+        const minX = Math.floor(tileX / regionSide) * regionSide;
+        const minZ = Math.floor(tileZ / regionSide) * regionSide;
+        client.sendCommand({
+          t: "debug.lanes",
+          enabled: true,
+          area: {
+            kind: "area",
+            min: [minX, minZ],
+            max: [minX + regionSide - 1, minZ + regionSide - 1],
+          },
+        });
+      }
       if (!loadingScreen.hidden && streamer.isReady() && scene.isReady()) {
         loadingScreen.hidden = true;
       }

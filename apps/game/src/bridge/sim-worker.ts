@@ -934,6 +934,26 @@ async function handleMessage(input: unknown): Promise<void> {
       postChangedChunks(changed, ["roads"]);
       return;
     }
+    if (input.t === "debug.lanes") {
+      if (!input.enabled) {
+        workerScope.postMessage({ t: "debug.lanes.data", buffers: [] });
+        return;
+      }
+      const [min, max] =
+        input.area.kind === "tile"
+          ? [input.area.tile, input.area.tile]
+          : [input.area.min, input.area.max];
+      const currentWorld = world;
+      const serialized = changeWorld(() =>
+        currentWorld.laneGraph(min[0], min[1], max[0], max[1]),
+      );
+      const buffer = new TextEncoder().encode(serialized);
+      workerScope.postMessage(
+        { t: "debug.lanes.data", buffers: [buffer.buffer] },
+        [buffer.buffer],
+      );
+      return;
+    }
     postError({
       t: "error",
       code: "not_implemented",

@@ -3,6 +3,8 @@ import init, {
   decodeTerrainWallMetadata,
   decodeTerrainSurfaces,
   decodeRoadRenderTiles,
+  decodeRoadRenderPieces,
+  roadRenderMergeSeams,
   WaterRenderWorld,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS, type EdgeSide } from "@vgdev/shared";
@@ -10,6 +12,13 @@ import { buildTerrainGeometry, type NeighborTile } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
 import type { WallContext } from "./wall-geometry";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
+import {
+  buildRoadGeometry,
+  parseRoadRenderPlacements,
+  parseRoadRenderSeams,
+  type RoadRenderPlacement,
+} from "./road-geometry";
+import { buildBridgeGeometry, parseBridgeRenderParts } from "./bridge-geometry";
 
 type WorkerScope = typeof globalThis & {
   postMessage(message: MeshResponse, transfer?: Transferable[]): void;
@@ -29,6 +38,7 @@ interface MeshChunk {
   buildingMask: Uint8Array;
   edgeOverrides: Map<number, number>;
   roadTiles: string[];
+  roads: RoadRenderPlacement[];
 }
 const chunks = new Map<string, MeshChunk>();
 const roadTileCounts = new Map<string, number>();
@@ -105,6 +115,9 @@ async function handle(message: MeshRequest): Promise<void> {
         buildingMask: new Uint8Array(message.buildingMask),
         edgeOverrides,
         roadTiles,
+        roads: parseRoadRenderPlacements(
+          decodeRoadRenderPieces(message.cx, message.cz, encoded),
+        ),
       });
       return;
     }
@@ -239,6 +252,49 @@ async function handle(message: MeshRequest): Promise<void> {
       undefined,
       neighborTerrain,
     );
+    const roads: RoadRenderPlacement[] = [];
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const neighbor = chunks.get(key(message.cx + dx, message.cz + dz));
+        if (neighbor) roads.push(...neighbor.roads);
+      }
+    }
+    const seams = parseRoadRenderSeams(
+      roadRenderMergeSeams(JSON.stringify(roads)),
+    );
+    geometry.roads = buildRoadGeometry(roads, message.cx, message.cz, seams);
+    const bridgeBuffers: Transferable[] = [];
+    if (
+      roads.some(
+        (road) =>
+          (road.flags & GAME_CONSTANTS.roads.bridgeFlag) !== 0 &&
+          Math.floor(road.x / side) === message.cx &&
+          Math.floor(road.z / side) === message.cz,
+      )
+    ) {
+      geometry.bridges = buildBridgeGeometry(
+        roads,
+        message.cx,
+        message.cz,
+        seams,
+        parseBridgeRenderParts(
+          waterWorld.getBridgeParts(message.cx, message.cz),
+        ),
+      );
+      const { surface, structure } = geometry.bridges;
+      bridgeBuffers.push(
+        surface.positions.buffer,
+        surface.normals.buffer,
+        surface.uvs.buffer,
+        surface.textureIndices.buffer,
+        surface.indices.buffer,
+        structure.positions.buffer,
+        structure.normals.buffer,
+        structure.uvs.buffer,
+        structure.colors.buffer,
+        structure.indices.buffer,
+      );
+    }
     scope.postMessage(
       { t: "mesh", requestId: message.requestId, geometry, water },
       [
@@ -253,6 +309,12 @@ async function handle(message: MeshRequest): Promise<void> {
         geometry.walls.uvs.buffer,
         geometry.walls.colors.buffer,
         geometry.walls.indices.buffer,
+        geometry.roads.positions.buffer,
+        geometry.roads.normals.buffer,
+        geometry.roads.uvs.buffer,
+        geometry.roads.textureIndices.buffer,
+        geometry.roads.indices.buffer,
+        ...bridgeBuffers,
         water.positions.buffer,
         water.uvs.buffer,
         water.colors.buffer,

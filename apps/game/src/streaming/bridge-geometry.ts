@@ -1,0 +1,327 @@
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import { GAME_CONSTANTS } from "@vgdev/shared";
+import {
+  buildRoadGeometry,
+  type RoadGeometry,
+  type RoadRenderPlacement,
+  type RoadRenderSeam,
+} from "./road-geometry";
+import type { WallGeometry } from "./wall-geometry";
+
+export interface BridgeRenderParts {
+  piers: {
+    x: number;
+    z: number;
+    deckX: number;
+    deckZ: number;
+    bottomSteps: number;
+    topSteps: number;
+    column: boolean;
+    beam: boolean;
+  }[];
+  abutments: {
+    x: number;
+    z: number;
+    dx: number;
+    dz: number;
+    groundSteps: number;
+    deckSteps: number;
+  }[];
+}
+
+export interface BridgeGeometry {
+  surface: RoadGeometry;
+  structure: WallGeometry;
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new Error("Bridge render data contains an invalid object.");
+  return value as Record<string, unknown>;
+}
+
+function number(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value))
+    throw new Error("Bridge render data contains an invalid number.");
+  return value;
+}
+
+export function parseBridgeRenderParts(serialized: string): BridgeRenderParts {
+  const data = object(JSON.parse(serialized));
+  if (!Array.isArray(data.piers) || !Array.isArray(data.abutments))
+    throw new Error("Bridge render data contains invalid parts.");
+  return {
+    piers: data.piers.map((value: unknown) => {
+      const pier = object(value);
+      if (typeof pier.beam !== "boolean" || typeof pier.column !== "boolean")
+        throw new Error("Bridge pier contains an invalid structure flag.");
+      return {
+        x: number(pier.x),
+        z: number(pier.z),
+        deckX: number(pier.deckX),
+        deckZ: number(pier.deckZ),
+        bottomSteps: number(pier.bottomSteps),
+        topSteps: number(pier.topSteps),
+        column: pier.column,
+        beam: pier.beam,
+      };
+    }),
+    abutments: data.abutments.map((value: unknown) => {
+      const end = object(value);
+      const dx = number(end.dx);
+      const dz = number(end.dz);
+      if (Math.abs(dx) + Math.abs(dz) !== 1)
+        throw new Error("Bridge abutment direction must be cardinal.");
+      return {
+        x: number(end.x),
+        z: number(end.z),
+        dx,
+        dz,
+        groundSteps: number(end.groundSteps),
+        deckSteps: number(end.deckSteps),
+      };
+    }),
+  };
+}
+
+type Point = readonly [number, number, number];
+
+export function buildBridgeGeometry(
+  placements: readonly RoadRenderPlacement[],
+  cx: number,
+  cz: number,
+  seams: readonly RoadRenderSeam[],
+  parts: BridgeRenderParts,
+): BridgeGeometry {
+  const surface = buildRoadGeometry(placements, cx, cz, seams, "bridge");
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const { grid, terrain, roads } = GAME_CONSTANTS;
+  const thickness = terrain.heightStepMeters * roads.bridgeSlabThicknessSteps;
+  const railWidth = roads.bridgeRailWidthPixels * grid.metersPerPixel;
+  const railHeight = roads.bridgeRailHeightPixels * grid.metersPerPixel;
+  const pierWidth = roads.bridgePierWidthPixels * grid.metersPerPixel;
+  const beamHeight = roads.bridgeBeamHeightPixels * grid.metersPerPixel;
+  const addFace = (points: readonly Point[]) => {
+    const first = positions.length / 3;
+    for (const [x, y, z] of points) {
+      positions.push(x, y, z);
+      uvs.push((x + z) / grid.metersPerTile, y / terrain.heightStepMeters);
+      colors.push(...terrain.wallRetainingTint, 1);
+    }
+    for (let index = 1; index < points.length - 1; index++)
+      indices.push(first, first + index, first + index + 1);
+  };
+  const addBox = (min: Point, max: Point) => {
+    const [x0, y0, z0] = min;
+    const [x1, y1, z1] = max;
+    if (y1 <= y0) return;
+    addFace([
+      [x0, y0, z0],
+      [x1, y0, z0],
+      [x1, y1, z0],
+      [x0, y1, z0],
+    ]);
+    addFace([
+      [x1, y0, z1],
+      [x0, y0, z1],
+      [x0, y1, z1],
+      [x1, y1, z1],
+    ]);
+    addFace([
+      [x0, y0, z1],
+      [x0, y0, z0],
+      [x0, y1, z0],
+      [x0, y1, z1],
+    ]);
+    addFace([
+      [x1, y0, z0],
+      [x1, y0, z1],
+      [x1, y1, z1],
+      [x1, y1, z0],
+    ]);
+    addFace([
+      [x0, y1, z0],
+      [x1, y1, z0],
+      [x1, y1, z1],
+      [x0, y1, z1],
+    ]);
+    addFace([
+      [x0, y0, z1],
+      [x1, y0, z1],
+      [x1, y0, z0],
+      [x0, y0, z0],
+    ]);
+  };
+  const edges = new Map<
+    string,
+    { first: Point; second: Point; count: number }
+  >();
+  const vertex = (index: number): Point => [
+    surface.positions[index * 3],
+    surface.positions[index * 3 + 1],
+    surface.positions[index * 3 + 2],
+  ];
+  for (let index = 0; index < surface.indices.length; index += 3) {
+    const points = [0, 1, 2].map((offset) =>
+      vertex(surface.indices[index + offset]),
+    );
+    addFace(
+      [points[2], points[1], points[0]].map(([x, y, z]): Point => [
+        x,
+        y - thickness,
+        z,
+      ]),
+    );
+    for (let edge = 0; edge < 3; edge++) {
+      const first = points[edge];
+      const second = points[(edge + 1) % 3];
+      const key = [first.join(","), second.join(",")].sort().join(":");
+      const existing = edges.get(key);
+      if (existing) existing.count++;
+      else edges.set(key, { first, second, count: 1 });
+    }
+  }
+  for (const { first, second, count } of edges.values()) {
+    if (count !== 1) continue;
+    addFace([
+      second,
+      first,
+      [first[0], first[1] - thickness, first[2]],
+      [second[0], second[1] - thickness, second[2]],
+    ]);
+    const midX = (first[0] + second[0]) / 2;
+    const midZ = (first[2] + second[2]) / 2;
+    const placement = placements.find((road) => {
+      if (!(road.flags & roads.bridgeFlag)) return false;
+      const x = (road.x - cx * grid.tilesPerChunkEdge) * grid.metersPerTile;
+      const z = (road.z - cz * grid.tilesPerChunkEdge) * grid.metersPerTile;
+      const midHeight =
+        (first[1] + second[1]) / 2 - roads.meshSurfaceOffsetMeters;
+      const base = road.baseHeight * terrain.heightStepMeters;
+      return (
+        midHeight >= base - roads.meshSurfaceOffsetMeters &&
+        midHeight <=
+          base + terrain.heightStepMeters + roads.meshSurfaceOffsetMeters &&
+        midX >= x &&
+        midX <= x + grid.metersPerTile &&
+        midZ >= z &&
+        midZ <= z + grid.metersPerTile &&
+        (road.rotMirror & 1 ? first[2] === second[2] : first[0] === second[0])
+      );
+    });
+    if (!placement) continue;
+    const [x0, y0, z0] = first;
+    const [x1, y1, z1] = second;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const length = Math.hypot(dx, dz);
+    const nx = (-dz / length) * railWidth;
+    const nz = (dx / length) * railWidth;
+    addFace([
+      [x0, y0, z0],
+      [x1, y1, z1],
+      [x1, y1 + railHeight, z1],
+      [x0, y0 + railHeight, z0],
+    ]);
+    addFace([
+      [x1 + nx, y1, z1 + nz],
+      [x0 + nx, y0, z0 + nz],
+      [x0 + nx, y0 + railHeight, z0 + nz],
+      [x1 + nx, y1 + railHeight, z1 + nz],
+    ]);
+    addFace([
+      [x0, y0 + railHeight, z0],
+      [x1, y1 + railHeight, z1],
+      [x1 + nx, y1 + railHeight, z1 + nz],
+      [x0 + nx, y0 + railHeight, z0 + nz],
+    ]);
+    addFace([
+      [x0, y0, z0],
+      [x0, y0 + railHeight, z0],
+      [x0 + nx, y0 + railHeight, z0 + nz],
+      [x0 + nx, y0, z0 + nz],
+    ]);
+    addFace([
+      [x1 + nx, y1, z1 + nz],
+      [x1 + nx, y1 + railHeight, z1 + nz],
+      [x1, y1 + railHeight, z1],
+      [x1, y1, z1],
+    ]);
+  }
+  const center = (x: number, z: number): [number, number] => [
+    (x - cx * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,
+    (z - cz * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,
+  ];
+  for (const pier of parts.piers) {
+    const [x, z] = center(pier.x, pier.z);
+    const [deckX, deckZ] = center(pier.deckX, pier.deckZ);
+    const top =
+      pier.topSteps * terrain.heightStepMeters +
+      roads.meshSurfaceOffsetMeters -
+      thickness;
+    if (pier.column)
+      addBox(
+        [
+          x - pierWidth / 2,
+          pier.bottomSteps * terrain.heightStepMeters,
+          z - pierWidth / 2,
+        ],
+        [x + pierWidth / 2, top, z + pierWidth / 2],
+      );
+    if (pier.beam)
+      addBox(
+        [
+          Math.min(x, deckX) - pierWidth / 2,
+          top - beamHeight,
+          Math.min(z, deckZ) - pierWidth / 2,
+        ],
+        [
+          Math.max(x, deckX) + pierWidth / 2,
+          top,
+          Math.max(z, deckZ) + pierWidth / 2,
+        ],
+      );
+  }
+  for (const end of parts.abutments) {
+    const [x, z] = center(end.x, end.z);
+    const half = grid.metersPerTile / 2;
+    const depth = roads.bridgeAbutmentDepthPixels * grid.metersPerPixel;
+    const ex = x + end.dx * half;
+    const ez = z + end.dz * half;
+    const px = -end.dz * half;
+    const pz = end.dx * half;
+    const y = end.deckSteps * terrain.heightStepMeters;
+    const bottom = Math.min(
+      end.groundSteps * terrain.heightStepMeters,
+      y - thickness,
+    );
+    const a: Point = [ex + px, bottom, ez + pz];
+    const b: Point = [ex - px, bottom, ez - pz];
+    const c: Point = [ex - px - end.dx * depth, y, ez - pz - end.dz * depth];
+    const d: Point = [ex + px - end.dx * depth, y, ez + pz - end.dz * depth];
+    const e: Point = [ex + px, y, ez + pz];
+    const f: Point = [ex - px, y, ez - pz];
+    addFace([a, b, c, d]);
+    addFace([a, d, e]);
+    addFace([b, f, c]);
+    addFace([d, c, f, e]);
+    addFace([a, e, f, b]);
+  }
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  if (positions.length / 3 > 2 ** (Uint16Array.BYTES_PER_ELEMENT * 8))
+    throw new Error("Bridge geometry exceeds the chunk vertex limit.");
+  return {
+    surface,
+    structure: {
+      positions: Float32Array.from(positions),
+      normals: Float32Array.from(normals),
+      uvs: Float32Array.from(uvs),
+      colors: Float32Array.from(colors),
+      indices: Uint16Array.from(indices),
+    },
+  };
+}

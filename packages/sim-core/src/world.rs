@@ -156,6 +156,7 @@ pub struct ChunkWorld<S: ChunkSource> {
     source: S,
     pub(crate) resident: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
+    pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
     undo: Vec<Vec<ChunkEdit>>,
     redo: Vec<Vec<ChunkEdit>>,
 }
@@ -189,6 +190,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             source,
             resident: HashMap::new(),
             modified: HashMap::new(),
+            lane_graph_cache: crate::roads::LaneGraphCache::default(),
             undo: Vec::new(),
             redo: Vec::new(),
         })
@@ -332,6 +334,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         };
         TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
+        self.lane_graph_cache.invalidate_chunk(cx, cz);
         self.modified.insert((cx, cz), encoded.clone());
         self.resident.insert((cx, cz), encoded);
         Ok(())
@@ -363,6 +366,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         } else {
             self.modified.insert((cx, cz), encoded.clone());
         }
+        self.lane_graph_cache.invalidate_chunk(cx, cz);
         self.resident.insert((cx, cz), encoded);
         Ok(())
     }
@@ -451,6 +455,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 
     pub fn release(&mut self, cx: i32, cz: i32) {
+        self.lane_graph_cache.invalidate_chunk(cx, cz);
         self.resident.remove(&(cx, cz));
     }
 }

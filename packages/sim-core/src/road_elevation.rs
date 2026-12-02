@@ -345,7 +345,7 @@ pub(super) fn apply(
         planned[position] = road;
     }
 
-    let bridges = bridge_runs(&bridge_indices);
+    let bridges = bridge_runs(&bridge_indices, &path.tiles);
     Ok(Ok(RoadElevationPlan {
         terrain_targets,
         terrain_changes: Vec::new(),
@@ -353,7 +353,7 @@ pub(super) fn apply(
     }))
 }
 
-fn bridge_runs(bridge_indices: &BTreeSet<usize>) -> Vec<BridgeRun> {
+fn bridge_runs(bridge_indices: &BTreeSet<usize>, tiles: &[(i32, i32)]) -> Vec<BridgeRun> {
     let mut runs = Vec::new();
     let mut start = None;
     let mut previous = 0;
@@ -371,9 +371,15 @@ fn bridge_runs(bridge_indices: &BTreeSet<usize>) -> Vec<BridgeRun> {
     runs.into_iter()
         .map(|(start, end)| BridgeRun {
             tile_indices: (start..=end).collect(),
-            pier_indices: (start + crate::constants::roads::BRIDGE_PIER_SPACING_TILES as usize
-                ..end)
-                .step_by(crate::constants::roads::BRIDGE_PIER_SPACING_TILES as usize)
+            pier_indices: (start + 1..end)
+                .filter(|&position| {
+                    let tile = tiles[position];
+                    let previous = tiles[position - 1];
+                    super::super::bridge::is_pier_station(
+                        tile,
+                        (tile.0 - previous.0, tile.1 - previous.1),
+                    )
+                })
                 .collect(),
         })
         .collect()

@@ -5,6 +5,8 @@ import {
   type WallContext,
   type WallGeometry,
 } from "./wall-geometry";
+import type { RoadGeometry } from "./road-geometry";
+import type { BridgeGeometry } from "./bridge-geometry";
 
 type Corners = readonly [number, number, number, number];
 
@@ -16,6 +18,8 @@ export interface TerrainGeometry {
   surfaceHalo: Uint8Array;
   lightingBands: Uint8Array;
   walls: WallGeometry;
+  roads?: RoadGeometry;
+  bridges?: BridgeGeometry;
 }
 
 export type NeighborTile = (x: number, z: number) => Corners | undefined;

@@ -1,0 +1,45 @@
+import { expect, test } from "@playwright/test";
+
+for (const scene of ["road_surfaces", "road_lanes", "road_bridges"]) {
+  for (const camera of scene === "road_bridges" ? [0, 1, 2] : [0]) {
+    test(`${scene} chunk meshes, camera ${camera}`, async ({ page }) => {
+      test.setTimeout(90000);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      await page.goto(
+        `/?test=${scene === "road_lanes" ? "road_surfaces" : scene}&camera=${camera}` +
+          (scene === "road_bridges"
+            ? "&shadows=on"
+            : scene === "road_lanes"
+              ? "&lanes=1"
+              : ""),
+      );
+      await expect(page.locator("#app")).toHaveAttribute(
+        "data-test-ready",
+        "true",
+        { timeout: 60000 },
+      );
+      await page.mouse.move(400, 300);
+      await page.mouse.wheel(0, 300);
+      await page.waitForTimeout(500);
+      expect(errors).toEqual([]);
+      await expect(page.locator(".game-canvas")).toHaveScreenshot(
+        scene === "road_bridges"
+          ? `road-bridges-${camera}.png`
+          : scene === "road_lanes"
+            ? "road-lanes.png"
+            : "road-surfaces.png",
+        {
+          animations: "disabled",
+          threshold: 0,
+          maxDiffPixels: 0,
+          timeout: 30000,
+        },
+      );
+      expect(errors).toEqual([]);
+    });
+  }
+}

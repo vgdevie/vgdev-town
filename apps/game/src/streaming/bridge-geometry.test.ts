@@ -1,0 +1,151 @@
+import { expect, it } from "vitest";
+import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
+import { buildBridgeGeometry, parseBridgeRenderParts } from "./bridge-geometry";
+import { buildRoadGeometry, type RoadRenderPlacement } from "./road-geometry";
+
+const bridge: RoadRenderPlacement = {
+  id: "core:street/straight",
+  x: 0,
+  z: 0,
+  rotMirror: 0,
+  baseHeight: GAME_CONSTANTS.terrain.bridgeLevelSteps,
+  flags: GAME_CONSTANTS.roads.bridgeFlag,
+};
+const empty = { piers: [], abutments: [] };
+
+it("keeps every bridge profile separate from ground roads, with a solid slab and guardrails", () => {
+  for (const profile of Object.keys(ROAD_PROFILES)) {
+    const placement = { ...bridge, id: `core:${profile}/straight` };
+    const geometry = buildBridgeGeometry([placement], 0, 0, [], empty);
+    expect(buildRoadGeometry([placement], 0, 0).indices).toHaveLength(0);
+    expect(geometry.surface.indices).toHaveLength(12);
+    const top =
+      GAME_CONSTANTS.terrain.bridgeLevelMeters +
+      GAME_CONSTANTS.roads.meshSurfaceOffsetMeters;
+    const heights = geometry.structure.positions.filter(
+      (_, index) => index % 3 === 1,
+    );
+    expect(Math.min(...heights)).toBeCloseTo(
+      top -
+        GAME_CONSTANTS.terrain.heightStepMeters *
+          GAME_CONSTANTS.roads.bridgeSlabThicknessSteps,
+    );
+    expect(Math.max(...heights)).toBeCloseTo(
+      top +
+        GAME_CONSTANTS.roads.bridgeRailHeightPixels *
+          GAME_CONSTANTS.grid.metersPerPixel,
+    );
+    expect(geometry.structure.normals.every(Number.isFinite)).toBe(true);
+    expect(geometry.structure.normals[1]).toBeCloseTo(-1);
+  }
+});
+
+it("deforms the slab and rails with a ramp, and extends shared piers down to the bed", () => {
+  const geometry = buildBridgeGeometry(
+    [{ ...bridge, id: "core:street/slope" }],
+    0,
+    0,
+    [],
+    {
+      piers: [
+        {
+          x: 1,
+          z: 0,
+          deckX: 0,
+          deckZ: 0,
+          topSteps: bridge.baseHeight + 0.5,
+          bottomSteps: -3,
+          column: true,
+          beam: true,
+        },
+      ],
+      abutments: [],
+    },
+  );
+  const heights = geometry.structure.positions.filter(
+    (_, index) => index % 3 === 1,
+  );
+  expect(Math.min(...heights)).toBe(
+    -3 * GAME_CONSTANTS.terrain.heightStepMeters,
+  );
+  expect(Math.max(...heights)).toBeCloseTo(
+    (bridge.baseHeight + 1) * GAME_CONSTANTS.terrain.heightStepMeters +
+      GAME_CONSTANTS.roads.meshSurfaceOffsetMeters +
+      GAME_CONSTANTS.roads.bridgeRailHeightPixels *
+        GAME_CONSTANTS.grid.metersPerPixel,
+  );
+  expect(
+    geometry.structure.positions
+      .filter((_, index) => index % 3 === 0)
+      .some((x) => x > GAME_CONSTANTS.grid.metersPerTile),
+  ).toBe(true);
+});
+
+it("parses derived supports and rejects invalid geometry data", () => {
+  expect(parseBridgeRenderParts(JSON.stringify(empty))).toEqual(empty);
+  expect(() =>
+    parseBridgeRenderParts('{"piers":null,"abutments":[]}'),
+  ).toThrow();
+  expect(() =>
+    parseBridgeRenderParts(
+      JSON.stringify({
+        piers: [],
+        abutments: [{ x: 0, z: 0, dx: 1, dz: 1, groundSteps: 0, deckSteps: 2 }],
+      }),
+    ),
+  ).toThrow(/cardinal/);
+});
+
+it("joins a ground ramp and the bridge abutment at an actual chunk boundary", () => {
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const ground = buildRoadGeometry(
+    [
+      {
+        ...bridge,
+        id: "core:street/slope",
+        x: side - 1,
+        rotMirror: 1,
+        baseHeight: bridge.baseHeight - 1,
+        flags: 0,
+      },
+    ],
+    0,
+    0,
+  );
+  const deck = buildBridgeGeometry(
+    [
+      {
+        ...bridge,
+        x: side,
+        rotMirror: 1,
+      },
+    ],
+    1,
+    0,
+    [],
+    {
+      piers: [],
+      abutments: [
+        {
+          x: side,
+          z: 0,
+          dx: -1,
+          dz: 0,
+          groundSteps: 0,
+          deckSteps: bridge.baseHeight,
+        },
+      ],
+    },
+  );
+  const boundary = GAME_CONSTANTS.grid.metersPerChunkEdge;
+  const groundEdge: number[] = [];
+  const bridgeEdge: number[] = [];
+  for (let index = 0; index < ground.positions.length; index += 3)
+    if (ground.positions[index] === boundary)
+      groundEdge.push(ground.positions[index + 1]);
+  for (let index = 0; index < deck.surface.positions.length; index += 3)
+    if (deck.surface.positions[index] === 0)
+      bridgeEdge.push(deck.surface.positions[index + 1]);
+  expect(new Set(groundEdge)).toEqual(new Set(bridgeEdge));
+  expect(groundEdge.length).toBeGreaterThan(0);
+});

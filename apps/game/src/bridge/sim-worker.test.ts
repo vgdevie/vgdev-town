@@ -45,6 +45,10 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
     }
     releaseChunk() {}
+    laneGraph(minX: number, minZ: number, maxX: number, maxZ: number) {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      return JSON.stringify({ lanes: [], area: [minX, minZ, maxX, maxZ] });
+    }
     placeBuilding(_id: string, _w: number, _d: number, x: number, z: number) {
       const changed = [Math.floor(x / 16), Math.floor(z / 16)];
       this.undoStack.push({ changed, kind: 4 });
@@ -198,6 +202,10 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     }
     releaseChunk(cx: number, cz: number) {
       this.chunks.delete(`${cx},${cz}`);
+    }
+    laneGraph() {
+      if (source.fail) throw new Error("chunk source failed: missing");
+      return JSON.stringify({ lanes: [] });
     }
     editTerrain() {
       return new Int32Array();
@@ -401,6 +409,60 @@ it("reports road-only undo and redo as road deltas", async () => {
       level: 1,
     },
   ]);
+});
+
+it("returns lane graph bytes and clears the overlay when disabled", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({
+    t: "debug.lanes",
+    enabled: true,
+    area: { kind: "area", min: [0, 0], max: [2, 1] },
+  });
+  command({
+    t: "debug.lanes",
+    enabled: false,
+    area: { kind: "tile", tile: [0, 0] },
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.lanes.data"),
+    ).toHaveLength(2),
+  );
+  const responses = messages.filter(
+    (message) => message.t === "debug.lanes.data",
+  );
+  if (responses[0]?.t !== "debug.lanes.data") throw new Error("Missing graph");
+  expect(new TextDecoder().decode(responses[0].buffers[0])).toContain(
+    '"area":[0,0,2,1]',
+  );
+  if (responses[1]?.t !== "debug.lanes.data") throw new Error("Missing clear");
+  expect(responses[1].buffers).toEqual([]);
 });
 
 it("forwards the selected road level and rejects invalid flags", async () => {

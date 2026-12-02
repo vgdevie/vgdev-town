@@ -17,6 +17,17 @@ use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+#[path = "road_bridge.rs"]
+mod bridge;
+
+#[path = "road_graph.rs"]
+mod road_graph;
+pub use road_graph::{
+    build_lane_graph, build_lane_graph_with_controls, ConflictZone, GraphConnection,
+    GraphConnectionKind, GraphLane, GraphPoint, IntersectionControl, IntersectionNode, LaneGraph,
+    LanePortal, LaneRegion, Maneuver, Priority,
+};
+
 #[path = "road_merge.rs"]
 mod road_merge;
 pub use road_merge::{
@@ -48,6 +59,53 @@ pub struct PlacedRoad {
     pub flags: u8,
     pub regional_id: u16,
     pub overrides_index: u16,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RoadRenderPlacement {
+    pub id: String,
+    pub x: i32,
+    pub z: i32,
+    pub rot_mirror: u8,
+    pub base_height: i16,
+    pub flags: u8,
+}
+
+pub(crate) fn render_road_merge_seams(
+    placements: &[RoadRenderPlacement],
+) -> Result<Vec<RoadMergeSeam>, WorldError> {
+    let roads = placements
+        .iter()
+        .map(|road| PlacedRoad {
+            id: road.id.clone(),
+            x: road.x,
+            z: road.z,
+            rot_mirror: road.rot_mirror,
+            base_height: road.base_height,
+            flags: road.flags,
+            regional_id: 0,
+            overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+        })
+        .collect::<Vec<_>>();
+    Ok(compute_road_merges(&roads)?.seams)
+}
+
+#[derive(Default)]
+pub(crate) struct LaneGraphCache {
+    entries: BTreeMap<[i32; 4], CachedLaneGraph>,
+}
+
+struct CachedLaneGraph {
+    chunks: BTreeSet<(i32, i32)>,
+    graph: LaneGraph,
+}
+
+impl LaneGraphCache {
+    pub(crate) fn invalidate_chunk(&mut self, cx: i32, cz: i32) {
+        self.entries
+            .retain(|_, entry| !entry.chunks.contains(&(cx, cz)));
+    }
 }
 
 struct CatalogIndex {
@@ -468,6 +526,114 @@ fn tile_piece_for_neighbors(
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
+    pub fn lane_graph_in_area(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<LaneGraph, WorldError> {
+        let bounds = self.bounds();
+        if min_x > max_x
+            || min_z > max_z
+            || i64::from(max_x) - i64::from(min_x)
+                >= i64::from(crate::constants::grid::TILES_PER_SIMULATION_REGION_EDGE)
+            || i64::from(max_z) - i64::from(min_z)
+                >= i64::from(crate::constants::grid::TILES_PER_SIMULATION_REGION_EDGE)
+        {
+            return Err(WorldError::InvalidEdit(
+                "lane graph area must fit in one simulation region".into(),
+            ));
+        }
+        let min_x = min_x.max(bounds.min_x);
+        let min_z = min_z.max(bounds.min_z);
+        let max_x = max_x.min(bounds.max_x);
+        let max_z = max_z.min(bounds.max_z);
+        if min_x > max_x || min_z > max_z {
+            return Ok(LaneGraph::default());
+        }
+        let area = [min_x, min_z, max_x, max_z];
+        if let Some(entry) = self.lane_graph_cache.entries.get(&area) {
+            return Ok(entry.graph.clone());
+        }
+        let area_min_x = min_x.saturating_sub(1).max(bounds.min_x);
+        let area_min_z = min_z.saturating_sub(1).max(bounds.min_z);
+        let area_max_x = max_x.saturating_add(1).min(bounds.max_x);
+        let area_max_z = max_z.saturating_add(1).min(bounds.max_z);
+        let mut tiles = BTreeSet::new();
+        for z in area_min_z..=area_max_z {
+            for x in area_min_x..=area_max_x {
+                tiles.insert((x, z));
+            }
+        }
+        let index = catalog()?;
+        let keys = candidate_anchor_chunks(index, bounds, &tiles);
+        let (chunks, pieces) = existing_global_pieces(self, &keys)?;
+        let sections = chunks
+            .iter()
+            .map(|(&key, chunk)| {
+                decode_roads_section(&chunk.roads)
+                    .map(|section| (key, section))
+                    .map_err(|error| WorldError::InvalidChunk(error.to_string()))
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let mut roads = Vec::new();
+        let mut controls = BTreeMap::new();
+        for piece in &pieces {
+            let road = piece.placed();
+            if footprint_tiles(index, &road)?.iter().any(|&(x, z)| {
+                x >= area_min_x && x <= area_max_x && z >= area_min_z && z <= area_max_z
+            }) {
+                if road.overrides_index
+                    != crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16
+                {
+                    let section = sections.get(&(piece.cx, piece.cz)).ok_or_else(|| {
+                        WorldError::InvalidChunk("road override chunk is missing".into())
+                    })?;
+                    let value = section
+                        .overrides
+                        .get(usize::from(road.overrides_index))
+                        .ok_or_else(|| {
+                            WorldError::InvalidChunk("road override index is invalid".into())
+                        })?;
+                    let override_value: serde_json::Value = serde_json::from_str(value)
+                        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+                    if let Some(control) = override_value.get("control") {
+                        let control = control.as_str().ok_or_else(|| {
+                            WorldError::InvalidChunk(
+                                "intersection control override must be a string".into(),
+                            )
+                        })?;
+                        if !matches!(
+                            control,
+                            "auto" | "priority" | "signal" | "all_way_stop" | "roundabout"
+                        ) {
+                            return Err(WorldError::InvalidChunk(
+                                "intersection control override is unsupported".into(),
+                            ));
+                        }
+                        controls.insert(road.clone(), control.to_owned());
+                    }
+                }
+                roads.push(road);
+            }
+        }
+        let graph = build_lane_graph_with_controls(&roads, &controls)?;
+        if self.lane_graph_cache.entries.len()
+            >= crate::constants::roads::LANE_GRAPH_CACHE_ENTRIES as usize
+        {
+            self.lane_graph_cache.entries.pop_first();
+        }
+        self.lane_graph_cache.entries.insert(
+            area,
+            CachedLaneGraph {
+                chunks: keys,
+                graph: graph.clone(),
+            },
+        );
+        Ok(graph)
+    }
+
     pub fn road_pieces_at(&mut self, x: i32, z: i32) -> Result<Vec<PlacedRoad>, WorldError> {
         self.road_pieces_on_triangle(x, z, None)
     }
@@ -1074,6 +1240,28 @@ pub(crate) fn render_road_tiles(
         tiles.extend(footprint_tiles(catalog()?, &road)?);
     }
     Ok(tiles.into_iter().collect())
+}
+
+pub(crate) fn render_road_placements(
+    cx: i32,
+    cz: i32,
+    encoded: &[u8],
+) -> Result<Vec<RoadRenderPlacement>, WorldError> {
+    let data =
+        decode_chunk(encoded).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let section = decode_roads_section(&data.roads)
+        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    Ok(section_placements(cx, cz, &section)?
+        .into_iter()
+        .map(|road| RoadRenderPlacement {
+            id: road.id,
+            x: road.x,
+            z: road.z,
+            rot_mirror: road.rot_mirror,
+            base_height: road.base_height,
+            flags: road.flags,
+        })
+        .collect())
 }
 
 pub(crate) fn changed_road_chunks(
@@ -1989,6 +2177,49 @@ mod tests {
             FlatSource::new().unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn lane_graph_cache_tracks_edits_history_and_chunk_release() {
+        let mut world = road_world();
+        let first = world.lane_graph_in_area(-1, -1, 1, 1).unwrap();
+        assert!(first.lanes.is_empty());
+        assert_eq!(world.lane_graph_cache.entries.len(), 1);
+        world
+            .place_road_pieces(&[placed("core:street/straight", 0, 0)])
+            .unwrap();
+        assert!(world.lane_graph_cache.entries.is_empty());
+        let built = world.lane_graph_in_area(-1, -1, 1, 1).unwrap();
+        assert!(!built.lanes.is_empty());
+        assert_eq!(world.lane_graph_in_area(-1, -1, 1, 1).unwrap(), built);
+        world.undo().unwrap();
+        assert!(world
+            .lane_graph_in_area(-1, -1, 1, 1)
+            .unwrap()
+            .lanes
+            .is_empty());
+        world.redo().unwrap();
+        assert_eq!(world.lane_graph_in_area(-1, -1, 1, 1).unwrap(), built);
+        world.release(0, 0);
+        assert!(world.lane_graph_cache.entries.is_empty());
+    }
+
+    #[test]
+    fn lane_graph_reads_control_overrides_and_approach_priority() {
+        let mut world = road_world();
+        world
+            .place_road_pieces(&[placed("core:street/x_dirt_00", 0, 0)])
+            .unwrap();
+        let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let mut section = decode_roads_section(&data.roads).unwrap();
+        section.overrides.push(r#"{"control":"signal"}"#.to_owned());
+        section.pieces[0].overrides_index = 0;
+        data.roads = encode_roads_section(&section).unwrap();
+        world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
+        let graph = world.lane_graph_in_area(0, 0, 0, 0).unwrap();
+        assert_eq!(graph.intersections[0].control, "signal");
+        assert!(graph.lanes.iter().any(|lane| lane.priority == 1));
+        assert!(graph.lanes.iter().any(|lane| lane.priority == 2));
     }
 
     fn road_ids(

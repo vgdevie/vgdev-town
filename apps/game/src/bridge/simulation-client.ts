@@ -1,6 +1,7 @@
 import type {
   BufferTransferResultMessage,
   ChunkDataMessage,
+  DebugLanesDataMessage,
   ErrorMessage,
   MainToSimWorkerMessage,
   PongMessage,
@@ -74,6 +75,9 @@ export class SimulationClient {
   >();
   private readonly roadPreviewListeners = new Set<
     (result: RoadPreviewResult) => void
+  >();
+  private readonly laneListeners = new Set<
+    (message: DebugLanesDataMessage) => void
   >();
   private readonly readyListeners = new Set<() => void>();
   private readonly errorListeners = new Set<(error: Error) => void>();
@@ -151,6 +155,11 @@ export class SimulationClient {
   onRoadPreview(listener: (result: RoadPreviewResult) => void): () => void {
     this.roadPreviewListeners.add(listener);
     return () => this.roadPreviewListeners.delete(listener);
+  }
+
+  onDebugLanes(listener: (message: DebugLanesDataMessage) => void): () => void {
+    this.laneListeners.add(listener);
+    return () => this.laneListeners.delete(listener);
   }
 
   onReady(listener: () => void): () => void {
@@ -358,6 +367,12 @@ export class SimulationClient {
       for (const listener of this.roadPreviewListeners) {
         listener(message.result);
       }
+      return;
+    }
+
+    if (message.t === "debug.lanes.data") {
+      if (!this.worldReady) return;
+      for (const listener of this.laneListeners) listener(message);
       return;
     }
 

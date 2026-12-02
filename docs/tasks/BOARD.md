@@ -72,9 +72,9 @@
 | [M4-04](A-engine/M4-04.md) | Протягивание дороги и предпросмотр | A | agent | M4-03, M4-15 | heavy | done |
 | [M4-05](A-engine/M4-05.md) | Дороги на рельефе: уклон, выемки, насыпи | A | agent | M4-04, M1-05 | heavy | done |
 | [M4-06](A-engine/M4-06.md) | Мосты: режимы высоты, опоры, зазоры | A | agent | M4-05 | heavy | done |
-| [M4-07](A-engine/M4-07.md) | Меши дорог на земле | A | agent | M4-19, M4-17, M1-03 | standard | todo |
-| [M4-08](A-engine/M4-08.md) | Меши мостов, опор и устоев | A | agent | M4-06, M4-07 | standard | todo |
-| [M4-09](A-engine/M4-09.md) | Граф полос, перестроение в склейке, кластеры перекрёстков | A | agent | M4-18, M4-19, M4-15 | heavy | todo |
+| [M4-07](A-engine/M4-07.md) | Меши дорог на земле | A | agent | M4-19, M4-17, M1-03 | standard | review |
+| [M4-08](A-engine/M4-08.md) | Меши мостов, опор и устоев | A | agent | M4-06, M4-07 | standard | review |
+| [M4-09](A-engine/M4-09.md) | Граф полос, перестроение в склейке, кластеры перекрёстков | A | agent | M4-18, M4-19, M4-15 | heavy | review |
 | [M4-10](A-engine/M4-10.md) | Широкие дороги, переходы и улучшение на месте | A | agent | — | standard | cancelled |
 | [M4-11](A-engine/M4-11.md) | Съезды и развязки на склейке | A | agent | M4-06, M4-18, M4-19 | heavy | todo |
 | [M4-12](A-engine/M4-12.md) | Чертежи и встроенные шаблоны развязок | A | agent | M4-11 | standard | todo |

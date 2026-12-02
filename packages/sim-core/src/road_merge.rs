@@ -3,13 +3,15 @@ use std::collections::{BTreeSet, VecDeque};
 use super::*;
 use crate::road_catalog::{RoadCurveSegment, RoadLaneDirection};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RoadSeamType {
     LaneDivider,
     AuxLane,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RoadMergeSeam {
     pub first: PlacedRoad,
     pub second: PlacedRoad,

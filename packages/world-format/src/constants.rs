@@ -92,10 +92,25 @@ pub mod roads {
     pub const BRIDGE_PIER_SPACING_TILES: i32 = 3;
     pub const BRIDGE_MAX_SPAN_TILES: i32 = 5;
     pub const BRIDGE_FLAG: i32 = 1;
+    pub const BRIDGE_SLAB_THICKNESS_STEPS: f64 = 0.5;
+    pub const BRIDGE_PIER_WIDTH_PIXELS: i32 = 4;
+    pub const BRIDGE_RAIL_HEIGHT_PIXELS: i32 = 3;
+    pub const BRIDGE_RAIL_WIDTH_PIXELS: i32 = 1;
+    pub const BRIDGE_BEAM_HEIGHT_PIXELS: i32 = 3;
+    pub const BRIDGE_ABUTMENT_DEPTH_PIXELS: i32 = 8;
     pub const TRANSITION_LENGTH_TILES: i32 = 2;
     pub const STRAIGHT_LENGTH_TILES: i32 = 1;
     pub const AUX_FOOTPRINT_PADDING_TILES: i32 = 1;
     pub const RAMP_JUNCTION_FOOTPRINT_TILES: i32 = 2;
+    pub const MESH_SURFACE_OFFSET_METERS: f64 = 0.03125;
+    pub const MESH_MARKING_WIDTH_PIXELS: i32 = 1;
+    pub const MESH_MARKING_DASH_PIXELS: i32 = 4;
+    pub const MESH_ASPHALT_PALETTE_INDEX: i32 = 68;
+    pub const MESH_SHOULDER_PALETTE_INDEX: i32 = 71;
+    pub const MESH_SIDEWALK_PALETTE_INDEX: i32 = 74;
+    pub const MESH_MARKING_PALETTE_INDEX: i32 = 79;
+    pub const MESH_DIRT_PALETTE_INDEX: i32 = 23;
+    pub const LANE_GRAPH_CACHE_ENTRIES: i32 = 16;
     pub mod profiles {
         pub mod dirt {
             pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 10;

@@ -1632,7 +1632,6 @@ fn resolve_bridge_supports<S: ChunkSource>(
         let mut piers = Vec::new();
         let mut shared_piers = Vec::new();
         for &position in &run.pier_indices {
-            let tile = path.tiles[position];
             let Some(&direction) = directions.get(position.saturating_sub(1)) else {
                 return Err(WorldError::InvalidEdit(
                     "bridge pier has no path direction".into(),
@@ -1644,64 +1643,11 @@ fn resolve_bridge_supports<S: ChunkSource>(
                 Direction::South => (0, -1),
                 Direction::West => (-1, 0),
             };
-            let left = (-dz, dx);
-            let right = (dz, -dx);
-            let adjacent = [left, right]
-                .into_iter()
-                .filter_map(|(x, z)| Some((tile.0.checked_add(x)?, tile.1.checked_add(z)?)))
-                .collect::<Vec<_>>();
-            let deck_height = planned
+            let road = planned
                 .get(position)
-                .ok_or_else(|| WorldError::InvalidEdit("bridge piece index is invalid".into()))?
-                .base_height;
-            let mut candidates = Vec::new();
-            for candidate in &adjacent {
-                for piece in existing {
-                    let road = piece.placed();
-                    if road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0
-                        || road.base_height != deck_height
-                    {
-                        continue;
-                    }
-                    if footprint(index, &road)?.contains(candidate) {
-                        candidates.push((*candidate, true));
-                        break;
-                    }
-                }
-            }
-            candidates.push((tile, false));
-            candidates.extend(adjacent.into_iter().map(|candidate| (candidate, false)));
-
-            let mut seen = BTreeSet::new();
-            let mut selected = None;
-            for (candidate, shared) in candidates {
-                if !seen.insert(candidate)
-                    || !world.bounds().contains_tile(candidate.0, candidate.1)
-                {
-                    continue;
-                }
-                if world.building_occupies(candidate)? {
-                    continue;
-                }
-                let mut blocked = false;
-                for piece in existing {
-                    let road = piece.placed();
-                    if !footprint(index, &road)?.contains(&candidate) {
-                        continue;
-                    }
-                    if road.base_height < deck_height
-                        || (road.base_height == deck_height
-                            && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0)
-                    {
-                        blocked = true;
-                        break;
-                    }
-                }
-                if !blocked {
-                    selected = Some((candidate, shared));
-                    break;
-                }
-            }
+                .ok_or_else(|| WorldError::InvalidEdit("bridge piece index is invalid".into()))?;
+            let selected =
+                super::bridge::select_bridge_pier(world, index, road, (dx, dz), existing)?;
             if let Some((pier, shared)) = selected {
                 supports.push(position);
                 piers.push(pier);

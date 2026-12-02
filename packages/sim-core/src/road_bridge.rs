@@ -1,0 +1,390 @@
+use super::*;
+
+type SelectedBridgePier = ((i32, i32), bool);
+
+pub(super) fn select_bridge_pier<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+    direction: (i32, i32),
+    existing: &[GlobalRoadPiece],
+) -> Result<Option<SelectedBridgePier>, WorldError> {
+    let tile = (road.x, road.z);
+    let (dx, dz) = direction;
+    let mut adjacent = [(-dz, dx), (dz, -dx)]
+        .into_iter()
+        .filter_map(|(x, z)| Some((tile.0.checked_add(x)?, tile.1.checked_add(z)?)))
+        .collect::<Vec<_>>();
+    adjacent.sort_unstable();
+    let mut candidates = Vec::new();
+    for candidate in &adjacent {
+        for piece in existing {
+            let other = piece.placed();
+            if other.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                && other.base_height == road.base_height
+                && footprint_tiles(index, &other)?.contains(candidate)
+                && !compute_road_merges(&[road.clone(), other])?
+                    .seams
+                    .is_empty()
+            {
+                candidates.push((*candidate, true));
+                break;
+            }
+        }
+    }
+    candidates.push((tile, false));
+    candidates.extend(adjacent.into_iter().map(|candidate| (candidate, false)));
+    let mut seen = BTreeSet::new();
+    for (candidate, shared) in candidates {
+        if !seen.insert(candidate) || !world.bounds().contains_tile(candidate.0, candidate.1) {
+            continue;
+        }
+        if world.building_occupies(candidate)? {
+            continue;
+        }
+        let mut blocked = false;
+        for piece in existing {
+            let other = piece.placed();
+            if footprint_tiles(index, &other)?.contains(&candidate)
+                && (other.base_height < road.base_height
+                    || (other.base_height == road.base_height
+                        && other.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0))
+            {
+                blocked = true;
+                break;
+            }
+        }
+        if !blocked {
+            return Ok(Some((candidate, shared)));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn is_pier_station(tile: (i32, i32), direction: (i32, i32)) -> bool {
+    let coordinate = if direction.0 == 0 { tile.1 } else { tile.0 };
+    coordinate.rem_euclid(crate::constants::roads::BRIDGE_PIER_SPACING_TILES) == 0
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BridgeRenderParts {
+    piers: Vec<BridgeRenderPier>,
+    abutments: Vec<BridgeRenderAbutment>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BridgeRenderPier {
+    x: i32,
+    z: i32,
+    deck_x: i32,
+    deck_z: i32,
+    bottom_steps: f64,
+    top_steps: f64,
+    column: bool,
+    beam: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BridgeRenderAbutment {
+    x: i32,
+    z: i32,
+    dx: i32,
+    dz: i32,
+    ground_steps: f64,
+    deck_steps: f64,
+}
+
+impl<S: ChunkSource> ChunkWorld<S> {
+    pub(crate) fn bridge_render_parts(
+        &mut self,
+        cx: i32,
+        cz: i32,
+    ) -> Result<BridgeRenderParts, WorldError> {
+        if !self.is_resident(cx, cz) {
+            return Err(WorldError::Source(format!(
+                "render chunk ({cx}, {cz}) is missing"
+            )));
+        }
+
+        let keys = (-1..=1)
+            .flat_map(|dz| (-1..=1).map(move |dx| (cx + dx, cz + dz)))
+            .filter(|&(x, z)| self.is_resident(x, z))
+            .collect();
+        let (chunks, existing) = existing_global_pieces(self, &keys)?;
+        let index = catalog()?;
+        let mut result = BridgeRenderParts {
+            piers: Vec::new(),
+            abutments: Vec::new(),
+        };
+        let bridge_flag = crate::constants::roads::BRIDGE_FLAG as u8;
+        for piece in &existing {
+            let road = piece.placed();
+            if piece.cx != cx || piece.cz != cz || road.flags & bridge_flag == 0 {
+                continue;
+            }
+            let shape = definition(index, &road)?;
+            let direction = if road.rot_mirror & 1 == 0 {
+                (0, 1)
+            } else {
+                (1, 0)
+            };
+            let mut ends = Vec::new();
+            for sign in [-1, 1] {
+                let Some(adjacent) = road
+                    .x
+                    .checked_add(direction.0 * sign)
+                    .zip(road.z.checked_add(direction.1 * sign))
+                else {
+                    continue;
+                };
+                let mut neighbor = None;
+                for other in existing.iter().map(GlobalRoadPiece::placed) {
+                    if other.x == adjacent.0
+                        && other.z == adjacent.1
+                        && roads_connected(&road, &other)?
+                    {
+                        neighbor = Some(other);
+                        break;
+                    }
+                }
+                let adjacent_key = (
+                    adjacent.0.div_euclid(CHUNK_SIDE as i32),
+                    adjacent.1.div_euclid(CHUNK_SIDE as i32),
+                );
+                if neighbor
+                    .as_ref()
+                    .is_some_and(|other| other.flags & bridge_flag == 0)
+                    || (neighbor.is_none()
+                        && self.bounds().contains_tile(adjacent.0, adjacent.1)
+                        && chunks.contains_key(&adjacent_key))
+                {
+                    ends.push(sign);
+                }
+            }
+            let ground_at = |tile: (i32, i32)| -> Result<f64, WorldError> {
+                let key = (
+                    tile.0.div_euclid(CHUNK_SIDE as i32),
+                    tile.1.div_euclid(CHUNK_SIDE as i32),
+                );
+                let data = chunks.get(&key).ok_or_else(|| {
+                    WorldError::Source(format!("bridge terrain at {tile:?} is missing"))
+                })?;
+                let offset = (tile.1.rem_euclid(CHUNK_SIDE as i32) as usize * CHUNK_SIDE
+                    + tile.0.rem_euclid(CHUNK_SIDE as i32) as usize)
+                    * crate::constants::terrain::CORNERS_PER_TILE as usize;
+                data.heights[offset..offset + crate::constants::terrain::CORNERS_PER_TILE as usize]
+                    .iter()
+                    .map(|&height| f64::from(height))
+                    .reduce(f64::min)
+                    .ok_or_else(|| WorldError::InvalidChunk("bridge terrain has no corners".into()))
+            };
+            let low = shape
+                .connectors
+                .iter()
+                .map(|connector| connector.height_steps)
+                .min()
+                .ok_or_else(|| WorldError::InvalidChunk("bridge has no connectors".into()))?;
+            let high = shape
+                .connectors
+                .iter()
+                .map(|connector| connector.height_steps)
+                .max()
+                .ok_or_else(|| WorldError::InvalidChunk("bridge has no connectors".into()))?;
+            let top_steps = f64::from(road.base_height) + f64::from(low + high) / 2.0;
+            if ends.is_empty() && is_pier_station((road.x, road.z), direction) {
+                if let Some(((x, z), shared)) =
+                    select_bridge_pier(self, index, &road, direction, &existing)?
+                {
+                    let mut column_owner = (road.x, road.z);
+                    let mut reciprocal = false;
+                    for other in existing.iter().map(GlobalRoadPiece::placed) {
+                        if other == road
+                            || other.flags & bridge_flag == 0
+                            || other.base_height != road.base_height
+                            || (other.rot_mirror & 1) != (road.rot_mirror & 1)
+                            || (other.x - x).abs() + (other.z - z).abs() > 1
+                        {
+                            continue;
+                        }
+                        let other_shape = definition(index, &other)?;
+                        if other_shape
+                            .connectors
+                            .iter()
+                            .map(|connector| connector.height_steps)
+                            .min()
+                            != Some(low)
+                            || other_shape
+                                .connectors
+                                .iter()
+                                .map(|connector| connector.height_steps)
+                                .max()
+                                != Some(high)
+                        {
+                            continue;
+                        }
+                        if let Some((selected, _)) =
+                            select_bridge_pier(self, index, &other, direction, &existing)?
+                        {
+                            if selected == (x, z) {
+                                column_owner = column_owner.min((other.x, other.z));
+                            }
+                            if (other.x, other.z) == (x, z) && selected == (road.x, road.z) {
+                                reciprocal = true;
+                            }
+                        }
+                    }
+                    result.piers.push(BridgeRenderPier {
+                        x,
+                        z,
+                        deck_x: road.x,
+                        deck_z: road.z,
+                        bottom_steps: ground_at((x, z))?,
+                        top_steps,
+                        column: column_owner == (road.x, road.z),
+                        beam: (road.x, road.z) != (x, z)
+                            && (!shared || !reciprocal || (road.x, road.z) < (x, z)),
+                    });
+                }
+            }
+            for sign in ends {
+                let dx = direction.0 * sign;
+                let dz = direction.1 * sign;
+                let edge_height = shape
+                    .connectors
+                    .iter()
+                    .find(|connector| match connector.side {
+                        RoadSide::North => dz == 1,
+                        RoadSide::South => dz == -1,
+                        RoadSide::East => dx == 1,
+                        RoadSide::West => dx == -1,
+                    })
+                    .map(|connector| connector.height_steps);
+                let edge_height = match edge_height {
+                    Some(height) => height,
+                    None if low == high => low,
+                    None => {
+                        return Err(WorldError::InvalidChunk(
+                            "sloped bridge end has no connector".into(),
+                        ))
+                    }
+                };
+                result.abutments.push(BridgeRenderAbutment {
+                    x: road.x,
+                    z: road.z,
+                    dx,
+                    dz,
+                    ground_steps: ground_at((road.x, road.z))?,
+                    deck_steps: f64::from(road.base_height) + f64::from(edge_height),
+                });
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{FlatSource, WorldBounds};
+
+    fn world() -> ChunkWorld<FlatSource> {
+        ChunkWorld::new(
+            WorldBounds {
+                min_x: -32,
+                min_z: -32,
+                max_x: 31,
+                max_z: 31,
+            },
+            FlatSource::new().unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn stored_bridge_supports_match_preview_across_negative_chunks_and_reload() {
+        let mut world = world();
+        let path = [(-8, 0), (8, 0)];
+        let preview = world
+            .preview_road(&path, "street", RoadHeightMode::Fixed, 2.0)
+            .unwrap();
+        world
+            .build_road_path(&path, "street", RoadHeightMode::Fixed, 2.0)
+            .unwrap();
+        let mut actual = Vec::new();
+        for cx in [-1, 0] {
+            let parts = world.bridge_render_parts(cx, 0).unwrap();
+            actual.extend(parts.piers.iter().map(|pier| (pier.x, pier.z)));
+            let before = serde_json::to_value(&parts).unwrap();
+            let encoded = world.get(cx, 0).unwrap().to_vec();
+            world.release(cx, 0);
+            world.put(cx, 0, encoded).unwrap();
+            assert_eq!(
+                before,
+                serde_json::to_value(world.bridge_render_parts(cx, 0).unwrap()).unwrap()
+            );
+        }
+        let expected = preview.bridges[0]["piers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tile| {
+                (
+                    tile[0].as_i64().unwrap() as i32,
+                    tile[1].as_i64().unwrap() as i32,
+                )
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual.into_iter().collect::<BTreeSet<_>>(), expected);
+    }
+
+    #[test]
+    fn parallel_bridge_columns_share_a_single_beam_across_chunk_boundary() {
+        for road_count in [2, 3] {
+            let mut world = world();
+            let roads = (17 - road_count..17)
+                .flat_map(|x| {
+                    (3..=9).map(move |z| PlacedRoad {
+                        id: "core:street_oneway/straight".into(),
+                        x,
+                        z,
+                        rot_mirror: 0,
+                        base_height: 2,
+                        flags: crate::constants::roads::BRIDGE_FLAG as u8,
+                        regional_id: 0,
+                        overrides_index: u16::MAX,
+                    })
+                })
+                .collect::<Vec<_>>();
+            let keys = BTreeSet::from([(0, 0), (1, 0)]);
+            let (chunks, _) = existing_global_pieces(&mut world, &keys).unwrap();
+            let pieces = roads
+                .iter()
+                .map(GlobalRoadPiece::from_placed)
+                .collect::<Vec<_>>();
+            commit_road_changes(&mut world, &chunks, &pieces, &keys).unwrap();
+            let first = world.bridge_render_parts(0, 0).unwrap();
+            let second = world.bridge_render_parts(1, 0).unwrap();
+            let piers = first
+                .piers
+                .iter()
+                .chain(&second.piers)
+                .filter(|pier| pier.deck_z == 6)
+                .collect::<Vec<_>>();
+            assert_eq!(piers.len(), road_count as usize);
+            assert_eq!(piers.iter().filter(|pier| pier.column).count(), 2);
+            assert_eq!(
+                piers.iter().filter(|pier| pier.beam).count(),
+                (road_count - 1) as usize
+            );
+            let column_positions = piers
+                .iter()
+                .filter(|pier| pier.column)
+                .map(|pier| (pier.x, pier.z))
+                .collect::<BTreeSet<_>>();
+            assert_eq!(column_positions.len(), 2);
+        }
+    }
+}

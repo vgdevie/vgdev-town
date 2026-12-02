@@ -12,6 +12,8 @@ import { ChunkMeshSet } from "./chunk-meshes";
 import { buildTerrainGeometry } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
 import { TerrainShadows } from "../render/terrain-shadows";
+import { buildRoadGeometry } from "./road-geometry";
+import { buildBridgeGeometry } from "./bridge-geometry";
 
 it("preserves projected positions when camera and meshes are rebased together", () => {
   const engine = new NullEngine();
@@ -49,6 +51,113 @@ it("preserves projected positions when camera and meshes are rebased together", 
   expect(after.y).toBeCloseTo(before.y, 5);
   scene.dispose();
   engine.dispose();
+});
+
+it("rebases road meshes, removes road-covered trees and disposes road resources", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const shadows = new TerrainShadows(
+    scene,
+    GAME_CONSTANTS.graphics.testShadowMapSize,
+  );
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const art = {
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4).fill(
+      255,
+    ),
+    textureIndices: Array.from(
+      { length: GAME_CONSTANTS.terrain.displaySurfaceSnow + 1 },
+      () => new Uint8Array(pixels * pixels),
+    ),
+  };
+  const meshes = new ChunkMeshSet(
+    scene,
+    new Mesh("template", scene),
+    art,
+    shadows,
+  );
+  const terrain = buildTerrainGeometry(
+    new Int16Array(side * side * GAME_CONSTANTS.terrain.cornersPerTile),
+    new Uint8Array(side * side),
+    0,
+    0,
+    () => undefined,
+    () => undefined,
+  );
+  const water = buildWaterGeometry(terrain, new Int32Array(), 0, 0, {
+    minX: 0,
+    minZ: 0,
+    maxX: side - 1,
+    maxZ: side - 1,
+  });
+  try {
+    meshes.set(0, 0, terrain, water);
+    expect(scene.getMeshByName("trees-0,0")).not.toBeNull();
+    terrain.roads = buildRoadGeometry(
+      Array.from({ length: side * side }, (_, index) => ({
+        id: "core:street/straight",
+        x: index % side,
+        z: Math.floor(index / side),
+        rotMirror: 0,
+        baseHeight: 0,
+        flags: 0,
+      })),
+      0,
+      0,
+    );
+    terrain.bridges = buildBridgeGeometry(
+      [
+        {
+          id: "core:street/straight",
+          x: 0,
+          z: 0,
+          rotMirror: 0,
+          baseHeight: GAME_CONSTANTS.terrain.bridgeLevelSteps,
+          flags: GAME_CONSTANTS.roads.bridgeFlag,
+        },
+      ],
+      0,
+      0,
+      [],
+      { piers: [], abutments: [] },
+    );
+    meshes.set(0, 0, terrain, water);
+    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    const road = scene.getMeshByName("roads-0,0");
+    const deck = scene.getMeshByName("bridgeSurface-0,0");
+    const structure = scene.getMeshByName("bridgeStructure-0,0");
+    const sun = scene.getLightByName("terrain-sun");
+    shadows.setEnabled(true);
+    expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toEqual(
+      expect.arrayContaining([deck, structure]),
+    );
+    const material = road?.material;
+    expect(road).not.toBeNull();
+    meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+    expect(road?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+    expect(deck?.position.x).toBe(road?.position.x);
+    expect(structure?.position.x).toBe(road?.position.x);
+    terrain.roads = undefined;
+    terrain.bridges = undefined;
+    meshes.set(0, 0, terrain, water);
+    expect(road?.isDisposed()).toBe(true);
+    expect(deck?.isDisposed()).toBe(true);
+    expect(structure?.isDisposed()).toBe(true);
+    expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).not.toContain(
+      deck,
+    );
+    expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).not.toContain(
+      structure,
+    );
+    expect(scene.materials).not.toContain(material);
+    expect(scene.getMeshByName("trees-0,0")).not.toBeNull();
+  } finally {
+    meshes.dispose();
+    shadows.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
 });
 
 it("repositions, replaces, and disposes water meshes with their terrain chunk", () => {

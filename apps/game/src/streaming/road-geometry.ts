@@ -1,0 +1,652 @@
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import {
+  GAME_CONSTANTS,
+  ROAD_CATALOG,
+  ROAD_PROFILES,
+  connectorLanePoint,
+  mirrorRoadPiece,
+  rotateRoadPiece,
+} from "@vgdev/shared";
+import type { RoadPiece, RoadPoint, RoadTriangle } from "@vgdev/shared";
+
+export interface RoadRenderPlacement {
+  id: string;
+  x: number;
+  z: number;
+  rotMirror: number;
+  baseHeight: number;
+  flags: number;
+}
+
+export interface RoadGeometry {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  textureIndices: Uint8Array;
+  indices: Uint16Array;
+}
+
+export interface RoadRenderSeam {
+  first: RoadRenderPlacement;
+  second: RoadRenderPlacement;
+  normal: readonly [number, number];
+  seamType: "lane_divider" | "aux_lane";
+  auxStart: boolean;
+  auxEnd: boolean;
+  gore: boolean;
+}
+
+export function parseRoadRenderSeams(serialized: string): RoadRenderSeam[] {
+  const values: unknown = JSON.parse(serialized);
+  if (!Array.isArray(values))
+    throw new Error("Road merge data must be an array.");
+  return values.map((value: unknown) => {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("first" in value) ||
+      !("second" in value) ||
+      !("normal" in value) ||
+      !Array.isArray(value.normal) ||
+      value.normal.length !== 2 ||
+      !value.normal.every(
+        (coordinate: unknown) =>
+          typeof coordinate === "number" && Number.isFinite(coordinate),
+      ) ||
+      !("seamType" in value) ||
+      (value.seamType !== "lane_divider" && value.seamType !== "aux_lane") ||
+      !("auxStart" in value) ||
+      typeof value.auxStart !== "boolean" ||
+      !("auxEnd" in value) ||
+      typeof value.auxEnd !== "boolean" ||
+      !("gore" in value) ||
+      typeof value.gore !== "boolean"
+    )
+      throw new Error("Road merge data contains an invalid seam.");
+    const [first, second] = parseRoadRenderPlacements(
+      JSON.stringify([value.first, value.second]),
+    );
+    const normalX: unknown = value.normal[0];
+    const normalZ: unknown = value.normal[1];
+    if (
+      typeof normalX !== "number" ||
+      typeof normalZ !== "number" ||
+      Math.hypot(normalX, normalZ) === 0
+    )
+      throw new Error("Road merge normal is invalid.");
+    return {
+      first,
+      second,
+      normal: [normalX, normalZ],
+      seamType: value.seamType,
+      auxStart: value.auxStart,
+      auxEnd: value.auxEnd,
+      gore: value.gore,
+    };
+  });
+}
+
+const pieces = new Map(ROAD_CATALOG.map((piece) => [piece.id, piece]));
+const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
+const chunkSide = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+const templates = new Map<string, RoadTemplate>();
+
+interface RoadTemplate {
+  piece: RoadPiece;
+  texels: Uint8Array;
+}
+
+export function parseRoadRenderPlacements(
+  serialized: string,
+): RoadRenderPlacement[] {
+  const values: unknown = JSON.parse(serialized);
+  if (!Array.isArray(values))
+    throw new Error("Road render data must be an array.");
+  return values.map((value: unknown) => {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("id" in value) ||
+      typeof value.id !== "string" ||
+      !("x" in value) ||
+      typeof value.x !== "number" ||
+      !Number.isSafeInteger(value.x) ||
+      !("z" in value) ||
+      typeof value.z !== "number" ||
+      !Number.isSafeInteger(value.z) ||
+      !("rotMirror" in value) ||
+      typeof value.rotMirror !== "number" ||
+      !Number.isInteger(value.rotMirror) ||
+      !("baseHeight" in value) ||
+      typeof value.baseHeight !== "number" ||
+      !Number.isInteger(value.baseHeight) ||
+      !("flags" in value) ||
+      typeof value.flags !== "number" ||
+      !Number.isInteger(value.flags)
+    ) {
+      throw new Error("Road render data contains an invalid placement.");
+    }
+    return {
+      id: value.id,
+      x: value.x,
+      z: value.z,
+      rotMirror: value.rotMirror,
+      baseHeight: value.baseHeight,
+      flags: value.flags,
+    };
+  });
+}
+
+const triangleVertices: Record<RoadTriangle, readonly RoadPoint[]> = {
+  n: [
+    { x: 0, z: 0 },
+    { x: tilePixels, z: 0 },
+    { x: tilePixels / 2, z: tilePixels / 2 },
+  ],
+  e: [
+    { x: tilePixels, z: 0 },
+    { x: tilePixels, z: tilePixels },
+    { x: tilePixels / 2, z: tilePixels / 2 },
+  ],
+  s: [
+    { x: tilePixels, z: tilePixels },
+    { x: 0, z: tilePixels },
+    { x: tilePixels / 2, z: tilePixels / 2 },
+  ],
+  w: [
+    { x: 0, z: tilePixels },
+    { x: 0, z: 0 },
+    { x: tilePixels / 2, z: tilePixels / 2 },
+  ],
+};
+
+function roadHeight(
+  piece: RoadPiece,
+  point: RoadPoint,
+  baseHeight: number,
+): number {
+  const connectors = piece.connectors.map((connector) => ({
+    point: connectorPoint(connector, piece),
+    height: connector.heightSteps,
+  }));
+  const low = Math.min(...connectors.map(({ height }) => height));
+  const high = Math.max(...connectors.map(({ height }) => height));
+  if (low === high) {
+    return (
+      (baseHeight + low) * GAME_CONSTANTS.terrain.heightStepMeters +
+      GAME_CONSTANTS.roads.meshSurfaceOffsetMeters
+    );
+  }
+  const averageAt = (height: number): RoadPoint => {
+    const points = connectors.filter(
+      (connector) => connector.height === height,
+    );
+    return {
+      x:
+        points.reduce((sum, connector) => sum + connector.point.x, 0) /
+        points.length,
+      z:
+        points.reduce((sum, connector) => sum + connector.point.z, 0) /
+        points.length,
+    };
+  };
+  const start = averageAt(low);
+  const end = averageAt(high);
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const lengthSquared = dx * dx + dz * dz;
+  const fraction =
+    lengthSquared === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            ((point.x - start.x) * dx + (point.z - start.z) * dz) /
+              lengthSquared,
+          ),
+        );
+  return (
+    (baseHeight + low + (high - low) * fraction) *
+      GAME_CONSTANTS.terrain.heightStepMeters +
+    GAME_CONSTANTS.roads.meshSurfaceOffsetMeters
+  );
+}
+
+function connectorPoint(
+  connector: RoadPiece["connectors"][number],
+  piece: RoadPiece,
+): RoadPoint {
+  return connectorLanePoint(connector, piece.footprint, undefined);
+}
+
+function segmentDistance(
+  point: RoadPoint,
+  start: RoadPoint,
+  end: RoadPoint,
+): number {
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const lengthSquared = dx * dx + dz * dz;
+  const t =
+    lengthSquared === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            ((point.x - start.x) * dx + (point.z - start.z) * dz) /
+              lengthSquared,
+          ),
+        );
+  return Math.hypot(point.x - start.x - t * dx, point.z - start.z - t * dz);
+}
+
+function rasterize(piece: RoadPiece): Uint8Array {
+  const width = piece.footprint.widthTiles * tilePixels;
+  const height = piece.footprint.heightTiles * tilePixels;
+  const texels = new Uint8Array(width * height);
+  const style = GAME_CONSTANTS.roads;
+  const segments = piece.lanes
+    .filter((lane) => lane.type === "drive" || lane.type === "aux")
+    .flatMap((lane) => {
+      const connector = piece.connectors.find(
+        (connector) => connector.id === lane.from,
+      );
+      if (!connector) throw new Error(`Missing connector in road ${piece.id}.`);
+      const profile = ROAD_PROFILES[connector.signature.profile];
+      const diagonalWidth = piece.mesh_hints.diagonalWidthPixels;
+      const diagonalCurb = piece.mesh_hints.diagonalCurbPixels;
+      const laneWidth =
+        ["diag"].includes(piece.shape) &&
+        typeof diagonalWidth === "number" &&
+        typeof diagonalCurb === "number"
+          ? (diagonalWidth - diagonalCurb * 2) /
+            (profile.forwardLanes + profile.backwardLanes)
+          : profile.laneWidthPixels;
+      return lane.segments.map((segment) => ({
+        ...segment,
+        profile: connector.signature.profile,
+        halfWidth: laneWidth / 2,
+      }));
+    });
+  if (
+    segments.length === 0 &&
+    (piece.shape === "dead_end" || piece.shape === "end_join")
+  ) {
+    for (const connector of piece.connectors) {
+      for (const lane of connector.signature.lanes.filter(
+        (lane) => lane.type === "drive",
+      )) {
+        const start = connectorLanePoint(connector, piece.footprint, lane);
+        const inward = {
+          north: { x: 0, z: 1 },
+          east: { x: -1, z: 0 },
+          south: { x: 0, z: -1 },
+          west: { x: 1, z: 0 },
+        }[connector.side];
+        const length = piece.shape === "end_join" ? tilePixels / 2 : tilePixels;
+        segments.push({
+          type: "line",
+          start,
+          end: {
+            x: start.x + inward.x * length,
+            z: start.z + inward.z * length,
+          },
+          profile: connector.signature.profile,
+          halfWidth:
+            ROAD_PROFILES[connector.signature.profile].laneWidthPixels / 2,
+        });
+      }
+    }
+  }
+  if (segments.length === 0)
+    throw new Error(`Road ${piece.id} has no driving surface.`);
+  const dividers: Array<{ start: RoadPoint; end: RoadPoint }> = [];
+  const stopLines: Array<{ start: RoadPoint; end: RoadPoint }> = [];
+  const junction = piece.mesh_hints.junction;
+  if (
+    typeof junction === "object" &&
+    junction !== null &&
+    "stopLines" in junction
+  ) {
+    if (
+      !Array.isArray(junction.stopLines) ||
+      !junction.stopLines.every((id: unknown) => typeof id === "string")
+    )
+      throw new Error(`Invalid stop lines in ${piece.id}.`);
+    for (const id of junction.stopLines) {
+      const connector = piece.connectors.find(
+        (connector) => connector.id === id,
+      );
+      if (!connector)
+        throw new Error(`Missing stop-line connector in ${piece.id}.`);
+      const center = connectorPoint(connector, piece);
+      const profile = ROAD_PROFILES[connector.signature.profile];
+      const halfWidth =
+        (profile.laneWidthPixels *
+          (profile.forwardLanes + profile.backwardLanes)) /
+        2;
+      const inset = style.meshMarkingDashPixels / 2;
+      const inward = {
+        north: { x: 0, z: 1 },
+        east: { x: -1, z: 0 },
+        south: { x: 0, z: -1 },
+        west: { x: 1, z: 0 },
+      }[connector.side];
+      stopLines.push({
+        start: {
+          x: center.x + inward.x * inset - inward.z * halfWidth,
+          z: center.z + inward.z * inset + inward.x * halfWidth,
+        },
+        end: {
+          x: center.x + inward.x * inset + inward.z * halfWidth,
+          z: center.z + inward.z * inset - inward.x * halfWidth,
+        },
+      });
+    }
+  }
+  if (piece.mesh_hints.markings === "standard") {
+    for (let firstIndex = 0; firstIndex < segments.length; firstIndex++) {
+      const first = segments[firstIndex];
+      const dx = first.end.x - first.start.x;
+      const dz = first.end.z - first.start.z;
+      const length = Math.hypot(dx, dz);
+      if (length === 0) continue;
+      for (const second of segments.slice(firstIndex + 1)) {
+        const secondDx = second.end.x - second.start.x;
+        const secondDz = second.end.z - second.start.z;
+        const secondLength = Math.hypot(secondDx, secondDz);
+        if (
+          secondLength === 0 ||
+          first.profile === "dirt" ||
+          second.profile !== first.profile
+        )
+          continue;
+        const parallel =
+          Math.abs(dx * secondDz - dz * secondDx) < Number.EPSILON;
+        const separation =
+          Math.abs(
+            (second.start.x - first.start.x) * dz -
+              (second.start.z - first.start.z) * dx,
+          ) / length;
+        if (
+          !parallel ||
+          Math.abs(separation - first.halfWidth - second.halfWidth) >
+            Number.EPSILON
+        )
+          continue;
+        const reversed = dx * secondDx + dz * secondDz < 0;
+        const secondStart = reversed ? second.end : second.start;
+        const secondEnd = reversed ? second.start : second.end;
+        dividers.push({
+          start: {
+            x: (first.start.x + secondStart.x) / 2,
+            z: (first.start.z + secondStart.z) / 2,
+          },
+          end: {
+            x: (first.end.x + secondEnd.x) / 2,
+            z: (first.end.z + secondEnd.z) / 2,
+          },
+        });
+      }
+    }
+  }
+  for (let z = 0; z < height; z++) {
+    for (let x = 0; x < width; x++) {
+      const point = { x: x + 0.5, z: z + 0.5 };
+      let closest = segments[0];
+      let clearance = Number.POSITIVE_INFINITY;
+      for (const segment of segments) {
+        const distance =
+          segmentDistance(point, segment.start, segment.end) -
+          segment.halfWidth;
+        if (distance < clearance) {
+          clearance = distance;
+          closest = segment;
+        }
+      }
+      const profile = ROAD_PROFILES[closest.profile];
+      let paletteIndex: number =
+        closest.profile === "dirt"
+          ? style.meshDirtPaletteIndex
+          : style.meshAsphaltPaletteIndex;
+      if (clearance > 0) {
+        paletteIndex =
+          profile.sidewalkPixelsPerSide > 0 &&
+          piece.mesh_hints.sidewalks !== false
+            ? style.meshSidewalkPaletteIndex
+            : style.meshShoulderPaletteIndex;
+      }
+      const dash =
+        (x + z) % (style.meshMarkingDashPixels * 2) <
+        style.meshMarkingDashPixels;
+      if (
+        dash &&
+        dividers.some(
+          (divider) =>
+            segmentDistance(point, divider.start, divider.end) <=
+            style.meshMarkingWidthPixels / 2,
+        )
+      ) {
+        paletteIndex = style.meshMarkingPaletteIndex;
+      }
+      if (
+        stopLines.some(
+          (line) =>
+            segmentDistance(point, line.start, line.end) <=
+            style.meshMarkingWidthPixels / 2,
+        )
+      )
+        paletteIndex = style.meshMarkingPaletteIndex;
+      texels[z * width + x] = paletteIndex;
+    }
+  }
+  return texels;
+}
+
+function templateFor(placement: RoadRenderPlacement): RoadTemplate {
+  const variant = placement.rotMirror & 7;
+  const key = `${placement.id}:${variant}`;
+  const cached = templates.get(key);
+  if (cached) return cached;
+  const original = pieces.get(placement.id);
+  if (!original) throw new Error(`Unknown road piece: ${placement.id}.`);
+  const piece = rotateRoadPiece(
+    variant & (1 << 2) ? mirrorRoadPiece(original) : original,
+    variant & 3,
+  );
+  const template = { piece, texels: rasterize(piece) };
+  templates.set(key, template);
+  return template;
+}
+
+function placementKey(road: RoadRenderPlacement): string {
+  return `${road.id}:${road.x}:${road.z}:${road.rotMirror}:${road.baseHeight}:${road.flags}`;
+}
+
+function roadCenter(road: RoadRenderPlacement): RoadPoint {
+  const { piece } = templateFor(road);
+  const segments = piece.lanes
+    .filter((lane) => lane.type === "drive")
+    .flatMap((lane) => lane.segments);
+  if (segments.length === 0)
+    throw new Error(`Missing drive lanes in ${road.id}.`);
+  return {
+    x:
+      road.x * tilePixels +
+      segments.reduce(
+        (sum, segment) => sum + (segment.start.x + segment.end.x) / 2,
+        0,
+      ) /
+        segments.length,
+    z:
+      (road.z + 1) * tilePixels -
+      segments.reduce(
+        (sum, segment) => sum + (segment.start.z + segment.end.z) / 2,
+        0,
+      ) /
+        segments.length,
+  };
+}
+
+export function buildRoadGeometry(
+  placements: readonly RoadRenderPlacement[],
+  cx: number,
+  cz: number,
+  seams: readonly RoadRenderSeam[] = [],
+  layer: "ground" | "bridge" = "ground",
+): RoadGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const atlasWidth = chunkSide * tilePixels;
+  const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
+  const indices: number[] = [];
+  const chunkX = cx * chunkSide;
+  const chunkZ = cz * chunkSide;
+
+  for (const placement of placements) {
+    if (
+      Boolean(placement.flags & GAME_CONSTANTS.roads.bridgeFlag) !==
+      (layer === "bridge")
+    )
+      continue;
+    const { piece, texels } = templateFor(placement);
+    const ownKey = placementKey(placement);
+    const ownSeams = seams
+      .filter(
+        (seam) =>
+          placementKey(seam.first) === ownKey ||
+          placementKey(seam.second) === ownKey,
+      )
+      .map((seam) => {
+        const first = roadCenter(seam.first);
+        const second = roadCenter(seam.second);
+        const length = Math.hypot(...seam.normal);
+        const profile = ROAD_PROFILES[piece.profile];
+        return {
+          ...seam,
+          x: (first.x + second.x) / 2,
+          z: (first.z + second.z) / 2,
+          nx: seam.normal[0] / length,
+          nz: seam.normal[1] / length,
+          width: Math.max(
+            profile.sidewalkPixelsPerSide,
+            (profile.shoulderPixelsTotal + profile.barrierPixelsTotal) / 2,
+          ),
+        };
+      });
+    const triangles =
+      piece.footprint.triangles ??
+      piece.footprint.mask.flatMap(([x, z]) =>
+        (["n", "e", "s", "w"] as const).map((side) => [x, z, side] as const),
+      );
+
+    for (const [tileX, tileZ, side] of triangles) {
+      const globalX = placement.x + tileX;
+      const globalZ = placement.z - tileZ;
+      if (
+        Math.floor(globalX / chunkSide) !== cx ||
+        Math.floor(globalZ / chunkSide) !== cz
+      ) {
+        continue;
+      }
+      const tileVertices = triangleVertices[side].map((point) => ({
+        x: tileX * tilePixels + point.x,
+        z: tileZ * tilePixels + point.z,
+      }));
+      const firstIndex = positions.length / 3;
+      for (const point of tileVertices) {
+        const x = (placement.x - chunkX + point.x / tilePixels) * tileMeters;
+        const z =
+          (placement.z - chunkZ + 1 - point.z / tilePixels) * tileMeters;
+        positions.push(x, roadHeight(piece, point, placement.baseHeight), z);
+        uvs.push(
+          x / GAME_CONSTANTS.grid.metersPerChunkEdge,
+          z / GAME_CONSTANTS.grid.metersPerChunkEdge,
+        );
+      }
+      indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
+    }
+    const sourceWidth = piece.footprint.widthTiles * tilePixels;
+    for (const [tileX, tileZ] of piece.footprint.mask) {
+      const localX = placement.x + tileX - chunkX;
+      const localZ = placement.z - tileZ - chunkZ;
+      if (
+        localX < 0 ||
+        localX >= chunkSide ||
+        localZ < 0 ||
+        localZ >= chunkSide
+      )
+        continue;
+      for (let pz = 0; pz < tilePixels; pz++) {
+        for (let px = 0; px < tilePixels; px++) {
+          const point = {
+            x: tileX * tilePixels + px + 0.5,
+            z: tileZ * tilePixels + pz + 0.5,
+          };
+          if (
+            !triangles.some(
+              ([tx, tz, side]) =>
+                tx === tileX &&
+                tz === tileZ &&
+                inTriangle(px + 0.5, pz + 0.5, side),
+            )
+          )
+            continue;
+          const target =
+            (localZ * tilePixels + tilePixels - 1 - pz) * atlasWidth +
+            localX * tilePixels +
+            px;
+          let paletteIndex =
+            texels[Math.floor(point.z) * sourceWidth + Math.floor(point.x)];
+          const worldX = placement.x * tilePixels + point.x;
+          const worldZ = (placement.z + 1) * tilePixels - point.z;
+          for (const seam of ownSeams) {
+            const across = Math.abs(
+              (worldX - seam.x) * seam.nx + (worldZ - seam.z) * seam.nz,
+            );
+            if (across > seam.width) continue;
+            const along =
+              (worldX - seam.x) * -seam.nz + (worldZ - seam.z) * seam.nx;
+            const dash =
+              ((Math.floor(along) %
+                (GAME_CONSTANTS.roads.meshMarkingDashPixels * 2)) +
+                GAME_CONSTANTS.roads.meshMarkingDashPixels * 2) %
+                (GAME_CONSTANTS.roads.meshMarkingDashPixels * 2) <
+              GAME_CONSTANTS.roads.meshMarkingDashPixels;
+            paletteIndex =
+              across <= GAME_CONSTANTS.roads.meshMarkingWidthPixels / 2 && dash
+                ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
+                : GAME_CONSTANTS.roads.meshAsphaltPaletteIndex;
+          }
+          textureIndices[target] = paletteIndex;
+        }
+      }
+    }
+  }
+
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  return {
+    positions: Float32Array.from(positions),
+    normals: Float32Array.from(normals),
+    uvs: Float32Array.from(uvs),
+    textureIndices,
+    indices: Uint16Array.from(indices),
+  };
+}
+
+function inTriangle(x: number, z: number, side: RoadTriangle): boolean {
+  switch (side) {
+    case "n":
+      return z <= x && z <= tilePixels - x;
+    case "e":
+      return x >= z && x >= tilePixels - z;
+    case "s":
+      return z >= x && z >= tilePixels - x;
+    case "w":
+      return x <= z && x <= tilePixels - z;
+  }
+}

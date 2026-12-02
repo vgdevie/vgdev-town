@@ -74,6 +74,25 @@ describe("SimulationClient", () => {
     vi.restoreAllMocks();
   });
 
+  it("forwards and unsubscribes lane overlay data only after world initialization", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    const received = vi.fn();
+    const unsubscribe = client.onDebugLanes(received);
+    const message = { t: "debug.lanes.data", buffers: [] } as const;
+    worker.send({ t: "debug.lanes.data", buffers: [] });
+    expect(received).not.toHaveBeenCalled();
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    worker.send({ ...message, buffers: [] });
+    expect(received).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    worker.send({ ...message, buffers: [] });
+    expect(received).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
   it("resolves ping with the version and worker timestamp", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);
