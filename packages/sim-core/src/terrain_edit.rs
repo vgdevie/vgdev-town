@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use world_format::{decode_chunk, encode_chunk, ChunkData, CHUNK_SIDE};
+use world_format::{decode_chunk, encode_chunk, ChunkData, CHUNK_SIDE, TILE_COUNT};
 
 use crate::constants::terrain as terrain_constants;
 use crate::terrain::TerrainChunk;
@@ -369,10 +369,51 @@ impl<S: ChunkSource> Patch<'_, S> {
 
         let smoothing = operation == TerrainEditOperation::Smooth;
         let unflagged = smoothing.then_some(area);
+        self.apply_sources(&sources, unflagged, !sharp || smoothing, None)?;
+        self.edits()
+    }
+
+    fn apply_sources(
+        &mut self,
+        sources: &BTreeMap<Node, i32>,
+        unflagged: Option<TileArea>,
+        relax: bool,
+        wall_boundary: Option<&BTreeSet<(i32, i32)>>,
+    ) -> Result<(), WorldError> {
+        if let Some(tiles) = wall_boundary {
+            for &(x, z) in tiles {
+                for (direction, &(dx, dz)) in EDGE_OFFSETS.iter().enumerate() {
+                    let (Some(nx), Some(nz)) = (x.checked_add(dx), z.checked_add(dz)) else {
+                        continue;
+                    };
+                    if tiles.contains(&(nx, nz)) || !self.contains(nx, nz) {
+                        continue;
+                    }
+                    if edge_kind(self.edges(x, z)?, direction) != terrain_constants::EDGE_NONE as u8
+                        || edge_kind(self.edges(nx, nz)?, (direction + 2) % EDGE_OFFSETS.len())
+                            != terrain_constants::EDGE_NONE as u8
+                    {
+                        continue;
+                    }
+                    self.set_edge(
+                        x,
+                        z,
+                        direction,
+                        terrain_constants::EDGE_RETAINING_WALL as u8,
+                    )?;
+                    self.set_edge(
+                        nx,
+                        nz,
+                        (direction + 2) % EDGE_OFFSETS.len(),
+                        terrain_constants::EDGE_RETAINING_WALL as u8,
+                    )?;
+                }
+            }
+        }
         let mut updates = sources.clone();
-        if !sharp || smoothing {
-            let raised = self.relax(&sources, true, unflagged)?;
-            let lowered = self.relax(&sources, false, unflagged)?;
+        if relax {
+            let raised = self.relax(sources, true, unflagged)?;
+            let lowered = self.relax(sources, false, unflagged)?;
             updates.extend(raised);
             for (node, value) in lowered {
                 updates
@@ -382,7 +423,7 @@ impl<S: ChunkSource> Patch<'_, S> {
             }
         }
 
-        let mut changed_tiles = BTreeSet::new();
+        let mut changed_tiles = wall_boundary.cloned().unwrap_or_default();
         for (&node, &value) in &updates {
             if self.height(node)? != value {
                 self.set_height(node, value)?;
@@ -407,7 +448,42 @@ impl<S: ChunkSource> Patch<'_, S> {
                 self.set_edge(nx, nz, (direction + 2) % 4, kind)?;
             }
         }
+        Ok(())
+    }
 
+    fn terrain_changes(&self) -> Result<Vec<serde_json::Value>, WorldError> {
+        let mut changes = Vec::new();
+        for (&(cx, cz), data) in &self.chunks {
+            let (original, _) = &self.original[&(cx, cz)];
+            for index in 0..TILE_COUNT {
+                let start = index * CORNERS;
+                let before: [i16; CORNERS] = original.heights[start..start + CORNERS]
+                    .try_into()
+                    .expect("tile heights have four corners");
+                let after: [i16; CORNERS] = data.heights[start..start + CORNERS]
+                    .try_into()
+                    .expect("tile heights have four corners");
+                if before == after {
+                    continue;
+                }
+                let x = i64::from(cx) * i64::from(SIDE) + (index % CHUNK_SIDE) as i64;
+                let z = i64::from(cz) * i64::from(SIDE) + (index / CHUNK_SIDE) as i64;
+                let (Ok(x), Ok(z)) = (i32::try_from(x), i32::try_from(z)) else {
+                    return Err(WorldError::InvalidEdit(
+                        "terrain tile is outside int32".into(),
+                    ));
+                };
+                changes.push(serde_json::json!({
+                    "tile": [x, z],
+                    "before": before,
+                    "after": after,
+                }));
+            }
+        }
+        Ok(changes)
+    }
+
+    fn edits(&self) -> Result<Vec<ChunkEdit>, WorldError> {
         let mut edits = Vec::new();
         for (&(cx, cz), data) in &self.chunks {
             let (original, before) = &self.original[&(cx, cz)];
@@ -426,6 +502,45 @@ impl<S: ChunkSource> Patch<'_, S> {
         }
         Ok(edits)
     }
+}
+
+pub(crate) fn plan_road_height_changes<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    targets: &[((i32, i32), [i16; CORNERS])],
+) -> Result<(Vec<ChunkEdit>, Vec<serde_json::Value>), WorldError> {
+    let bounds = world.bounds();
+    let mut sources = BTreeMap::new();
+    for &((x, z), corners) in targets {
+        if !bounds.contains_tile(x, z) {
+            return Err(WorldError::OutsideWorld(x, z));
+        }
+        for (corner, height) in corners.into_iter().enumerate() {
+            sources.insert((x, z, corner), i32::from(height));
+        }
+    }
+
+    let mut patch = Patch {
+        world,
+        chunks: BTreeMap::new(),
+        original: BTreeMap::new(),
+        loaded: Vec::new(),
+    };
+    let target_tiles = targets
+        .iter()
+        .map(|&((x, z), _)| (x, z))
+        .collect::<BTreeSet<_>>();
+    let result = patch
+        .apply_sources(&sources, None, true, Some(&target_tiles))
+        .and_then(|()| {
+            let changes = patch.terrain_changes()?;
+            let edits = patch.edits()?;
+            Ok((edits, changes))
+        });
+    let loaded = std::mem::take(&mut patch.loaded);
+    for (cx, cz) in loaded {
+        patch.world.release(cx, cz);
+    }
+    result
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
@@ -564,6 +679,49 @@ mod tests {
         assert_eq!(corners(&mut world, 1, 1), [0, 0, 0, 1]);
         assert_eq!(corners(&mut world, 2, 0), [0, 0, 0, 0]);
         assert_seamless(&mut world);
+    }
+
+    #[test]
+    fn road_height_changes_keep_retaining_edges_symmetric_across_chunks() {
+        let mut world = world();
+        let before_left = world.get(0, 0).unwrap().to_vec();
+        let before_right = world.get(1, 0).unwrap().to_vec();
+        let (edits, changes) =
+            plan_road_height_changes(&mut world, &[((15, 0), [1; CORNERS])]).unwrap();
+        assert!(edits.iter().any(|edit| (edit.cx, edit.cz) == (0, 0)));
+        assert!(edits.iter().any(|edit| (edit.cx, edit.cz) == (1, 0)));
+        assert_eq!(changes.len(), 1);
+        assert_eq!(world.get(0, 0).unwrap(), before_left);
+        assert_eq!(world.get(1, 0).unwrap(), before_right);
+
+        let left = decode_chunk(
+            &edits
+                .iter()
+                .find(|edit| (edit.cx, edit.cz) == (0, 0))
+                .unwrap()
+                .after,
+        )
+        .unwrap();
+        let right = decode_chunk(
+            &edits
+                .iter()
+                .find(|edit| (edit.cx, edit.cz) == (1, 0))
+                .unwrap()
+                .after,
+        )
+        .unwrap();
+        let left_flags = left.edges[tile_index(15, 0)];
+        let right_flags = right.edges[tile_index(16, 0)];
+        assert_eq!(
+            edge_kind(left_flags, EAST),
+            terrain_constants::EDGE_RETAINING_WALL as u8
+        );
+        assert_eq!(
+            edge_kind(right_flags, WEST),
+            terrain_constants::EDGE_RETAINING_WALL as u8
+        );
+        TerrainChunk::from_chunk_data(left).unwrap();
+        TerrainChunk::from_chunk_data(right).unwrap();
     }
 
     #[test]

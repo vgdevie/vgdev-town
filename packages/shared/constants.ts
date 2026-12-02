@@ -88,6 +88,7 @@ export const GAME_CONSTANTS = {
     maxRoadsPerTile: 2,
     bridgePierSpacingTiles: 3,
     bridgeMaxSpanTiles: 5,
+    bridgeFlag: 1,
     transitionLengthTiles: 2,
     straightLengthTiles: 1,
     auxFootprintPaddingTiles: 1,

@@ -30,6 +30,8 @@ export const ROAD_PREVIEW_REASON_CODES = [
   "terrain_above_road",
   "insufficient_bridge_clearance",
   "bridge_span_too_long",
+  "terrain_will_change",
+  "parallel_height_mismatch",
   "highway_crossing_not_allowed",
   "diagonal_requires_flat",
   "diagonal_intersection_not_allowed",

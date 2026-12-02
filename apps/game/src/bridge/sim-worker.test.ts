@@ -378,7 +378,7 @@ it("reports road-only undo and redo as road deltas", async () => {
   );
   const deltas = messages.filter((message) => message.t === "world.delta");
   expect(deltas.map((message) => message.chunks)).toEqual([
-    [[0, 0, ["roads"]]],
+    [[0, 0, ["roads", "terrain"]]],
     [[0, 0, ["roads"]]],
     [[0, 0, ["roads"]]],
     [[0, 0, ["roads"]]],
@@ -388,7 +388,7 @@ it("reports road-only undo and redo as road deltas", async () => {
       .filter((message) => message.t === "chunk.data")
       .slice(1)
       .map((message) => message.kinds),
-  ).toEqual([["roads"], ["roads"], ["roads"], ["roads"]]);
+  ).toEqual([["roads", "terrain"], ["roads"], ["roads"], ["roads"]]);
   expect(source.onewayCalls).toEqual([
     { tiles: [0, 0], reversed: true, underBridge: false, triangle: "" },
   ]);

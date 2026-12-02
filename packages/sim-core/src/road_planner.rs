@@ -1,6 +1,9 @@
 use super::*;
 use crate::road_profiles::road_profile;
 
+#[path = "road_elevation.rs"]
+mod elevation;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RoadHeightMode {
     Follow,
@@ -1607,6 +1610,216 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 }
 
+fn resolve_bridge_supports<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    index: &CatalogIndex,
+    path: &ExpandedPath,
+    planned: &[PlacedRoad],
+    existing: &[GlobalRoadPiece],
+    runs: &[elevation::BridgeRun],
+) -> Result<Result<Vec<serde_json::Value>, RoadPreviewReason>, WorldError> {
+    let mut bridges = Vec::with_capacity(runs.len());
+    let directions = directions_for_path(path)?;
+    for run in runs {
+        let Some(&first) = run.tile_indices.first() else {
+            continue;
+        };
+        let last = *run
+            .tile_indices
+            .last()
+            .expect("bridge run has a first tile");
+        let mut supports = vec![first];
+        let mut piers = Vec::new();
+        let mut shared_piers = Vec::new();
+        for &position in &run.pier_indices {
+            let tile = path.tiles[position];
+            let Some(&direction) = directions.get(position.saturating_sub(1)) else {
+                return Err(WorldError::InvalidEdit(
+                    "bridge pier has no path direction".into(),
+                ));
+            };
+            let (dx, dz) = match direction {
+                Direction::North => (0, 1),
+                Direction::East => (1, 0),
+                Direction::South => (0, -1),
+                Direction::West => (-1, 0),
+            };
+            let left = (-dz, dx);
+            let right = (dz, -dx);
+            let adjacent = [left, right]
+                .into_iter()
+                .filter_map(|(x, z)| Some((tile.0.checked_add(x)?, tile.1.checked_add(z)?)))
+                .collect::<Vec<_>>();
+            let deck_height = planned
+                .get(position)
+                .ok_or_else(|| WorldError::InvalidEdit("bridge piece index is invalid".into()))?
+                .base_height;
+            let mut candidates = Vec::new();
+            for candidate in &adjacent {
+                for piece in existing {
+                    let road = piece.placed();
+                    if road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0
+                        || road.base_height != deck_height
+                    {
+                        continue;
+                    }
+                    if footprint(index, &road)?.contains(candidate) {
+                        candidates.push((*candidate, true));
+                        break;
+                    }
+                }
+            }
+            candidates.push((tile, false));
+            candidates.extend(adjacent.into_iter().map(|candidate| (candidate, false)));
+
+            let mut seen = BTreeSet::new();
+            let mut selected = None;
+            for (candidate, shared) in candidates {
+                if !seen.insert(candidate)
+                    || !world.bounds().contains_tile(candidate.0, candidate.1)
+                {
+                    continue;
+                }
+                if world.building_occupies(candidate)? {
+                    continue;
+                }
+                let mut blocked = false;
+                for piece in existing {
+                    let road = piece.placed();
+                    if !footprint(index, &road)?.contains(&candidate) {
+                        continue;
+                    }
+                    if road.base_height < deck_height
+                        || (road.base_height == deck_height
+                            && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0)
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if !blocked {
+                    selected = Some((candidate, shared));
+                    break;
+                }
+            }
+            if let Some((pier, shared)) = selected {
+                supports.push(position);
+                piers.push(pier);
+                if shared {
+                    shared_piers.push(pier);
+                }
+            }
+        }
+        supports.push(last);
+        supports.sort_unstable();
+        supports.dedup();
+        if supports
+            .windows(2)
+            .any(|pair| pair[1] - pair[0] > crate::constants::roads::BRIDGE_MAX_SPAN_TILES as usize)
+        {
+            return Ok(Err(RoadPreviewReason {
+                code: "bridge_span_too_long",
+                tiles: run
+                    .tile_indices
+                    .iter()
+                    .map(|&position| path.tiles[position])
+                    .collect(),
+            }));
+        }
+        let start = run.tile_indices[0];
+        let end = last;
+        bridges.push(serde_json::json!({
+            "tiles": run.tile_indices.iter().map(|&position| path.tiles[position]).collect::<Vec<_>>(),
+            "piers": piers,
+            "sharedPiers": shared_piers,
+            "abutments": [path.tiles[start], path.tiles[end]],
+        }));
+    }
+    Ok(Ok(bridges))
+}
+
+fn directions_for_path(path: &ExpandedPath) -> Result<Vec<Direction>, WorldError> {
+    path.tiles
+        .windows(2)
+        .map(|pair| {
+            Direction::between(pair[0], pair[1]).ok_or_else(|| {
+                WorldError::InvalidEdit("road elevation path is not axis-aligned".into())
+            })
+        })
+        .collect()
+}
+
+fn overlay_terrain_edits(
+    chunks: &mut BTreeMap<(i32, i32), world_format::ChunkData>,
+    edits: &[crate::terrain_edit::ChunkEdit],
+) -> Result<(), WorldError> {
+    for edit in edits {
+        let data = decode_chunk(&edit.after)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        chunks.insert((edit.cx, edit.cz), data);
+    }
+    Ok(())
+}
+
+fn parallel_height_mismatches(
+    index: &CatalogIndex,
+    planned: &[PlacedRoad],
+    existing: &[GlobalRoadPiece],
+    original: &BTreeSet<PlacedRoad>,
+) -> Result<Vec<(i32, i32)>, WorldError> {
+    let mut mismatches = BTreeSet::new();
+    for road in planned {
+        let Some(profile) = road_profile_id(&road.id) else {
+            continue;
+        };
+        let Some(profile_data) = road_profile(profile) else {
+            continue;
+        };
+        if !profile_data.mergeable {
+            continue;
+        }
+        let shape = definition(index, road)?;
+        if shape.shape != "straight" {
+            continue;
+        }
+        let vertical = shape
+            .connectors
+            .iter()
+            .any(|connector| connector.side == RoadSide::North);
+        let Some(flow) = one_way_flow_axis(road, shape, profile, vertical) else {
+            continue;
+        };
+        let adjacent_offsets = if vertical {
+            [(-1, 0), (1, 0)]
+        } else {
+            [(0, -1), (0, 1)]
+        };
+        for piece in existing {
+            let other = piece.placed();
+            if !original.contains(&other)
+                || other.base_height == road.base_height
+                || road_profile_id(&other.id) != Some(profile)
+            {
+                continue;
+            }
+            let other_shape = definition(index, &other)?;
+            if other_shape.shape != "straight"
+                || one_way_flow_axis(&other, other_shape, profile, vertical) != Some(flow)
+            {
+                continue;
+            }
+            if adjacent_offsets.iter().any(|&(dx, dz)| {
+                i64::from(other.x) == i64::from(road.x) + i64::from(dx)
+                    && i64::from(other.z) == i64::from(road.z) + i64::from(dz)
+            }) {
+                mismatches.insert((road.x, road.z));
+                mismatches.insert((other.x, other.z));
+            }
+        }
+    }
+    Ok(mismatches.into_iter().collect())
+}
+
 fn prepare<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     waypoints: &[(i32, i32)],
@@ -1668,79 +1881,104 @@ fn prepare<S: ChunkSource>(
     let mut keys = candidate_anchor_chunks(index, world.bounds(), &query);
     let (mut chunks, mut pieces) = existing_global_pieces(world, &keys)?;
     let mut diagonal_fallback = false;
-    let height = match terrain_height(&chunks, &tiles)? {
-        Ok(height) => height,
-        Err(_invalid) if path.has_diagonal() => {
-            path = match expand_path(world.bounds(), waypoints, false) {
-                Ok(path) => path,
-                Err(reason) => {
-                    return Ok(PreparedRoad::rejected(RoadPreview::red(
-                        reason.code,
-                        reason.tiles,
-                        planned,
-                    )));
-                }
-            };
-            planned = match geometry(index, profile, &path)? {
-                Ok(pieces) => pieces,
-                Err(reason) => {
-                    return Ok(PreparedRoad::rejected(RoadPreview::red(
-                        reason.code,
-                        reason.tiles,
-                        Vec::new(),
-                    )));
-                }
-            };
-            tiles = collect_tiles(&planned)?;
-            for &tile in &tiles {
-                if !world.bounds().contains_tile(tile.0, tile.1) {
-                    return Ok(PreparedRoad::rejected(RoadPreview::red(
-                        "outside_world",
-                        vec![tile],
-                        planned,
-                    )));
-                }
-                if world.building_occupies(tile)? {
-                    return Ok(PreparedRoad::rejected(RoadPreview::red(
-                        "footprint_occupied",
-                        vec![tile],
-                        planned,
-                    )));
-                }
+    if path.has_diagonal() && terrain_height(&chunks, &tiles)?.is_err() {
+        path = match expand_path(world.bounds(), waypoints, false) {
+            Ok(path) => path,
+            Err(reason) => {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    reason.code,
+                    reason.tiles,
+                    planned,
+                )));
             }
-            affected = affected_tiles(&tiles.iter().copied().collect::<Vec<_>>());
-            let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
-            keys = candidate_anchor_chunks(index, world.bounds(), &query);
-            (chunks, pieces) = existing_global_pieces(world, &keys)?;
-            diagonal_fallback = true;
-            match terrain_height(&chunks, &tiles)? {
-                Ok(height) => height,
-                Err(invalid) => {
-                    return Ok(PreparedRoad::rejected(RoadPreview::red(
-                        "terrain_not_supported_yet",
-                        invalid,
-                        planned,
-                    )));
-                }
+        };
+        planned = match geometry(index, profile, &path)? {
+            Ok(pieces) => pieces,
+            Err(reason) => {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    reason.code,
+                    reason.tiles,
+                    Vec::new(),
+                )));
+            }
+        };
+        tiles = collect_tiles(&planned)?;
+        for &tile in &tiles {
+            if !world.bounds().contains_tile(tile.0, tile.1) {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    "outside_world",
+                    vec![tile],
+                    planned,
+                )));
+            }
+            if world.building_occupies(tile)? {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    "footprint_occupied",
+                    vec![tile],
+                    planned,
+                )));
             }
         }
-        Err(invalid) => {
+        affected = affected_tiles(&tiles.iter().copied().collect::<Vec<_>>());
+        let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
+        keys = candidate_anchor_chunks(index, world.bounds(), &query);
+        (chunks, pieces) = existing_global_pieces(world, &keys)?;
+        diagonal_fallback = true;
+    }
+    let fixed_level = if level < f64::from(i16::MIN) || level > f64::from(i16::MAX) {
+        return Err(WorldError::InvalidEdit(
+            "road height is out of range".into(),
+        ));
+    } else {
+        level as i32
+    };
+    let mut elevation = match elevation::apply(
+        elevation::RoadElevationRequest {
+            index,
+            profile,
+            path: &path,
+            mode: height_mode,
+            level: fixed_level,
+        },
+        &mut planned,
+        &chunks,
+    )? {
+        Ok(elevation) => elevation,
+        Err(reason) => {
             return Ok(PreparedRoad::rejected(RoadPreview::red(
-                "terrain_not_supported_yet",
-                invalid,
+                reason.code,
+                reason.tiles,
                 planned,
             )));
         }
     };
-    if height_mode == RoadHeightMode::Fixed && level != 0.0 {
+    let bridges = match resolve_bridge_supports(
+        world,
+        index,
+        &path,
+        &planned,
+        &pieces,
+        &elevation.bridges,
+    )? {
+        Ok(bridges) => bridges,
+        Err(reason) => {
+            return Ok(PreparedRoad::rejected(RoadPreview::red(
+                reason.code,
+                reason.tiles,
+                planned,
+            )));
+        }
+    };
+    if path.has_diagonal()
+        && (planned.iter().any(|road| {
+            road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 || road.base_height != 0
+        }) || !elevation.terrain_targets.is_empty())
+    {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
-            "terrain_not_supported_yet",
+            "diagonal_requires_flat",
             path.tiles,
             planned,
         )));
-    }
-    for road in &mut planned {
-        road.base_height = height;
     }
     tiles = collect_tiles(&planned)?;
     if let Some(&tile) = tiles
@@ -1760,26 +1998,9 @@ fn prepare<S: ChunkSource>(
         keys = next_keys;
         (chunks, pieces) = existing_global_pieces(world, &keys)?;
     }
-    match terrain_height(&chunks, &tiles)? {
-        Ok(actual) if actual == height => {}
-        Ok(_) => {
-            return Ok(PreparedRoad::rejected(RoadPreview::red(
-                "terrain_not_supported_yet",
-                tiles.into_iter().collect(),
-                planned,
-            )));
-        }
-        Err(invalid) => {
-            return Ok(PreparedRoad::rejected(RoadPreview::red(
-                "terrain_not_supported_yet",
-                invalid,
-                planned,
-            )));
-        }
-    }
     insert_end_joins(index, &mut planned, &pieces)?;
     let before_intersections = planned.clone();
-    let original;
+    let mut original;
     loop {
         let current = pieces
             .iter()
@@ -1815,29 +2036,80 @@ fn prepare<S: ChunkSource>(
         pieces = candidate_pieces;
         break;
     }
+    let mut terrain_targets = elevation
+        .terrain_targets
+        .iter()
+        .copied()
+        .collect::<BTreeMap<_, _>>();
+    for road in pieces.iter().map(GlobalRoadPiece::placed) {
+        if original.contains(&road)
+            || !matches!(definition(index, &road)?.shape.as_str(), "t" | "x")
+        {
+            continue;
+        }
+        for tile in footprint(index, &road)? {
+            let (data, offset) = tile_data(&chunks, tile)?;
+            let start = offset * crate::constants::terrain::CORNERS_PER_TILE as usize;
+            let corners = &data.heights[start..start + 4];
+            for &height in corners {
+                let difference = i32::from(road.base_height) - i32::from(height);
+                if difference < -crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        "terrain_above_road",
+                        vec![tile],
+                        planned,
+                    )));
+                }
+                if difference > crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        "grade_too_steep",
+                        vec![tile],
+                        planned,
+                    )));
+                }
+            }
+            let target = [road.base_height; 4];
+            if terrain_targets
+                .insert(tile, target)
+                .is_some_and(|existing| existing != target)
+            {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    "grade_too_steep",
+                    vec![tile],
+                    planned,
+                )));
+            }
+        }
+    }
+    let (terrain_edits, terrain_changes) = crate::terrain_edit::plan_road_height_changes(
+        world,
+        &terrain_targets.into_iter().collect::<Vec<_>>(),
+    )?;
+    let terrain_chunks = terrain_edits
+        .iter()
+        .map(|edit| (edit.cx, edit.cz))
+        .collect::<BTreeSet<_>>();
+    let extra_keys = terrain_chunks
+        .difference(&keys)
+        .copied()
+        .collect::<BTreeSet<_>>();
+    if !extra_keys.is_empty() {
+        let (extra_chunks, extra_pieces) = existing_global_pieces(world, &extra_keys)?;
+        keys.extend(extra_keys);
+        chunks.extend(extra_chunks);
+        for piece in extra_pieces {
+            original.insert(piece.placed());
+            pieces.push(piece);
+        }
+    }
+    overlay_terrain_edits(&mut chunks, &terrain_edits)?;
+    elevation.terrain_changes = terrain_changes;
     if let Some(reason) = path_conflict(index, &planned, &pieces)? {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
             reason.code,
             reason.tiles,
             planned,
         )));
-    }
-    match terrain_height(&chunks, &tiles)? {
-        Ok(actual) if actual == height => {}
-        Ok(_) => {
-            return Ok(PreparedRoad::rejected(RoadPreview::red(
-                "terrain_not_supported_yet",
-                tiles.into_iter().collect(),
-                planned,
-            )));
-        }
-        Err(invalid) => {
-            return Ok(PreparedRoad::rejected(RoadPreview::red(
-                "terrain_not_supported_yet",
-                invalid,
-                planned,
-            )));
-        }
     }
     let mut occupied = occupancy(index, &pieces)?;
     for road in &planned {
@@ -1919,21 +2191,24 @@ fn prepare<S: ChunkSource>(
         }
     }
     if !intersection_tiles.is_empty() {
-        match terrain_height(&chunks, &intersection_tiles)? {
-            Ok(actual) if actual == height => {}
-            Ok(_) => {
-                return Ok(PreparedRoad::rejected(RoadPreview::red(
-                    "terrain_not_supported_yet",
-                    intersection_tiles.into_iter().collect(),
-                    planned,
-                )));
+        for piece in pieces.iter().map(GlobalRoadPiece::placed) {
+            if original.contains(&piece)
+                || !matches!(definition(index, &piece)?.shape.as_str(), "t" | "x")
+            {
+                continue;
             }
-            Err(invalid) => {
-                return Ok(PreparedRoad::rejected(RoadPreview::red(
-                    "terrain_not_supported_yet",
-                    invalid,
-                    planned,
-                )));
+            let piece_tiles = footprint(index, &piece)?
+                .into_iter()
+                .collect::<BTreeSet<_>>();
+            match terrain_height(&chunks, &piece_tiles)? {
+                Ok(actual) if actual == piece.base_height => {}
+                Ok(_) | Err(_) => {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        "grade_too_steep",
+                        piece_tiles.into_iter().collect(),
+                        planned,
+                    )));
+                }
             }
         }
     }
@@ -1942,10 +2217,9 @@ fn prepare<S: ChunkSource>(
     for piece in &pieces {
         let road = piece.placed();
         if !original.contains(&road)
-            || (road.base_height == height
-                && footprint(index, &road)?
-                    .iter()
-                    .any(|tile| tiles.contains(tile)))
+            || footprint(index, &road)?
+                .iter()
+                .any(|tile| tiles.contains(tile))
         {
             visible.insert(road);
         }
@@ -1968,12 +2242,20 @@ fn prepare<S: ChunkSource>(
             visible,
         )));
     }
-    let (edits, changed) = prepare_road_changes(world, &chunks, &pieces, &keys)?;
+    let height_mismatches = parallel_height_mismatches(index, &planned, &pieces, &original)?;
+    let (edits, mut changed) = prepare_road_changes(world, &chunks, &pieces, &keys)?;
+    changed.extend(edits.iter().map(|edit| (edit.cx, edit.cz)));
+    changed.sort_unstable();
+    changed.dedup();
     let mut preview = if diagonal_fallback {
         RoadPreview::warn("diagonal_requires_flat", path.tiles, visible)
+    } else if !elevation.terrain_changes.is_empty() {
+        RoadPreview::warn("terrain_will_change", path.tiles, visible)
     } else {
         RoadPreview::green(visible)
     };
+    preview.terrain_changes = elevation.terrain_changes;
+    preview.bridges = bridges;
     for group in merge_map.auxiliary_lanes.iter().filter(|group| {
         group.short
             && group
@@ -1989,6 +2271,13 @@ fn prepare<S: ChunkSource>(
                 .iter()
                 .map(|ramp| (ramp.x, ramp.z))
                 .collect(),
+        });
+    }
+    if !height_mismatches.is_empty() {
+        preview.status = "yellow";
+        preview.reasons.push(RoadPreviewReason {
+            code: "parallel_height_mismatch",
+            tiles: height_mismatches,
         });
     }
     Ok(PreparedRoad {
@@ -2015,6 +2304,30 @@ mod tests {
             FlatSource::new().unwrap(),
         )
         .unwrap()
+    }
+
+    fn set_tile_terrain(
+        world: &mut ChunkWorld<FlatSource>,
+        tile: (i32, i32),
+        height: i16,
+        water: bool,
+    ) {
+        let (cx, cz) = (
+            tile.0.div_euclid(CHUNK_SIDE as i32),
+            tile.1.div_euclid(CHUNK_SIDE as i32),
+        );
+        let mut data = decode_chunk(world.get(cx, cz).unwrap()).unwrap();
+        let offset = usize::from(local_of(tile.1)) * CHUNK_SIDE + usize::from(local_of(tile.0));
+        let start = offset * crate::constants::terrain::CORNERS_PER_TILE as usize;
+        data.heights[start..start + 4].fill(height);
+        let bit = 1 << (offset % u8::BITS as usize);
+        let mask = &mut data.water_mask[offset / u8::BITS as usize];
+        if water {
+            *mask |= bit;
+        } else {
+            *mask &= !bit;
+        }
+        world.put(cx, cz, encode_chunk(&data).unwrap()).unwrap();
     }
 
     fn stored_roads(world: &ChunkWorld<FlatSource>) -> BTreeSet<PlacedRoad> {
@@ -2656,16 +2969,235 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_terrain_outside_world_and_fixed_height_are_red() {
+    fn follow_flattens_earthwork_and_undo_restores_terrain_and_roads() {
         let mut world = make_world();
-        let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
-        data.heights[0] = 1;
-        world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
+        set_tile_terrain(&mut world, (2, 0), 1, false);
+        let original = world.get(0, 0).unwrap().to_vec();
         let preview = world
-            .preview_road(&[(0, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(preview.reasons[0].code, "terrain_not_supported_yet");
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert_eq!(preview.reasons[0].code, "terrain_will_change");
+        assert!(!preview.terrain_changes.is_empty());
+        assert!(preview
+            .pieces
+            .iter()
+            .any(|road| road.id == "core:street/slope"));
+        world
+            .build_road_path(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let built = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        assert!(built.roads.len() > decode_chunk(&original).unwrap().roads.len());
+        world.undo().unwrap();
+        assert_eq!(world.get(0, 0).unwrap(), original);
+        world.redo().unwrap();
+        assert!(stored_roads(&world)
+            .iter()
+            .any(|road| road.id == "core:street/slope"));
+    }
+
+    #[test]
+    fn terrain_and_road_changes_cross_chunk_seams_in_one_history_step() {
+        let mut world = make_world();
+        set_tile_terrain(&mut world, (15, 0), 1, false);
+        let before_left = world.get(0, 0).unwrap().to_vec();
+        let before_right = world.get(1, 0).unwrap().to_vec();
+        let preview = world
+            .preview_road(&[(14, 0), (17, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        world
+            .build_road_path(&[(14, 0), (17, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let changed = world.undo().unwrap();
+        assert!(changed.contains(&(0, 0)));
+        assert!(changed.contains(&(1, 0)));
+        assert_eq!(world.get(0, 0).unwrap(), before_left);
+        assert_eq!(world.get(1, 0).unwrap(), before_right);
+    }
+
+    #[test]
+    fn intersections_flatten_single_step_terrain_and_undo_with_the_roads() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        set_tile_terrain(&mut world, (0, 0), 1, false);
+        let before = world.get(0, 0).unwrap().to_vec();
+        let preview = world
+            .preview_road(&[(0, -2), (0, 2)], "street", RoadHeightMode::Fixed, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert_eq!(preview.reasons[0].code, "terrain_will_change");
+        world
+            .build_road_path(&[(0, -2), (0, 2)], "street", RoadHeightMode::Fixed, 0.0)
+            .unwrap();
+        let data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let center = (usize::from(local_of(0)) * CHUNK_SIDE + usize::from(local_of(0)))
+            * crate::constants::terrain::CORNERS_PER_TILE as usize;
+        assert_eq!(&data.heights[center..center + 4], &[0; 4]);
+        assert!(stored_roads(&world)
+            .iter()
+            .any(|road| road.id == "core:street/x" && road.x == 0 && road.z == 0));
+        world.undo().unwrap();
+        assert_eq!(world.get(0, 0).unwrap(), before);
+    }
+
+    #[test]
+    fn follow_builds_a_clearance_bridge_over_water() {
+        let mut world = make_world();
+        set_tile_terrain(&mut world, (0, 0), 0, true);
+        let preview = world
+            .preview_road(&[(-3, 0), (3, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert_eq!(preview.bridges.len(), 1);
+        assert_eq!(
+            preview.bridges[0]["tiles"],
+            serde_json::json!([[0, 0], [1, 0]]),
+            "{:?}",
+            preview.bridges
+        );
+        assert_eq!(
+            preview
+                .pieces
+                .iter()
+                .find(|road| road.x == 0 && road.z == 0)
+                .unwrap()
+                .base_height,
+            crate::constants::roads::BRIDGE_CLEARANCE_STEPS as i16
+        );
+        assert_ne!(
+            preview
+                .pieces
+                .iter()
+                .find(|road| road.x == 0 && road.z == 0)
+                .unwrap()
+                .flags
+                & crate::constants::roads::BRIDGE_FLAG as u8,
+            0
+        );
+    }
+
+    #[test]
+    fn bridge_spans_use_deterministic_piers_and_reject_unavailable_supports() {
+        let mut world = make_world();
+        for x in -3..=3 {
+            set_tile_terrain(&mut world, (x, 0), -2, false);
+        }
+        let preview = world
+            .preview_road(&[(-4, 0), (4, 0)], "street", RoadHeightMode::Hold, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+        assert_eq!(preview.bridges.len(), 1);
+        assert_eq!(preview.bridges[0]["piers"], serde_json::json!([[0, 0]]));
+
+        for z in -2..=2 {
+            set_tile_terrain(&mut world, (0, z), -2, false);
+        }
+        world
+            .build_road_path(&[(0, -2), (0, 2)], "dirt", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let blocked = world
+            .preview_road(&[(-4, 0), (4, 0)], "street", RoadHeightMode::Hold, 0.0)
+            .unwrap();
+        assert_eq!(blocked.status, "red");
+        assert_eq!(blocked.reasons[0].code, "bridge_span_too_long");
+    }
+
+    #[test]
+    fn parallel_bridges_share_piers_at_matching_deck_heights() {
+        let mut world = make_world();
+        let tiles = (-4..=4).map(|x| (x, 1)).collect::<Vec<_>>();
+        let bridge_flag = crate::constants::roads::BRIDGE_FLAG as u8;
+        let planned = tiles
+            .iter()
+            .map(|&(x, z)| PlacedRoad {
+                id: "core:street_oneway/straight".into(),
+                x,
+                z,
+                rot_mirror: 1,
+                base_height: 2,
+                flags: bridge_flag,
+                regional_id: 0,
+                overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+            })
+            .collect::<Vec<_>>();
+        let existing = (-4..=4)
+            .map(|x| {
+                GlobalRoadPiece::from_placed(&PlacedRoad {
+                    id: "core:street_oneway/straight".into(),
+                    x,
+                    z: 0,
+                    rot_mirror: 1,
+                    base_height: 2,
+                    flags: bridge_flag,
+                    regional_id: 0,
+                    overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+                })
+            })
+            .collect::<Vec<_>>();
+        let path = ExpandedPath {
+            tiles,
+            diagonal_edges: vec![false; 8],
+            diagonal_transitions: vec![false; 7],
+        };
+        let runs = [elevation::BridgeRun {
+            tile_indices: (0..=8).collect(),
+            pier_indices: vec![3, 6],
+        }];
+        let bridges = resolve_bridge_supports(
+            &mut world,
+            catalog().unwrap(),
+            &path,
+            &planned,
+            &existing,
+            &runs,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            bridges[0]["sharedPiers"],
+            serde_json::json!([[-1, 0], [2, 0]])
+        );
+    }
+
+    #[test]
+    fn height_table_rejects_excessive_cut_and_fixed_mode_creates_end_ramps() {
+        let mut world = make_world();
+        for x in -2..=2 {
+            set_tile_terrain(&mut world, (x, 0), 2, false);
+        }
+        let cut = world
+            .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Fixed, 0.0)
+            .unwrap();
+        assert_eq!(cut.status, "red");
+        assert_eq!(cut.reasons[0].code, "terrain_above_road");
+
+        let mut world = make_world();
+        let elevated = world
+            .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Fixed, 2.0)
+            .unwrap();
+        assert_eq!(elevated.status, "yellow");
+        assert_eq!(
+            elevated
+                .pieces
+                .iter()
+                .filter(|road| road.id == "core:street/slope")
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn fixed_mode_reports_water_clearance_and_preserves_outside_world_errors() {
+        let mut world = make_world();
+        set_tile_terrain(&mut world, (0, 0), 0, true);
+        let low = world
+            .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Fixed, 1.0)
+            .unwrap();
+        assert_eq!(low.status, "red");
+        assert_eq!(low.reasons[0].code, "insufficient_bridge_clearance");
         assert_eq!(
             world
                 .preview_road(&[(63, 0), (64, 0)], "street", RoadHeightMode::Follow, 0.0)
@@ -2674,13 +3206,32 @@ mod tests {
                 .code,
             "outside_world"
         );
+    }
 
+    #[test]
+    fn parallel_one_way_roads_at_different_heights_warn_and_do_not_glue() {
         let mut world = make_world();
-        let fixed = world
-            .preview_road(&[(0, 0), (2, 0)], "street", RoadHeightMode::Fixed, 1.0)
+        world
+            .build_road_path(
+                &[(0, -2), (0, 2)],
+                "street_oneway",
+                RoadHeightMode::Follow,
+                0.0,
+            )
             .unwrap();
-        assert_eq!(fixed.status, "red");
-        assert_eq!(fixed.reasons[0].code, "terrain_not_supported_yet");
+        let preview = world
+            .preview_road(
+                &[(1, -2), (1, 2)],
+                "street_oneway",
+                RoadHeightMode::Fixed,
+                1.0,
+            )
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert!(preview
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "parallel_height_mismatch"));
     }
 
     #[test]

@@ -868,7 +868,7 @@ async function handleMessage(input: unknown): Promise<void> {
       const changed = changeWorld(() =>
         currentWorld.buildRoadPath(tiles, profile, heightMode, level),
       );
-      postChangedChunks(changed, ["roads"]);
+      postChangedChunks(changed, ["roads", "terrain"]);
       return;
     }
     if (input.t === "road.remove") {

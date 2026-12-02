@@ -1331,6 +1331,9 @@ fn recalc_local_pieces(
         }
         let profile = road_profile_id(&global.id).unwrap_or_default().to_owned();
         let shape = definition(index, &global.placed())?;
+        if shape.shape == "slope" {
+            continue;
+        }
         if shape
             .connectors
             .iter()
@@ -1417,54 +1420,61 @@ fn prepare_road_changes<S: ChunkSource>(
             .filter(|global| global.cx == cx && global.cz == cz)
             .map(GlobalRoadPiece::placed)
             .collect::<BTreeSet<_>>();
-        if current == section_placements(cx, cz, &original_section)? {
-            continue;
-        }
-        let mut ids = original_section.ids.clone();
-        for global in pieces
-            .iter()
-            .filter(|global| global.cx == cx && global.cz == cz)
-        {
-            if !ids.iter().any(|id| id == &global.id) {
-                ids.push(global.id.clone());
-            }
-        }
-        ids.sort();
-        ids.dedup();
-        let mut encoded_pieces = Vec::new();
-        for global in pieces
-            .iter()
-            .filter(|global| global.cx == cx && global.cz == cz)
-        {
-            let id_index = ids
-                .iter()
-                .position(|id| id == &global.id)
-                .ok_or_else(|| WorldError::InvalidEdit("road id table error".into()))?;
-            let id_index = u16::try_from(id_index)
-                .map_err(|_| WorldError::InvalidEdit("too many road ids".into()))?;
-            encoded_pieces.push(RoadPieceInstance {
-                id_index,
-                ..global.piece
-            });
-        }
-        encoded_pieces.sort_by_key(|piece| (piece.z, piece.x, piece.base_height, piece.id_index));
-        let section = RoadSection {
-            ids,
-            pieces: encoded_pieces,
-            overrides: original_section.overrides,
-        };
-        let roads =
-            encode_roads_section(&section).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
-        let mut next = original.clone();
-        next.roads = roads;
-        TerrainChunk::from_chunk_data(next.clone())
-            .map_err(|error| WorldError::InvalidChunk(format!("{error:?}")))?;
-        let after = encode_chunk(&next).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        let current_placements = section_placements(cx, cz, &original_section)?;
         let was_resident = world.is_resident(cx, cz);
         let before = world.get(cx, cz)?.to_vec();
         if !was_resident {
             world.release(cx, cz);
         }
+        let before_data =
+            decode_chunk(&before).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let terrain_changed =
+            before_data.heights != original.heights || before_data.edges != original.edges;
+        if current == current_placements && !terrain_changed {
+            continue;
+        }
+        let mut next = original.clone();
+        if current != current_placements {
+            let mut ids = original_section.ids.clone();
+            for global in pieces
+                .iter()
+                .filter(|global| global.cx == cx && global.cz == cz)
+            {
+                if !ids.iter().any(|id| id == &global.id) {
+                    ids.push(global.id.clone());
+                }
+            }
+            ids.sort();
+            ids.dedup();
+            let mut encoded_pieces = Vec::new();
+            for global in pieces
+                .iter()
+                .filter(|global| global.cx == cx && global.cz == cz)
+            {
+                let id_index = ids
+                    .iter()
+                    .position(|id| id == &global.id)
+                    .ok_or_else(|| WorldError::InvalidEdit("road id table error".into()))?;
+                let id_index = u16::try_from(id_index)
+                    .map_err(|_| WorldError::InvalidEdit("too many road ids".into()))?;
+                encoded_pieces.push(RoadPieceInstance {
+                    id_index,
+                    ..global.piece
+                });
+            }
+            encoded_pieces
+                .sort_by_key(|piece| (piece.z, piece.x, piece.base_height, piece.id_index));
+            let section = RoadSection {
+                ids,
+                pieces: encoded_pieces,
+                overrides: original_section.overrides,
+            };
+            next.roads = encode_roads_section(&section)
+                .map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+        }
+        TerrainChunk::from_chunk_data(next.clone())
+            .map_err(|error| WorldError::InvalidChunk(format!("{error:?}")))?;
+        let after = encode_chunk(&next).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
         if before != after {
             changed.extend(changed_road_chunks(
                 world.bounds(),

@@ -91,6 +91,7 @@ pub mod roads {
     pub const MAX_ROADS_PER_TILE: i32 = 2;
     pub const BRIDGE_PIER_SPACING_TILES: i32 = 3;
     pub const BRIDGE_MAX_SPAN_TILES: i32 = 5;
+    pub const BRIDGE_FLAG: i32 = 1;
     pub const TRANSITION_LENGTH_TILES: i32 = 2;
     pub const STRAIGHT_LENGTH_TILES: i32 = 1;
     pub const AUX_FOOTPRINT_PADDING_TILES: i32 = 1;
