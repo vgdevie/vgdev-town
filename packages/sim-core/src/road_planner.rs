@@ -24,6 +24,13 @@ pub struct RoadPreview {
     pub bridges: Vec<serde_json::Value>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntersectionCluster {
+    pub id: String,
+    pub members: Vec<PlacedRoad>,
+}
+
 impl RoadPreview {
     fn red(code: &'static str, tiles: Vec<(i32, i32)>, pieces: Vec<PlacedRoad>) -> Self {
         Self {
@@ -642,6 +649,9 @@ fn path_conflict(
             if profile == other_profile {
                 continue;
             }
+            if roads_connected(road, &other)? {
+                continue;
+            }
             for &(x, z) in &road_tiles {
                 for &(other_x, other_z) in &other_tiles {
                     let side = match (
@@ -718,6 +728,266 @@ fn intersection_has_side_on_axis(shape: &RoadPiece, profile: &str, vertical: boo
     })
 }
 
+fn through_axis_for_profile(shape: &RoadPiece, profile: &str) -> Vec<bool> {
+    let has_side = |side| {
+        shape
+            .connectors
+            .iter()
+            .any(|connector| connector.signature.profile == profile && connector.side == side)
+    };
+    let mut axes = Vec::new();
+    if has_side(RoadSide::North) && has_side(RoadSide::South) {
+        axes.push(true);
+    }
+    if has_side(RoadSide::East) && has_side(RoadSide::West) {
+        axes.push(false);
+    }
+    axes
+}
+
+fn one_way_flow_axis(
+    road: &PlacedRoad,
+    shape: &RoadPiece,
+    profile: &str,
+    vertical: bool,
+) -> Option<bool> {
+    let side = if vertical {
+        RoadSide::North
+    } else {
+        RoadSide::East
+    };
+    let connector = shape
+        .connectors
+        .iter()
+        .find(|connector| connector.signature.profile == profile && connector.side == side)?;
+    let lane = connector
+        .signature
+        .lanes
+        .iter()
+        .find(|lane| lane.lane_type == RoadLaneType::Drive)?;
+    let positive_boundary = matches!(side, RoadSide::North | RoadSide::East);
+    let toward_positive =
+        (lane.direction == crate::road_catalog::RoadConnectorDirection::Out) == positive_boundary;
+    Some(toward_positive ^ (road.flags & ONEWAY_REVERSE != 0))
+}
+
+fn intersections_share_one_way_group(
+    first: &PlacedRoad,
+    first_shape: &RoadPiece,
+    second: &PlacedRoad,
+    second_shape: &RoadPiece,
+) -> bool {
+    for first_connector in &first_shape.connectors {
+        let profile = first_connector.signature.profile.as_str();
+        let Some(profile_data) = road_profile(profile) else {
+            continue;
+        };
+        if !profile_data.mergeable || profile_data.backward_lanes != 0 {
+            continue;
+        }
+        let first_axes = through_axis_for_profile(first_shape, profile);
+        let second_axes = through_axis_for_profile(second_shape, profile);
+        for &axis in &first_axes {
+            if !second_axes.contains(&axis) {
+                continue;
+            }
+            if matches!(
+                (
+                    one_way_flow_axis(first, first_shape, profile, axis),
+                    one_way_flow_axis(second, second_shape, profile, axis)
+                ),
+                (Some(first_flow), Some(second_flow)) if first_flow == second_flow
+            ) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn compute_intersection_clusters(
+    roads: &[PlacedRoad],
+) -> Result<Vec<IntersectionCluster>, WorldError> {
+    let index = catalog()?;
+    let mut intersections = Vec::new();
+    for road in roads {
+        let shape = definition(index, road)?;
+        if matches!(shape.shape.as_str(), "t" | "x" | "side_join") {
+            intersections.push(road.clone());
+        }
+    }
+    intersections.sort();
+    intersections.dedup();
+    let shapes = intersections
+        .iter()
+        .map(|road| definition(index, road).cloned())
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut adjacent = vec![BTreeSet::new(); intersections.len()];
+    let positions = intersections.iter().enumerate().fold(
+        BTreeMap::<(i32, i32), Vec<usize>>::new(),
+        |mut positions, (index, road)| {
+            positions.entry((road.x, road.z)).or_default().push(index);
+            positions
+        },
+    );
+    for (first_index, first) in intersections.iter().enumerate() {
+        for neighbor in [
+            first.x.checked_add(1).map(|x| (x, first.z)),
+            first.z.checked_add(1).map(|z| (first.x, z)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let Some(neighbors) = positions.get(&neighbor) else {
+                continue;
+            };
+            for &second_index in neighbors {
+                let second = &intersections[second_index];
+                if first.base_height == second.base_height
+                    && intersections_share_one_way_group(
+                        first,
+                        &shapes[first_index],
+                        second,
+                        &shapes[second_index],
+                    )
+                {
+                    adjacent[first_index].insert(second_index);
+                    adjacent[second_index].insert(first_index);
+                }
+            }
+        }
+    }
+
+    let mut visited = BTreeSet::new();
+    let mut clusters = Vec::new();
+    for first_index in 0..intersections.len() {
+        if !visited.insert(first_index) {
+            continue;
+        }
+        let mut pending = vec![first_index];
+        let mut members = Vec::new();
+        while let Some(index) = pending.pop() {
+            members.push(intersections[index].clone());
+            for &neighbor in adjacent[index].iter().rev() {
+                if visited.insert(neighbor) {
+                    pending.push(neighbor);
+                }
+            }
+        }
+        members.sort();
+        let first = &members[0];
+        clusters.push(IntersectionCluster {
+            id: format!("{}@{},{},{}", first.id, first.x, first.z, first.base_height),
+            members,
+        });
+    }
+    clusters.sort_by(|first, second| first.id.cmp(&second.id));
+    Ok(clusters)
+}
+
+fn insert_end_joins(
+    index: &CatalogIndex,
+    planned: &mut [PlacedRoad],
+    existing: &[GlobalRoadPiece],
+) -> Result<(), WorldError> {
+    let original = planned.to_vec();
+    for (position, road) in original.iter().enumerate() {
+        let current_shape = definition(index, road)?;
+        let Some(axis) = straight_axis(current_shape) else {
+            continue;
+        };
+        let current_profile = current_shape.profile.as_str();
+        let mut replacement = None;
+        'neighbors: for (dx, dz, side, opposite_side) in [
+            (0, 1, RoadSide::North, RoadSide::South),
+            (1, 0, RoadSide::East, RoadSide::West),
+            (0, -1, RoadSide::South, RoadSide::North),
+            (-1, 0, RoadSide::West, RoadSide::East),
+        ] {
+            if matches!(side, RoadSide::North | RoadSide::South) != axis {
+                continue;
+            }
+            let (Some(old_x), Some(old_z)) = (road.x.checked_add(dx), road.z.checked_add(dz))
+            else {
+                continue;
+            };
+            let (Some(next_x), Some(next_z)) = (road.x.checked_sub(dx), road.z.checked_sub(dz))
+            else {
+                continue;
+            };
+            let mut next_road = None;
+            for next in &original {
+                if next.x == next_x
+                    && next.z == next_z
+                    && next.base_height == road.base_height
+                    && definition(index, next)?.profile == current_profile
+                {
+                    next_road = Some(next);
+                    break;
+                }
+            }
+            let Some(next_road) = next_road else {
+                continue;
+            };
+            for old_piece in existing {
+                let old = old_piece.placed();
+                if old.x != old_x || old.z != old_z || old.base_height != road.base_height {
+                    continue;
+                }
+                let old_shape = definition(index, &old)?;
+                if old_shape.profile == current_profile {
+                    continue;
+                }
+                if !matches!(old_shape.shape.as_str(), "straight" | "dead_end")
+                    || (old_shape.shape == "straight" && through_axis(old_shape) != Some(axis))
+                    || !old_shape
+                        .connectors
+                        .iter()
+                        .any(|connector| connector.side == opposite_side)
+                {
+                    continue;
+                }
+                for (id, shapes) in &index.variants {
+                    for (rotation, shape) in shapes.iter().enumerate() {
+                        if shape.shape != "end_join" {
+                            continue;
+                        }
+                        let has_one_way_connector =
+                            shape.connectors.iter().any(super::connector_is_oneway);
+                        let flag_options = if has_one_way_connector {
+                            vec![road.flags & !ONEWAY_REVERSE, road.flags | ONEWAY_REVERSE]
+                        } else {
+                            vec![road.flags]
+                        };
+                        for flags in flag_options {
+                            let candidate = PlacedRoad {
+                                id: id.clone(),
+                                x: road.x,
+                                z: road.z,
+                                rot_mirror: rotation as u8 | (road.rot_mirror & !((1 << 3) - 1)),
+                                base_height: road.base_height,
+                                flags,
+                                regional_id: road.regional_id,
+                                overrides_index: road.overrides_index,
+                            };
+                            if roads_connected(&candidate, &old)?
+                                && roads_connected(&candidate, next_road)?
+                            {
+                                replacement = Some(candidate);
+                                break 'neighbors;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(candidate) = replacement {
+            planned[position] = candidate;
+        }
+    }
+    Ok(())
+}
+
 fn insert_intersections(
     index: &CatalogIndex,
     bounds: crate::world::WorldBounds,
@@ -754,8 +1024,14 @@ fn insert_intersections(
                 continue;
             };
             for (id, shapes) in &index.variants {
-                if !matches!(shapes[0].shape.as_str(), "t" | "x" | "ramp_junction")
-                    || (shapes[0].shape == "t" && position > 0 && position + 1 < planned.len())
+                if !matches!(
+                    shapes[0].shape.as_str(),
+                    "t" | "x" | "side_join" | "ramp_junction"
+                ) || (matches!(shapes[0].shape.as_str(), "t" | "side_join")
+                    && position > 0
+                    && position + 1 < planned.len())
+                    || (old_shape.profile == "highway" && shapes[0].shape != "side_join")
+                    || (old_shape.profile != "highway" && shapes[0].shape == "side_join")
                 {
                     continue;
                 }
@@ -838,8 +1114,7 @@ fn insert_intersections(
                                 continue;
                             }
                             let road_shape = definition(index, road)?;
-                            if road_shape.profile != current_shape.profile
-                                || straight_axis(road_shape) != Some(current_axis)
+                            if straight_axis(road_shape) != Some(current_axis)
                                 || !tiles.is_subset(&candidate_tiles)
                             {
                                 valid = false;
@@ -860,6 +1135,18 @@ fn insert_intersections(
                         for flag in flags {
                             let mut candidate = candidate.clone();
                             candidate.flags = flag;
+                            if road_profile(&old_shape.profile)
+                                .is_some_and(|profile| profile.backward_lanes == 0)
+                                && one_way_flow_axis(&old, old_shape, &old_shape.profile, old_axis)
+                                    != one_way_flow_axis(
+                                        &candidate,
+                                        shape,
+                                        &old_shape.profile,
+                                        old_axis,
+                                    )
+                            {
+                                continue;
+                            }
                             let mut connected = true;
                             for &i in &planned_indices {
                                 for neighbor in [i.checked_sub(1), i.checked_add(1)] {
@@ -1115,13 +1402,7 @@ fn prepare<S: ChunkSource>(
             )));
         }
     }
-    if let Some(reason) = path_conflict(index, &planned, &pieces)? {
-        return Ok(PreparedRoad::rejected(RoadPreview::red(
-            reason.code,
-            reason.tiles,
-            planned,
-        )));
-    }
+    insert_end_joins(index, &mut planned, &pieces)?;
     let before_intersections = planned.clone();
     let original;
     loop {
@@ -1152,6 +1433,13 @@ fn prepare<S: ChunkSource>(
         planned = candidate_plan;
         pieces = candidate_pieces;
         break;
+    }
+    if let Some(reason) = path_conflict(index, &planned, &pieces)? {
+        return Ok(PreparedRoad::rejected(RoadPreview::red(
+            reason.code,
+            reason.tiles,
+            planned,
+        )));
     }
     match terrain_height(&chunks, &tiles)? {
         Ok(actual) if actual == height => {}
@@ -1682,7 +1970,7 @@ mod tests {
     }
 
     #[test]
-    fn different_profiles_cannot_join_at_same_height() {
+    fn different_profiles_form_intersections_and_end_joins() {
         let mut world = make_world();
         world
             .build_road_path(&[(0, 0), (0, 2)], "street", RoadHeightMode::Follow, 0.0)
@@ -1690,14 +1978,133 @@ mod tests {
         let crossing = world
             .preview_road(&[(-2, 1), (2, 1)], "regional", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(crossing.status, "red");
-        assert_eq!(crossing.reasons[0].code, "unsupported_piece");
+        assert_eq!(crossing.status, "green", "{:?}", crossing.reasons);
+        assert!(
+            crossing
+                .pieces
+                .iter()
+                .any(|road| road.id.starts_with("core:regional/x_street_")),
+            "{:?}",
+            crossing.pieces
+        );
 
         let adjacent = world
             .preview_road(&[(0, 2), (0, 4)], "regional", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(adjacent.status, "red");
-        assert_eq!(adjacent.reasons[0].code, "unsupported_piece");
+        assert_eq!(adjacent.status, "green", "{:?}", adjacent.reasons);
+        assert!(adjacent
+            .pieces
+            .iter()
+            .any(|road| road.id.starts_with("core:regional/end_join_street_")));
+    }
+
+    #[test]
+    fn every_non_highway_profile_pair_builds_t_and_x_junctions_with_priority() {
+        let profiles = ROAD_PROFILES
+            .iter()
+            .filter(|profile| profile.id != "highway")
+            .collect::<Vec<_>>();
+        for (first_index, first) in profiles.iter().enumerate() {
+            for second in profiles.iter().skip(first_index + 1) {
+                let equal_priority = first.priority_class == second.priority_class;
+                let main_profile = if first.priority_class > second.priority_class
+                    || (equal_priority && first.id < second.id)
+                {
+                    first.id
+                } else {
+                    second.id
+                };
+                let minor_profile = if main_profile == first.id {
+                    second.id
+                } else {
+                    first.id
+                };
+                for (shape, path) in [("t", vec![(-2, 0), (0, 0)]), ("x", vec![(-2, 0), (2, 0)])] {
+                    let mut world = make_world();
+                    world
+                        .build_road_path(&[(0, -2), (0, 2)], first.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    let preview = world
+                        .preview_road(&path, second.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    assert_eq!(
+                        preview.status, "green",
+                        "{} x {} {shape}: {:?}",
+                        first.id, second.id, preview.reasons
+                    );
+                    let intersection = preview
+                        .pieces
+                        .iter()
+                        .find(|road| {
+                            definition(catalog().unwrap(), road)
+                                .is_ok_and(|piece| piece.shape == shape)
+                                && definition(catalog().unwrap(), road)
+                                    .is_ok_and(|piece| piece.mesh_hints.get("junction").is_some())
+                        })
+                        .unwrap_or_else(|| {
+                            panic!("{} x {} {shape}: {:?}", first.id, second.id, preview.pieces)
+                        });
+                    let piece = definition(catalog().unwrap(), intersection).unwrap();
+                    let junction = piece.mesh_hints.get("junction").unwrap();
+                    assert_eq!(junction["mainProfile"], main_profile);
+                    assert_eq!(junction["minorProfile"], minor_profile);
+                    assert_eq!(junction["equalPriority"], equal_priority);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn highway_side_joins_work_from_either_side_and_x_crossings_are_rejected() {
+        for start_x in [-2, 2] {
+            let mut world = make_world();
+            world
+                .build_road_path(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let preview = world
+                .preview_road(
+                    &[(start_x, 0), (0, 0)],
+                    "street",
+                    RoadHeightMode::Follow,
+                    0.0,
+                )
+                .unwrap();
+            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+            assert!(preview.pieces.iter().any(|road| {
+                definition(catalog().unwrap(), road).is_ok_and(|piece| piece.shape == "side_join")
+            }));
+        }
+
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let crossing = world
+            .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(crossing.status, "red");
+        assert_eq!(crossing.reasons[0].code, "highway_crossing_not_allowed");
+    }
+
+    #[test]
+    fn neighboring_intersections_across_parallel_one_way_roads_form_one_cluster() {
+        for road_count in [2, 3] {
+            let intersections = (0..road_count)
+                .map(|x| PlacedRoad {
+                    id: "core:regional/x_street_oneway_00".into(),
+                    x,
+                    z: 0,
+                    rot_mirror: 1,
+                    base_height: 0,
+                    flags: 0,
+                    regional_id: 0,
+                    overrides_index: 65535,
+                })
+                .collect::<Vec<_>>();
+            let clusters = compute_intersection_clusters(&intersections).unwrap();
+            assert_eq!(clusters.len(), 1, "{:?}", clusters);
+            assert_eq!(clusters[0].members.len(), road_count as usize);
+        }
     }
 
     #[test]

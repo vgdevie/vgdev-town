@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 3,
+  "id": "core:highway/end_join_street_00",
+  "profile": "highway",
+  "shape": "end_join",
+  "footprint": {
+    "widthTiles": 1,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "north",
+      "side": "north",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "highway",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -5
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 5
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "street",
+        "lanes": [
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": -13
+          },
+          {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": -13
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -5
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 5
+          },
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": 13
+          },
+          {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": 13
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "south",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 21,
+            "z": 32
+          },
+          "end": {
+            "x": 11,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 50,
+      "from": "south",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 21,
+            "z": 32
+          },
+          "end": {
+            "x": 21,
+            "z": 0
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": false,
+    "barriers": false,
+    "transition": {
+      "fromProfile": "highway",
+      "toProfile": "street",
+      "incompatibleLanesTerminate": true
+    },
+    "incompatibleLanesTerminate": true
+  }
+}

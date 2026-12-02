@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 3,
+  "id": "core:ramp/end_join_street_oneway_01",
+  "profile": "ramp",
+  "shape": "end_join",
+  "footprint": {
+    "widthTiles": 1,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "north",
+      "side": "north",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "street_oneway",
+        "lanes": [
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": -13
+          },
+          {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": -13
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -5
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 5
+          },
+          {
+            "type": "sidewalk",
+            "direction": "in",
+            "lateralOffsetPx": 13
+          },
+          {
+            "type": "sidewalk",
+            "direction": "out",
+            "lateralOffsetPx": 13
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": false,
+    "barriers": false,
+    "transition": {
+      "fromProfile": "ramp",
+      "toProfile": "street_oneway",
+      "incompatibleLanesTerminate": true
+    },
+    "incompatibleLanesTerminate": true
+  }
+}

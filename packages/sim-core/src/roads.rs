@@ -26,7 +26,10 @@ pub use road_merge::{
 
 #[path = "road_planner.rs"]
 mod planner;
-pub use planner::{RoadHeightMode, RoadPreview, RoadPreviewReason};
+pub use planner::{
+    compute_intersection_clusters, IntersectionCluster, RoadHeightMode, RoadPreview,
+    RoadPreviewReason,
+};
 
 const NORTH: usize = 0;
 const EAST: usize = 1;
@@ -1327,6 +1330,14 @@ fn recalc_local_pieces(
             continue;
         }
         let profile = road_profile_id(&global.id).unwrap_or_default().to_owned();
+        let shape = definition(index, &global.placed())?;
+        if shape
+            .connectors
+            .iter()
+            .any(|connector| connector.signature.profile != profile)
+        {
+            continue;
+        }
         let neighbors =
             neighbors_for_tile_road(index, &snapshot, &occupied, &global.placed(), &profile)?;
         let (id, rotation) = tile_piece_for_neighbors(&profile, neighbors)?;

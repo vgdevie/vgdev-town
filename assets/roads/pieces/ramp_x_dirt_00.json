@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 3,
+  "id": "core:ramp/x_dirt_00",
+  "profile": "ramp",
+  "shape": "x",
+  "footprint": {
+    "widthTiles": 1,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "north",
+      "side": "north",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "east",
+      "side": "east",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "dirt",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": -6.5
+          },
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 6.5
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "west",
+      "side": "west",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "dirt",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": -6.5
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 6.5
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "south",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 32
+          },
+          "end": {
+            "x": 16,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "south",
+      "to": "east",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 32
+          },
+          "end": {
+            "x": 16,
+            "z": 22.5
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 22.5
+          },
+          "end": {
+            "x": 32,
+            "z": 22.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_2",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "south",
+      "to": "west",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 32
+          },
+          "end": {
+            "x": 16,
+            "z": 9.5
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 9.5
+          },
+          "end": {
+            "x": 0,
+            "z": 9.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_3",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 30,
+      "from": "east",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 9.5
+          },
+          "end": {
+            "x": 16,
+            "z": 9.5
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 9.5
+          },
+          "end": {
+            "x": 16,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_4",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 30,
+      "from": "east",
+      "to": "west",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 9.5
+          },
+          "end": {
+            "x": 0,
+            "z": 9.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_5",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 30,
+      "from": "west",
+      "to": "north",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 0,
+            "z": 22.5
+          },
+          "end": {
+            "x": 16,
+            "z": 22.5
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 22.5
+          },
+          "end": {
+            "x": 16,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_6",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 30,
+      "from": "west",
+      "to": "east",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 0,
+            "z": 22.5
+          },
+          "end": {
+            "x": 32,
+            "z": 22.5
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": false,
+    "barriers": false,
+    "junction": {
+      "mainProfile": "ramp",
+      "minorProfile": "dirt",
+      "mainPriority": 3,
+      "minorPriority": 1,
+      "equalPriority": false,
+      "throughProfile": "ramp",
+      "stopLines": [
+        "east",
+        "west"
+      ]
+    },
+    "minorSidewalksTerminate": false,
+    "mainSidewalksTerminate": false
+  }
+}

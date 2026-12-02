@@ -104,6 +104,8 @@ test("generates every required profile and piece family", () => {
     "dead_end",
     "diag",
     "diag_in",
+    "end_join",
+    "side_join",
     "slope",
     "straight",
     "t",
@@ -162,6 +164,68 @@ test("generates every required profile and piece family", () => {
       }
     }
   }
+  const intersectionProfiles = Object.keys(config.profiles).filter(
+    (profile) => profile !== "highway",
+  );
+  for (let first = 0; first < intersectionProfiles.length; first += 1) {
+    for (let second = first + 1; second < intersectionProfiles.length; second += 1) {
+      const firstProfile = intersectionProfiles[first];
+      const secondProfile = intersectionProfiles[second];
+      const equalPriority =
+        config.profiles[firstProfile].priorityClass ===
+        config.profiles[secondProfile].priorityClass;
+      const mainProfile =
+        config.profiles[firstProfile].priorityClass >
+          config.profiles[secondProfile].priorityClass ||
+        (equalPriority && firstProfile < secondProfile)
+          ? firstProfile
+          : secondProfile;
+      const minorProfile =
+        mainProfile === firstProfile ? secondProfile : firstProfile;
+      for (const shape of ["t", "x"]) {
+        const piece = catalog.pieces.find(
+          (candidate) =>
+            candidate.shape === shape &&
+            candidate.mesh_hints.junction?.mainProfile === mainProfile &&
+            candidate.mesh_hints.junction?.minorProfile === minorProfile,
+        );
+        assert.ok(piece, `${mainProfile}/${minorProfile}/${shape}`);
+        assert.equal(piece.profile, mainProfile);
+        assert.equal(piece.mesh_hints.junction.equalPriority, equalPriority);
+        assert.equal(
+          piece.mesh_hints.junction.stopLines.length,
+          equalPriority ? 0 : shape === "x" ? 2 : 1,
+        );
+      }
+    }
+    const profile = intersectionProfiles[first];
+    assert.ok(
+      catalog.pieces.some(
+        (piece) =>
+          piece.shape === "side_join" &&
+          piece.mesh_hints.junction?.mainProfile === "highway" &&
+          piece.mesh_hints.junction?.minorProfile === profile,
+      ),
+      `highway side_join/${profile}`,
+    );
+  }
+  const endJoinPairs = new Set(
+    catalog.pieces
+      .filter((piece) => piece.shape === "end_join")
+      .map((piece) => {
+        const { fromProfile, toProfile } = piece.mesh_hints.transition;
+        return [fromProfile, toProfile].sort().join(":");
+      }),
+  );
+  for (let first = 0; first < Object.keys(config.profiles).length; first += 1) {
+    const profileIds = Object.keys(config.profiles).sort();
+    for (let second = first + 1; second < profileIds.length; second += 1) {
+      assert.ok(
+        endJoinPairs.has([profileIds[first], profileIds[second]].join(":")),
+        `end_join ${profileIds[first]}/${profileIds[second]}`,
+      );
+    }
+  }
   for (const piece of catalog.pieces) {
     assert.ok(!piece.id.includes("curve_"));
     assert.equal(
@@ -170,7 +234,7 @@ test("generates every required profile and piece family", () => {
     );
     for (const lane of piece.lanes) {
       assert.ok(lane.segments.every((segment) => segment.type === "line"));
-      if (!["turn_90", "t", "x"].includes(piece.shape)) continue;
+      if (!["turn_90", "t", "x", "side_join"].includes(piece.shape)) continue;
       const from = piece.connectors.find(
         (connector) => connector.id === lane.from,
       );

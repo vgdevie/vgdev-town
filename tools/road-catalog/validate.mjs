@@ -13,6 +13,8 @@ const allowedShapes = new Set([
   "slope",
   "t",
   "x",
+  "side_join",
+  "end_join",
   "diag",
   "diag_in",
 ]);
@@ -609,7 +611,23 @@ export function validateRoadPiece(piece) {
   for (const connector of connectors.values()) {
     for (const signature of connector.signature.lanes) {
       const key = `${connector.id}|${signature.direction}|${signature.type}|${signature.lateralOffsetPx}`;
-      if (!usedSignatures.has(key) && !oneWayDeadEnd) {
+      const terminalTransition =
+        piece.shape === "end_join" &&
+        piece.mesh_hints?.incompatibleLanesTerminate === true;
+      const terminalSidewalk =
+        signature.type === "sidewalk" &&
+        ((piece.mesh_hints?.minorSidewalksTerminate === true &&
+          connector.signature.profile ===
+            piece.mesh_hints?.junction?.minorProfile) ||
+          (piece.mesh_hints?.mainSidewalksTerminate === true &&
+            connector.signature.profile ===
+              piece.mesh_hints?.junction?.mainProfile));
+      if (
+        !usedSignatures.has(key) &&
+        !oneWayDeadEnd &&
+        !terminalTransition &&
+        !terminalSidewalk
+      ) {
         error(
           `connectors.${connector.id}.signature`,
           "lane has no connecting curve",

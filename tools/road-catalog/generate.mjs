@@ -80,10 +80,83 @@ function laneOffsets(profile) {
   return lanes;
 }
 
-function sideDirection(side, travel) {
+function sideDirection(side, travel, reversed = false) {
   const alongPositiveAxis = travel === "forward";
   const positiveBoundary = side === "north" || side === "east";
-  return alongPositiveAxis === positiveBoundary ? "out" : "in";
+  const direction = alongPositiveAxis === positiveBoundary ? "out" : "in";
+  return reversed ? (direction === "out" ? "in" : "out") : direction;
+}
+
+function makeConnector(profileId, side, reversed = false) {
+  const profile = profiles[profileId];
+  const widthPx = profile.widthTiles * tilePixels;
+  const lanesBySide = laneOffsets(profile);
+  return {
+    id: side,
+    side,
+    offsetPx: widthPx / 2,
+    signature: {
+      profile: profileId,
+      lanes: lanesBySide
+        .map((lane) => ({
+          type: lane.type,
+          direction: sideDirection(side, lane.travel, reversed),
+          lateralOffsetPx: lane.lateralOffsetPx,
+        }))
+        .sort(compareLaneSignatures),
+    },
+    heightSteps: 0,
+  };
+}
+
+function makeLanePaths(connectors, allowedPortPairs, shape, widthPx, heightPx) {
+  const lanes = [];
+  for (const from of connectors) {
+    for (const entry of from.signature.lanes) {
+      if (entry.direction !== "in") continue;
+      for (const to of connectors) {
+        if (!allowedPortPairs.has(`${from.id}:${to.id}`)) continue;
+        if (
+          from.id === to.id &&
+          profiles[from.signature.profile].backwardLanes === 0
+        ) {
+          continue;
+        }
+        for (const exit of to.signature.lanes) {
+          if (exit.direction !== "out" || exit.type !== entry.type) continue;
+          if (
+            entry.type === "sidewalk" &&
+            ((from.side === "north" && to.side === "south") ||
+              (from.side === "south" && to.side === "north") ||
+              (from.side === "east" && to.side === "west") ||
+              (from.side === "west" && to.side === "east")) &&
+            Math.sign(entry.lateralOffsetPx) !== Math.sign(exit.lateralOffsetPx)
+          ) {
+            continue;
+          }
+          const start = boundaryPoint(from, entry, widthPx, heightPx);
+          const end = boundaryPoint(to, exit, widthPx, heightPx);
+          lanes.push({
+            id: `lane_${lanes.length}`,
+            type: entry.type,
+            direction: "forward",
+            speedKmh: profiles[from.signature.profile].speedKmh,
+            from: from.id,
+            to: to.id,
+            segments: segmentsBetween(
+              from,
+              to,
+              start,
+              end,
+              Math.min(widthPx, heightPx) / 2,
+              shape,
+            ),
+          });
+        }
+      }
+    }
+  }
+  return lanes;
 }
 
 function compareLaneSignatures(left, right) {
@@ -137,7 +210,10 @@ function segmentsBetween(from, to, start, end, sizePx, shape) {
   const corner = fromVertical
     ? { x: start.x, z: end.z }
     : { x: end.x, z: start.z };
-  if (["turn_90", "t", "x"].includes(shape) && fromVertical !== toVertical) {
+  if (
+    ["turn_90", "t", "x", "side_join"].includes(shape) &&
+    fromVertical !== toVertical
+  ) {
     return [
       { type: "line", start, end: corner },
       { type: "line", start: corner, end },
@@ -160,68 +236,17 @@ function makePiece({
   const heightTiles = profile.widthTiles;
   const widthPx = widthTiles * tilePixels;
   const heightPx = heightTiles * tilePixels;
-  const lanesBySide = laneOffsets(profile);
   const connectors = sides.map((side) => ({
-    id: side,
-    side,
-    offsetPx: side === "north" || side === "south" ? widthPx / 2 : heightPx / 2,
-    signature: {
-      profile: profileId,
-      lanes: lanesBySide
-        .map((lane) => ({
-          type: lane.type,
-          direction: sideDirection(side, lane.travel),
-          lateralOffsetPx: lane.lateralOffsetPx,
-        }))
-        .sort(compareLaneSignatures),
-    },
+    ...makeConnector(profileId, side),
     heightSteps: slope && side === "north" ? 1 : 0,
   }));
-  const lanes = [];
-  for (const from of connectors) {
-    for (const entry of from.signature.lanes) {
-      if (entry.direction !== "in") continue;
-      for (const to of connectors) {
-        if (
-          !allowedPortPairs.has(`${from.id}:${to.id}`) ||
-          (from.id === to.id && profile.backwardLanes === 0)
-        ) {
-          continue;
-        }
-        for (const exit of to.signature.lanes) {
-          if (exit.direction !== "out" || exit.type !== entry.type) continue;
-          if (
-            entry.type === "sidewalk" &&
-            ((from.side === "north" && to.side === "south") ||
-              (from.side === "south" && to.side === "north") ||
-              (from.side === "east" && to.side === "west") ||
-              (from.side === "west" && to.side === "east")) &&
-            Math.sign(entry.lateralOffsetPx) !== Math.sign(exit.lateralOffsetPx)
-          ) {
-            continue;
-          }
-          const start = boundaryPoint(from, entry, widthPx, heightPx);
-          const end = boundaryPoint(to, exit, widthPx, heightPx);
-          lanes.push({
-            id: `lane_${lanes.length}`,
-            type: entry.type,
-            direction: "forward",
-            speedKmh: profile.speedKmh,
-            from: from.id,
-            to: to.id,
-            segments: segmentsBetween(
-              from,
-              to,
-              start,
-              end,
-              Math.min(widthPx, heightPx) / 2,
-              shape,
-            ),
-          });
-        }
-      }
-    }
-  }
+  const lanes = makeLanePaths(
+    connectors,
+    allowedPortPairs,
+    shape,
+    widthPx,
+    heightPx,
+  );
   const mask = Array.from({ length: heightTiles }, (_, z) =>
     Array.from({ length: widthTiles }, (_, x) => [x, z]),
   ).flat();
@@ -270,6 +295,70 @@ function allPairs(sides, allowSame = false) {
         .map((to) => `${from}:${to}`),
     ),
   );
+}
+
+function pushPairedPiece({
+  mainProfile,
+  minorProfile,
+  shape,
+  mainSides,
+  minorSides,
+  mainReverse = false,
+  minorReverse = false,
+  variant = "",
+  meshHints,
+}) {
+  const profile = profiles[mainProfile];
+  const widthTiles = profile.widthTiles;
+  const heightTiles = profile.widthTiles;
+  const widthPx = widthTiles * tilePixels;
+  const heightPx = heightTiles * tilePixels;
+  const connectors = [
+    ...mainSides.map((side) => makeConnector(mainProfile, side, mainReverse)),
+    ...minorSides.map((side) =>
+      makeConnector(minorProfile, side, minorReverse),
+    ),
+  ];
+  const lanes = makeLanePaths(
+    connectors,
+    allPairs(connectors.map((connector) => connector.id)),
+    shape,
+    widthPx,
+    heightPx,
+  );
+  const mask = Array.from({ length: heightTiles }, (_, z) =>
+    Array.from({ length: widthTiles }, (_, x) => [x, z]),
+  ).flat();
+  const directionSuffix = `${Number(mainReverse)}${Number(minorReverse)}`;
+  const pieceName = `${shape}_${minorProfile}${variant ? `_${variant}` : ""}_${directionSuffix}`;
+  pieces.push({
+    schemaVersion: roads.catalogSchemaVersion,
+    id: `core:${mainProfile}/${pieceName}`,
+    profile: mainProfile,
+    shape,
+    footprint: {
+      widthTiles,
+      heightTiles,
+      mask,
+      triangles: mask.flatMap(([x, z]) =>
+        ["n", "e", "s", "w"].map((side) => [x, z, side]),
+      ),
+    },
+    heights: { baseSteps: 0 },
+    connectors,
+    lanes,
+    mesh_hints: {
+      markings: mainProfile === "dirt" ? "none" : "standard",
+      sidewalks: profile.sidewalkPixelsPerSide > 0,
+      barriers: profile.barrierPixelsTotal > 0,
+      ...meshHints,
+    },
+  });
+  return { connectors, lanes };
+}
+
+function flowVariants(profileId) {
+  return profiles[profileId].backwardLanes === 0 ? [false, true] : [false];
 }
 
 for (const profileId of Object.keys(profiles)) {
@@ -327,6 +416,163 @@ for (const profileId of Object.keys(profiles)) {
       sides: ["north", "east", "south", "west"],
       allowedPortPairs: allPairs(["north", "east", "south", "west"]),
     });
+  }
+}
+
+const intersectionProfiles = Object.keys(profiles).filter(
+  (profileId) => profileId !== "highway",
+);
+for (
+  let firstIndex = 0;
+  firstIndex < intersectionProfiles.length;
+  firstIndex++
+) {
+  for (
+    let secondIndex = firstIndex + 1;
+    secondIndex < intersectionProfiles.length;
+    secondIndex++
+  ) {
+    const firstProfile = intersectionProfiles[firstIndex];
+    const secondProfile = intersectionProfiles[secondIndex];
+    const firstPriority = profiles[firstProfile].priorityClass;
+    const secondPriority = profiles[secondProfile].priorityClass;
+    const equalPriority = firstPriority === secondPriority;
+    const [mainProfile, minorProfile] =
+      firstPriority > secondPriority ||
+      (equalPriority && firstProfile < secondProfile)
+        ? [firstProfile, secondProfile]
+        : [secondProfile, firstProfile];
+    for (const mainReverse of flowVariants(mainProfile)) {
+      for (const minorReverse of flowVariants(minorProfile)) {
+        for (const shape of ["t", "x"]) {
+          const layouts =
+            shape === "t"
+              ? [
+                  {
+                    variant: "main_through",
+                    mainSides: ["north", "south"],
+                    minorSides: ["east"],
+                    throughProfile: mainProfile,
+                  },
+                  {
+                    variant: "minor_through",
+                    mainSides: ["east"],
+                    minorSides: ["north", "south"],
+                    throughProfile: minorProfile,
+                  },
+                ]
+              : [
+                  {
+                    variant: "",
+                    mainSides: ["north", "south"],
+                    minorSides: ["east", "west"],
+                    throughProfile: mainProfile,
+                  },
+                ];
+          for (const layout of layouts) {
+            pushPairedPiece({
+              mainProfile,
+              minorProfile,
+              shape,
+              mainSides: layout.mainSides,
+              minorSides: layout.minorSides,
+              mainReverse,
+              minorReverse,
+              variant: layout.variant,
+              meshHints: {
+                junction: {
+                  mainProfile,
+                  minorProfile,
+                  mainPriority: profiles[mainProfile].priorityClass,
+                  minorPriority: profiles[minorProfile].priorityClass,
+                  equalPriority,
+                  throughProfile: layout.throughProfile,
+                  stopLines: equalPriority ? [] : layout.minorSides,
+                },
+                minorSidewalksTerminate:
+                  layout.minorSides.length === 1 &&
+                  profiles[minorProfile].sidewalkPixelsPerSide > 0,
+                mainSidewalksTerminate:
+                  layout.mainSides.length === 1 &&
+                  profiles[mainProfile].sidewalkPixelsPerSide > 0,
+              },
+            });
+          }
+        }
+      }
+    }
+  }
+}
+
+for (const minorProfile of intersectionProfiles) {
+  for (const mainReverse of flowVariants("highway")) {
+    for (const minorReverse of flowVariants(minorProfile)) {
+      const { connectors, lanes } = pushPairedPiece({
+        mainProfile: "highway",
+        minorProfile,
+        shape: "side_join",
+        mainSides: ["north", "south"],
+        minorSides: ["east"],
+        mainReverse,
+        minorReverse,
+        meshHints: {
+          junction: {
+            mainProfile: "highway",
+            minorProfile,
+            mainPriority: profiles.highway.priorityClass,
+            minorPriority: profiles[minorProfile].priorityClass,
+            equalPriority: false,
+            stopLines: ["east"],
+          },
+          minorSidewalksTerminate: true,
+        },
+      });
+      if (
+        !lanes.some(
+          (lane) =>
+            lane.type === "drive" &&
+            connectors.find((connector) => connector.id === lane.from)
+              ?.signature.profile !==
+              connectors.find((connector) => connector.id === lane.to)
+                ?.signature.profile,
+        )
+      ) {
+        pieces.pop();
+      }
+    }
+  }
+}
+
+const allProfiles = Object.keys(profiles).sort();
+for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
+  for (
+    let secondIndex = firstIndex + 1;
+    secondIndex < allProfiles.length;
+    secondIndex++
+  ) {
+    const fromProfile = allProfiles[firstIndex];
+    const toProfile = allProfiles[secondIndex];
+    for (const fromReverse of flowVariants(fromProfile)) {
+      for (const toReverse of flowVariants(toProfile)) {
+        pushPairedPiece({
+          mainProfile: fromProfile,
+          minorProfile: toProfile,
+          shape: "end_join",
+          mainSides: ["north"],
+          minorSides: ["south"],
+          mainReverse: fromReverse,
+          minorReverse: toReverse,
+          meshHints: {
+            transition: {
+              fromProfile,
+              toProfile,
+              incompatibleLanesTerminate: true,
+            },
+            incompatibleLanesTerminate: true,
+          },
+        });
+      }
+    }
   }
 }
 
