@@ -44,6 +44,16 @@ impl RoadPreview {
             bridges: Vec::new(),
         }
     }
+
+    fn warn(code: &'static str, tiles: Vec<(i32, i32)>, pieces: Vec<PlacedRoad>) -> Self {
+        Self {
+            status: "yellow",
+            reasons: vec![RoadPreviewReason { code, tiles }],
+            pieces,
+            terrain_changes: Vec::new(),
+            bridges: Vec::new(),
+        }
+    }
 }
 
 struct PreparedRoad {
@@ -68,6 +78,18 @@ enum Direction {
     East,
     South,
     West,
+}
+
+struct ExpandedPath {
+    tiles: Vec<(i32, i32)>,
+    diagonal_edges: Vec<bool>,
+    diagonal_transitions: Vec<bool>,
+}
+
+impl ExpandedPath {
+    fn has_diagonal(&self) -> bool {
+        self.diagonal_edges.iter().any(|&diagonal| diagonal)
+    }
 }
 
 impl Direction {
@@ -101,16 +123,13 @@ impl Direction {
             Self::West => RoadSide::West,
         }
     }
-
-    fn vertical(self) -> bool {
-        matches!(self, Self::North | Self::South)
-    }
 }
 
 fn expand_path(
     bounds: crate::world::WorldBounds,
     waypoints: &[(i32, i32)],
-) -> Result<Vec<(i32, i32)>, RoadPreviewReason> {
+    allow_diagonal: bool,
+) -> Result<ExpandedPath, RoadPreviewReason> {
     let Some(&first) = waypoints.first() else {
         return Err(RoadPreviewReason {
             code: "unsupported_piece",
@@ -127,20 +146,46 @@ fn expand_path(
         });
     }
     let mut result = vec![first];
+    let mut diagonal_edges = Vec::new();
     let mut visited = BTreeSet::from([first]);
     let mut current = first;
     for &target in &waypoints[1..] {
-        for axis in 0..2 {
-            while if axis == 0 {
-                current.0 != target.0
+        let delta_x = i64::from(target.0) - i64::from(current.0);
+        let delta_z = i64::from(target.1) - i64::from(current.1);
+        let step_x = delta_x.signum() as i32;
+        let step_z = delta_z.signum() as i32;
+        let diagonal_steps = if allow_diagonal {
+            delta_x.unsigned_abs().min(delta_z.unsigned_abs())
+        } else {
+            0
+        };
+        let previous_direction = result
+            .get(result.len().saturating_sub(2))
+            .and_then(|&previous| Direction::between(previous, current));
+        let x_first = match previous_direction {
+            Some(Direction::East) if step_x == 1 => true,
+            Some(Direction::West) if step_x == -1 => true,
+            Some(Direction::North) if step_z == 1 => false,
+            Some(Direction::South) if step_z == -1 => false,
+            _ => true,
+        };
+        for _ in 0..diagonal_steps {
+            let steps = if x_first {
+                [(step_x, 0), (0, step_z)]
             } else {
-                current.1 != target.1
-            } {
-                if axis == 0 {
-                    current.0 += (i64::from(target.0) - i64::from(current.0)).signum() as i32;
-                } else {
-                    current.1 += (i64::from(target.1) - i64::from(current.1)).signum() as i32;
-                }
+                [(0, step_z), (step_x, 0)]
+            };
+            for (dx, dz) in steps {
+                current = (
+                    current.0.checked_add(dx).ok_or_else(|| RoadPreviewReason {
+                        code: "outside_world",
+                        tiles: vec![current],
+                    })?,
+                    current.1.checked_add(dz).ok_or_else(|| RoadPreviewReason {
+                        code: "outside_world",
+                        tiles: vec![current],
+                    })?,
+                );
                 if !visited.insert(current) {
                     return Err(RoadPreviewReason {
                         code: "unsupported_piece",
@@ -148,10 +193,70 @@ fn expand_path(
                     });
                 }
                 result.push(current);
+                diagonal_edges.push(true);
+            }
+        }
+        while current != target {
+            let (dx, dz) = if current.0 != target.0 {
+                (step_x, 0)
+            } else {
+                (0, step_z)
+            };
+            current = (
+                current.0.checked_add(dx).ok_or_else(|| RoadPreviewReason {
+                    code: "outside_world",
+                    tiles: vec![current],
+                })?,
+                current.1.checked_add(dz).ok_or_else(|| RoadPreviewReason {
+                    code: "outside_world",
+                    tiles: vec![current],
+                })?,
+            );
+            if !visited.insert(current) {
+                return Err(RoadPreviewReason {
+                    code: "unsupported_piece",
+                    tiles: vec![current],
+                });
+            }
+            result.push(current);
+            diagonal_edges.push(false);
+        }
+    }
+    let mut diagonal_transitions = vec![false; result.len()];
+    let mut edge = 0;
+    while edge < diagonal_edges.len() {
+        if !diagonal_edges[edge] {
+            edge += 1;
+            continue;
+        }
+        let start = edge;
+        while edge < diagonal_edges.len() && diagonal_edges[edge] {
+            edge += 1;
+        }
+        let end = edge;
+        let turns = (start + 1..end)
+            .filter(|&position| {
+                let incoming = Direction::between(result[position - 1], result[position]);
+                let outgoing = Direction::between(result[position], result[position + 1]);
+                incoming != outgoing
+            })
+            .collect::<Vec<_>>();
+        if start > 0 {
+            if let Some(&first_turn) = turns.first() {
+                diagonal_transitions[first_turn] = true;
+            }
+        }
+        if end < diagonal_edges.len() {
+            if let Some(&last_turn) = turns.last() {
+                diagonal_transitions[last_turn] = true;
             }
         }
     }
-    Ok(result)
+    Ok(ExpandedPath {
+        tiles: result,
+        diagonal_edges,
+        diagonal_transitions,
+    })
 }
 
 fn anchor(x: i64, z: i64) -> Option<(i32, i32)> {
@@ -240,113 +345,160 @@ fn variants(
     }
 }
 
+fn endpoint_variants(
+    index: &CatalogIndex,
+    profile: &str,
+    shape: &str,
+    origin: (i32, i32),
+    direction: Direction,
+    at_start: bool,
+    one_way: bool,
+) -> Result<Vec<PlacedRoad>, WorldError> {
+    let id = format!("core:{profile}/{shape}");
+    let side = if at_start {
+        direction.side()
+    } else {
+        direction.opposite().side()
+    };
+    let connector_direction = if at_start {
+        crate::road_catalog::RoadConnectorDirection::Out
+    } else {
+        crate::road_catalog::RoadConnectorDirection::In
+    };
+    let flags = if one_way {
+        &[0, ONEWAY_REVERSE][..]
+    } else {
+        &[0][..]
+    };
+    let mut result = Vec::new();
+    for (rotation, &flags) in
+        (0..8).flat_map(|rotation| flags.iter().map(move |flags| (rotation, flags)))
+    {
+        let road = PlacedRoad {
+            id: id.clone(),
+            x: origin.0,
+            z: origin.1,
+            rot_mirror: rotation,
+            base_height: 0,
+            flags,
+            regional_id: 0,
+            overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+        };
+        let shape = definition(index, &road)?;
+        let Some(connector) = shape.connectors.iter().find(|c| c.side == side) else {
+            continue;
+        };
+        if one_way
+            && !connector
+                .signature
+                .lanes
+                .iter()
+                .filter(|lane| lane.lane_type == RoadLaneType::Drive)
+                .all(|lane| (lane.direction == connector_direction) ^ (flags & ONEWAY_REVERSE != 0))
+        {
+            continue;
+        }
+        result.push(road);
+    }
+    if result.is_empty() {
+        Err(WorldError::InvalidEdit(format!(
+            "catalog has no {id} endpoint for the requested direction"
+        )))
+    } else {
+        Ok(result)
+    }
+}
+
 fn geometry(
     index: &CatalogIndex,
     profile: &str,
-    path: &[(i32, i32)],
+    path: &ExpandedPath,
 ) -> Result<Result<Vec<PlacedRoad>, RoadPreviewReason>, WorldError> {
     let profile_data = road_profile(profile)
         .ok_or_else(|| WorldError::InvalidEdit(format!("unknown road profile {profile}")))?;
-    let width = i64::from(profile_data.width_tiles);
-    let offset = (width - 1) / 2;
     let one_way = profile_data.backward_lanes == 0;
-    let mut turns = BTreeMap::new();
-    let mut turn_tiles = BTreeSet::new();
-    let mut turn_footprints = Vec::new();
-    for position in 1..path.len().saturating_sub(1) {
-        let incoming = Direction::between(path[position - 1], path[position]).unwrap();
-        let outgoing = Direction::between(path[position], path[position + 1]).unwrap();
-        if incoming == outgoing {
-            continue;
-        }
-        if incoming == outgoing.opposite() {
-            return Ok(Err(RoadPreviewReason {
-                code: "unsupported_piece",
-                tiles: vec![path[position]],
-            }));
-        }
-        let (x, z) = path[position];
-        let Some(origin) = anchor(i64::from(x) - offset, i64::from(z) + offset) else {
-            return Ok(Err(RoadPreviewReason {
-                code: "outside_world",
-                tiles: vec![(x, z)],
-            }));
-        };
-        let roads = variants(
-            index,
-            profile,
-            "turn_90",
-            origin,
-            incoming.opposite(),
-            outgoing,
-            one_way,
-        )?;
-        let Some(tiles) = planner_footprint(index, &roads[0])? else {
-            return Ok(Err(RoadPreviewReason {
-                code: "outside_world",
-                tiles: vec![origin],
-            }));
-        };
-        if let Some(&overlap) = tiles.intersection(&turn_tiles).next() {
-            return Ok(Err(RoadPreviewReason {
-                code: "footprint_occupied",
-                tiles: vec![overlap],
-            }));
-        }
-        turn_tiles.extend(tiles.iter().copied());
-        turn_footprints.push(tiles);
-        turns.insert(position, roads);
-    }
-
-    let mut result = Vec::new();
-    for (position, &(x, z)) in path.iter().enumerate() {
-        if let Some(turn) = turns.get(&position) {
-            result.push(turn.clone());
-            continue;
-        }
-        let direction = if position + 1 < path.len() {
-            Direction::between(path[position], path[position + 1]).unwrap()
-        } else if position > 0 {
-            Direction::between(path[position - 1], path[position]).unwrap()
-        } else {
-            Direction::South
-        };
-        let origin = if direction.vertical() {
-            anchor(i64::from(x) - offset, i64::from(z))
-        } else {
-            anchor(i64::from(x), i64::from(z) + offset)
-        };
-        let Some(origin) = origin else {
-            return Ok(Err(RoadPreviewReason {
-                code: "outside_world",
-                tiles: vec![(x, z)],
-            }));
-        };
-        let roads = variants(
-            index,
-            profile,
-            "straight",
-            origin,
-            direction.opposite(),
-            direction,
-            one_way,
-        )?;
-        let Some(tiles) = planner_footprint(index, &roads[0])? else {
-            return Ok(Err(RoadPreviewReason {
-                code: "outside_world",
-                tiles: vec![origin],
-            }));
-        };
-        if !tiles.is_disjoint(&turn_tiles) {
-            if turn_footprints.iter().any(|turn| tiles.is_subset(turn)) {
-                continue;
+    let mut result = Vec::with_capacity(path.tiles.len());
+    for (position, &(x, z)) in path.tiles.iter().enumerate() {
+        let incoming = position
+            .checked_sub(1)
+            .and_then(|previous| Direction::between(path.tiles[previous], path.tiles[position]));
+        let outgoing = path
+            .tiles
+            .get(position + 1)
+            .and_then(|&next| Direction::between(path.tiles[position], next));
+        let before_diagonal = position > 0 && path.diagonal_edges[position - 1];
+        let after_diagonal = path.diagonal_edges.get(position).copied().unwrap_or(false);
+        match (incoming, outgoing) {
+            (Some(from), Some(to)) if from == to => {
+                result.push(variants(
+                    index,
+                    profile,
+                    "straight",
+                    (x, z),
+                    from.opposite(),
+                    to,
+                    one_way,
+                )?);
             }
-            return Ok(Err(RoadPreviewReason {
-                code: "footprint_occupied",
-                tiles: vec![(x, z)],
-            }));
+            (Some(from), Some(to)) if from == to.opposite() => {
+                return Ok(Err(RoadPreviewReason {
+                    code: "unsupported_piece",
+                    tiles: vec![(x, z)],
+                }));
+            }
+            (Some(from), Some(to)) => {
+                let shape =
+                    if path.diagonal_transitions[position] || before_diagonal != after_diagonal {
+                        "diag_in"
+                    } else if before_diagonal && after_diagonal {
+                        "diag"
+                    } else {
+                        "turn_90"
+                    };
+                result.push(variants(
+                    index,
+                    profile,
+                    shape,
+                    (x, z),
+                    from.opposite(),
+                    to,
+                    one_way,
+                )?);
+            }
+            (Some(direction), None) => {
+                let shape = if before_diagonal { "diag" } else { "straight" };
+                result.push(endpoint_variants(
+                    index,
+                    profile,
+                    shape,
+                    (x, z),
+                    direction,
+                    false,
+                    one_way,
+                )?);
+            }
+            (None, Some(direction)) => {
+                let shape = if after_diagonal { "diag" } else { "straight" };
+                result.push(endpoint_variants(
+                    index,
+                    profile,
+                    shape,
+                    (x, z),
+                    direction,
+                    true,
+                    one_way,
+                )?);
+            }
+            (None, None) => result.push(variants(
+                index,
+                profile,
+                "straight",
+                (x, z),
+                Direction::North,
+                Direction::South,
+                one_way,
+            )?),
         }
-        result.push(roads);
     }
     let mut predecessors = vec![vec![None; result[0].len()]];
     for position in 1..result.len() {
@@ -447,6 +599,25 @@ fn path_conflict(
             }
             let other_shape = definition(index, &other)?;
             let other_profile = &other_shape.profile;
+            if (is_diagonal_road(&road.id) || is_diagonal_road(&other.id))
+                && !(road.id == other.id
+                    && road.x == other.x
+                    && road.z == other.z
+                    && (road.rot_mirror & ((1 << 3) - 1)) == (other.rot_mirror & ((1 << 3) - 1))
+                    && (road.flags & ONEWAY_REVERSE) == (other.flags & ONEWAY_REVERSE))
+            {
+                let road_triangles = footprint_triangles(index, road)?;
+                let other_triangles = footprint_triangles(index, &other)?;
+                if road_triangles
+                    .iter()
+                    .any(|triangle| other_triangles.contains(triangle))
+                {
+                    return Ok(Some(RoadPreviewReason {
+                        code: "diagonal_intersection_not_allowed",
+                        tiles: vec![(road.x, road.z), (other.x, other.z)],
+                    }));
+                }
+            }
             let other_tiles: BTreeSet<_> = footprint(index, &other)?.into_iter().collect();
             let overlap = road_tiles.intersection(&other_tiles).next().is_some();
             if overlap {
@@ -782,7 +953,7 @@ fn prepare<S: ChunkSource>(
     level: f64,
 ) -> Result<PreparedRoad, WorldError> {
     world.require_road_catalog()?;
-    let path = match expand_path(world.bounds(), waypoints) {
+    let mut path = match expand_path(world.bounds(), waypoints, true) {
         Ok(path) => path,
         Err(reason) => {
             return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -834,8 +1005,63 @@ fn prepare<S: ChunkSource>(
     let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
     let mut keys = candidate_anchor_chunks(index, world.bounds(), &query);
     let (mut chunks, mut pieces) = existing_global_pieces(world, &keys)?;
+    let mut diagonal_fallback = false;
     let height = match terrain_height(&chunks, &tiles)? {
         Ok(height) => height,
+        Err(_invalid) if path.has_diagonal() => {
+            path = match expand_path(world.bounds(), waypoints, false) {
+                Ok(path) => path,
+                Err(reason) => {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        reason.code,
+                        reason.tiles,
+                        planned,
+                    )));
+                }
+            };
+            planned = match geometry(index, profile, &path)? {
+                Ok(pieces) => pieces,
+                Err(reason) => {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        reason.code,
+                        reason.tiles,
+                        Vec::new(),
+                    )));
+                }
+            };
+            tiles = collect_tiles(&planned)?;
+            for &tile in &tiles {
+                if !world.bounds().contains_tile(tile.0, tile.1) {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        "outside_world",
+                        vec![tile],
+                        planned,
+                    )));
+                }
+                if world.building_occupies(tile)? {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        "footprint_occupied",
+                        vec![tile],
+                        planned,
+                    )));
+                }
+            }
+            affected = affected_tiles(&tiles.iter().copied().collect::<Vec<_>>());
+            let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
+            keys = candidate_anchor_chunks(index, world.bounds(), &query);
+            (chunks, pieces) = existing_global_pieces(world, &keys)?;
+            diagonal_fallback = true;
+            match terrain_height(&chunks, &tiles)? {
+                Ok(height) => height,
+                Err(invalid) => {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        "terrain_not_supported_yet",
+                        invalid,
+                        planned,
+                    )));
+                }
+            }
+        }
         Err(invalid) => {
             return Ok(PreparedRoad::rejected(RoadPreview::red(
                 "terrain_not_supported_yet",
@@ -847,7 +1073,7 @@ fn prepare<S: ChunkSource>(
     if height_mode == RoadHeightMode::Fixed && level != 0.0 {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
             "terrain_not_supported_yet",
-            path,
+            path.tiles,
             planned,
         )));
     }
@@ -1056,8 +1282,14 @@ fn prepare<S: ChunkSource>(
         }
     }
     let (edits, changed) = prepare_road_changes(world, &chunks, &pieces, &keys)?;
+    let visible = visible.into_iter().collect();
+    let preview = if diagonal_fallback {
+        RoadPreview::warn("diagonal_requires_flat", path.tiles, visible)
+    } else {
+        RoadPreview::green(visible)
+    };
     Ok(PreparedRoad {
-        preview: RoadPreview::green(visible.into_iter().collect()),
+        preview,
         edits,
         changed,
     })
@@ -1210,6 +1442,144 @@ mod tests {
             assert_eq!(
                 stored_roads(&world),
                 preview.pieces.iter().cloned().collect()
+            );
+        }
+    }
+
+    #[test]
+    fn diagonal_paths_preview_and_build_for_every_profile() {
+        let paths = [
+            vec![(0, 0), (4, 4)],
+            vec![(0, -4), (0, 0), (4, 4)],
+            vec![(0, 0), (4, 4), (8, 0)],
+            vec![(0, -4), (0, 0), (4, 4), (4, 8)],
+        ];
+        for profile in ROAD_PROFILES {
+            for (case, path) in paths.iter().enumerate() {
+                let mut world = make_world();
+                let preview = world
+                    .preview_road(path, profile.id, RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(
+                    preview.status, "green",
+                    "{} path {path:?}: {:?}",
+                    profile.id, preview.reasons
+                );
+                assert!(
+                    preview.pieces.iter().any(|road| road.id.ends_with("/diag")),
+                    "{} path {path:?}: {:?}",
+                    profile.id,
+                    preview.pieces
+                );
+                if case == 3 {
+                    assert!(
+                        preview
+                            .pieces
+                            .iter()
+                            .filter(|road| road.id.ends_with("/diag_in"))
+                            .count()
+                            >= 2,
+                        "{} transition path: {:?}",
+                        profile.id,
+                        preview.pieces
+                    );
+                }
+                if case == 2 {
+                    assert!(
+                        preview
+                            .pieces
+                            .iter()
+                            .all(|road| !road.id.ends_with("/turn_90")),
+                        "{} two-45-turn path: {:?}",
+                        profile.id,
+                        preview.pieces
+                    );
+                }
+                world
+                    .build_road_path(path, profile.id, RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(
+                    stored_roads(&world),
+                    preview.pieces.iter().cloned().collect(),
+                    "{} path {path:?}",
+                    profile.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn diagonal_intersections_are_rejected_by_triangle_overlap() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, 0), (2, 2)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let crossing = world
+            .preview_road(&[(0, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(crossing.status, "red");
+        assert_eq!(
+            crossing.reasons[0].code,
+            "diagonal_intersection_not_allowed"
+        );
+    }
+
+    #[test]
+    fn sloped_diagonal_uses_a_buildable_orthogonal_fallback() {
+        let mut world = make_world();
+        let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let tile_offset = CHUNK_SIDE + 1;
+        chunk.heights[tile_offset * crate::constants::terrain::CORNERS_PER_TILE as usize] = 1;
+        world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
+
+        let path = [(0, 0), (2, 2)];
+        let preview = world
+            .preview_road(&path, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert_eq!(preview.reasons[0].code, "diagonal_requires_flat");
+        assert!(preview
+            .pieces
+            .iter()
+            .all(|road| !road.id.ends_with("/diag") && !road.id.ends_with("/diag_in")));
+        world
+            .build_road_path(&path, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(
+            stored_roads(&world),
+            preview.pieces.iter().cloned().collect()
+        );
+    }
+
+    #[test]
+    fn parallel_diagonal_halves_share_a_tile_without_sharing_triangles() {
+        let mut world = make_world();
+        let first = PlacedRoad {
+            id: "core:street/diag".into(),
+            x: 0,
+            z: 0,
+            rot_mirror: 0,
+            base_height: 0,
+            flags: 0,
+            regional_id: 0,
+            overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+        };
+        let second = PlacedRoad {
+            rot_mirror: 2,
+            ..first.clone()
+        };
+        let roads = [first, second];
+        world.place_road_pieces(&roads).unwrap();
+        for side in [RoadTriangle::North, RoadTriangle::West] {
+            assert_eq!(
+                world.road_pieces_at_triangle(0, 0, side).unwrap(),
+                [roads[0].clone()]
+            );
+        }
+        for side in [RoadTriangle::East, RoadTriangle::South] {
+            assert_eq!(
+                world.road_pieces_at_triangle(0, 0, side).unwrap(),
+                [roads[1].clone()]
             );
         }
     }

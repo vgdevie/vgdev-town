@@ -93,6 +93,8 @@ export const GAME_CONSTANTS = {
     rampJunctionFootprintTiles: 2,
     profiles: {
       dirt: {
+        diagonalLaneWidthPixels: 10,
+        diagonalCurbPixels: 1,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 1,
@@ -107,6 +109,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       street: {
+        diagonalLaneWidthPixels: 8,
+        diagonalCurbPixels: 3,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 1,
@@ -121,6 +125,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       streetOneway: {
+        diagonalLaneWidthPixels: 8,
+        diagonalCurbPixels: 3,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 2,
@@ -135,6 +141,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       regional: {
+        diagonalLaneWidthPixels: 8,
+        diagonalCurbPixels: 3,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 1,
@@ -149,6 +157,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       transit: {
+        diagonalLaneWidthPixels: 8,
+        diagonalCurbPixels: 3,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 1,
@@ -163,6 +173,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       transitOneway: {
+        diagonalLaneWidthPixels: 8,
+        diagonalCurbPixels: 3,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 2,
@@ -177,6 +189,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       highway: {
+        diagonalLaneWidthPixels: 8,
+        diagonalCurbPixels: 3,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 2,
@@ -191,6 +205,8 @@ export const GAME_CONSTANTS = {
         mergeTargetHighway: false,
       },
       ramp: {
+        diagonalLaneWidthPixels: 10,
+        diagonalCurbPixels: 6,
         widthPixels: 32,
         widthTiles: 1,
         forwardLanes: 1,

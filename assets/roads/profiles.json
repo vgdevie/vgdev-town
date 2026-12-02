@@ -20,6 +20,8 @@
     "rampJunctionFootprintTiles": 2,
     "profiles": {
       "dirt": {
+        "diagonalLaneWidthPixels": 10,
+        "diagonalCurbPixels": 1,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 1,
@@ -34,6 +36,8 @@
         "mergeTargetHighway": false
       },
       "street": {
+        "diagonalLaneWidthPixels": 8,
+        "diagonalCurbPixels": 3,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 1,
@@ -48,6 +52,8 @@
         "mergeTargetHighway": false
       },
       "streetOneway": {
+        "diagonalLaneWidthPixels": 8,
+        "diagonalCurbPixels": 3,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 2,
@@ -62,6 +68,8 @@
         "mergeTargetHighway": false
       },
       "regional": {
+        "diagonalLaneWidthPixels": 8,
+        "diagonalCurbPixels": 3,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 1,
@@ -76,6 +84,8 @@
         "mergeTargetHighway": false
       },
       "transit": {
+        "diagonalLaneWidthPixels": 8,
+        "diagonalCurbPixels": 3,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 1,
@@ -90,6 +100,8 @@
         "mergeTargetHighway": false
       },
       "transitOneway": {
+        "diagonalLaneWidthPixels": 8,
+        "diagonalCurbPixels": 3,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 2,
@@ -104,6 +116,8 @@
         "mergeTargetHighway": false
       },
       "highway": {
+        "diagonalLaneWidthPixels": 8,
+        "diagonalCurbPixels": 3,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 2,
@@ -118,6 +132,8 @@
         "mergeTargetHighway": false
       },
       "ramp": {
+        "diagonalLaneWidthPixels": 10,
+        "diagonalCurbPixels": 6,
         "widthPixels": 32,
         "widthTiles": 1,
         "forwardLanes": 1,
@@ -135,6 +151,8 @@
   },
   "profiles": {
     "dirt": {
+      "diagonalLaneWidthPixels": 10,
+      "diagonalCurbPixels": 1,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 1,
@@ -149,6 +167,8 @@
       "mergeTargetHighway": false
     },
     "street": {
+      "diagonalLaneWidthPixels": 8,
+      "diagonalCurbPixels": 3,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 1,
@@ -163,6 +183,8 @@
       "mergeTargetHighway": false
     },
     "street_oneway": {
+      "diagonalLaneWidthPixels": 8,
+      "diagonalCurbPixels": 3,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 2,
@@ -177,6 +199,8 @@
       "mergeTargetHighway": false
     },
     "regional": {
+      "diagonalLaneWidthPixels": 8,
+      "diagonalCurbPixels": 3,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 1,
@@ -191,6 +215,8 @@
       "mergeTargetHighway": false
     },
     "transit": {
+      "diagonalLaneWidthPixels": 8,
+      "diagonalCurbPixels": 3,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 1,
@@ -205,6 +231,8 @@
       "mergeTargetHighway": false
     },
     "transit_oneway": {
+      "diagonalLaneWidthPixels": 8,
+      "diagonalCurbPixels": 3,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 2,
@@ -219,6 +247,8 @@
       "mergeTargetHighway": false
     },
     "highway": {
+      "diagonalLaneWidthPixels": 8,
+      "diagonalCurbPixels": 3,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 2,
@@ -233,6 +263,8 @@
       "mergeTargetHighway": false
     },
     "ramp": {
+      "diagonalLaneWidthPixels": 10,
+      "diagonalCurbPixels": 6,
       "widthPixels": 32,
       "widthTiles": 1,
       "forwardLanes": 1,

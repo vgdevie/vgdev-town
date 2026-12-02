@@ -96,6 +96,8 @@ pub mod roads {
     pub const RAMP_JUNCTION_FOOTPRINT_TILES: i32 = 2;
     pub mod profiles {
         pub mod dirt {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 10;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 1;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;
@@ -110,6 +112,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod street {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 8;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 3;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;
@@ -124,6 +128,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod street_oneway {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 8;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 3;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 2;
@@ -138,6 +144,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod regional {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 8;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 3;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;
@@ -152,6 +160,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod transit {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 8;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 3;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;
@@ -166,6 +176,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod transit_oneway {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 8;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 3;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 2;
@@ -180,6 +192,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod highway {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 8;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 3;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 2;
@@ -194,6 +208,8 @@ pub mod roads {
             pub const MERGE_TARGET_HIGHWAY: bool = false;
         }
         pub mod ramp {
+            pub const DIAGONAL_LANE_WIDTH_PIXELS: i32 = 10;
+            pub const DIAGONAL_CURB_PIXELS: i32 = 6;
             pub const WIDTH_PIXELS: i32 = 32;
             pub const WIDTH_TILES: i32 = 1;
             pub const FORWARD_LANES: i32 = 1;

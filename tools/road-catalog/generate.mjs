@@ -152,6 +152,8 @@ function makePiece({
   sides,
   allowedPortPairs,
   slope = false,
+  triangleSides,
+  diagonal = false,
 }) {
   const profile = profiles[profileId];
   const widthTiles = profile.widthTiles;
@@ -223,6 +225,11 @@ function makePiece({
   const mask = Array.from({ length: heightTiles }, (_, z) =>
     Array.from({ length: widthTiles }, (_, x) => [x, z]),
   ).flat();
+  const triangles = triangleSides
+    ? mask.flatMap(([x, z]) => triangleSides.map((side) => [x, z, side]))
+    : mask.flatMap(([x, z]) =>
+        ["n", "e", "s", "w"].map((side) => [x, z, side]),
+      );
   pieces.push({
     schemaVersion: roads.catalogSchemaVersion,
     id: `core:${profileId}/${shape}`,
@@ -232,9 +239,7 @@ function makePiece({
       widthTiles,
       heightTiles,
       mask,
-      triangles: mask.flatMap(([x, z]) =>
-        ["n", "e", "s", "w"].map((side) => [x, z, side]),
-      ),
+      triangles,
     },
     heights: { baseSteps: 0 },
     connectors,
@@ -243,6 +248,16 @@ function makePiece({
       markings: profileId === "dirt" ? "none" : "standard",
       sidewalks: profile.sidewalkPixelsPerSide > 0,
       barriers: profile.barrierPixelsTotal > 0,
+      ...(diagonal
+        ? {
+            diagonalWidthPixels:
+              profile.forwardLanes * profile.diagonalLaneWidthPixels +
+              profile.backwardLanes * profile.diagonalLaneWidthPixels +
+              2 * profile.diagonalCurbPixels,
+            diagonalCurbPixels: profile.diagonalCurbPixels,
+            diagonalTurnSpeedPenalty: false,
+          }
+        : {}),
     },
   });
 }
@@ -276,6 +291,21 @@ for (const profileId of Object.keys(profiles)) {
     shape: "turn_90",
     sides: ["south", "east"],
     allowedPortPairs: new Set(["south:east", "east:south"]),
+  });
+  makePiece({
+    profileId,
+    shape: "diag",
+    sides: ["north", "west"],
+    allowedPortPairs: new Set(["north:west", "west:north"]),
+    triangleSides: ["n", "w"],
+    diagonal: true,
+  });
+  makePiece({
+    profileId,
+    shape: "diag_in",
+    sides: ["north", "west"],
+    allowedPortPairs: new Set(["north:west", "west:north"]),
+    diagonal: true,
   });
 
   if (profileId !== "highway") {

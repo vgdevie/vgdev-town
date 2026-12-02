@@ -102,6 +102,8 @@ test("generates every required profile and piece family", () => {
   ]);
   assert.deepEqual([...shapes].sort(), [
     "dead_end",
+    "diag",
+    "diag_in",
     "slope",
     "straight",
     "t",
@@ -113,6 +115,30 @@ test("generates every required profile and piece family", () => {
       (piece) => piece.id === `core:${profile}/turn_90`,
     );
     assert.ok(turn, profile);
+    for (const shape of ["diag", "diag_in"]) {
+      const piece = catalog.pieces.find(
+        (candidate) =>
+          candidate.profile === profile && candidate.shape === shape,
+      );
+      assert.ok(piece, `${profile}/${shape}`);
+      assert.equal(piece.footprint.widthTiles, 1, `${profile}/${shape}`);
+      assert.equal(piece.footprint.heightTiles, 1, `${profile}/${shape}`);
+      assert.equal(
+        piece.footprint.triangles.length,
+        shape === "diag" ? 2 : 4,
+        `${profile}/${shape}`,
+      );
+      assert.equal(
+        piece.mesh_hints.diagonalWidthPixels,
+        22,
+        `${profile}/${shape}`,
+      );
+      assert.equal(
+        piece.mesh_hints.diagonalTurnSpeedPenalty,
+        false,
+        `${profile}/${shape}`,
+      );
+    }
     assert.equal(turn.shape, "turn_90");
     assert.equal(turn.footprint.widthTiles, data.widthTiles);
     assert.equal(turn.footprint.heightTiles, data.widthTiles);
@@ -140,7 +166,7 @@ test("generates every required profile and piece family", () => {
     assert.ok(!piece.id.includes("curve_"));
     assert.equal(
       piece.footprint.triangles.length,
-      piece.footprint.mask.length * 4,
+      piece.footprint.mask.length * (piece.shape === "diag" ? 2 : 4),
     );
     for (const lane of piece.lanes) {
       assert.ok(lane.segments.every((segment) => segment.type === "line"));

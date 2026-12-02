@@ -2,7 +2,9 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import {
   GAME_CONSTANTS,
@@ -190,20 +192,53 @@ function addRoadPiece(
   reversed = false,
 ): void {
   const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
-  for (const [tileX, tileZ] of piece.footprint.mask) {
-    const tile = MeshBuilder.CreateGround(
-      `road-${piece.id}-tile-${tileX}-${tileZ}`,
-      { width: tileMeters, height: tileMeters },
-      scene,
+  const triangles =
+    piece.footprint.triangles ??
+    piece.footprint.mask.flatMap(([x, z]) =>
+      (["n", "e", "s", "w"] as const).map((side) => [x, z, side] as const),
     );
-    tile.position.set(
-      pieceX + (tileX + 0.5) * tileMeters,
-      GAME_CONSTANTS.debug.roadCatalogPreviewSurfaceHeightMeters,
-      pieceZ - (tileZ + 0.5) * tileMeters,
-    );
-    tile.material = roadMaterial;
-    tile.isPickable = false;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const [tileX, tileZ, side] of triangles) {
+    const left = pieceX + tileX * tileMeters;
+    const right = left + tileMeters;
+    const north = pieceZ - tileZ * tileMeters;
+    const south = north - tileMeters;
+    const centerX = (left + right) / 2;
+    const centerZ = (north + south) / 2;
+    const corners = {
+      nw: [left, north],
+      ne: [right, north],
+      se: [right, south],
+      sw: [left, south],
+      center: [centerX, centerZ],
+    } as const;
+    const vertices = {
+      n: [corners.nw, corners.ne, corners.center],
+      e: [corners.ne, corners.se, corners.center],
+      s: [corners.se, corners.sw, corners.center],
+      w: [corners.sw, corners.nw, corners.center],
+    }[side];
+    const firstIndex = positions.length / 3;
+    for (const [x, z] of vertices) {
+      positions.push(
+        x,
+        GAME_CONSTANTS.debug.roadCatalogPreviewSurfaceHeightMeters,
+        z,
+      );
+    }
+    indices.push(firstIndex, firstIndex + 1, firstIndex + 2);
   }
+  const surface = new Mesh(`road-${piece.id}-surface`, scene);
+  const vertexData = new VertexData();
+  const normals: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  vertexData.positions = positions;
+  vertexData.indices = indices;
+  vertexData.normals = normals;
+  vertexData.applyToMesh(surface);
+  surface.material = roadMaterial;
+  surface.isPickable = false;
   for (const lane of piece.lanes) {
     addLane(scene, piece, lane, pieceX, pieceZ, reversed);
   }
@@ -214,6 +249,7 @@ function createRoadMaterial(scene: Scene): StandardMaterial {
   roadMaterial.diffuseColor = Color3.FromHexString("#394441");
   roadMaterial.emissiveColor = Color3.FromHexString("#394441");
   roadMaterial.disableLighting = true;
+  roadMaterial.backFaceCulling = false;
   return roadMaterial;
 }
 

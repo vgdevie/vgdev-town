@@ -367,6 +367,15 @@ fn is_tile_road(id: &str) -> bool {
     )
 }
 
+fn is_diagonal_road(id: &str) -> bool {
+    matches!(
+        id.strip_prefix("core:")
+            .and_then(|id| id.split_once('/'))
+            .map(|(_, shape)| shape),
+        Some("diag" | "diag_in" | "diag_t" | "diag_x")
+    )
+}
+
 fn tile_piece_for_neighbors(
     profile: &str,
     neighbors: [bool; 4],
@@ -1297,6 +1306,9 @@ fn recalc_local_pieces(
     for global in pieces {
         let (x, z) = global_position(global.cx, global.cz, &global.piece);
         if !is_tile_road(&global.id) || !affected.contains(&(x, z)) {
+            continue;
+        }
+        if is_diagonal_road(&global.id) {
             continue;
         }
         let profile = road_profile_id(&global.id).unwrap_or_default().to_owned();

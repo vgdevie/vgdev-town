@@ -766,6 +766,30 @@ async function roadPathExamples(): Promise<{
         [arm, arm],
       ],
     },
+    {
+      name: "diagonal",
+      path: [
+        [0, 0],
+        [arm, arm],
+      ],
+    },
+    {
+      name: "diagonal transition",
+      path: [
+        [0, -arm],
+        [0, 0],
+        [arm, arm],
+        [arm, arm * 2],
+      ],
+    },
+    {
+      name: "two 45 turns",
+      path: [
+        [0, 0],
+        [arm, arm],
+        [arm * 2, 0],
+      ],
+    },
   ] as const;
   const examples: RoadPathPreviewExample[] = [];
   const profiles = Object.keys(ROAD_PROFILES).filter(
@@ -783,6 +807,31 @@ async function roadPathExamples(): Promise<{
       examples.push({ label: `${profile} / ${name}`, result });
     }
   }
+  examples.push({
+    label: "street / parallel diagonals",
+    result: {
+      status: "green",
+      reasons: [],
+      pieces: Array.from({ length: arm }, (_, offset) => [
+        {
+          id: "core:street/diag",
+          x: offset,
+          z: offset,
+          rotMirror: 0,
+          flags: 0,
+        },
+        {
+          id: "core:street/diag",
+          x: offset,
+          z: offset,
+          rotMirror: 2,
+          flags: 0,
+        },
+      ]).flat(),
+      terrainChanges: [],
+      bridges: [],
+    },
+  });
   client.dispose();
   simulationClient = undefined;
   return { examples, columns: profiles.length };
