@@ -269,8 +269,15 @@ function reportSaveError(error: unknown): void {
 
 async function startGame(options?: NewWorldOptions): Promise<void> {
   const testScene = parameters.get("test");
-  if (testScene === "road_catalog" || testScene === "road_paths") {
-    await startRoadCatalogPreview(testScene === "road_paths");
+  if (
+    testScene === "road_catalog" ||
+    testScene === "road_paths" ||
+    testScene === "road_diagonal_intersections"
+  ) {
+    await startRoadCatalogPreview(
+      testScene !== "road_catalog",
+      testScene === "road_diagonal_intersections",
+    );
     return;
   }
   if (!isTestMode && !waterPreview) loadingScreen.hidden = false;
@@ -723,7 +730,32 @@ function requestRoadPreview(
   });
 }
 
-async function roadPathExamples(): Promise<{
+function requestRoadBuild(
+  client: SimulationClient,
+  command: Extract<SimWorkerCommand, { t: "road.build" }>,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const unsubscribeDelta = client.onWorldDelta(() => {
+      unsubscribeDelta();
+      unsubscribeError();
+      resolve();
+    });
+    const unsubscribeError = client.onError((error) => {
+      unsubscribeDelta();
+      unsubscribeError();
+      reject(error);
+    });
+    try {
+      client.sendCommand(command);
+    } catch (error) {
+      unsubscribeDelta();
+      unsubscribeError();
+      reject(error);
+    }
+  });
+}
+
+async function roadPathExamples(diagonalOnly = false): Promise<{
   examples: RoadPathPreviewExample[];
   columns: number;
 }> {
@@ -739,6 +771,93 @@ async function roadPathExamples(): Promise<{
     },
     source: { kind: "flat" },
   });
+  if (diagonalOnly) {
+    const scenarios = [
+      {
+        label: "diag_t · regional × street",
+        straightProfile: "regional",
+        diagonalProfile: "street",
+        straightPath: [
+          [-3, 0],
+          [3, 0],
+        ],
+        diagonalPath: [
+          [-3, -3],
+          [0, 0],
+        ],
+      },
+      {
+        label: "diag_x · street × transit",
+        straightProfile: "street",
+        diagonalProfile: "transit",
+        straightPath: [
+          [-3, 12],
+          [3, 12],
+        ],
+        diagonalPath: [
+          [-3, 9],
+          [3, 15],
+        ],
+      },
+      {
+        label: "side_join · highway × street",
+        straightProfile: "highway",
+        diagonalProfile: "street",
+        straightPath: [
+          [-3, 24],
+          [3, 24],
+        ],
+        diagonalPath: [
+          [-3, 21],
+          [0, 24],
+        ],
+      },
+    ] as const;
+    const examples: RoadPathPreviewExample[] = [];
+    for (const scenario of scenarios) {
+      const straight = await requestRoadPreview(client, {
+        t: "road.preview",
+        path: scenario.straightPath,
+        profile: scenario.straightProfile,
+        heightMode: "follow",
+        level: 0,
+      });
+      if (straight.status !== "green") {
+        throw new Error(
+          `Road preview ${scenario.label} straight path failed: ${JSON.stringify(straight)}`,
+        );
+      }
+      await requestRoadBuild(client, {
+        t: "road.build",
+        path: scenario.straightPath,
+        profile: scenario.straightProfile,
+        heightMode: "follow",
+        level: 0,
+      });
+      const diagonal = await requestRoadPreview(client, {
+        t: "road.preview",
+        path: scenario.diagonalPath,
+        profile: scenario.diagonalProfile,
+        heightMode: "follow",
+        level: 0,
+      });
+      if (diagonal.status !== "green") {
+        throw new Error(
+          `Road preview ${scenario.label} diagonal path failed: ${JSON.stringify(diagonal)}`,
+        );
+      }
+      examples.push({
+        label: scenario.label,
+        result: {
+          ...diagonal,
+          pieces: [...straight.pieces, ...diagonal.pieces],
+        },
+      });
+    }
+    client.dispose();
+    simulationClient = undefined;
+    return { examples, columns: examples.length };
+  }
   const arm =
     Math.max(...Object.values(ROAD_PROFILES).map((p) => p.widthTiles)) * 2 + 2;
   const paths = [
@@ -837,8 +956,11 @@ async function roadPathExamples(): Promise<{
   return { examples, columns: profiles.length };
 }
 
-async function startRoadCatalogPreview(paths: boolean): Promise<void> {
-  const examples = paths ? await roadPathExamples() : undefined;
+async function startRoadCatalogPreview(
+  paths: boolean,
+  diagonalOnly = false,
+): Promise<void> {
+  const examples = paths ? await roadPathExamples(diagonalOnly) : undefined;
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   canvas.hidden = false;
@@ -853,8 +975,17 @@ async function startRoadCatalogPreview(paths: boolean): Promise<void> {
     ? createRoadPathPreview(scene, examples.examples, examples.columns)
     : createRoadCatalogPreview(scene);
   const camera = createCamera("road-catalog-camera", scene, canvas);
-  camera.alpha = -Math.PI / 2;
-  camera.beta = 0.001;
+  const cameraAngle = Number(parameters.get("camera") ?? "0");
+  if (
+    diagonalOnly &&
+    (!Number.isInteger(cameraAngle) || cameraAngle < 0 || cameraAngle > 2)
+  ) {
+    throw new Error("Road diagonal preview camera must be 0, 1, or 2.");
+  }
+  camera.alpha =
+    -Math.PI / 2 + (diagonalOnly ? cameraAngle * (Math.PI / 4) : 0);
+  const pitchRadians = (GAME_CONSTANTS.camera.pitchDegrees * Math.PI) / 180;
+  camera.beta = diagonalOnly ? Math.PI / 2 - pitchRadians : 0.001;
   camera.lowerBetaLimit = camera.beta;
   camera.upperBetaLimit = camera.beta;
   camera.target = Vector3.Zero();
@@ -863,8 +994,16 @@ async function startRoadCatalogPreview(paths: boolean): Promise<void> {
   const resize = () => {
     renderer.engine.resize();
     const aspectRatio = canvas.clientWidth / canvas.clientHeight;
-    const viewHeight =
-      Math.max(layout.heightMeters, layout.widthMeters / aspectRatio) * 1.08;
+    const horizontalProjection =
+      Math.abs(Math.cos(camera.alpha)) * layout.widthMeters +
+      Math.abs(Math.sin(camera.alpha)) * layout.heightMeters;
+    const verticalProjection =
+      Math.sin(camera.beta) *
+      (Math.abs(Math.sin(camera.alpha)) * layout.widthMeters +
+        Math.abs(Math.cos(camera.alpha)) * layout.heightMeters);
+    const viewHeight = diagonalOnly
+      ? Math.max(verticalProjection, horizontalProjection / aspectRatio) * 1.08
+      : Math.max(layout.heightMeters, layout.widthMeters / aspectRatio) * 1.08;
     const viewWidth = viewHeight * aspectRatio;
     camera.orthoLeft = -viewWidth / 2;
     camera.orthoRight = viewWidth / 2;

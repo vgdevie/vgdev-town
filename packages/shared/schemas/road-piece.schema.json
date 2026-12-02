@@ -42,7 +42,10 @@
         "x",
         "slope",
         "diag",
-        "diag_in"
+        "diag_in",
+        "diag_t",
+        "diag_x",
+        "side_join"
       ]
     },
     "footprint": {

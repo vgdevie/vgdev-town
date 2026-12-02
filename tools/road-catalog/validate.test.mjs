@@ -104,6 +104,8 @@ test("generates every required profile and piece family", () => {
     "dead_end",
     "diag",
     "diag_in",
+    "diag_t",
+    "diag_x",
     "end_join",
     "side_join",
     "slope",
@@ -141,6 +143,25 @@ test("generates every required profile and piece family", () => {
         `${profile}/${shape}`,
       );
     }
+    for (const shape of ["diag_t", "diag_x"]) {
+      const junctions = catalog.pieces.filter(
+        (piece) =>
+          piece.shape === shape &&
+          (piece.mesh_hints.junction?.mainProfile === profile ||
+            piece.mesh_hints.junction?.minorProfile === profile),
+      );
+      if (profile === "highway") {
+        assert.equal(junctions.length, 0, `highway/${shape}`);
+        continue;
+      }
+      assert.ok(junctions.length > 0, `${profile}/${shape}`);
+      for (const piece of junctions) {
+        assert.equal(piece.footprint.widthTiles, 2, piece.id);
+        assert.equal(piece.footprint.heightTiles, 1, piece.id);
+        assert.equal(piece.footprint.mask.length, 2, piece.id);
+        assert.equal(piece.footprint.triangles.length, 8, piece.id);
+      }
+    }
     assert.equal(turn.shape, "turn_90");
     assert.equal(turn.footprint.widthTiles, data.widthTiles);
     assert.equal(turn.footprint.heightTiles, data.widthTiles);
@@ -168,7 +189,11 @@ test("generates every required profile and piece family", () => {
     (profile) => profile !== "highway",
   );
   for (let first = 0; first < intersectionProfiles.length; first += 1) {
-    for (let second = first + 1; second < intersectionProfiles.length; second += 1) {
+    for (
+      let second = first + 1;
+      second < intersectionProfiles.length;
+      second += 1
+    ) {
       const firstProfile = intersectionProfiles[first];
       const secondProfile = intersectionProfiles[second];
       const equalPriority =
@@ -197,6 +222,34 @@ test("generates every required profile and piece family", () => {
           equalPriority ? 0 : shape === "x" ? 2 : 1,
         );
       }
+      for (const shape of ["diag_t", "diag_x"]) {
+        for (const straightProfile of [mainProfile, minorProfile]) {
+          const piece = catalog.pieces.find(
+            (candidate) =>
+              candidate.shape === shape &&
+              candidate.mesh_hints.junction?.mainProfile === mainProfile &&
+              candidate.mesh_hints.junction?.minorProfile === minorProfile &&
+              candidate.mesh_hints.junction?.straightProfile ===
+                straightProfile,
+          );
+          assert.ok(
+            piece,
+            `${mainProfile}/${minorProfile}/${shape}/${straightProfile}`,
+          );
+          assert.equal(piece.profile, mainProfile);
+          assert.equal(piece.mesh_hints.junction.equalPriority, equalPriority);
+          assert.equal(
+            piece.mesh_hints.junction.stopLines.length,
+            equalPriority
+              ? 0
+              : piece.mesh_hints.junction.minorProfile === straightProfile
+                ? 2
+                : shape === "diag_x"
+                  ? 2
+                  : 1,
+          );
+        }
+      }
     }
     const profile = intersectionProfiles[first];
     assert.ok(
@@ -208,6 +261,17 @@ test("generates every required profile and piece family", () => {
       ),
       `highway side_join/${profile}`,
     );
+    const diagonalHighwayJoin = catalog.pieces.find(
+      (piece) =>
+        piece.profile === "highway" &&
+        piece.shape === "side_join" &&
+        piece.mesh_hints.junction?.minorProfile === profile &&
+        piece.mesh_hints.junction?.diagonalProfile === profile &&
+        piece.connectors.some((connector) => connector.id === "diagonal_south"),
+    );
+    assert.ok(diagonalHighwayJoin, `diagonal highway side_join/${profile}`);
+    assert.equal(diagonalHighwayJoin.footprint.widthTiles, 2);
+    assert.equal(diagonalHighwayJoin.footprint.heightTiles, 1);
   }
   const endJoinPairs = new Set(
     catalog.pieces
@@ -234,7 +298,13 @@ test("generates every required profile and piece family", () => {
     );
     for (const lane of piece.lanes) {
       assert.ok(lane.segments.every((segment) => segment.type === "line"));
-      if (!["turn_90", "t", "x", "side_join"].includes(piece.shape)) continue;
+      if (
+        !["turn_90", "t", "x", "diag_t", "diag_x", "side_join"].includes(
+          piece.shape,
+        )
+      ) {
+        continue;
+      }
       const from = piece.connectors.find(
         (connector) => connector.id === lane.from,
       );
@@ -244,6 +314,17 @@ test("generates every required profile and piece family", () => {
       assert.equal(lane.segments.length, 2, `${piece.id} ${lane.id}`);
       const [a, b] = lane.segments;
       assert.deepEqual(a.end, b.start);
+      if (from.id.startsWith("diagonal_") || to.id.startsWith("diagonal_")) {
+        assert.ok(
+          lane.segments.some(
+            (segment) =>
+              segment.start.x !== segment.end.x &&
+              segment.start.z !== segment.end.z,
+          ),
+          `${piece.id} ${lane.id} requires a diagonal turn segment`,
+        );
+        continue;
+      }
       assert.equal(
         Math.abs(
           (a.end.x - a.start.x) * (b.end.x - b.start.x) +

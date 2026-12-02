@@ -13,6 +13,8 @@ export type RoadShape =
   | "slope"
   | "t"
   | "x"
+  | "diag_t"
+  | "diag_x"
   | "side_join"
   | "end_join";
 

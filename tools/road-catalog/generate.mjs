@@ -87,14 +87,14 @@ function sideDirection(side, travel, reversed = false) {
   return reversed ? (direction === "out" ? "in" : "out") : direction;
 }
 
-function makeConnector(profileId, side, reversed = false) {
+function makeConnector(profileId, side, reversed = false, offsetPx) {
   const profile = profiles[profileId];
   const widthPx = profile.widthTiles * tilePixels;
   const lanesBySide = laneOffsets(profile);
   return {
     id: side,
     side,
-    offsetPx: widthPx / 2,
+    offsetPx: offsetPx ?? widthPx / 2,
     signature: {
       profile: profileId,
       lanes: lanesBySide
@@ -150,6 +150,10 @@ function makeLanePaths(connectors, allowedPortPairs, shape, widthPx, heightPx) {
               end,
               Math.min(widthPx, heightPx) / 2,
               shape,
+              widthPx,
+              heightPx,
+              entry,
+              exit,
             ),
           });
         }
@@ -196,7 +200,18 @@ function inward(side, distance) {
   }
 }
 
-function segmentsBetween(from, to, start, end, sizePx, shape) {
+function segmentsBetween(
+  from,
+  to,
+  start,
+  end,
+  sizePx,
+  shape,
+  widthPx,
+  heightPx,
+  entry,
+  exit,
+) {
   if (from.side === to.side) {
     const offset = inward(from.side, sizePx / 2);
     const middle = { x: start.x + offset.x, z: start.z + offset.z };
@@ -207,11 +222,30 @@ function segmentsBetween(from, to, start, end, sizePx, shape) {
   }
   const fromVertical = from.side === "north" || from.side === "south";
   const toVertical = to.side === "north" || to.side === "south";
+  if (
+    ["diag_t", "diag_x", "side_join"].includes(shape) &&
+    (from.id.startsWith("diagonal_") || to.id.startsWith("diagonal_"))
+  ) {
+    const diagonalOffset = from.id.startsWith("diagonal_")
+      ? entry.lateralOffsetPx
+      : exit.lateralOffsetPx;
+    const straightOffset = from.id.startsWith("straight_")
+      ? entry.lateralOffsetPx
+      : exit.lateralOffsetPx;
+    const center = {
+      x: widthPx / 2 + diagonalOffset / 2,
+      z: heightPx / 2 + straightOffset / 2,
+    };
+    return [
+      { type: "line", start, end: center },
+      { type: "line", start: center, end },
+    ];
+  }
   const corner = fromVertical
     ? { x: start.x, z: end.z }
     : { x: end.x, z: start.z };
   if (
-    ["turn_90", "t", "x", "side_join"].includes(shape) &&
+    ["turn_90", "t", "x", "diag_t", "diag_x", "side_join"].includes(shape) &&
     fromVertical !== toVertical
   ) {
     return [
@@ -355,6 +389,136 @@ function pushPairedPiece({
     },
   });
   return { connectors, lanes };
+}
+
+function pushDiagonalJunction({
+  mainProfile,
+  minorProfile,
+  shape,
+  straightProfile,
+  diagonalProfile,
+  mainReverse,
+  minorReverse,
+}) {
+  const widthTiles = 2;
+  const heightTiles = 1;
+  const widthPx = widthTiles * tilePixels;
+  const heightPx = heightTiles * tilePixels;
+  const equalPriority =
+    profiles[mainProfile].priorityClass ===
+    profiles[minorProfile].priorityClass;
+  const reverseFor = (profileId) =>
+    profileId === mainProfile ? mainReverse : minorReverse;
+  const halfTile = tilePixels / 2;
+  const connectorSpecs = [
+    {
+      id: "straight_west",
+      profile: straightProfile,
+      side: "west",
+      offset: halfTile,
+    },
+    {
+      id: "straight_east",
+      profile: straightProfile,
+      side: "east",
+      offset: halfTile,
+    },
+    {
+      id: "diagonal_south",
+      profile: diagonalProfile,
+      side: "south",
+      offset: halfTile,
+    },
+    ...(shape === "diag_x"
+      ? [
+          {
+            id: "diagonal_north",
+            profile: diagonalProfile,
+            side: "north",
+            offset: tilePixels + halfTile,
+          },
+        ]
+      : []),
+  ];
+  const connectors = connectorSpecs.map(({ id, profile, side, offset }) => ({
+    ...makeConnector(profile, side, reverseFor(profile), offset),
+    id,
+  }));
+  const lanes = makeLanePaths(
+    connectors,
+    allPairs(connectors.map(({ id }) => id)),
+    shape,
+    widthPx,
+    heightPx,
+  );
+  const mask = [
+    [0, 0],
+    [1, 0],
+  ];
+  const diagonalBranch = shape === "diag_t" || shape === "side_join";
+  const stopLines = equalPriority
+    ? []
+    : minorProfile === straightProfile
+      ? ["straight_west", "straight_east"]
+      : shape === "diag_x"
+        ? ["diagonal_south", "diagonal_north"]
+        : ["diagonal_south"];
+  const variant =
+    straightProfile === mainProfile ? "main_straight" : "minor_straight";
+  const directionSuffix = `${Number(mainReverse)}${Number(minorReverse)}`;
+  const pieceName = `${shape}_${minorProfile}_${variant}_${directionSuffix}`;
+  pieces.push({
+    schemaVersion: roads.catalogSchemaVersion,
+    id: `core:${mainProfile}/${pieceName}`,
+    profile: mainProfile,
+    shape,
+    footprint: {
+      widthTiles,
+      heightTiles,
+      mask,
+      triangles: mask.flatMap(([x, z]) =>
+        ["n", "e", "s", "w"].map((side) => [x, z, side]),
+      ),
+    },
+    heights: { baseSteps: 0 },
+    connectors,
+    lanes,
+    mesh_hints: {
+      markings: mainProfile === "dirt" ? "none" : "standard",
+      sidewalks: profiles[mainProfile].sidewalkPixelsPerSide > 0,
+      barriers: profiles[mainProfile].barrierPixelsTotal > 0,
+      diagonalWidthPixels:
+        profiles[diagonalProfile].forwardLanes *
+          profiles[diagonalProfile].diagonalLaneWidthPixels +
+        profiles[diagonalProfile].backwardLanes *
+          profiles[diagonalProfile].diagonalLaneWidthPixels +
+        2 * profiles[diagonalProfile].diagonalCurbPixels,
+      diagonalCurbPixels: profiles[diagonalProfile].diagonalCurbPixels,
+      diagonalTurnSpeedPenalty: false,
+      junction: {
+        mainProfile,
+        minorProfile,
+        mainPriority: profiles[mainProfile].priorityClass,
+        minorPriority: profiles[minorProfile].priorityClass,
+        equalPriority,
+        straightProfile,
+        diagonalProfile,
+        stopLines,
+      },
+      ...(diagonalBranch && diagonalProfile === minorProfile
+        ? {
+            minorSidewalksTerminate:
+              profiles[minorProfile].sidewalkPixelsPerSide > 0,
+          }
+        : {}),
+      ...(diagonalBranch && diagonalProfile === mainProfile
+        ? {
+            mainSidewalksTerminate:
+              profiles[mainProfile].sidewalkPixelsPerSide > 0,
+          }
+        : {}),
+    },
+  });
 }
 
 function flowVariants(profileId) {
@@ -504,6 +668,48 @@ for (
   }
 }
 
+for (
+  let firstIndex = 0;
+  firstIndex < intersectionProfiles.length;
+  firstIndex++
+) {
+  for (
+    let secondIndex = firstIndex + 1;
+    secondIndex < intersectionProfiles.length;
+    secondIndex++
+  ) {
+    const firstProfile = intersectionProfiles[firstIndex];
+    const secondProfile = intersectionProfiles[secondIndex];
+    const firstPriority = profiles[firstProfile].priorityClass;
+    const secondPriority = profiles[secondProfile].priorityClass;
+    const equalPriority = firstPriority === secondPriority;
+    const [mainProfile, minorProfile] =
+      firstPriority > secondPriority ||
+      (equalPriority && firstProfile < secondProfile)
+        ? [firstProfile, secondProfile]
+        : [secondProfile, firstProfile];
+    for (const mainReverse of flowVariants(mainProfile)) {
+      for (const minorReverse of flowVariants(minorProfile)) {
+        for (const straightProfile of [mainProfile, minorProfile]) {
+          const diagonalProfile =
+            straightProfile === mainProfile ? minorProfile : mainProfile;
+          for (const shape of ["diag_t", "diag_x"]) {
+            pushDiagonalJunction({
+              mainProfile,
+              minorProfile,
+              shape,
+              straightProfile,
+              diagonalProfile,
+              mainReverse,
+              minorReverse,
+            });
+          }
+        }
+      }
+    }
+  }
+}
+
 for (const minorProfile of intersectionProfiles) {
   for (const mainReverse of flowVariants("highway")) {
     for (const minorReverse of flowVariants(minorProfile)) {
@@ -539,6 +745,34 @@ for (const minorProfile of intersectionProfiles) {
       ) {
         pieces.pop();
       }
+    }
+  }
+}
+
+for (const minorProfile of intersectionProfiles) {
+  for (const minorReverse of flowVariants(minorProfile)) {
+    const before = pieces.length;
+    pushDiagonalJunction({
+      mainProfile: "highway",
+      minorProfile,
+      shape: "side_join",
+      straightProfile: "highway",
+      diagonalProfile: minorProfile,
+      mainReverse: false,
+      minorReverse,
+    });
+    const piece = pieces.at(-1);
+    if (
+      !piece.lanes.some(
+        (lane) =>
+          lane.type === "drive" &&
+          piece.connectors.find((connector) => connector.id === lane.from)
+            ?.signature.profile !==
+            piece.connectors.find((connector) => connector.id === lane.to)
+              ?.signature.profile,
+      )
+    ) {
+      pieces.splice(before, 1);
     }
   }
 }

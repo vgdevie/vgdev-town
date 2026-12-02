@@ -17,6 +17,8 @@ const allowedShapes = new Set([
   "end_join",
   "diag",
   "diag_in",
+  "diag_t",
+  "diag_x",
 ]);
 const allowedLaneTypes = new Set(["drive", "aux", "sidewalk", "stop"]);
 const pixelTolerance =
@@ -286,6 +288,16 @@ export function validateRoadPiece(piece) {
           occupiedTiles.size !== 1)
       ) {
         error("footprint", "diagonal piece must occupy one tile");
+      }
+      if (
+        ["diag_t", "diag_x"].includes(piece.shape) &&
+        (footprint.widthTiles !== 2 ||
+          footprint.heightTiles !== 1 ||
+          occupiedTiles.size !== 2 ||
+          !occupiedTiles.has("0,0") ||
+          !occupiedTiles.has("1,0"))
+      ) {
+        error("footprint", "diagonal junction must occupy two adjacent tiles");
       }
     }
   }
