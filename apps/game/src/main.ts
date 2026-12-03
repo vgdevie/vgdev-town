@@ -175,11 +175,26 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
   });
 }
 // Test scenes ignore stored settings to stay deterministic.
+const requestedTestShadowMapSize = parameters.get("shadowMapSize");
+const testShadowMapSize =
+  requestedTestShadowMapSize === null
+    ? GAME_CONSTANTS.graphics.testShadowMapSize
+    : Number(requestedTestShadowMapSize);
+if (
+  isTestMode &&
+  !(GAME_CONSTANTS.graphics.shadowMapSizeOptions as readonly number[]).includes(
+    testShadowMapSize,
+  )
+) {
+  throw new Error(
+    `Invalid test shadow map size: ${requestedTestShadowMapSize}`,
+  );
+}
 const graphicsSettings: GraphicsSettings = isTestMode
   ? {
       ...DEFAULT_GRAPHICS_SETTINGS,
       shadows: parameters.get("shadows") === "on",
-      shadowMapSize: GAME_CONSTANTS.graphics.testShadowMapSize,
+      shadowMapSize: testShadowMapSize,
     }
   : loadGraphicsSettings(localStorage);
 let graphicsPanel: GraphicsPanel | undefined;
@@ -566,9 +581,10 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       engine: renderer.engine,
       camera,
       textures: [gridTexture],
-      setShadows: (enabled, mapSize) => {
+      setShadows: (enabled, mapSize, normalBias) => {
         if (!enabled) shadows.setEnabled(false);
         shadows.setMapSize(mapSize);
+        shadows.setNormalBias(normalBias);
         if (enabled) shadows.setEnabled(true);
       },
       setChunkBordersVisible:
@@ -756,7 +772,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         applicationRoot.dataset.testReady = "true";
       }
     }
-    shadows.update(camera.target, camera.radius);
+    shadows.update(camera);
     scene.render();
     const now = performance.now();
     if (

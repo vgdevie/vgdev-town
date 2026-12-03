@@ -158,6 +158,15 @@ export function createGraphicsPanel(
     })),
     (value) => Number(value),
   );
+  addSelect(
+    "shadowNormalBias",
+    strings.graphicsShadowNormalBias,
+    GAME_CONSTANTS.graphics.shadowNormalBiasOptions.map((bias) => ({
+      value: String(bias),
+      label: String(bias),
+    })),
+    (value) => Number(value),
+  );
 
   const densityInput = document.createElement("input");
   densityInput.type = "range";

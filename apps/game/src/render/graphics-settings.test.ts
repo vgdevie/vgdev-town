@@ -51,6 +51,19 @@ describe("parseGraphicsSettings", () => {
     ).toBe(DEFAULT_GRAPHICS_SETTINGS.shadowMapSize);
   });
 
+  it("accepts only supported shadow normal-bias values", () => {
+    const low = GAME_CONSTANTS.graphics.shadowNormalBiasOptions[1];
+    expect(
+      parseGraphicsSettings({ shadowNormalBias: low }).settings
+        .shadowNormalBias,
+    ).toBe(low);
+    const invalid = parseGraphicsSettings({ shadowNormalBias: 123 });
+    expect(invalid.invalidKeys).toEqual(["shadowNormalBias"]);
+    expect(invalid.settings.shadowNormalBias).toBe(
+      DEFAULT_GRAPHICS_SETTINGS.shadowNormalBias,
+    );
+  });
+
   it("accepts bounded integer decoration density only", () => {
     const density = GAME_CONSTANTS.vegetation.densityMaxPercent;
     expect(

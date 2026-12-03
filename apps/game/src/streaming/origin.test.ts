@@ -5,6 +5,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
 import { shiftedOrigin } from "./chunk-plan";
@@ -129,6 +130,13 @@ it("rebases road meshes, removes road-covered trees and disposes road resources"
     const structure = scene.getMeshByName("bridgeStructure-0,0");
     const sun = scene.getLightByName("terrain-sun");
     shadows.setEnabled(true);
+    const normalBias = GAME_CONSTANTS.graphics.shadowNormalBiasOptions[1];
+    shadows.setNormalBias(normalBias);
+    const activeGenerator = sun?.getShadowGenerator();
+    if (!(activeGenerator instanceof ShadowGenerator)) {
+      throw new Error("Shadow generator is unavailable.");
+    }
+    expect(activeGenerator.normalBias).toBe(0);
     expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toEqual(
       expect.arrayContaining([deck, structure]),
     );
@@ -174,7 +182,16 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
       () => new Uint8Array(pixels * pixels),
     ),
   };
-  const meshes = new ChunkMeshSet(scene, new Mesh("template", scene), art);
+  const shadows = new TerrainShadows(
+    scene,
+    GAME_CONSTANTS.graphics.testShadowMapSize,
+  );
+  const meshes = new ChunkMeshSet(
+    scene,
+    new Mesh("template", scene),
+    art,
+    shadows,
+  );
   const terrain = buildTerrainGeometry(
     new Int16Array(side * side * GAME_CONSTANTS.terrain.cornersPerTile),
     new Uint8Array(side * side),
@@ -197,6 +214,12 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   const trees = scene.getMeshByName("trees-0,0");
   const treesLod = scene.getMeshByName("trees-lod-0,0");
   expect(water).not.toBeNull();
+  expect(water?.receiveShadows).toBe(true);
+  shadows.setEnabled(true);
+  expect(
+    scene.getLightByName("terrain-sun")?.getShadowGenerator()?.getShadowMap()
+      ?.renderList,
+  ).not.toContain(water);
   expect(trees).toBeInstanceOf(Mesh);
   if (!(trees instanceof Mesh) || !(treesLod instanceof Mesh))
     throw new Error("Tree instance meshes are missing.");
@@ -253,6 +276,7 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   meshes.dispose();
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   expect(scene.getMeshByName("chunk-0,0")).toBeNull();
+  shadows.dispose();
   scene.dispose();
   engine.dispose();
 });
@@ -305,13 +329,32 @@ it("rebuilds wall shadow casters and rebases them with the chunk", () => {
   meshes.set(0, 0, make(true), dry);
   shadows.setEnabled(true);
   const wall = scene.getMeshByName("walls-0,0");
+  const ground = scene.getMeshByName("chunk-0,0");
   const sun = scene.getLightByName("terrain-sun");
   expect(wall).not.toBeNull();
-  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
+  expect(wall?.receiveShadows).toBe(true);
+  expect(ground?.receiveShadows).toBe(true);
+  const normalBias = GAME_CONSTANTS.graphics.shadowNormalBiasOptions[1];
+  const shadowRenderList = sun
+    ?.getShadowGenerator()
+    ?.getShadowMap()?.renderList;
+  expect(shadowRenderList).toContain(wall);
+  expect(shadowRenderList).not.toContain(ground);
+  shadows.setNormalBias(normalBias);
+  const activeGenerator = sun?.getShadowGenerator();
+  if (!(activeGenerator instanceof ShadowGenerator)) {
+    throw new Error("Shadow generator is unavailable.");
+  }
+  expect(activeGenerator.normalBias).toBe(0);
   shadows.setMapSize(GAME_CONSTANTS.graphics.shadowMapSize);
   expect(sun?.getShadowGenerator()?.getShadowMap()?.getSize().width).toBe(
     GAME_CONSTANTS.graphics.shadowMapSize,
   );
+  const resizedGenerator = sun?.getShadowGenerator();
+  if (!(resizedGenerator instanceof ShadowGenerator)) {
+    throw new Error("Resized shadow generator is unavailable.");
+  }
+  expect(resizedGenerator.normalBias).toBe(0);
   expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toContain(wall);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(wall?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
@@ -327,7 +370,7 @@ it("rebuilds wall shadow casters and rebases them with the chunk", () => {
   expect(sun?.getShadowGenerator()?.getShadowMap()?.getSize().width).toBe(
     GAME_CONSTANTS.graphics.testShadowMapSize,
   );
-  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(1);
+  expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(0);
   meshes.dispose();
   expect(sun?.getShadowGenerator()?.getShadowMap()?.renderList).toHaveLength(0);
   shadows.dispose();

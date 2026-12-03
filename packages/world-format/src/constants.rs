@@ -464,9 +464,10 @@ pub mod graphics {
     pub const SHADOW_MAP_SIZE: i32 = 1024;
     pub const TEST_SHADOW_MAP_SIZE: i32 = 512;
     pub const SHADOW_MAP_SIZE_OPTIONS: [i32; 3] = [512, 1024, 2048];
+    pub const SHADOW_NORMAL_BIAS_OPTIONS: [f64; 6] = [0.0, 0.078125, 0.15625, 0.3125, 0.625, 0.9375];
     pub const SHADOW_DARKNESS: f64 = 0.5;
     pub const SHADOW_BIAS: f64 = 0.001;
-    pub const SHADOW_NORMAL_BIAS: f64 = 0.9375;
+    pub const SHADOW_NORMAL_BIAS: f64 = 0.15625;
     pub const SHADOW_PLUGIN_PRIORITY: i32 = 200;
     pub const HILL_SHADE_STRENGTH: f64 = 0.45;
     pub const HILL_SHADE_MIN: f64 = 0.6;

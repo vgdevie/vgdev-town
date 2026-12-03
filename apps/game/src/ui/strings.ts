@@ -42,6 +42,7 @@ export const UI_STRINGS = {
     graphicsChunkBorders: "Chunk borders",
     graphicsShadows: "Terrain shadows",
     graphicsShadowQuality: "Shadow quality (map resolution)",
+    graphicsShadowNormalBias: "Shadow normal bias (world units)",
     graphicsDecorationDensity: "Decoration density",
     graphicsActivePixelRatio: "Render pixel ratio",
     graphicsReloadRequired: "Some changes apply after reload.",
@@ -132,6 +133,7 @@ export const UI_STRINGS = {
     graphicsChunkBorders: "Границы чанков",
     graphicsShadows: "Тени рельефа",
     graphicsShadowQuality: "Качество теней",
+    graphicsShadowNormalBias: "Смещение тени по нормали (м)",
     graphicsDecorationDensity: "Плотность декора",
     graphicsActivePixelRatio: "Масштаб пикселя рендера",
     graphicsReloadRequired:

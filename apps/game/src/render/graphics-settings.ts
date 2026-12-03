@@ -18,6 +18,7 @@ export interface GraphicsSettings {
   chunkBorders: boolean;
   shadows: boolean;
   shadowMapSize: number;
+  shadowNormalBias: number;
   decorationDensityPercent: number;
 }
 
@@ -40,6 +41,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     chunkBorders: true,
     shadows: false,
     shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
+    shadowNormalBias: GAME_CONSTANTS.graphics.shadowNormalBias,
     decorationDensityPercent: GAME_CONSTANTS.vegetation.defaultDensityPercent,
   });
 
@@ -69,6 +71,11 @@ const validators: {
     typeof value === "number" &&
     (
       GAME_CONSTANTS.graphics.shadowMapSizeOptions as readonly number[]
+    ).includes(value),
+  shadowNormalBias: (value) =>
+    typeof value === "number" &&
+    (
+      GAME_CONSTANTS.graphics.shadowNormalBiasOptions as readonly number[]
     ).includes(value),
   decorationDensityPercent: (value) =>
     typeof value === "number" &&

@@ -162,7 +162,7 @@ export class ChunkMeshSet {
       waterMask: water.waterMask,
     };
     this.chunks.set(id, chunk);
-    this.shadows?.add(ground);
+    ground.receiveShadows = true;
     this.applyWater(chunk, water);
     this.applyWalls(chunk, geometry.walls);
     this.applyRoads(chunk, geometry.roads);
@@ -179,7 +179,6 @@ export class ChunkMeshSet {
       throw new Error(`Chunk mesh not found: ${id}`);
     }
     chunk.border.dispose();
-    this.shadows?.remove(chunk.ground);
     if (chunk.walls) this.shadows?.remove(chunk.walls);
     if (chunk.bridgeStructure) this.shadows?.remove(chunk.bridgeStructure);
     chunk.trees?.dispose();
@@ -248,10 +247,7 @@ export class ChunkMeshSet {
   }
 
   setWaterTime(milliseconds: number): void {
-    this.waterArt.material.setFloat(
-      "waterTime",
-      milliseconds / GAME_CONSTANTS.water.cycleIntervalMs,
-    );
+    this.waterArt.setTime(milliseconds / GAME_CONSTANTS.water.cycleIntervalMs);
   }
 
   setTreeLodViewHeight(viewHeight: number): void {
@@ -499,6 +495,7 @@ export class ChunkMeshSet {
     data.indices = geometry.indices;
     data.applyToMesh(mesh);
     mesh.material = this.waterArt.material;
+    mesh.receiveShadows = true;
     mesh.isPickable = false;
     const padding =
       GAME_CONSTANTS.water.sprayRisePixels * GAME_CONSTANTS.grid.metersPerPixel;

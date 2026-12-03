@@ -13,7 +13,7 @@ export interface GraphicsTargets {
   camera: Camera;
   textures: Texture[];
   setChunkBordersVisible?(visible: boolean): void;
-  setShadows?(enabled: boolean, mapSize: number): void;
+  setShadows?(enabled: boolean, mapSize: number, normalBias: number): void;
   setChunkTextureFilter?(
     filter: GraphicsSettings["textureFilter"],
     anisotropy: number,
@@ -56,7 +56,11 @@ export class GraphicsController {
       settings.anisotropy,
     );
     this.targets.setChunkBordersVisible?.(settings.chunkBorders);
-    this.targets.setShadows?.(settings.shadows, settings.shadowMapSize);
+    this.targets.setShadows?.(
+      settings.shadows,
+      settings.shadowMapSize,
+      settings.shadowNormalBias,
+    );
   }
 
   setRotating(rotating: boolean): void {

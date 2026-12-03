@@ -183,12 +183,96 @@ test("terrain shadows shade smooth hill slopes and keep flat ground", async ({
   expect(counts.cornerChanged).toBe(0);
 });
 
-test("the graphics shadow toggle applies without reload and is saved", async ({
+test("bridge shadow shapes stay close across quality levels while zooming", async ({
   page,
 }) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  const capture = async (query: string) => {
+    await page.goto(`/?test=road_bridges&camera=0${query}`);
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 60000 },
+    );
+    await page.mouse.move(500, 450);
+    await page.mouse.down();
+    await page.mouse.move(354, 165);
+    await page.mouse.up();
+    await page.mouse.move(400, 300);
+    await page.mouse.wheel(0, -760);
+    await page.waitForTimeout(500);
+    const near = (await page.locator("canvas").screenshot()).toString("base64");
+    await page.mouse.wheel(0, 1000);
+    await page.waitForTimeout(500);
+    const far = (await page.locator("canvas").screenshot()).toString("base64");
+    return { near, far };
+  };
+  const off = await capture("");
+  const low = await capture("&shadows=on&shadowMapSize=512");
+  const high = await capture("&shadows=on&shadowMapSize=2048");
+  const differences = await page.evaluate(
+    async ({ off, low, high }) => {
+      const read = async (base64: string) => {
+        const image = await createImageBitmap(
+          await (await fetch(`data:image/png;base64,${base64}`)).blob(),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Missing image comparison context");
+        context.drawImage(image, 0, 0);
+        image.close();
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const compare = async (before: string, a: string, b: string) => {
+        const [unshadowed, lowQuality, highQuality] = await Promise.all([
+          read(before),
+          read(a),
+          read(b),
+        ]);
+        let shadowed = 0;
+        let different = 0;
+        for (let pixel = 0; pixel < unshadowed.length; pixel += 4) {
+          const brightness =
+            unshadowed[pixel] + unshadowed[pixel + 1] + unshadowed[pixel + 2];
+          const darkened = (image: Uint8ClampedArray) =>
+            brightness - image[pixel] - image[pixel + 1] - image[pixel + 2] >
+            60;
+          const aShadow = darkened(lowQuality);
+          const bShadow = darkened(highQuality);
+          if (aShadow || bShadow) shadowed++;
+          if (aShadow !== bShadow) different++;
+        }
+        return { shadowed, different };
+      };
+      return {
+        near: await compare(off.near, low.near, high.near),
+        far: await compare(off.far, low.far, high.far),
+      };
+    },
+    { off, low, high },
+  );
+  expect(errors).toEqual([]);
+  expect(differences.near.shadowed).toBeGreaterThan(5000);
+  expect(differences.far.shadowed).toBeGreaterThan(5000);
+  expect(differences.near.different / differences.near.shadowed).toBeLessThan(
+    0.03,
+  );
+  expect(differences.far.different / differences.far.shadowed).toBeLessThan(
+    0.07,
+  );
+});
+
+test("shadow graphics settings are saved without reload", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   const graphics = page.getByRole("region", { name: "Graphics (technical)" });
-  await graphics.locator("summary").click();
   const shadows = graphics.getByLabel("Terrain shadows", { exact: true });
   await expect(shadows).not.toBeChecked();
   await shadows.check();
@@ -199,6 +283,17 @@ test("the graphics shadow toggle applies without reload and is saved", async ({
       return JSON.parse(raw).shadows;
     });
   await expect.poll(saved).toBe(true);
+  const normalBias = graphics.getByLabel("Shadow normal bias (world units)");
+  await normalBias.selectOption("0.15625");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const raw = localStorage.getItem("vgdev.graphics-settings");
+        if (!raw) throw new Error("Graphics settings were not saved");
+        return JSON.parse(raw).shadowNormalBias;
+      }),
+    )
+    .toBe(0.15625);
   await shadows.uncheck();
   await expect.poll(saved).toBe(false);
   const quality = graphics.getByLabel("Shadow quality (map resolution)");
@@ -216,6 +311,7 @@ test("the graphics shadow toggle applies without reload and is saved", async ({
     graphics.getByRole("button", { name: "Reload", exact: true }),
   ).not.toBeVisible();
   await page.reload();
-  await graphics.locator("summary").click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(quality).toHaveValue("2048");
+  await expect(normalBias).toHaveValue("0.15625");
 });

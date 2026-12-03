@@ -1,10 +1,14 @@
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
-import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
+import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer.js";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { TerrainArt } from "./terrain-material";
+import { receiveTerrainShadows } from "./terrain-shadows";
 
 const { water, grid, terrain, palette } = GAME_CONSTANTS;
 const paletteWidth = palette.coreColorCount / palette.coreRampCount;
@@ -17,35 +21,34 @@ const sprayDrift = water.spraySizePixels * grid.metersPerPixel;
 const depthBase = water.depthPaletteShades.length + 1;
 const shoreFlagBase = depthBase ** terrain.cornersPerTile;
 
-const glslVertex = `
-precision highp float;
-attribute vec3 position;
+const glslVertexDefinitions = `
+#ifndef UV1
 attribute vec2 uv;
+#endif
+#ifndef VERTEXCOLOR
 attribute vec4 color;
-uniform mat4 worldViewProjection;
-uniform float waterTime;
-varying vec2 vUV;
-varying vec4 vColor;
-void main(void) {
-  vec3 p = position;
+#endif
+varying vec2 vWaterUV;
+varying vec4 vWaterColor;`;
+
+const glslVertex = `
+  vWaterUV = uv;
+  vWaterColor = color;
   if (color.x < -2.5) {
     float phase = fract(waterTime + color.y);
-    p.y += phase * ${f(sprayRise)};
-    p.xz += color.zw * phase * ${f(sprayDrift)};
-  }
-  gl_Position = worldViewProjection * vec4(p, 1.0);
-  vUV = uv;
-  vColor = color;
-}`;
+    positionUpdated.y += phase * ${f(sprayRise)};
+    positionUpdated.xz += color.zw * phase * ${f(sprayDrift)};
+  }`;
+
+const glslFragmentDefinitions = `
+varying vec2 vWaterUV;
+varying vec4 vWaterColor;
+uniform sampler2D waterPalette;
+const float bayer[${terrain.bayer4x4.length}] = float[${terrain.bayer4x4.length}](${bayer});`;
 
 const glslFragment = `
-precision highp float;
-varying vec2 vUV;
-varying vec4 vColor;
-uniform float waterTime;
-uniform sampler2D waterPalette;
-const float bayer[${terrain.bayer4x4.length}] = float[${terrain.bayer4x4.length}](${bayer});
-void main(void) {
+  vec2 vUV = vWaterUV;
+  vec4 vColor = vWaterColor;
   float shade = ${f(water.foamPaletteShade)};
   if (vColor.x > -0.5 && vColor.x < 0.5) {
     vec2 local = fract(vUV);
@@ -101,45 +104,41 @@ void main(void) {
     shade = vColor.x < -1.5 ? ${f(water.waterfallPaletteShade)} : ${f(water.rapidPaletteShade)};
     if (mod(floor(vUV.x) + floor(vUV.y) - floor(waterTime), ${f(water.wavePeriodPixels)}) < ${f(water.waveWidthPixels)}) shade += 2.0;
   }
-  gl_FragColor = texture2D(waterPalette, vec2((shade + 0.5) / ${f(paletteWidth)}, 0.5));
-}`;
+  color = texture2D(waterPalette, vec2((shade + 0.5) / ${f(paletteWidth)}, 0.5));`;
+
+const wgslVertexDefinitions = `
+#ifndef UV1
+attribute uv: vec2f;
+#endif
+#ifndef VERTEXCOLOR
+attribute color: vec4f;
+#endif
+varying vWaterUV: vec2f;
+varying vWaterColor: vec4f;`;
 
 const wgslVertex = `
-attribute position: vec3f;
-attribute uv: vec2f;
-attribute color: vec4f;
-uniform worldViewProjection: mat4x4f;
-uniform waterTime: f32;
-varying vUV: vec2f;
-varying vColor: vec4f;
-@vertex
-fn main(input: VertexInputs) -> FragmentInputs {
-  var p = vertexInputs.position;
+  vertexOutputs.vWaterUV = vertexInputs.uv;
+  vertexOutputs.vWaterColor = vertexInputs.color;
   if (vertexInputs.color.x < -2.5) {
     let phase = fract(uniforms.waterTime + vertexInputs.color.y);
-    p.y += phase * ${f(sprayRise)};
-    p.x += vertexInputs.color.z * phase * ${f(sprayDrift)};
-    p.z += vertexInputs.color.w * phase * ${f(sprayDrift)};
-  }
-  vertexOutputs.position = uniforms.worldViewProjection * vec4f(p, 1.0);
-  vertexOutputs.vUV = vertexInputs.uv;
-  vertexOutputs.vColor = vertexInputs.color;
-}`;
+    positionUpdated.y += phase * ${f(sprayRise)};
+    positionUpdated.x += vertexInputs.color.z * phase * ${f(sprayDrift)};
+    positionUpdated.z += vertexInputs.color.w * phase * ${f(sprayDrift)};
+  }`;
 
-const wgslFragment = `
-varying vUV: vec2f;
-varying vColor: vec4f;
-uniform waterTime: f32;
+const wgslFragmentDefinitions = `
+varying vWaterUV: vec2f;
+varying vWaterColor: vec4f;
 var waterPaletteSampler: sampler;
 var waterPalette: texture_2d<f32>;
-fn modulo(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }
-@fragment
-fn main(input: FragmentInputs) -> FragmentOutputs {
+fn modulo(x: f32, y: f32) -> f32 { return x - y * floor(x / y); }`;
+
+const wgslFragment = `
   var shade = ${f(water.foamPaletteShade)};
-  if (input.vColor.x > -0.5 && input.vColor.x < 0.5) {
-    let local = fract(input.vUV);
+  if (fragmentInputs.vWaterColor.x > -0.5 && fragmentInputs.vWaterColor.x < 0.5) {
+    let local = fract(fragmentInputs.vWaterUV);
     let weight = abs(local - vec2f(0.5));
-    let mask = floor(input.vColor.y + 0.5);
+    let mask = floor(fragmentInputs.vWaterColor.y + 0.5);
     var horizontal = 1.0;
     var vertical = 3.0;
     if (local.x < 0.5) { horizontal = 0.0; }
@@ -156,16 +155,16 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     } else {
       shade = ${f(water.depthPaletteShades[0])};
     }
-  } else if (input.vColor.x > 0.5) {
-    let pixel = floor(input.vUV * ${f(grid.texturePixelsPerTile)});
-    let local = floor(fract(input.vUV) * ${f(grid.texturePixelsPerTile)});
+  } else if (fragmentInputs.vWaterColor.x > 0.5) {
+    let pixel = floor(fragmentInputs.vWaterUV * ${f(grid.texturePixelsPerTile)});
+    let local = floor(fract(fragmentInputs.vWaterUV) * ${f(grid.texturePixelsPerTile)});
     let bx = modulo(pixel.x, ${f(bayerSide)});
     let bz = modulo(pixel.y, ${f(bayerSide)});
     var pattern = array<f32, ${terrain.bayer4x4.length}>(${bayer});
     let dither = pattern[u32(bz * ${f(bayerSide)} + bx)];
-    let depth = input.vColor.x;
+    let depth = fragmentInputs.vWaterColor.x;
     var nearest = ${f(water.foamBandPixels)};
-    var packed = floor(input.vColor.w + 0.5);
+    var packed = floor(fragmentInputs.vWaterColor.w + 0.5);
     var overlayFlags = floor(packed / ${f(shoreFlagBase)});
     var adjacentOverlay = false;
     for (var i = 0; i < 4; i++) {
@@ -190,26 +189,102 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
       shade = mix(${f(water.depthPaletteShades[1])}, ${f(water.depthPaletteShades[2])}, clamp(depth - 2.0, 0.0, 1.0));
     }
     shade += 0.5;
-    if (abs(input.vColor.y) + abs(input.vColor.z) > 0.5) {
-      let wave = modulo(dot(pixel, input.vColor.yz) - floor(uniforms.waterTime), ${f(water.wavePeriodPixels)});
+    if (abs(fragmentInputs.vWaterColor.y) + abs(fragmentInputs.vWaterColor.z) > 0.5) {
+      let wave = modulo(dot(pixel, fragmentInputs.vWaterColor.yz) - floor(uniforms.waterTime), ${f(water.wavePeriodPixels)});
       if (wave < ${f(water.waveWidthPixels)}) { shade += 1.0; }
     } else if (modulo(pixel.x + 3.0 * pixel.y, ${f(water.wavePeriodPixels * 2)}) == 0.0) {
       shade += 1.0;
     }
     shade = floor(shade) + select(0.0, 1.0, dither < fract(shade) * ${f(terrain.bayer4x4.length)});
     if (foam) { shade = ${f(water.foamPaletteShade)}; }
-  } else if (input.vColor.x > -2.5) {
-    if (input.vColor.x < -1.5) { shade = ${f(water.waterfallPaletteShade)}; }
+  } else if (fragmentInputs.vWaterColor.x > -2.5) {
+    if (fragmentInputs.vWaterColor.x < -1.5) { shade = ${f(water.waterfallPaletteShade)}; }
     else { shade = ${f(water.rapidPaletteShade)}; }
-    if (modulo(floor(input.vUV.x) + floor(input.vUV.y) - floor(uniforms.waterTime), ${f(water.wavePeriodPixels)}) < ${f(water.waveWidthPixels)}) { shade += 2.0; }
+    if (modulo(floor(fragmentInputs.vWaterUV.x) + floor(fragmentInputs.vWaterUV.y) - floor(uniforms.waterTime), ${f(water.wavePeriodPixels)}) < ${f(water.waveWidthPixels)}) { shade += 2.0; }
   }
-  fragmentOutputs.color = textureSample(waterPalette, waterPaletteSampler, vec2f((shade + 0.5) / ${f(paletteWidth)}, 0.5));
-}`;
+  color = textureSample(waterPalette, waterPaletteSampler, vec2f((shade + 0.5) / ${f(paletteWidth)}, 0.5));`;
+
+class WaterPalettePlugin extends MaterialPluginBase {
+  time = 0;
+
+  constructor(
+    material: StandardMaterial,
+    private readonly texture: RawTexture,
+  ) {
+    super(
+      material,
+      "water-palette",
+      GAME_CONSTANTS.graphics.shadowPluginPriority - 1,
+      {},
+      true,
+      true,
+    );
+  }
+
+  override isCompatible(language: ShaderLanguage): boolean {
+    return language === ShaderLanguage.GLSL || language === ShaderLanguage.WGSL;
+  }
+
+  override getAttributes(attributes: string[]): void {
+    for (const kind of [VertexBuffer.UVKind, VertexBuffer.ColorKind]) {
+      if (!attributes.includes(kind)) attributes.push(kind);
+    }
+  }
+
+  override getSamplers(samplers: string[]): void {
+    samplers.push("waterPalette");
+  }
+
+  override getUniforms(): {
+    ubo: { name: string; size: number; type: string }[];
+    vertex: string;
+    fragment: string;
+  } {
+    return {
+      ubo: [{ name: "waterTime", size: 1, type: "float" }],
+      vertex: "uniform float waterTime;",
+      fragment: "uniform float waterTime;",
+    };
+  }
+
+  override bindForSubMesh(uniformBuffer: UniformBuffer): void {
+    uniformBuffer.updateFloat("waterTime", this.time);
+    uniformBuffer.setTexture("waterPalette", this.texture);
+  }
+
+  override getCustomCode(
+    type: string,
+    language: ShaderLanguage,
+  ): Record<string, string> | null {
+    const webGpu = language === ShaderLanguage.WGSL;
+    if (type === "vertex") {
+      return {
+        CUSTOM_VERTEX_DEFINITIONS: webGpu
+          ? wgslVertexDefinitions
+          : glslVertexDefinitions,
+        CUSTOM_VERTEX_UPDATE_POSITION: webGpu ? wgslVertex : glslVertex,
+      };
+    }
+    if (type === "fragment") {
+      return {
+        CUSTOM_FRAGMENT_DEFINITIONS: webGpu
+          ? wgslFragmentDefinitions
+          : glslFragmentDefinitions,
+        CUSTOM_FRAGMENT_BEFORE_FOG: webGpu ? wgslFragment : glslFragment,
+      };
+    }
+    return null;
+  }
+}
 
 export function createWaterMaterial(
   scene: Scene,
   art: TerrainArt,
-): { material: ShaderMaterial; texture: RawTexture } {
+): {
+  material: StandardMaterial;
+  texture: RawTexture;
+  setTime(time: number): void;
+} {
   const start = (palette.coreColorCount - paletteWidth) * 4;
   const colors = art.palette.slice(start);
   if (colors.length !== paletteWidth * 4) {
@@ -226,23 +301,15 @@ export function createWaterMaterial(
   );
   texture.wrapU = Texture.CLAMP_ADDRESSMODE;
   texture.wrapV = Texture.CLAMP_ADDRESSMODE;
-  const webGpu = scene.getEngine().isWebGPU;
-  const material = new ShaderMaterial(
-    "water-material",
-    scene,
-    {
-      vertexSource: webGpu ? wgslVertex : glslVertex,
-      fragmentSource: webGpu ? wgslFragment : glslFragment,
-    },
-    {
-      attributes: ["position", "uv", "color"],
-      uniforms: ["worldViewProjection", "waterTime"],
-      samplers: ["waterPalette"],
-      shaderLanguage: webGpu ? ShaderLanguage.WGSL : ShaderLanguage.GLSL,
-    },
-  );
+  const material = new StandardMaterial("water-material", scene);
   material.backFaceCulling = false;
-  material.setTexture("waterPalette", texture);
-  material.setFloat("waterTime", 0);
-  return { material, texture };
+  const water = new WaterPalettePlugin(material, texture);
+  receiveTerrainShadows(material, false, true);
+  return {
+    material,
+    texture,
+    setTime: (time) => {
+      water.time = time;
+    },
+  };
 }
