@@ -78,7 +78,7 @@
 | [M4-10](A-engine/M4-10.md) | Широкие дороги, переходы и улучшение на месте | A | agent | — | standard | cancelled |
 | [M4-11](A-engine/M4-11.md) | Съезды и развязки на склейке | A | agent | M4-06, M4-18, M4-19 | heavy | review |
 | [M4-12](A-engine/M4-12.md) | Чертежи и встроенные шаблоны развязок | A | agent | M4-11 | standard | todo |
-| [M4-13](A-engine/M4-13.md) | UI инструмента дорог | A | agent+human | M4-17, M4-18, M4-06 | standard | todo |
+| [M4-13](A-engine/M4-13.md) | UI инструмента дорог | A | agent+human | M4-17, M4-18, M4-06 | standard | review |
 | [M4-14](A-engine/M4-14.md) | Приёмка дорог на устройстве: S4, S4b, замеры | A | agent+human | M4-12, M4-13, M4-21, M3-03 | standard | todo |
 | [M4-15](A-engine/M4-15.md) | Резкие повороты вместо дуг: каталог и протокол | A | agent | M4-03 | standard | done |
 | [M4-16](A-engine/M4-16.md) | Контракт выбора дороги на двух уровнях | A | agent | M4-02 | standard | done |

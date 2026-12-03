@@ -598,6 +598,16 @@ fn path_conflict(
     planned: &[PlacedRoad],
     existing: &[GlobalRoadPiece],
 ) -> Result<Option<RoadPreviewReason>, WorldError> {
+    let occupied = occupancy(index, existing)?;
+    let mut replaced = BTreeSet::new();
+    for road in planned {
+        if !existing
+            .iter()
+            .any(|piece| same_placement(road, &piece.placed()))
+        {
+            replaced.extend(replaced_owners(index, road, &occupied)?);
+        }
+    }
     for road in planned {
         let shape = definition(index, road)?;
         let profile = &shape.profile;
@@ -607,7 +617,7 @@ fn path_conflict(
                 .iter()
                 .any(|connector| connector.id.starts_with("diagonal_"));
         let road_tiles: BTreeSet<_> = footprint(index, road)?.into_iter().collect();
-        for piece in existing {
+        for (piece_index, piece) in existing.iter().enumerate() {
             let other = piece.placed();
             if road.base_height != other.base_height {
                 continue;
@@ -619,7 +629,14 @@ fn path_conflict(
                     .connectors
                     .iter()
                     .any(|connector| connector.id.starts_with("diagonal_"));
+            let same_diagonal_shape = matches!(shape.shape.as_str(), "diag" | "diag_in")
+                && shape.shape == other_shape.shape
+                && shape.footprint == other_shape.footprint
+                && road.x == other.x
+                && road.z == other.z
+                && (road.rot_mirror & ((1 << 3) - 1)) == (other.rot_mirror & ((1 << 3) - 1));
             if (road_is_diagonal || other_is_diagonal)
+                && !same_diagonal_shape
                 && !(road.id == other.id
                     && road.x == other.x
                     && road.z == other.z
@@ -657,6 +674,10 @@ fn path_conflict(
                         tiles: vec![(road.x, road.z), (other.x, other.z)],
                     }));
                 }
+                continue;
+            }
+            // Direct overlaps still need validation; adjacent replaced pieces will no longer exist.
+            if replaced.contains(&piece_index) {
                 continue;
             }
             if profile == other_profile {
@@ -699,6 +720,40 @@ fn path_conflict(
         }
     }
     Ok(None)
+}
+
+fn same_placement(first: &PlacedRoad, second: &PlacedRoad) -> bool {
+    first.id == second.id
+        && first.x == second.x
+        && first.z == second.z
+        && first.base_height == second.base_height
+        && (first.rot_mirror & ((1 << 3) - 1)) == (second.rot_mirror & ((1 << 3) - 1))
+        && (first.flags & ONEWAY_REVERSE) == (second.flags & ONEWAY_REVERSE)
+}
+
+fn replaced_owners(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+    occupied: &BTreeMap<(i32, i32), TileRoadOccupancy>,
+) -> Result<BTreeSet<usize>, WorldError> {
+    let level = road_height_range(index, road)?;
+    let mut replaced = BTreeSet::new();
+    for (tile, side) in footprint_triangles(index, road)? {
+        let Some(tile_occupancy) = occupied.get(&tile) else {
+            continue;
+        };
+        let Some(level_owners) = tile_occupancy.levels.get(&level) else {
+            continue;
+        };
+        let triangle_owners = &tile_occupancy.triangles[triangle_index(side)];
+        replaced.extend(
+            level_owners
+                .iter()
+                .filter(|owner| triangle_owners.contains(owner))
+                .copied(),
+        );
+    }
+    Ok(replaced)
 }
 
 fn straight_axis(shape: &RoadPiece) -> Option<bool> {
@@ -1099,6 +1154,14 @@ fn insert_end_joins(
             for old_piece in existing {
                 let old = old_piece.placed();
                 if old.x != old_x || old.z != old_z || old.base_height != road.base_height {
+                    continue;
+                }
+                if original.iter().any(|planned_road| {
+                    planned_road.x == old_x
+                        && planned_road.z == old_z
+                        && planned_road.base_height == old.base_height
+                        && !same_placement(planned_road, &old)
+                }) {
                     continue;
                 }
                 let old_shape = definition(index, &old)?;
@@ -2108,34 +2171,13 @@ fn prepare<S: ChunkSource>(
     for road in &planned {
         let road_triangles = footprint_triangles(index, road)?;
         let current_level = road_height_range(index, road)?;
-        let same_piece_reused = pieces.iter().any(|piece| {
-            let existing = piece.placed();
-            existing.id == road.id
-                && existing.x == road.x
-                && existing.z == road.z
-                && existing.base_height == road.base_height
-                && (existing.rot_mirror & ((1 << 3) - 1)) == (road.rot_mirror & ((1 << 3) - 1))
-                && (existing.flags & ONEWAY_REVERSE) == (road.flags & ONEWAY_REVERSE)
-        });
+        let same_piece_reused = pieces
+            .iter()
+            .any(|piece| same_placement(road, &piece.placed()));
         if same_piece_reused {
             continue;
         }
-        let mut replaced = BTreeSet::new();
-        for (tile, side) in &road_triangles {
-            let Some(tile_occupancy) = occupied.get(tile) else {
-                continue;
-            };
-            let Some(level_owners) = tile_occupancy.levels.get(&current_level) else {
-                continue;
-            };
-            let triangle_owners = &tile_occupancy.triangles[triangle_index(*side)];
-            replaced.extend(
-                level_owners
-                    .iter()
-                    .filter(|owner| triangle_owners.contains(owner))
-                    .copied(),
-            );
-        }
+        let replaced = replaced_owners(index, road, &occupied)?;
         if !replaced.is_empty() {
             pieces = pieces
                 .into_iter()
@@ -3096,6 +3138,138 @@ mod tests {
         let roads = stored_roads(&world);
         assert_eq!(roads.len(), 1);
         assert_eq!(roads.iter().next().unwrap().id, "core:regional/dead_end");
+    }
+
+    #[test]
+    fn repainting_an_existing_path_replaces_its_road_type_and_is_undoable() {
+        let mut world = make_world();
+        let path = [(0, 0), (0, 3)];
+        world
+            .build_road_path(&path, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let before = stored_roads(&world);
+        let preview = world
+            .preview_road(&path, "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+        world
+            .build_road_path(&path, "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let after = stored_roads(&world);
+        assert_eq!(after.len(), 4);
+        assert!(after
+            .iter()
+            .all(|road| road.id.starts_with("core:regional/")));
+        world.undo().unwrap();
+        assert_eq!(stored_roads(&world), before);
+        world.redo().unwrap();
+        assert_eq!(stored_roads(&world), after);
+    }
+
+    #[test]
+    fn repainting_paths_between_road_profiles() {
+        for path in [[(0, 0), (0, 3)], [(0, 0), (3, 3)]] {
+            for from in ROAD_PROFILES {
+                for to in ROAD_PROFILES {
+                    if from.id == to.id {
+                        continue;
+                    }
+                    let mut world = make_world();
+                    world
+                        .build_road_path(&path, from.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    let preview = world
+                        .preview_road(&path, to.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    assert_eq!(
+                        preview.status, "green",
+                        "{path:?}: {} to {}: {:?}",
+                        from.id, to.id, preview.reasons
+                    );
+                    world
+                        .build_road_path(&path, to.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    assert!(stored_roads(&world)
+                        .iter()
+                        .all(|road| road.id.starts_with(&format!("core:{}/", to.id))));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn repainting_a_middle_section_connects_to_the_existing_road() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -3), (0, 3)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let path = [(0, -1), (0, 1)];
+        world
+            .build_road_path(&path, "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let roads = stored_roads(&world);
+        assert_eq!(
+            roads
+                .iter()
+                .filter(|road| road.id.contains("/end_join_"))
+                .count(),
+            2,
+            "{roads:?}"
+        );
+        let graph =
+            super::super::road_graph::build_lane_graph(&roads.iter().cloned().collect::<Vec<_>>())
+                .unwrap();
+        for (start, end) in [("@0,-2,", "@0,2,"), ("@0,2,", "@0,-2,")] {
+            let mut reached = graph
+                .lanes
+                .iter()
+                .filter(|lane| lane.road_id == "core:street/straight" && lane.id.contains(start))
+                .map(|lane| lane.id.as_str())
+                .collect::<BTreeSet<_>>();
+            assert!(!reached.is_empty());
+            for _ in 0..graph.lanes.len() {
+                for connection in &graph.connections {
+                    if connection.kind == super::super::road_graph::GraphConnectionKind::Continue
+                        && reached.contains(connection.from_lane.as_str())
+                    {
+                        reached.insert(connection.to_lane.as_str());
+                    }
+                }
+            }
+            assert!(
+                graph.lanes.iter().any(|lane| {
+                    lane.road_id == "core:street/straight"
+                        && lane.id.contains(end)
+                        && reached.contains(lane.id.as_str())
+                }),
+                "{roads:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn repainting_a_path_does_not_allow_crossing_an_existing_highway() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(&[(-3, 0), (-2, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let before = stored_roads(&world);
+        let path = [(-3, 0), (1, 0)];
+        let preview = world
+            .preview_road(&path, "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "red");
+        assert!(preview
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "highway_crossing_not_allowed"));
+        assert!(world
+            .build_road_path(&path, "regional", RoadHeightMode::Follow, 0.0)
+            .is_err());
+        assert_eq!(stored_roads(&world), before);
     }
 
     #[test]
