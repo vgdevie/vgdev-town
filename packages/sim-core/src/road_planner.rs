@@ -1010,6 +1010,53 @@ fn insert_end_joins(
     planned: &mut [PlacedRoad],
     existing: &[GlobalRoadPiece],
 ) -> Result<(), WorldError> {
+    // Keep an existing endpoint when extending it; the transition belongs to the new segment.
+    if planned.len() > 1 {
+        for (endpoint, neighbor) in [(0, 1), (planned.len() - 1, planned.len() - 2)] {
+            let end = &planned[endpoint];
+            let next = &planned[neighbor];
+            let end_shape = definition(index, end)?;
+            let side = match (
+                i64::from(next.x) - i64::from(end.x),
+                i64::from(next.z) - i64::from(end.z),
+            ) {
+                (0, 1) => RoadSide::North,
+                (1, 0) => RoadSide::East,
+                (0, -1) => RoadSide::South,
+                (-1, 0) => RoadSide::West,
+                _ => continue,
+            };
+            if !matches!(end_shape.shape.as_str(), "straight" | "dead_end")
+                || !end_shape.connectors.iter().any(|c| c.side == side)
+            {
+                continue;
+            }
+            let Some(axis) = straight_axis(definition(index, next)?) else {
+                continue;
+            };
+            if matches!(side, RoadSide::North | RoadSide::South) != axis {
+                continue;
+            }
+            if existing.iter().any(|piece| {
+                let old = piece.placed();
+                old.x == next.x && old.z == next.z && old.base_height == next.base_height
+            }) {
+                continue;
+            }
+            for piece in existing {
+                let old = piece.placed();
+                if old.x != end.x || old.z != end.z || old.base_height != end.base_height {
+                    continue;
+                }
+                let old_shape = definition(index, &old)?;
+                if old_shape.profile != end_shape.profile && straight_axis(old_shape) == Some(axis)
+                {
+                    planned[endpoint] = old;
+                    break;
+                }
+            }
+        }
+    }
     let original = planned.to_vec();
     for (position, road) in original.iter().enumerate() {
         let current_shape = definition(index, road)?;
@@ -2772,6 +2819,100 @@ mod tests {
             .pieces
             .iter()
             .any(|road| road.id.starts_with("core:regional/end_join_street_")));
+    }
+
+    #[test]
+    fn built_highway_ramp_transition_connects_both_highway_lanes() {
+        for (direction, reverse, highway_first) in [(0, 1), (1, 0), (0, -1), (-1, 0)]
+            .into_iter()
+            .flat_map(|direction| {
+                [(false, false), (false, true), (true, false), (true, true)]
+                    .into_iter()
+                    .map(move |(reverse, highway_first)| (direction, reverse, highway_first))
+            })
+        {
+            let mut world = make_world();
+            let origin = (CHUNK_SIDE as i32, CHUNK_SIDE as i32);
+            let tile = |distance| {
+                (
+                    origin.0 + direction.0 * distance,
+                    origin.1 + direction.1 * distance,
+                )
+            };
+            let ramp_path = if reverse {
+                [tile(0), tile(-3)]
+            } else {
+                [tile(-3), tile(0)]
+            };
+            let highway_path = if reverse {
+                [tile(2), tile(0)]
+            } else {
+                [tile(0), tile(2)]
+            };
+            let paths = if highway_first {
+                [(&highway_path, "highway"), (&ramp_path, "ramp")]
+            } else {
+                [(&ramp_path, "ramp"), (&highway_path, "highway")]
+            };
+            world
+                .build_road_path(paths[0].0, paths[0].1, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let before = stored_roads(&world);
+            world
+                .build_road_path(paths[1].0, paths[1].1, RoadHeightMode::Follow, 0.0)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "direction {direction:?}, reverse {reverse}, \
+                         highway_first {highway_first}: {error}"
+                    )
+                });
+            let after = stored_roads(&world);
+            world.undo().unwrap();
+            assert_eq!(stored_roads(&world), before);
+            world.redo().unwrap();
+            assert_eq!(stored_roads(&world), after);
+            let roads = after.into_iter().collect::<Vec<_>>();
+            let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();
+            let ramp_coordinate = tile(-2);
+            let highway_coordinate = tile(2);
+            let ramp_position = format!("@{},{},", ramp_coordinate.0, ramp_coordinate.1);
+            let highway_position = format!("@{},{},", highway_coordinate.0, highway_coordinate.1);
+            let ramps = graph
+                .lanes
+                .iter()
+                .filter(|lane| {
+                    lane.road_id == "core:ramp/straight" && lane.id.contains(&ramp_position)
+                })
+                .collect::<Vec<_>>();
+            let highway = graph
+                .lanes
+                .iter()
+                .filter(|lane| {
+                    lane.road_id == "core:highway/straight" && lane.id.contains(&highway_position)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(ramps.len(), 1, "{roads:?}");
+            assert_eq!(highway.len(), 2, "{roads:?}");
+            for lane in highway {
+                let (from, to) = if reverse {
+                    (&lane.id, &ramps[0].id)
+                } else {
+                    (&ramps[0].id, &lane.id)
+                };
+                let mut reached = BTreeSet::from([from.as_str()]);
+                for _ in 0..graph.lanes.len() {
+                    for connection in &graph.connections {
+                        if connection.kind
+                            == super::super::road_graph::GraphConnectionKind::Continue
+                            && reached.contains(connection.from_lane.as_str())
+                        {
+                            reached.insert(connection.to_lane.as_str());
+                        }
+                    }
+                }
+                assert!(reached.contains(to.as_str()), "{roads:?}");
+            }
+        }
     }
 
     #[test]
