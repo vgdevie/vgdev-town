@@ -32,6 +32,7 @@ import {
 } from "./render/road-catalog-preview";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools } from "./ui/terrain-tools";
+import { createRoadTools } from "./ui/road-tools";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
 import {
@@ -160,6 +161,7 @@ const previewScene = isTestMode
     : waterScenes.find((scene) => scene === previewParameter);
 const waterPreview = previewScene !== undefined;
 let tools: ReturnType<typeof createTerrainTools> | undefined;
+let roadTools: ReturnType<typeof createRoadTools> | undefined;
 let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
 if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
@@ -168,6 +170,10 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
     if (tools) {
       tools.root.inert = locked;
       if (locked) tools.cancel();
+    }
+    if (roadTools) {
+      roadTools.root.inert = locked;
+      if (locked) roadTools.clearPreview();
     }
     newGameMenu?.setLocked(locked);
     if (graphicsPanel) graphicsPanel.root.inert = locked;
@@ -496,6 +502,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           reportMeshError,
           (globalX, globalZ) => {
             tools?.clearPreview();
+            roadTools?.clearPreview();
             const nextOrigin = shiftedOrigin(
               globalX,
               globalZ,
@@ -519,6 +526,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   miniMap?.startScan();
   disposeStreaming = () => {
     tools?.dispose();
+    roadTools?.dispose();
     miniMap?.dispose();
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
@@ -633,6 +641,24 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         )
       : undefined;
   if (tools) tools.root.inert = toolsLocked;
+  roadTools =
+    meshes &&
+    isStreaming &&
+    (testScene === null || testScene === "chunk_streaming")
+      ? createRoadTools(
+          applicationRoot,
+          canvas,
+          scene,
+          camera,
+          meshes,
+          worldBounds,
+          () => [originX, originZ],
+          (command) => client.sendCommand(command),
+          (command) => requestRoadPreview(client, command),
+          reportMeshError,
+        )
+      : undefined;
+  if (roadTools) roadTools.root.inert = toolsLocked;
 
   const detachCamera = attachCameraControls(
     camera,
@@ -644,7 +670,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       graphics.setRotating(rotating);
       showPixelRatio();
     },
-    () => tools?.isNavigating() ?? true,
+    () => (tools?.isNavigating() ?? true) && !(roadTools?.isActive() ?? false),
+    () => roadTools?.allowSinglePointerPan() ?? true,
   );
   const disposeWorld = disposeStreaming;
   disposeStreaming = () => {
@@ -660,6 +687,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       if (mainMenuButton) mainMenuButton.root.disabled = true;
       canvas.inert = true;
       if (tools) tools.root.inert = true;
+      if (roadTools) roadTools.root.inert = true;
       if (autosaveTimer !== undefined) {
         window.clearTimeout(autosaveTimer);
         autosaveTimer = undefined;
@@ -673,6 +701,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           reportSaveError(error);
           canvas.inert = false;
           if (tools) tools.root.inert = toolsLocked;
+          if (roadTools) roadTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });
     });
@@ -713,6 +742,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       const nextOrigin = shiftedOrigin(globalX, globalZ, originX, originZ);
       if (nextOrigin) {
         tools?.clearPreview();
+        roadTools?.clearPreview();
         camera.target.x -= nextOrigin[0] - originX;
         camera.target.z -= nextOrigin[1] - originZ;
         [originX, originZ] = nextOrigin;

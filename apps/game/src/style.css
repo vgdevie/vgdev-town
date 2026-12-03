@@ -272,6 +272,128 @@ body {
   display: none;
 }
 
+.road-tools {
+  position: absolute;
+  z-index: 15;
+  inset-block-start: 3.5rem;
+  inset-inline-end: 1rem;
+  width: max-content;
+  max-width: min(34rem, calc(100vw - 2rem));
+  padding: 0.5rem;
+  color: #f3f5f4;
+  background: #263634;
+  font: 0.875rem sans-serif;
+  border-radius: 0.4rem;
+}
+
+.road-tools__summary {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+  touch-action: manipulation;
+}
+
+.road-tools__summary::-webkit-details-marker {
+  display: none;
+}
+
+.road-tools__palette,
+.road-tools__options,
+.road-tools__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding-block: 0.15rem;
+}
+
+.road-tools button,
+.road-tools select {
+  min-height: 2.75rem;
+  touch-action: manipulation;
+}
+
+.road-tools__profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  max-width: 6rem;
+  padding-inline: 0.45rem;
+  font-size: 0.7rem;
+}
+
+.road-tools__profile[aria-pressed="true"] {
+  color: #263634;
+  background: #d9c46c;
+}
+
+.road-tools__icon {
+  font-size: 1rem;
+  line-height: 1.1;
+}
+
+.road-tools label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.road-tools p {
+  margin: 0.25rem 0;
+  max-width: min(30rem, calc(100vw - 3rem));
+}
+
+.road-tools__status[data-state="green"] {
+  color: #83e9a1;
+}
+
+.road-tools__status[data-state="yellow"],
+.road-tools__status[data-state="pending"] {
+  color: #ffe285;
+}
+
+.road-tools__status[data-state="red"] {
+  color: #ff9292;
+}
+
+.road-tools__context {
+  border-top: 1px solid #6c7d79;
+}
+
+.road-ruler {
+  position: absolute;
+  z-index: 12;
+  inset: 0;
+  pointer-events: none;
+}
+
+.road-ruler__mark {
+  position: absolute;
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid #263634;
+  border-radius: 50%;
+  color: #263634;
+  background: #fff3a6;
+  font:
+    0.7rem ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1px #fff3a6;
+}
+
+.road-ruler__mark[hidden] {
+  display: none;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

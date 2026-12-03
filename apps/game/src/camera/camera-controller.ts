@@ -88,6 +88,7 @@ export function attachCameraControls(
   compassButton: HTMLButtonElement,
   onRotationChange?: (rotating: boolean) => void,
   canFocus: () => boolean = () => true,
+  allowSinglePointerPan: () => boolean = () => true,
 ): () => void {
   let viewHeight = clampCameraViewHeight(
     GAME_CONSTANTS.grid.metersPerChunkEdge,
@@ -140,7 +141,7 @@ export function attachCameraControls(
     }
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (!canFocus() && event.button !== 1) {
+    if (!canFocus() && event.button !== 1 && allowSinglePointerPan()) {
       pendingEditPans.set(event.pointerId, {
         x: event.clientX,
         y: event.clientY,
@@ -181,6 +182,7 @@ export function attachCameraControls(
         return;
       }
       const start = pendingEditPans.get(event.pointerId);
+      if (!start && !canFocus() && !allowSinglePointerPan()) return;
       if (
         start &&
         Math.hypot(event.clientX - start.x, event.clientY - start.y) <=
