@@ -215,6 +215,17 @@ fn world_point(road: &PlacedRoad, point: crate::road_catalog::RoadPoint) -> Grap
 
 fn lane_geometry(road: &PlacedRoad, piece: &RoadPiece) -> Result<Vec<LaneGeometry>, WorldError> {
     let mut result = Vec::new();
+    // Mixed junctions also contain lanes that must not all be reversed.
+    let uniform_ramp = piece.profile == "ramp"
+        && piece
+            .connectors
+            .iter()
+            .all(|connector| connector.signature.profile == "ramp");
+    let reversible = uniform_ramp
+        || matches!(
+            piece.profile.as_str(),
+            "street_oneway" | "transit_oneway" | "highway"
+        );
     for lane in piece
         .lanes
         .iter()
@@ -239,11 +250,7 @@ fn lane_geometry(road: &PlacedRoad, piece: &RoadPiece) -> Result<Vec<LaneGeometr
             RoadCurveSegment::Line { end, .. } => world_point(road, *end),
         }));
         let reverse = (lane.direction == RoadLaneDirection::Reverse)
-            ^ (road.flags & ONEWAY_REVERSE != 0
-                && matches!(
-                    piece.profile.as_str(),
-                    "street_oneway" | "transit_oneway" | "highway"
-                ));
+            ^ (road.flags & ONEWAY_REVERSE != 0 && reversible);
         if reverse {
             points.reverse();
         }
@@ -1072,6 +1079,98 @@ mod tests {
     }
 
     #[test]
+    fn reversing_a_ramp_reverses_its_graph_and_continuations() {
+        let mut south = road("core:ramp/straight", 0, 0, 0);
+        let mut north = road("core:ramp/straight", 0, 1, 0);
+        let forward = build_lane_graph(&[south.clone(), north.clone()]).unwrap();
+        let forward_connection = forward
+            .connections
+            .iter()
+            .find(|connection| connection.kind == GraphConnectionKind::Continue)
+            .expect("forward ramps must be connected");
+
+        south.flags = ONEWAY_REVERSE;
+        north.flags = ONEWAY_REVERSE;
+        let reverse = build_lane_graph(&[south, north]).unwrap();
+        let reverse_connection = reverse
+            .connections
+            .iter()
+            .find(|connection| connection.kind == GraphConnectionKind::Continue)
+            .expect("reversed ramps must be connected");
+        assert_eq!(reverse_connection.from_lane, forward_connection.to_lane);
+        assert_eq!(reverse_connection.to_lane, forward_connection.from_lane);
+        for lane in &forward.lanes {
+            let reversed = reverse
+                .lanes
+                .iter()
+                .find(|other| other.id == lane.id)
+                .unwrap();
+            assert_eq!(reversed.points.first(), lane.points.last());
+            assert_eq!(reversed.points.last(), lane.points.first());
+        }
+    }
+
+    #[test]
+    fn reversing_ramp_shapes_reverses_lane_geometry() {
+        for id in [
+            "core:ramp/straight",
+            "core:ramp/turn_90",
+            "core:ramp/diag",
+            "core:ramp/diag_in",
+            "core:ramp/slope",
+        ] {
+            for rotation in 0..4 {
+                let mut placement = road(id, 0, 0, rotation);
+                let shape = definition(catalog().unwrap(), &placement).unwrap();
+                let forward = lane_geometry(&placement, shape).unwrap();
+                assert!(!forward.is_empty(), "{id} rotation {rotation}");
+                placement.flags = ONEWAY_REVERSE;
+                let reversed = lane_geometry(&placement, shape).unwrap();
+                for lane in &forward {
+                    let other = reversed
+                        .iter()
+                        .find(|other| other.lane.id == lane.lane.id)
+                        .unwrap();
+                    assert_eq!(other.lane.points.first(), lane.lane.points.last());
+                    assert_eq!(other.lane.points.last(), lane.lane.points.first());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reversing_a_mixed_ramp_junction_does_not_reverse_street_lanes() {
+        let mut junction = road("core:ramp/x_street_00", 0, 0, 0);
+        let piece = definition(catalog().unwrap(), &junction).unwrap();
+        let street_lanes = piece
+            .lanes
+            .iter()
+            .filter(|lane| {
+                [&lane.from, &lane.to].iter().all(|id| {
+                    piece.connectors.iter().any(|connector| {
+                        &connector.id == *id && connector.signature.profile == "street"
+                    })
+                })
+            })
+            .map(|lane| lane_id(&junction, &lane.id))
+            .collect::<BTreeSet<_>>();
+        assert!(!street_lanes.is_empty());
+        let forward = lane_geometry(&junction, piece).unwrap();
+        junction.flags = ONEWAY_REVERSE;
+        let reversed = lane_geometry(&junction, piece).unwrap();
+        for lane in forward
+            .iter()
+            .filter(|lane| street_lanes.contains(&lane.lane.id))
+        {
+            let other = reversed
+                .iter()
+                .find(|other| other.lane.id == lane.lane.id)
+                .unwrap();
+            assert_eq!(other.lane.points, lane.lane.points);
+        }
+    }
+
+    #[test]
     fn diagonal_turn_crossing_has_conflicts_and_a_cluster_node() {
         let roads = [road("core:street/x", 0, 0, 0)];
         let graph = build_lane_graph(&roads).unwrap();
@@ -1360,6 +1459,26 @@ mod tests {
         let weaving = layout(-1..=3);
         assert!(lane_changes_between(&weaving, 0, 1) > 0);
         assert!(lane_changes_between(&weaving, 1, 0) > 0);
+    }
+
+    #[test]
+    fn reversed_auxiliary_lane_keeps_exit_and_entry_directions() {
+        let layout = |ramp_z: std::ops::RangeInclusive<i32>| {
+            let mut roads = (0..3)
+                .map(|z| road("core:highway/straight", 0, z, 0))
+                .collect::<Vec<_>>();
+            roads.extend(ramp_z.map(|z| road("core:ramp/straight", -1, z, 0)));
+            for road in &mut roads {
+                road.flags = ONEWAY_REVERSE;
+            }
+            build_lane_graph(&roads).unwrap()
+        };
+        let exit = layout(-1..=2);
+        assert!(lane_changes_between(&exit, 0, -1) > 0);
+        assert_eq!(lane_changes_between(&exit, -1, 0), 0);
+        let entry = layout(0..=3);
+        assert!(lane_changes_between(&entry, -1, 0) > 0);
+        assert_eq!(lane_changes_between(&entry, 0, -1), 0);
     }
 
     #[test]
