@@ -309,6 +309,7 @@ export type RoadCommand = Extract<
       | "road.build"
       | "road.remove"
       | "road.setOneway"
+      | "template.place"
       | "blueprint.save"
       | "debug.lanes"
       | "debug.traffic";
@@ -333,6 +334,7 @@ const roadCommandTypes = new Set([
   "road.build",
   "road.remove",
   "road.setOneway",
+  "template.place",
   "blueprint.save",
   "debug.lanes",
   "debug.traffic",
@@ -385,6 +387,12 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
         (value.underBridge === undefined ||
           typeof value.underBridge === "boolean") &&
         (value.triangle === undefined || isRoadTriangle(value.triangle))
+      );
+    case "template.place":
+      return (
+        isNonEmptyString(value.id) &&
+        isTileCoordinate(value.origin) &&
+        isQuarterTurn(value.rotation)
       );
     case "blueprint.save":
       return isTerrainEditArea(value.area) && isNonEmptyString(value.name);
@@ -493,6 +501,10 @@ function isTileCoordinate(value: unknown): value is TileCoordinate {
         coordinate < limit,
     )
   );
+}
+
+function isQuarterTurn(value: unknown): value is QuarterTurn {
+  return value === 0 || value === 90 || value === 180 || value === 270;
 }
 
 function isTerrainEditArea(value: unknown): value is TerrainEditArea {

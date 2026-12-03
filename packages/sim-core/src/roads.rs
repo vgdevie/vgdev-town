@@ -423,6 +423,41 @@ fn local_of(value: i32) -> u8 {
     value.rem_euclid(CHUNK_SIDE as i32) as u8
 }
 
+fn template_tile_corners<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    (x, z): (i32, i32),
+) -> Result<[i16; 4], WorldError> {
+    if !world.bounds().contains_tile(x, z) {
+        return Err(WorldError::InvalidEdit(
+            "road template footprint is outside the world".into(),
+        ));
+    }
+    let cx = x.div_euclid(CHUNK_SIDE as i32);
+    let cz = z.div_euclid(CHUNK_SIDE as i32);
+    let data = decode_chunk(world.get(cx, cz)?)
+        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let tile = usize::from(local_of(z)) * CHUNK_SIDE + usize::from(local_of(x));
+    let start = tile * crate::constants::terrain::CORNERS_PER_TILE as usize;
+    Ok([
+        data.heights[start],
+        data.heights[start + 1],
+        data.heights[start + 2],
+        data.heights[start + 3],
+    ])
+}
+
+fn template_tile_has_water<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    (x, z): (i32, i32),
+) -> Result<bool, WorldError> {
+    let cx = x.div_euclid(CHUNK_SIDE as i32);
+    let cz = z.div_euclid(CHUNK_SIDE as i32);
+    let data = decode_chunk(world.get(cx, cz)?)
+        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let tile = usize::from(local_of(z)) * CHUNK_SIDE + usize::from(local_of(x));
+    Ok(data.water_mask[tile / u8::BITS as usize] & (1 << (tile % u8::BITS as usize)) != 0)
+}
+
 fn road_profile_id(id: &str) -> Option<&str> {
     id.strip_prefix("core:")?
         .split_once('/')
@@ -804,6 +839,58 @@ impl<S: ChunkSource> ChunkWorld<S> {
         recalc_local_pieces(index, &mut pieces, &affected)?;
         validate_local_intersections(index, &original_chunks, &pieces, &affected)?;
         commit_road_changes(self, &original_chunks, &pieces, &keys)
+    }
+
+    pub fn place_road_template(
+        &mut self,
+        placements: &[PlacedRoad],
+        origin: (i32, i32),
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        if placements.is_empty() {
+            return Err(WorldError::InvalidEdit(
+                "road template has no pieces".into(),
+            ));
+        }
+        if !self.bounds().contains_tile(origin.0, origin.1) {
+            return Err(WorldError::InvalidEdit(
+                "road template anchor is outside the world".into(),
+            ));
+        }
+
+        let anchor_corners = template_tile_corners(self, origin)?;
+        let ground_height = anchor_corners[0];
+        if anchor_corners.iter().any(|&height| height != ground_height) {
+            return Err(WorldError::InvalidEdit(
+                "road template anchor requires flat terrain".into(),
+            ));
+        }
+
+        let index = catalog()?;
+        let mut absolute = Vec::with_capacity(placements.len());
+        for placement in placements {
+            let mut road = placement.clone();
+            road.base_height = road
+                .base_height
+                .checked_add(ground_height)
+                .ok_or_else(|| WorldError::InvalidEdit("road height is out of range".into()))?;
+
+            for (x, z) in footprint_tiles(index, &road)? {
+                let corners = template_tile_corners(self, (x, z))?;
+                if corners.iter().any(|&height| height != ground_height) {
+                    return Err(WorldError::InvalidEdit(
+                        "road template requires flat terrain".into(),
+                    ));
+                }
+                if template_tile_has_water(self, (x, z))? {
+                    return Err(WorldError::InvalidEdit(
+                        "road template cannot be placed on water".into(),
+                    ));
+                }
+            }
+            absolute.push(road);
+        }
+
+        self.place_road_pieces(&absolute)
     }
 
     pub fn build_roads(
@@ -2225,6 +2312,132 @@ mod tests {
             FlatSource::new().unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn road_template_places_relative_pieces_atomically_and_can_be_undone() {
+        let mut world = road_world();
+        let mut road = placed("core:street/straight", 0, 0);
+        road.base_height = 1;
+        let changed = world
+            .place_road_template(&[road], (0, 0))
+            .expect("template fits flat terrain");
+        assert!(changed.contains(&(0, 0)));
+        assert_eq!(world.road_pieces_at(0, 0).unwrap()[0].base_height, 1);
+        assert_eq!(world.undo().unwrap(), changed);
+        assert!(world.road_pieces_at(0, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn road_template_rejects_water_without_mutating_the_world() {
+        let mut world = road_world();
+        world.paint_water(&[(0, 0)], true).unwrap();
+        let before = world.modified_chunks();
+        let road = placed("core:street/straight", 0, 0);
+        assert!(world.place_road_template(&[road], (0, 0)).is_err());
+        assert_eq!(world.modified_chunks(), before);
+        assert!(world.road_pieces_at(0, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn road_template_rejects_terrain_that_differs_from_its_anchor() {
+        let mut world = road_world();
+        world
+            .edit_terrain(
+                crate::terrain_edit::TerrainEditOperation::Raise,
+                crate::terrain_edit::TileArea::tile(0, 0),
+                1,
+                true,
+            )
+            .unwrap();
+        let before = world.modified_chunks();
+        let road = placed("core:street/straight", 1, 0);
+        assert!(world.place_road_template(&[road], (0, 0)).is_err());
+        assert_eq!(world.modified_chunks(), before);
+        assert!(world.road_pieces_at(1, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn built_in_templates_form_reachable_lane_graphs_on_flat_ground() {
+        for source in [
+            include_str!("../../../assets/roads/templates/diamond.json"),
+            include_str!("../../../assets/roads/templates/cloverleaf.json"),
+        ] {
+            let document: serde_json::Value = serde_json::from_str(source).unwrap();
+            let pieces = document["pieces"].as_array().unwrap();
+            let placements = pieces
+                .iter()
+                .map(|piece| {
+                    let position = piece["position"].as_array().unwrap();
+                    PlacedRoad {
+                        id: piece["id"].as_str().unwrap().to_owned(),
+                        x: position[0].as_i64().unwrap() as i32,
+                        z: position[1].as_i64().unwrap() as i32,
+                        rot_mirror: piece["rotation"].as_u64().unwrap() as u8,
+                        base_height: piece["relativeHeightSteps"].as_i64().unwrap() as i16,
+                        flags: piece["flags"].as_u64().unwrap() as u8,
+                        regional_id: 0,
+                        overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX
+                            as u16,
+                    }
+                })
+                .collect::<Vec<_>>();
+            let mut world = road_world();
+            world
+                .place_road_template(&placements, (0, 0))
+                .expect("built-in template fits the flat map");
+            let graph = world.lane_graph_in_area(-8, -8, 8, 8).unwrap();
+            assert!(!graph.lanes.is_empty());
+            let drive_lanes = graph
+                .lanes
+                .iter()
+                .filter(|lane| lane.lane_type == RoadLaneType::Drive)
+                .collect::<Vec<_>>();
+            assert!(!drive_lanes.is_empty());
+
+            let mut adjacency: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+            for connection in &graph.connections {
+                adjacency
+                    .entry(&connection.from_lane)
+                    .or_default()
+                    .insert(&connection.to_lane);
+                adjacency
+                    .entry(&connection.to_lane)
+                    .or_default()
+                    .insert(&connection.from_lane);
+            }
+            for intersection in &graph.intersections {
+                for first in &intersection.lane_ids {
+                    for second in &intersection.lane_ids {
+                        if first != second {
+                            adjacency.entry(first).or_default().insert(second);
+                        }
+                    }
+                }
+            }
+            let mut remaining = drive_lanes
+                .iter()
+                .map(|lane| lane.id.as_str())
+                .collect::<BTreeSet<_>>();
+            let mut component_sizes = Vec::new();
+            while let Some(&first) = remaining.iter().next() {
+                let mut reachable = BTreeSet::from([first]);
+                let mut pending = vec![first];
+                while let Some(lane) = pending.pop() {
+                    for &next in adjacency.get(lane).into_iter().flatten() {
+                        if remaining.contains(next) && reachable.insert(next) {
+                            pending.push(next);
+                        }
+                    }
+                }
+                for lane in &reachable {
+                    remaining.remove(lane);
+                }
+                component_sizes.push(reachable.len());
+            }
+            assert_eq!(component_sizes.len(), 2);
+            assert_eq!(component_sizes.iter().sum::<usize>(), drive_lanes.len());
+        }
     }
 
     #[test]

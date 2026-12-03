@@ -28,6 +28,11 @@ const source = vi.hoisted(() => ({
     heightMode: string;
     level: number;
   }[],
+  templateCalls: [] as {
+    placements: string;
+    originX: number;
+    originZ: number;
+  }[],
 }));
 vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
@@ -120,6 +125,16 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const cx = Math.floor(tiles[0] / 16);
       const cz = Math.floor(tiles[1] / 16);
       const changed = [cx, cz];
+      this.undoStack.push({ changed, kind: 2 });
+      this.redoStack.length = 0;
+      return this.shift(changed, 1);
+    }
+    placeRoadTemplate(placements: string, originX: number, originZ: number) {
+      source.templateCalls.push({ placements, originX, originZ });
+      const changed = [
+        Math.floor(originX / GAME_CONSTANTS.grid.tilesPerChunkEdge),
+        Math.floor(originZ / GAME_CONSTANTS.grid.tilesPerChunkEdge),
+      ];
       this.undoStack.push({ changed, kind: 2 });
       this.redoStack.length = 0;
       return this.shift(changed, 1);
@@ -235,6 +250,7 @@ afterEach(() => {
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
   source.roadPathCalls.length = 0;
+  source.templateCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -599,6 +615,84 @@ it("initializes generated worlds and rejects invalid generation parameters", asy
           message.t === "error" && message.code === "WORLD_INIT_FAILED",
       ),
     ).toHaveLength(2),
+  );
+});
+
+it("places built-in templates as one road edit and validates their footprint", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({
+    t: "template.place",
+    id: "diamond",
+    origin: [10, 10],
+    rotation: 90,
+  });
+  command({
+    t: "template.place",
+    id: "unknown",
+    origin: [0, 0],
+    rotation: 0,
+  });
+  command({
+    t: "template.place",
+    id: "cloverleaf",
+    origin: [14, 14],
+    rotation: 0,
+  });
+
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "world.delta"),
+    ).toHaveLength(1),
+  );
+  expect(source.templateCalls).toHaveLength(1);
+  const call = source.templateCalls[0];
+  if (!call) throw new Error("Missing template placement.");
+  expect([call.originX, call.originZ]).toEqual([10, 10]);
+  const placements = JSON.parse(call.placements) as {
+    id: string;
+    x: number;
+    z: number;
+    rotMirror: number;
+  }[];
+  expect(placements[0]).toMatchObject({
+    id: "core:street/turn_90",
+    x: 12,
+    z: 12,
+    rotMirror: 1,
+  });
+  expect(
+    messages
+      .filter((message) => message.t === "error")
+      .map((message) => message.code),
+  ).toEqual(["UNSUPPORTED_MESSAGE", "CHUNK_OUTSIDE_WORLD"]);
+  expect(messages.find((message) => message.t === "world.delta")).toMatchObject(
+    { chunks: [[0, 0, ["roads"]]] },
   );
 });
 

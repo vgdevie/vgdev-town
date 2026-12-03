@@ -12,7 +12,14 @@ test("road tools expose the palette and build with two taps", async ({
 }) => {
   await page.addInitScript(() => {
     const state: {
-      commands: { t: string; profile?: string; path?: unknown[] }[];
+      commands: {
+        t: string;
+        id?: string;
+        origin?: unknown;
+        rotation?: number;
+        profile?: string;
+        path?: unknown[];
+      }[];
     } = {
       commands: [],
     };
@@ -114,6 +121,38 @@ test("road tools expose the palette and build with two taps", async ({
     )
     .toBe(true);
 
+  await tools.getByLabel("Template").selectOption("diamond");
+  await tools.getByLabel("Rotation").selectOption("90");
+  await tools.getByRole("button", { name: "Place template" }).click();
+  await expect(tools.getByRole("status")).toContainText(
+    "Choose the template anchor",
+  );
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("Game canvas is unavailable.");
+  await page.touchscreen.tap(195, 600);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            roadToolTestState: {
+              commands: {
+                t: string;
+                id?: string;
+                rotation?: number;
+              }[];
+            };
+          }
+        ).roadToolTestState.commands.some(
+          (command) =>
+            command.t === "template.place" &&
+            command.id === "diamond" &&
+            command.rotation === 90,
+        ),
+      ),
+    )
+    .toBe(true);
+
   const session = await context.newCDPSession(page);
   const buildCount = await page.evaluate(
     () =>
@@ -125,8 +164,6 @@ test("road tools expose the palette and build with two taps", async ({
         (command) => command.t === "road.build",
       ).length,
   );
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error("Game canvas is unavailable.");
   await session.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [

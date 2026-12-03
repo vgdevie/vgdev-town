@@ -19,6 +19,7 @@ import {
   isRoadCommandType,
   isRoadResponseMessage,
 } from "@vgdev/shared";
+import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
 
 type WorkerScope = typeof globalThis & {
   close(): void;
@@ -929,6 +930,60 @@ async function handleMessage(input: unknown): Promise<void> {
           input.reversed,
           input.underBridge ?? false,
           input.triangle ?? "",
+        ),
+      );
+      postChangedChunks(changed, ["roads"]);
+      return;
+    }
+    if (input.t === "template.place") {
+      const template = getBuiltInRoadTemplate(input.id);
+      if (!template) {
+        postError({
+          t: "error",
+          code: "UNSUPPORTED_MESSAGE",
+          message: `Unknown built-in road template "${input.id}".`,
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const placements = expandRoadTemplate(
+        template,
+        input.origin,
+        input.rotation,
+      );
+      const bounds = worldBounds;
+      if (!bounds) {
+        postError({
+          t: "error",
+          code: "WORLD_NOT_READY",
+          message: "World bounds are unavailable.",
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      if (
+        placements.some(
+          ({ x, z }) =>
+            x < bounds.minX ||
+            x > bounds.maxX ||
+            z < bounds.minZ ||
+            z > bounds.maxZ,
+        )
+      ) {
+        postError({
+          t: "error",
+          code: "CHUNK_OUTSIDE_WORLD",
+          message: "Road template footprint is outside the world.",
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const currentWorld = world;
+      const changed = changeWorld(() =>
+        currentWorld.placeRoadTemplate(
+          JSON.stringify(placements),
+          input.origin[0],
+          input.origin[1],
         ),
       );
       postChangedChunks(changed, ["roads"]);

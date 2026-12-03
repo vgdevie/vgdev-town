@@ -42,6 +42,8 @@ export type {
   PongMessage,
   PreviewMessage,
   RoadCommand,
+  QuarterTurn,
+  TileCoordinate,
   RoadHeightMode,
   RoadPreviewReasonCode,
   RoadPreviewResult,

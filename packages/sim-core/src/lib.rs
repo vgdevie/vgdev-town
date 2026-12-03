@@ -92,6 +92,20 @@ fn place_named_roads<S: ChunkSource>(
         .map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
+fn place_road_template<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    placements: &str,
+    origin_x: i32,
+    origin_z: i32,
+) -> Result<Vec<i32>, JsValue> {
+    let placements: Vec<roads::PlacedRoad> = serde_json::from_str(placements)
+        .map_err(|error| JsValue::from_str(&format!("invalid road template: {error}")))?;
+    world
+        .place_road_template(&placements, (origin_x, origin_z))
+        .map(flatten_chunks)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 fn road_path_inputs(
     tiles: Vec<i32>,
     height_mode: &str,
@@ -381,6 +395,16 @@ impl FlatWorld {
         place_named_roads(&mut self.world, placements)
     }
 
+    #[wasm_bindgen(js_name = placeRoadTemplate)]
+    pub fn place_road_template(
+        &mut self,
+        placements: &str,
+        origin_x: i32,
+        origin_z: i32,
+    ) -> Result<Vec<i32>, JsValue> {
+        place_road_template(&mut self.world, placements, origin_x, origin_z)
+    }
+
     #[wasm_bindgen(js_name = previewRoad)]
     pub fn preview_road(
         &mut self,
@@ -654,6 +678,16 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = placeRoadPieces)]
     pub fn place_road_pieces(&mut self, placements: &str) -> Result<Vec<i32>, JsValue> {
         place_named_roads(&mut self.world, placements)
+    }
+
+    #[wasm_bindgen(js_name = placeRoadTemplate)]
+    pub fn place_road_template(
+        &mut self,
+        placements: &str,
+        origin_x: i32,
+        origin_z: i32,
+    ) -> Result<Vec<i32>, JsValue> {
+        place_road_template(&mut self.world, placements, origin_x, origin_z)
     }
 
     #[wasm_bindgen(js_name = previewRoad)]

@@ -1,0 +1,241 @@
+{
+  "schemaVersion": 1,
+  "id": "cloverleaf",
+  "name": "Cloverleaf interchange",
+  "anchor": [0, 0],
+  "requiredTerrain": {
+    "kind": "flat_dry"
+  },
+  "attachmentPoints": [
+    { "position": [0, 5], "side": "south" },
+    { "position": [5, 0], "side": "west" },
+    { "position": [0, -5], "side": "north" },
+    { "position": [-5, 0], "side": "east" }
+  ],
+  "pieces": [
+    {
+      "id": "core:street/turn_90",
+      "position": [-4, 4],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-3, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-2, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-1, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [0, 4],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [1, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [2, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [3, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/turn_90",
+      "position": [4, 4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [4, 3],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [4, 2],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [4, 1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [4, 0],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [4, -1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [4, -2],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [4, -3],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/turn_90",
+      "position": [4, -4],
+      "rotation": 2,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [3, -4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [2, -4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [1, -4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [0, -4],
+      "rotation": 2,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-1, -4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-2, -4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-3, -4],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/turn_90",
+      "position": [-4, -4],
+      "rotation": 3,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-4, -3],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-4, -2],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-4, -1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [-4, 0],
+      "rotation": 3,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-4, 1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-4, 2],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-4, 3],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    }
+  ]
+}

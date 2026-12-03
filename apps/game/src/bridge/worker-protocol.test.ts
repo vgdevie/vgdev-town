@@ -74,6 +74,7 @@ const roadCommands: RoadCommand[] = [
     underBridge: false,
     triangle: "n",
   },
+  { t: "template.place", id: "diamond", origin: [0, 0], rotation: 90 },
   {
     t: "blueprint.save",
     area: { kind: "area", min: [0, 0], max: [1, 1] },
@@ -139,6 +140,22 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
       tiles: [[0, 0]],
       reversed: true,
       underBridge: "true",
+    }),
+  ).toBe(false);
+  expect(
+    isRoadCommand({
+      t: "template.place",
+      id: "diamond",
+      origin: [0, 0],
+      rotation: 1,
+    }),
+  ).toBe(false);
+  expect(
+    isRoadCommand({
+      t: "template.place",
+      id: "",
+      origin: [0, 0],
+      rotation: 0,
     }),
   ).toBe(false);
   expect(ROAD_PREVIEW_REASON_CODES).toContain("terrain_not_supported_yet");

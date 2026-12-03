@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "id": "diamond",
+  "name": "Diamond interchange",
+  "anchor": [0, 0],
+  "requiredTerrain": {
+    "kind": "flat_dry"
+  },
+  "attachmentPoints": [
+    { "position": [0, 3], "side": "south" },
+    { "position": [3, 0], "side": "west" },
+    { "position": [0, -3], "side": "north" },
+    { "position": [-3, 0], "side": "east" }
+  ],
+  "pieces": [
+    {
+      "id": "core:street/turn_90",
+      "position": [-2, 2],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-1, 2],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [0, 2],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [1, 2],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/turn_90",
+      "position": [2, 2],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [2, 1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [2, 0],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [2, -1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/turn_90",
+      "position": [2, -2],
+      "rotation": 2,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [1, -2],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [0, -2],
+      "rotation": 2,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-1, -2],
+      "rotation": 1,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/turn_90",
+      "position": [-2, -2],
+      "rotation": 3,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-2, -1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/t",
+      "position": [-2, 0],
+      "rotation": 3,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    },
+    {
+      "id": "core:street/straight",
+      "position": [-2, 1],
+      "rotation": 0,
+      "relativeHeightSteps": 0,
+      "flags": 0
+    }
+  ]
+}
