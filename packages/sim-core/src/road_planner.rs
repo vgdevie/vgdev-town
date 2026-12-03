@@ -2177,10 +2177,15 @@ fn prepare<S: ChunkSource>(
             .map(GlobalRoadPiece::placed)
             .collect::<Vec<_>>(),
     )?;
+    let previous_invalid_ramps =
+        compute_road_merges(&original.iter().cloned().collect::<Vec<_>>())?
+            .invalid_left_ramps
+            .into_iter()
+            .collect::<BTreeSet<_>>();
     if let Some(ramp) = merge_map
         .invalid_left_ramps
         .iter()
-        .find(|ramp| visible.contains(ramp))
+        .find(|ramp| visible.contains(ramp) || !previous_invalid_ramps.contains(*ramp))
     {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
             "merge_left_not_allowed",
@@ -2207,7 +2212,8 @@ fn prepare<S: ChunkSource>(
             && group
                 .ramp_pieces
                 .iter()
-                .any(|ramp| preview.pieces.contains(ramp))
+                .chain(&group.highway_pieces)
+                .any(|road| preview.pieces.contains(road))
     }) {
         preview.status = "yellow";
         preview.reasons.push(RoadPreviewReason {
@@ -2438,6 +2444,43 @@ mod tests {
             .unwrap();
         assert_eq!(left.status, "red");
         assert_eq!(left.reasons[0].code, "merge_left_not_allowed");
+    }
+
+    #[test]
+    fn building_highway_after_ramp_checks_merge_side_and_length() {
+        for (highway, left_ramp, right_ramp) in [
+            ([(0, 0), (0, 2)], [(-1, 0), (-1, 2)], [(1, 0), (1, 2)]),
+            ([(0, 0), (2, 0)], [(0, 1), (2, 1)], [(0, -1), (2, -1)]),
+            ([(16, 0), (16, 2)], [(15, 0), (15, 2)], [(17, 0), (17, 2)]),
+        ] {
+            let mut left_world = make_world();
+            left_world
+                .build_road_path(&left_ramp, "ramp", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let before = left_world.modified_chunks();
+            let left = left_world
+                .preview_road(&highway, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(left.status, "red", "{:?}", left.reasons);
+            assert_eq!(left.reasons[0].code, "merge_left_not_allowed");
+            assert!(left_world
+                .build_road_path(&highway, "highway", RoadHeightMode::Follow, 0.0)
+                .is_err());
+            assert_eq!(left_world.modified_chunks(), before);
+
+            let mut right_world = make_world();
+            right_world
+                .build_road_path(&right_ramp, "ramp", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let right = right_world
+                .preview_road(&highway, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(right.status, "yellow", "{:?}", right.reasons);
+            assert!(right
+                .reasons
+                .iter()
+                .any(|reason| reason.code == "short_merge_lane"));
+        }
     }
 
     #[test]
