@@ -353,11 +353,14 @@ export function createRoadTools(
   const run = (command: SimWorkerCommand) => {
     try {
       send(command);
+      return true;
     } catch (error) {
       const normalized =
         error instanceof Error ? error : new Error(String(error));
       status.textContent = normalized.message;
+      status.dataset.state = "red";
       onError(normalized);
+      return false;
     }
   };
 
@@ -378,6 +381,9 @@ export function createRoadTools(
         const normalized =
           error instanceof Error ? error : new Error(String(error));
         status.textContent = normalized.message;
+        status.dataset.state = "red";
+        lastPreviewKey = "";
+        clearPreviewMesh();
         onError(normalized);
       }
     } finally {
@@ -431,12 +437,13 @@ export function createRoadTools(
 
   const buildAt = (tile: TileCoordinate) => {
     if (placingTemplate) {
-      run({
+      const sent = run({
         t: "template.place",
         id: templateSelect.value,
         origin: tile,
         rotation: selectedTemplateRotation,
       });
+      if (!sent) return;
       placingTemplate = false;
       placeTemplateButton.setAttribute("aria-pressed", "false");
       status.textContent = strings.roadTemplatePlaced;
@@ -466,13 +473,17 @@ export function createRoadTools(
       return;
     }
     queuePathPreview(path);
-    run({
+    const sent = run({
       t: "road.build",
       path,
       profile: selectedProfile,
       heightMode: heightMode.value as RoadHeightMode,
       level: heightMode.value === "fixed" ? Number(level.value) : 0,
     });
+    if (!sent) {
+      clearPreview();
+      return;
+    }
     startTile = undefined;
     clearRuler();
     status.textContent = strings.roadBuildSent;

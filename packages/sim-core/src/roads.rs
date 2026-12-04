@@ -767,6 +767,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
         &mut self,
         placements: &[PlacedRoad],
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.place_road_pieces_with_mode(placements, RecalcMode::Autotile)
+    }
+
+    fn place_road_pieces_with_mode(
+        &mut self,
+        placements: &[PlacedRoad],
+        mode: RecalcMode,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         if placements.is_empty() {
             return Ok(Vec::new());
         }
@@ -836,7 +844,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
             pieces.push(GlobalRoadPiece::from_placed(road));
         }
-        recalc_local_pieces(index, &mut pieces, &affected)?;
+        recalc_local_pieces(index, &mut pieces, &affected, mode)?;
         validate_local_intersections(index, &original_chunks, &pieces, &affected)?;
         commit_road_changes(self, &original_chunks, &pieces, &keys)
     }
@@ -890,7 +898,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             absolute.push(road);
         }
 
-        self.place_road_pieces(&absolute)
+        self.place_road_pieces_with_mode(&absolute, RecalcMode::PreserveParallel)
     }
 
     pub fn build_roads(
@@ -1531,12 +1539,20 @@ pub fn roads_connected(left: &PlacedRoad, right: &PlacedRoad) -> Result<bool, Wo
     }))
 }
 
+#[derive(Clone, Copy)]
+enum RecalcMode {
+    // Raw tile batches infer joins; planned paths and templates preserve parallel axes.
+    Autotile,
+    PreserveParallel,
+}
+
 fn neighbors_for_tile_road(
     index: &CatalogIndex,
     pieces: &[GlobalRoadPiece],
     occupied: &BTreeMap<(i32, i32), TileRoadOccupancy>,
     current: &PlacedRoad,
     profile: &str,
+    mode: RecalcMode,
 ) -> Result<[bool; 4], WorldError> {
     let mut result = [false; 4];
     for &(dx, dz, direction) in &[(0, 1, NORTH), (1, 0, EAST), (0, -1, SOUTH), (-1, 0, WEST)] {
@@ -1587,6 +1603,30 @@ fn neighbors_for_tile_road(
                 RoadSide::West => RoadSide::East,
             };
             let other_shape = definition(index, &other)?;
+            let runs_alongside = |piece: &RoadPiece| {
+                matches!(piece.shape.as_str(), "straight" | "dead_end" | "slope")
+                    && piece.connectors.iter().any(|connector| {
+                        matches!(
+                            (desired_side, connector.side),
+                            (
+                                RoadSide::North | RoadSide::South,
+                                RoadSide::East | RoadSide::West
+                            ) | (
+                                RoadSide::East | RoadSide::West,
+                                RoadSide::North | RoadSide::South
+                            )
+                        )
+                    })
+            };
+            if matches!(mode, RecalcMode::PreserveParallel)
+                && profile == other_profile
+                && road_profile(profile).is_some_and(|profile| profile.mergeable)
+                && current.base_height == other.base_height
+                && runs_alongside(current_shape)
+                && runs_alongside(other_shape)
+            {
+                continue;
+            }
             let other_candidate = if other_shape
                 .connectors
                 .iter()
@@ -1641,6 +1681,7 @@ fn recalc_local_pieces(
     index: &CatalogIndex,
     pieces: &mut [GlobalRoadPiece],
     affected: &BTreeSet<(i32, i32)>,
+    mode: RecalcMode,
 ) -> Result<(), WorldError> {
     let snapshot = pieces.to_vec();
     let occupied = occupancy(index, &snapshot)?;
@@ -1664,8 +1705,14 @@ fn recalc_local_pieces(
         {
             continue;
         }
-        let neighbors =
-            neighbors_for_tile_road(index, &snapshot, &occupied, &global.placed(), &profile)?;
+        let neighbors = neighbors_for_tile_road(
+            index,
+            &snapshot,
+            &occupied,
+            &global.placed(),
+            &profile,
+            mode,
+        )?;
         let (id, rotation) = tile_piece_for_neighbors(&profile, neighbors)?;
         global.id = id;
         global.piece.rot_mirror = (global.piece.rot_mirror & !((1 << 3) - 1)) | rotation;
@@ -1676,12 +1723,20 @@ fn recalc_local_pieces(
                 .filter_map(|piece| {
                     let other = piece.placed();
                     let (other_x, other_z) = global_position(piece.cx, piece.cz, &piece.piece);
+                    let direction = match (
+                        i64::from(other_x) - i64::from(x),
+                        i64::from(other_z) - i64::from(z),
+                    ) {
+                        (0, 1) => Some(NORTH),
+                        (1, 0) => Some(EAST),
+                        (0, -1) => Some(SOUTH),
+                        (-1, 0) => Some(WEST),
+                        _ => None,
+                    };
                     (other.base_height == road.base_height
                         && road_profile_id(&other.id) == Some(profile.as_str())
-                        && (i64::from(other_x) - i64::from(x)).abs()
-                            + (i64::from(other_z) - i64::from(z)).abs()
-                            == 1)
-                        .then_some(other)
+                        && direction.is_some_and(|direction| neighbors[direction]))
+                    .then_some(other)
                 })
                 .collect::<Vec<_>>();
             if !adjacent.is_empty() {
@@ -1897,7 +1952,7 @@ fn apply_road_patch<S: ChunkSource>(
         pieces.push(GlobalRoadPiece::from_placed(&road));
     }
 
-    recalc_local_pieces(index, &mut pieces, &affected)?;
+    recalc_local_pieces(index, &mut pieces, &affected, RecalcMode::Autotile)?;
     validate_local_intersections(index, &original_chunks, &pieces, &affected)?;
 
     commit_road_changes(world, &original_chunks, &pieces, &touched)
@@ -1947,7 +2002,12 @@ fn apply_removal_patch<S: ChunkSource>(
             retained.push(global);
         }
     }
-    recalc_local_pieces(index, &mut retained, &affected)?;
+    recalc_local_pieces(
+        index,
+        &mut retained,
+        &affected,
+        RecalcMode::PreserveParallel,
+    )?;
     validate_local_intersections(index, &original_chunks, &retained, &affected)?;
     commit_road_changes(world, &original_chunks, &retained, &keys)
 }

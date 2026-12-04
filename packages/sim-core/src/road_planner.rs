@@ -2215,7 +2215,7 @@ fn prepare<S: ChunkSource>(
         }
         pieces.push(GlobalRoadPiece::from_placed(road));
     }
-    recalc_local_pieces(index, &mut pieces, &affected)?;
+    recalc_local_pieces(index, &mut pieces, &affected, RecalcMode::PreserveParallel)?;
     let mut intersection_tiles = BTreeSet::new();
     for piece in &pieces {
         let road = piece.placed();
@@ -2332,7 +2332,7 @@ fn prepare<S: ChunkSource>(
 mod tests {
     use super::*;
     use crate::road_profiles::ROAD_PROFILES;
-    use crate::world::{FlatSource, WorldBounds};
+    use crate::world::{FlatSource, GeneratedSource, WorldBounds};
 
     fn make_world() -> ChunkWorld<FlatSource> {
         ChunkWorld::new(
@@ -2379,6 +2379,13 @@ mod tests {
             roads.extend(section_placements(cx, cz, &section).unwrap());
         }
         roads
+    }
+
+    fn central_chunks<S: ChunkSource>(world: &mut ChunkWorld<S>) -> Vec<Vec<u8>> {
+        [(-1, -1), (-1, 0), (0, -1), (0, 0)]
+            .into_iter()
+            .map(|(cx, cz)| world.get(cx, cz).unwrap().to_vec())
+            .collect()
     }
 
     #[test]
@@ -2501,6 +2508,270 @@ mod tests {
                 preview.pieces.iter().cloned().collect()
             );
         }
+    }
+
+    #[test]
+    fn adjacent_one_way_paths_keep_parallel_lanes_and_undo_separately() {
+        for profile in ["highway", "street_oneway", "transit_oneway"] {
+            for vertical in [false, true] {
+                for side in [-1, 1] {
+                    for opposing in [false, true] {
+                        let point = |along, across| {
+                            if vertical {
+                                (across, along)
+                            } else {
+                                (along, across)
+                            }
+                        };
+                        let first = [point(-3, 0), point(3, 0)];
+                        let mut second = [point(-3, side), point(3, side)];
+                        if opposing {
+                            second.reverse();
+                        }
+                        let mut world = make_world();
+                        world
+                            .build_road_path(&first, profile, RoadHeightMode::Follow, 0.0)
+                            .unwrap();
+                        let before = central_chunks(&mut world);
+                        let first_roads = stored_roads(&world);
+                        let preview = world
+                            .preview_road(&second, profile, RoadHeightMode::Follow, 0.0)
+                            .unwrap_or_else(|error| {
+                                panic!("{profile}, {vertical}, {side}, {opposing}: {error}")
+                            });
+                        assert_eq!(
+                            preview.status, "green",
+                            "{profile}, {vertical}, {side}, {opposing}: {:?}",
+                            preview.reasons
+                        );
+                        world
+                            .build_road_path(&second, profile, RoadHeightMode::Follow, 0.0)
+                            .unwrap();
+                        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+                        assert!(roads
+                            .iter()
+                            .cloned()
+                            .collect::<BTreeSet<_>>()
+                            .is_superset(&first_roads));
+                        assert!(roads.iter().all(|road| {
+                            let shape = &definition(catalog().unwrap(), road).unwrap().shape;
+                            shape == "straight" || shape == "dead_end"
+                        }));
+                        for across in [0, side] {
+                            for along in -3..3 {
+                                let at = |tile| {
+                                    roads.iter().find(|road| (road.x, road.z) == tile).unwrap()
+                                };
+                                assert!(
+                                    roads_connected(
+                                        at(point(along, across)),
+                                        at(point(along + 1, across))
+                                    )
+                                    .unwrap(),
+                                    "{profile}, {vertical}, {side}, {opposing}, {along}, {across}: {:?} -> {:?}",
+                                    at(point(along, across)),
+                                    at(point(along + 1, across))
+                                );
+                            }
+                        }
+                        let merges = compute_road_merges(&roads).unwrap();
+                        assert_eq!(
+                            merges.seams.len(),
+                            if opposing {
+                                0
+                            } else if profile == "highway" {
+                                7
+                            } else {
+                                5
+                            },
+                            "{profile}, {vertical}, {side}, {opposing}"
+                        );
+                        let after = central_chunks(&mut world);
+                        world.undo().unwrap();
+                        assert_eq!(central_chunks(&mut world), before);
+                        world.redo().unwrap();
+                        assert_eq!(central_chunks(&mut world), after);
+                        world.remove_roads(&[point(0, side)]).unwrap();
+                        assert!(stored_roads(&world).is_superset(&first_roads));
+                        world.undo().unwrap();
+                        assert_eq!(central_chunks(&mut world), after);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn four_highway_lanes_form_two_opposing_parallel_groups() {
+        let mut world = make_world();
+        for (z, reverse) in [(0, false), (1, false), (2, true), (3, true)] {
+            let mut path = [(-3, z), (3, z)];
+            if reverse {
+                path.reverse();
+            }
+            let preview = world
+                .preview_road(&path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+            world
+                .build_road_path(&path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        let merges = compute_road_merges(&roads).unwrap();
+        assert_eq!(roads.len(), 28);
+        assert_eq!(merges.seams.len(), 14);
+        assert!(merges
+            .seams
+            .iter()
+            .all(|seam| [seam.first.z, seam.second.z] != [1, 2]
+                && [seam.first.z, seam.second.z] != [2, 1]));
+    }
+
+    #[test]
+    fn staggered_parallel_one_way_paths_do_not_form_intersections() {
+        for profile in ["highway", "street_oneway", "transit_oneway"] {
+            let mut world = make_world();
+            world
+                .build_road_path(&[(0, 0), (0, 6)], profile, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let second = [(1, 2), (1, 4)];
+            let preview = world
+                .preview_road(&second, profile, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(preview.status, "green", "{profile}: {:?}", preview.reasons);
+            world
+                .build_road_path(&second, profile, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+            assert!(roads
+                .iter()
+                .all(|road| !road.id.ends_with("/t") && !road.id.ends_with("/x")));
+            assert!(!compute_road_merges(&roads).unwrap().seams.is_empty());
+        }
+    }
+
+    #[test]
+    fn one_way_paths_still_form_real_crossings() {
+        for profile in ["street_oneway", "transit_oneway"] {
+            let mut world = make_world();
+            world
+                .build_road_path(&[(-3, 0), (3, 0)], profile, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let crossing = world
+                .preview_road(&[(0, -3), (0, 3)], profile, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(
+                crossing.status, "green",
+                "{profile}: {:?}",
+                crossing.reasons
+            );
+            assert!(crossing
+                .pieces
+                .iter()
+                .any(|road| road.id == format!("core:{profile}/x")));
+        }
+    }
+
+    #[test]
+    fn template_next_to_parallel_highways_keeps_existing_lanes() {
+        let mut world = make_world();
+        for x in [0, 1] {
+            world
+                .build_road_path(&[(x, -3), (x, 3)], "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+        let first = central_chunks(&mut world);
+        let first_roads = stored_roads(&world);
+        let piece = PlacedRoad {
+            id: "core:street/straight".into(),
+            x: 2,
+            z: 0,
+            rot_mirror: 0,
+            base_height: 0,
+            flags: 0,
+            regional_id: 0,
+            overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+        };
+        world.place_road_template(&[piece], (2, 0)).unwrap();
+        assert!(stored_roads(&world).is_superset(&first_roads));
+        world.undo().unwrap();
+        assert_eq!(central_chunks(&mut world), first);
+    }
+
+    #[test]
+    fn parallel_highways_work_on_generated_terrain_after_a_rejected_crossing() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let source = GeneratedSource::new(0, bounds, "plain", 0).unwrap();
+        let mut world = ChunkWorld::new(bounds, source).unwrap();
+        let empty = central_chunks(&mut world);
+        world
+            .build_road_path(&[(2, 1), (2, 7)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let first = central_chunks(&mut world);
+        let pieces = (1..=7)
+            .flat_map(|z| world.road_pieces_at(2, z).unwrap())
+            .collect::<Vec<_>>();
+        assert!(world
+            .build_road_path(&[(0, 4), (5, 4)], "highway", RoadHeightMode::Follow, 0.0)
+            .is_err());
+        assert_eq!(central_chunks(&mut world), first);
+        let result = world.preview_road(&[(3, 1), (3, 7)], "highway", RoadHeightMode::Follow, 0.0);
+        assert!(result.is_ok(), "{pieces:?}: {result:?}");
+        let preview = result.unwrap();
+        assert_ne!(preview.status, "red", "{pieces:?}: {:?}", preview.reasons);
+        world
+            .build_road_path(&[(3, 1), (3, 7)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        for x in [2, 3] {
+            for z in 1..7 {
+                let first = world.road_pieces_at(x, z).unwrap().pop().unwrap();
+                let next = world.road_pieces_at(x, z + 1).unwrap().pop().unwrap();
+                assert!(
+                    roads_connected(&first, &next).unwrap(),
+                    "{first:?} -> {next:?}"
+                );
+            }
+        }
+        world.undo().unwrap();
+        assert_eq!(central_chunks(&mut world), first);
+        world.undo().unwrap();
+        assert_eq!(central_chunks(&mut world), empty);
+    }
+
+    #[test]
+    fn rejected_highway_crossing_keeps_chunks_and_undo_history() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -3), (0, 3)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let before = central_chunks(&mut world);
+        let crossing = [(-3, 0), (3, 0)];
+        assert_eq!(
+            world
+                .preview_road(&crossing, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap()
+                .status,
+            "red"
+        );
+        assert!(world
+            .build_road_path(&crossing, "highway", RoadHeightMode::Follow, 0.0)
+            .is_err());
+        assert_eq!(central_chunks(&mut world), before);
+        world.undo().unwrap();
+        assert!(stored_roads(&world).is_empty());
+        world.redo().unwrap();
+        assert_eq!(central_chunks(&mut world), before);
+        world
+            .build_road_path(&[(4, -3), (4, 3)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world.undo().unwrap();
+        assert_eq!(central_chunks(&mut world), before);
     }
 
     #[test]

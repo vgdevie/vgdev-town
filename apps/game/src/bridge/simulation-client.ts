@@ -29,6 +29,24 @@ interface WorkerPort {
 
 type WorkerFactory = () => WorkerPort;
 
+export class SimulationError extends Error {
+  constructor(
+    readonly code: ErrorMessage["code"] | "WORKER_FAILURE",
+    message: string,
+  ) {
+    super(message);
+    this.name = "SimulationError";
+  }
+
+  get fatal(): boolean {
+    return (
+      this.code === "WASM_PANIC" ||
+      this.code === "WORLD_NOT_READY" ||
+      this.code === "WORKER_FAILURE"
+    );
+  }
+}
+
 type PendingRequest =
   | {
       kind: "ping";
@@ -80,7 +98,7 @@ export class SimulationClient {
     (message: DebugLanesDataMessage) => void
   >();
   private readonly readyListeners = new Set<() => void>();
-  private readonly errorListeners = new Set<(error: Error) => void>();
+  private readonly errorListeners = new Set<(error: SimulationError) => void>();
   private currentWorldId: number | undefined;
   private nextWorldId = 0;
   private worldReady = false;
@@ -167,7 +185,7 @@ export class SimulationClient {
     return () => this.readyListeners.delete(listener);
   }
 
-  onError(listener: (error: Error) => void): () => void {
+  onError(listener: (error: SimulationError) => void): () => void {
     this.errorListeners.add(listener);
     return () => this.errorListeners.delete(listener);
   }
@@ -216,11 +234,15 @@ export class SimulationClient {
     const worker = this.getWorker();
     return new Promise<readonly SavedChunk[]>((resolve, reject) => {
       this.pending.set(requestId, { kind: "export", resolve, reject });
-      worker.postMessage({
-        t: "world.command",
-        worldId,
-        command: { t: "world.export", requestId },
-      });
+      this.postMessage(
+        worker,
+        {
+          t: "world.command",
+          worldId,
+          command: { t: "world.export", requestId },
+        },
+        requestId,
+      );
     });
   }
 
@@ -380,7 +402,13 @@ export class SimulationClient {
   }
 
   private handleWorkerError(message: ErrorMessage): void {
-    const error = new Error(`${message.code}: ${message.message}`);
+    const detail = `${message.code}: ${message.message}`;
+    const error = new SimulationError(
+      message.code,
+      message.code === "WASM_PANIC" && this.currentWorldId !== undefined
+        ? `${detail}; session world state was lost and cannot be restored.`
+        : detail,
+    );
     const wasReady = this.ready;
     console.error(error);
     const pendingWorld = this.pendingWorld;
@@ -391,6 +419,13 @@ export class SimulationClient {
     ) {
       pendingWorld.reject(error);
       this.pendingWorld = undefined;
+    }
+    if (message.code === "WASM_PANIC") {
+      this.worldReady = false;
+      this.pendingWorld?.reject(error);
+      this.pendingWorld = undefined;
+    } else if (message.code === "WORLD_NOT_READY") {
+      this.worldReady = false;
     }
     for (const listener of this.errorListeners) listener(error);
     if (!this.ready) {
@@ -412,36 +447,28 @@ export class SimulationClient {
 
   private handleWorkerFailure(error: Error): void {
     console.error("Simulation worker failed.", error);
-    if (this.currentWorldId !== undefined) {
-      error = new Error(
-        `Simulation worker failed; session world state was lost: ${error.message}`,
-      );
-    }
+    const failure = new SimulationError(
+      "WORKER_FAILURE",
+      this.currentWorldId === undefined
+        ? `Simulation worker failed: ${error.message}`
+        : `Simulation worker failed; session world state was lost: ${error.message}`,
+    );
     this.worldReady = false;
-    for (const listener of this.errorListeners) listener(error);
-    this.pendingWorld?.reject(error);
+    for (const listener of this.errorListeners) listener(failure);
+    this.pendingWorld?.reject(failure);
     this.pendingWorld = undefined;
     if (!this.ready) {
-      this.rejectReady?.(error);
+      this.rejectReady?.(failure);
       this.rejectReady = undefined;
       this.resolveReady = undefined;
     }
-    this.rejectOutstanding(error);
+    this.rejectOutstanding(failure);
     this.worker?.terminate();
     this.worker = undefined;
     this.ready = false;
   }
 
   private restartWorker(): void {
-    if (this.currentWorldId !== undefined) {
-      const error = new Error(
-        "Simulation worker restarted; session world state was lost and cannot be restored.",
-      );
-      this.worldReady = false;
-      this.pendingWorld?.reject(error);
-      this.pendingWorld = undefined;
-      for (const listener of this.errorListeners) listener(error);
-    }
     this.worker?.terminate();
     this.worker = undefined;
     this.startWorker();

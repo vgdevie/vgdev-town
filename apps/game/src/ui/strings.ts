@@ -1,7 +1,11 @@
 export const UI_STRINGS = {
   en: {
     rendererStarting: "Starting renderer",
-    rendererInitializationFailed: "Renderer initialization failed",
+    gameStartFailed: "Game could not start",
+    gameStopped: "Game stopped",
+    errorNotice: "Error",
+    dismissError: "Dismiss",
+    autosaveFailed: "Autosave failed",
     rendererLabel: "Renderer",
     fpsLabel: "FPS",
     frameTimeLabel: "Frame time",
@@ -153,7 +157,11 @@ export const UI_STRINGS = {
   },
   ru: {
     rendererStarting: "Запуск рендерера",
-    rendererInitializationFailed: "Не удалось запустить рендерер",
+    gameStartFailed: "Не удалось запустить игру",
+    gameStopped: "Игра остановлена",
+    errorNotice: "Ошибка",
+    dismissError: "Закрыть",
+    autosaveFailed: "Не удалось сохранить игру",
     rendererLabel: "Рендерер",
     fpsLabel: "Кадры в секунду",
     frameTimeLabel: "Время кадра",

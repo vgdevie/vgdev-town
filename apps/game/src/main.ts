@@ -1,5 +1,5 @@
 import "./style.css";
-import { SimulationClient } from "./bridge/simulation-client";
+import { SimulationClient, SimulationError } from "./bridge/simulation-client";
 import { attachCameraControls, createCamera } from "./camera/camera-controller";
 import { createRenderer } from "./render/engine";
 import { createGameScene } from "./render/scene";
@@ -56,6 +56,9 @@ if (!app) {
   throw new Error("Application root element was not found.");
 }
 const applicationRoot = app;
+const uiStrings = navigator.language.toLowerCase().startsWith("ru")
+  ? UI_STRINGS.ru
+  : UI_STRINGS.en;
 
 const canvas = document.createElement("canvas");
 canvas.className = "game-canvas";
@@ -286,7 +289,7 @@ function flushAutosave(): Promise<void> {
 function reportSaveError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   console.error("Autosave failed.", error);
-  overlay.setError(`Autosave: ${message}`);
+  overlay.showNotice(`${uiStrings.autosaveFailed}: ${message}`);
 }
 
 async function startGame(options?: NewWorldOptions): Promise<void> {
@@ -355,6 +358,19 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   applicationRoot.dataset.worldStatus = "ready";
   overlay.setStatus("Generated world ready");
 
+  const client = simulationClient;
+  let fatalWorkerError: SimulationError | undefined;
+  let reportWorkerFailure = (error: SimulationError) => {
+    fatalWorkerError = error;
+  };
+  const unsubscribeClientError = client.onError((error) => {
+    if (error.fatal) {
+      reportWorkerFailure(error);
+    } else {
+      overlay.showNotice(`${uiStrings.errorNotice}: ${error.message}`);
+    }
+  });
+
   if (testScene === null && !waterPreview) {
     const scheduleAutosave = () => {
       if (autosaveTimer !== undefined) window.clearTimeout(autosaveTimer);
@@ -363,12 +379,12 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         void flushAutosave().catch(reportSaveError);
       }, GAME_CONSTANTS.autosave.debounceMs);
     };
-    const client = simulationClient;
     client.onWorldDelta(scheduleAutosave);
     void flushAutosave().catch(reportSaveError);
   }
 
   const terrainArt = await loadTerrainArt();
+  if (fatalWorkerError) throw fatalWorkerError;
   const isFixture =
     testScene === "chunk_seams" ||
     testScene === "surface_smoothing" ||
@@ -380,6 +396,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     !isFixture && (testScene === null || testScene === "chunk_streaming");
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
+  if (fatalWorkerError) throw fatalWorkerError;
   canvas.hidden = false;
   const { scene, ground, gridTexture } = createGameScene(
     renderer.engine,
@@ -403,7 +420,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
 
   let originX = 0;
   let originZ = 0;
-  const client = simulationClient;
   const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
   const meshes =
     isStreaming || isFixture
@@ -428,7 +444,16 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     miniMap = undefined;
     renderer.engine.stopRenderLoop();
     overlay.root.style.display = "";
-    overlay.setError(error.message);
+    overlay.setError(`${uiStrings.gameStopped}: ${error.message}`);
+  };
+  const reportActionError = (error: Error) => {
+    if (error instanceof SimulationError) return;
+    console.error(error);
+    overlay.showNotice(`${uiStrings.errorNotice}: ${error.message}`);
+  };
+  reportWorkerFailure = (error) => {
+    fatalWorkerError = error;
+    reportMeshError(error);
   };
   const meshQueue = meshes
     ? new TerrainMeshQueue(
@@ -448,24 +473,27 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           : seaLevelSteps,
       )
     : undefined;
-  client.onError(reportMeshError);
-  const laneOverlay =
+  let laneOverlay =
     meshes && parameters.get("lanes") === "1"
       ? new LaneOverlay(scene)
       : undefined;
   if (laneOverlay) {
+    const activeOverlay = laneOverlay;
     const unsubscribe = client.onDebugLanes((message) => {
       try {
-        laneOverlay.update(message.buffers);
+        activeOverlay.update(message.buffers);
       } catch (error) {
-        reportMeshError(
+        unsubscribe();
+        activeOverlay.dispose();
+        laneOverlay = undefined;
+        reportActionError(
           error instanceof Error ? error : new Error(String(error)),
         );
       }
     });
     scene.onDisposeObservable.addOnce(() => {
       unsubscribe();
-      laneOverlay.dispose();
+      activeOverlay.dispose();
     });
   }
   if (meshQueue) {
@@ -499,7 +527,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             },
             hasChunk: (cx, cz) => streamer.hasChunk(cx, cz),
           },
-          reportMeshError,
+          reportActionError,
           (globalX, globalZ) => {
             tools?.clearPreview();
             roadTools?.clearPreview();
@@ -525,6 +553,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       : undefined;
   miniMap?.startScan();
   disposeStreaming = () => {
+    unsubscribeClientError();
     tools?.dispose();
     roadTools?.dispose();
     miniMap?.dispose();
@@ -548,7 +577,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
                 testScene === "road_bridges",
                 laneOverlay
                   ? (serialized) =>
-                      laneOverlay.update([
+                      laneOverlay?.update([
                         new TextEncoder().encode(serialized).buffer,
                       ])
                   : undefined,
@@ -556,6 +585,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             : await (
                 await import("./streaming/chunk-seams-fixture")
               ).chunkSeamsFixture();
+    if (fatalWorkerError) throw fatalWorkerError;
     for (const { cx, cz, buffer } of chunks) {
       meshQueue.setChunk(
         cx,
@@ -637,7 +667,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           worldBounds,
           () => [originX, originZ],
           (command) => client.sendCommand(command),
-          reportMeshError,
+          reportActionError,
         )
       : undefined;
   if (tools) tools.root.inert = toolsLocked;
@@ -655,7 +685,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           () => [originX, originZ],
           (command) => client.sendCommand(command),
           (command) => requestRoadPreview(client, command),
-          reportMeshError,
+          reportActionError,
         )
       : undefined;
   if (roadTools) roadTools.root.inert = toolsLocked;
@@ -1154,7 +1184,7 @@ function reportStartError(error: unknown): void {
   console.error(error);
   applicationRoot.dataset.worldStatus = "error";
   overlay.root.style.display = "";
-  overlay.setError(message);
+  overlay.setError(`${uiStrings.gameStartFailed}: ${message}`);
 }
 
 const shouldStartDirectly =
@@ -1177,12 +1207,7 @@ if (isTestMode || waterPreview) {
     const hasContinue =
       slot?.generatorFingerprint === AUTOSAVE_GENERATOR_FINGERPRINT;
     if (slot && !hasContinue) {
-      overlay.root.style.display = "";
-      overlay.setError(
-        navigator.language.toLowerCase().startsWith("ru")
-          ? UI_STRINGS.ru.autosaveMismatch
-          : UI_STRINGS.en.autosaveMismatch,
-      );
+      overlay.showNotice(uiStrings.autosaveMismatch);
     }
     const continueWorld = () => {
       if (
@@ -1239,8 +1264,8 @@ if (isTestMode || waterPreview) {
     .catch((error: unknown) => {
       const message =
         error instanceof Error ? error.message : "Unable to read the autosave.";
-      overlay.root.style.display = "";
-      overlay.setError(message);
+      console.error("Unable to read the autosave.", error);
+      overlay.showNotice(`${uiStrings.errorNotice}: ${message}`);
       openMenu(undefined, true);
     });
 }

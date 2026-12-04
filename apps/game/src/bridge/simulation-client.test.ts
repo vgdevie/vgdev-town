@@ -3,13 +3,14 @@ import type {
   MainToSimWorkerMessage,
   WorkerToMainMessage,
 } from "@vgdev/shared";
-import { SimulationClient } from "./simulation-client";
+import { SimulationClient, SimulationError } from "./simulation-client";
 
 class FakeWorker {
   readonly postedMessages: MainToSimWorkerMessage[] = [];
   terminated = false;
   private messageListener:
     ((event: MessageEvent<WorkerToMainMessage>) => void) | undefined;
+  private errorListener: ((event: ErrorEvent) => void) | undefined;
 
   addEventListener(
     type: "message",
@@ -31,6 +32,8 @@ class FakeWorker {
       this.messageListener = listener as (
         event: MessageEvent<WorkerToMainMessage>,
       ) => void;
+    } else if (type === "error") {
+      this.errorListener = listener as (event: ErrorEvent) => void;
     }
   }
 
@@ -49,6 +52,10 @@ class FakeWorker {
     this.messageListener?.(
       new MessageEvent<WorkerToMainMessage>("message", { data: message }),
     );
+  }
+
+  fail(message: string): void {
+    this.errorListener?.({ message } as ErrorEvent);
   }
 }
 
@@ -191,6 +198,102 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("reports rejected commands without losing the world", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    const onError = vi.fn();
+    client.onError(onError);
+
+    worker.send({
+      t: "error",
+      code: "WORKER_COMMAND_FAILED",
+      message: "invalid edit",
+      worldId: 0,
+    });
+    expect(onError).toHaveBeenCalledOnce();
+    const error = onError.mock.calls[0][0];
+    expect(error).toBeInstanceOf(SimulationError);
+    expect(error).toMatchObject({
+      code: "WORKER_COMMAND_FAILED",
+      fatal: false,
+    });
+    expect(client.isReady()).toBe(true);
+    expect(worker.terminated).toBe(false);
+    client.sendCommand({ t: "undo" });
+    expect(worker.postedMessages.at(-1)).toEqual({
+      t: "world.command",
+      worldId: 0,
+      command: { t: "undo" },
+    });
+    client.dispose();
+  });
+
+  it("keeps a ready world after a non-panic transfer error", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    const onError = vi.fn();
+    client.onError(onError);
+    const transfer = client.transferBuffer(new ArrayBuffer(4));
+    await vi.waitFor(() =>
+      expect(
+        worker.postedMessages.some(
+          (message) => message.t === "system.transfer-test",
+        ),
+      ).toBe(true),
+    );
+    worker.send({
+      t: "error",
+      code: "WASM_INIT_FAILED",
+      message: "transfer failed",
+    });
+    await expect(transfer).rejects.toThrow("transfer failed");
+    expect(onError.mock.calls[0][0]).toMatchObject({ fatal: false });
+    expect(client.isReady()).toBe(true);
+    client.dispose();
+  });
+
+  it("reports worker crashes and unavailable worlds as fatal", async () => {
+    for (const kind of ["crash", "world-not-ready"] as const) {
+      const worker = new FakeWorker();
+      const client = new SimulationClient(() => worker);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      worker.send({ t: "system.ready", coreVersion: "test" });
+      await client.waitUntilReady();
+      await initialize(client, worker);
+      const onError = vi.fn();
+      client.onError(onError);
+
+      if (kind === "crash") {
+        worker.fail("disconnected");
+      } else {
+        worker.send({
+          t: "error",
+          code: "WORLD_NOT_READY",
+          message: "world unavailable",
+          worldId: 0,
+        });
+      }
+      expect(onError).toHaveBeenCalledOnce();
+      const error = onError.mock.calls[0][0];
+      expect(error).toBeInstanceOf(SimulationError);
+      expect(error.fatal).toBe(true);
+      if (kind === "crash") expect(error.message).toContain("state was lost");
+      expect(client.isReady()).toBe(false);
+      expect(() => client.sendCommand({ t: "undo" })).toThrow(
+        "world is not ready",
+      );
+      client.dispose();
+    }
+  });
+
   it("reports a WASM panic during startup instead of retrying indefinitely", async () => {
     const workers: FakeWorker[] = [];
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -321,6 +424,39 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("can export again after a synchronous send failure", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    vi.spyOn(worker, "postMessage").mockImplementationOnce(() => {
+      throw new Error("Unable to send export.");
+    });
+    await expect(client.exportWorld()).rejects.toThrow(
+      "Unable to send export.",
+    );
+
+    const exporting = client.exportWorld();
+    await vi.waitFor(() =>
+      expect(
+        worker.postedMessages.some(
+          (message) =>
+            message.t === "world.command" &&
+            message.command.t === "world.export",
+        ),
+      ).toBe(true),
+    );
+    worker.send({
+      t: "world.export-result",
+      worldId: 0,
+      requestId: 1,
+      chunks: [],
+    });
+    await expect(exporting).resolves.toEqual([]);
+    client.dispose();
+  });
+
   it("rejects stale world responses and reports loss on worker restart", async () => {
     const workers: FakeWorker[] = [];
     const client = new SimulationClient(() => {
@@ -380,6 +516,11 @@ describe("SimulationClient", () => {
       code: "WASM_PANIC",
       message: "panic",
       worldId: 1,
+    });
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError.mock.calls[0][0]).toMatchObject({
+      code: "WASM_PANIC",
+      fatal: true,
     });
     expect(
       onError.mock.calls.some(([error]) =>
