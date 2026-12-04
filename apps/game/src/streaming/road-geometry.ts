@@ -243,7 +243,58 @@ function segmentDistance(
   return Math.hypot(point.x - start.x - t * dx, point.z - start.z - t * dz);
 }
 
+function rasterizeDiagonal(piece: RoadPiece): Uint8Array {
+  const width = piece.footprint.widthTiles * tilePixels;
+  const height = piece.footprint.heightTiles * tilePixels;
+  const diagonalWidth = piece.mesh_hints.diagonalWidthPixels;
+  const curbWidth = piece.mesh_hints.diagonalCurbPixels;
+  if (
+    piece.connectors.length !== 2 ||
+    typeof diagonalWidth !== "number" ||
+    typeof curbWidth !== "number"
+  )
+    throw new Error(`Invalid diagonal road geometry in ${piece.id}.`);
+  const [start, end] = piece.connectors.map((connector) =>
+    connectorPoint(connector, piece),
+  );
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const length = Math.hypot(dx, dz);
+  if (length === 0) throw new Error(`Invalid diagonal axis in ${piece.id}.`);
+  const profile = ROAD_PROFILES[piece.profile];
+  const style = GAME_CONSTANTS.roads;
+  const texels = new Uint8Array(width * height);
+  for (let z = 0; z < height; z++) {
+    for (let x = 0; x < width; x++) {
+      const distance = Math.abs(
+        ((x + 0.5 - start.x) * dz - (z + 0.5 - start.z) * dx) / length,
+      );
+      let color: number =
+        piece.profile === "dirt"
+          ? style.meshDirtPaletteIndex
+          : style.meshAsphaltPaletteIndex;
+      if (distance > (diagonalWidth - curbWidth * 2) / 2) {
+        color =
+          profile.sidewalkPixelsPerSide > 0 &&
+          piece.mesh_hints.sidewalks !== false
+            ? style.meshSidewalkPaletteIndex
+            : style.meshShoulderPaletteIndex;
+      } else if (
+        piece.mesh_hints.markings === "standard" &&
+        profile.forwardLanes + profile.backwardLanes > 1 &&
+        distance <= style.meshMarkingWidthPixels / 2 &&
+        x % (style.meshMarkingDashPixels * 2) < style.meshMarkingDashPixels
+      ) {
+        color = style.meshMarkingPaletteIndex;
+      }
+      texels[z * width + x] = color;
+    }
+  }
+  return texels;
+}
+
 function rasterize(piece: RoadPiece): Uint8Array {
+  if (piece.shape === "diag") return rasterizeDiagonal(piece);
   const width = piece.footprint.widthTiles * tilePixels;
   const height = piece.footprint.heightTiles * tilePixels;
   const texels = new Uint8Array(width * height);
@@ -256,19 +307,10 @@ function rasterize(piece: RoadPiece): Uint8Array {
       );
       if (!connector) throw new Error(`Missing connector in road ${piece.id}.`);
       const profile = ROAD_PROFILES[connector.signature.profile];
-      const diagonalWidth = piece.mesh_hints.diagonalWidthPixels;
-      const diagonalCurb = piece.mesh_hints.diagonalCurbPixels;
-      const laneWidth =
-        ["diag"].includes(piece.shape) &&
-        typeof diagonalWidth === "number" &&
-        typeof diagonalCurb === "number"
-          ? (diagonalWidth - diagonalCurb * 2) /
-            (profile.forwardLanes + profile.backwardLanes)
-          : profile.laneWidthPixels;
       return lane.segments.map((segment) => ({
         ...segment,
         profile: connector.signature.profile,
-        halfWidth: laneWidth / 2,
+        halfWidth: profile.laneWidthPixels / 2,
       }));
     });
   if (

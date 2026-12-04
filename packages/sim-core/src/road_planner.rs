@@ -159,9 +159,13 @@ fn expand_path(
     let mut diagonal_edges = Vec::new();
     let mut visited = BTreeSet::from([first]);
     let mut current = first;
+    let mut previous_diagonal_direction = None;
     for &target in &waypoints[1..] {
         let delta_x = i64::from(target.0) - i64::from(current.0);
         let delta_z = i64::from(target.1) - i64::from(current.1);
+        if delta_x == 0 && delta_z == 0 {
+            continue;
+        }
         let step_x = delta_x.signum() as i32;
         let step_z = delta_z.signum() as i32;
         let diagonal_steps = if allow_diagonal {
@@ -172,13 +176,19 @@ fn expand_path(
         let previous_direction = result
             .get(result.len().saturating_sub(2))
             .and_then(|&previous| Direction::between(previous, current));
-        let x_first = match previous_direction {
+        let mut x_first = match previous_direction {
             Some(Direction::East) if step_x == 1 => true,
             Some(Direction::West) if step_x == -1 => true,
             Some(Direction::North) if step_z == 1 => false,
             Some(Direction::South) if step_z == -1 => false,
             _ => true,
         };
+        if diagonal_steps > 0 && previous_diagonal_direction == Some((step_x, step_z)) {
+            x_first = matches!(
+                previous_direction,
+                Some(Direction::North | Direction::South)
+            );
+        }
         for _ in 0..diagonal_steps {
             let steps = if x_first {
                 [(step_x, 0), (0, step_z)]
@@ -231,6 +241,12 @@ fn expand_path(
             result.push(current);
             diagonal_edges.push(false);
         }
+        previous_diagonal_direction =
+            if diagonal_steps > 0 && delta_x.unsigned_abs() == delta_z.unsigned_abs() {
+                Some((step_x, step_z))
+            } else {
+                None
+            };
     }
     let mut diagonal_transitions = vec![false; result.len()];
     let mut edge = 0;
@@ -2905,6 +2921,30 @@ mod tests {
                     stored_roads(&world),
                     preview.pieces.iter().cloned().collect(),
                     "{} path {path:?}",
+                    profile.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn intermediate_diagonal_waypoints_keep_the_same_straight_path() {
+        for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            for profile in ROAD_PROFILES {
+                let mut world = make_world();
+                let endpoints = [(0, 0), (dx * 4, dz * 4)];
+                let waypoints = (0..=4).map(|i| (dx * i, dz * i)).collect::<Vec<_>>();
+                let direct = world
+                    .preview_road(&endpoints, profile.id, RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                let stepped = world
+                    .preview_road(&waypoints, profile.id, RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(direct.status, "green", "{} {endpoints:?}", profile.id);
+                assert_eq!(stepped.status, "green", "{} {waypoints:?}", profile.id);
+                assert_eq!(
+                    direct.pieces, stepped.pieces,
+                    "{} {waypoints:?}",
                     profile.id
                 );
             }

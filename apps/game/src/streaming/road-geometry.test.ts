@@ -149,6 +149,121 @@ describe("chunk road geometry", () => {
     ).toBeLessThan(GAME_CONSTANTS.grid.texturePixelsPerTile ** 2);
   });
 
+  it("renders a straight diagonal surface and continuous dashed marking in every rotation", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const style = GAME_CONSTANTS.roads;
+    const placements = [
+      road("core:street/diag", { x: 1, z: 0 }),
+      road("core:street/diag", { x: 1, z: 1, rotMirror: 2 }),
+      road("core:street/diag", { x: 2, z: 1 }),
+      road("core:street/diag", { x: 2, z: 2, rotMirror: 2 }),
+      road("core:street/diag", { x: 3, z: 2 }),
+      road("core:street/diag", { x: 3, z: 3, rotMirror: 2 }),
+    ];
+    for (let rotation = 0; rotation < 4; rotation++) {
+      const rotate = (x: number, z: number, size: number): [number, number] => {
+        for (let turn = 0; turn < rotation; turn++) [x, z] = [z, -x - size];
+        return [x, z];
+      };
+      const transformed = placements.map((placement) => {
+        const [x, z] = rotate(placement.x, placement.z, 1);
+        return {
+          ...placement,
+          x: x + 8,
+          z: z + 8,
+          rotMirror: (placement.rotMirror + rotation) % 4,
+        };
+      });
+      const { textureIndices } = buildRoadGeometry(transformed, 0, 0);
+      for (let x = 40; x <= 90; x++) {
+        for (const offset of [-14, -10, 0, 10, 14]) {
+          const [px, pz] = rotate(x, x - 16 - offset, 1);
+          const color = textureIndices[(pz + 8 * tile) * atlas + px + 8 * tile];
+          const expected =
+            Math.abs(offset) === 14
+              ? style.meshSidewalkPaletteIndex
+              : offset === 0 &&
+                  (px + 8 * tile) % (style.meshMarkingDashPixels * 2) <
+                    style.meshMarkingDashPixels
+                ? style.meshMarkingPaletteIndex
+                : style.meshAsphaltPaletteIndex;
+          expect(color, `rotation ${rotation}, x ${x}, offset ${offset}`).toBe(
+            expected,
+          );
+        }
+      }
+    }
+  });
+
+  it("uses diagonal profile markings only for paved roads with multiple lanes", () => {
+    for (const profile of Object.keys(ROAD_PROFILES)) {
+      const { textureIndices } = buildRoadGeometry(
+        [road(`core:${profile}/diag`)],
+        0,
+        0,
+      );
+      const hasMarking = textureIndices.includes(
+        GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+      );
+      expect(hasMarking, profile).toBe(
+        profile !== "dirt" && profile !== "ramp",
+      );
+    }
+  });
+
+  it("keeps diagonal markings aligned across positive and negative chunk boundaries", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const style = GAME_CONSTANTS.roads;
+    for (const [shiftX, shiftZ] of [
+      [-2, -2],
+      [14, 15],
+    ]) {
+      const placements = [
+        road("core:street/diag", { x: 1 + shiftX, z: shiftZ }),
+        road("core:street/diag", {
+          x: 1 + shiftX,
+          z: 1 + shiftZ,
+          rotMirror: 2,
+        }),
+        road("core:street/diag", { x: 2 + shiftX, z: 1 + shiftZ }),
+        road("core:street/diag", {
+          x: 2 + shiftX,
+          z: 2 + shiftZ,
+          rotMirror: 2,
+        }),
+        road("core:street/diag", { x: 3 + shiftX, z: 2 + shiftZ }),
+        road("core:street/diag", {
+          x: 3 + shiftX,
+          z: 3 + shiftZ,
+          rotMirror: 2,
+        }),
+      ];
+      const chunks = new Map<string, Uint8Array>();
+      for (let x = 40; x <= 90; x++) {
+        const worldX = x + shiftX * tile;
+        const worldZ = x - 16 + shiftZ * tile;
+        const cx = Math.floor(worldX / atlas);
+        const cz = Math.floor(worldZ / atlas);
+        const key = `${cx},${cz}`;
+        if (!chunks.has(key))
+          chunks.set(key, buildRoadGeometry(placements, cx, cz).textureIndices);
+        const px = worldX - cx * atlas;
+        const pz = worldZ - cz * atlas;
+        const color = chunks.get(key)?.[pz * atlas + px];
+        const marked =
+          x % (style.meshMarkingDashPixels * 2) < style.meshMarkingDashPixels;
+        expect(color, `${key}, world pixel ${worldX},${worldZ}`).toBe(
+          marked
+            ? style.meshMarkingPaletteIndex
+            : style.meshAsphaltPaletteIndex,
+        );
+      }
+      expect(chunks.size).toBeGreaterThan(1);
+    }
+  });
+
   it("rejects malformed or unknown road data", () => {
     expect(() => parseRoadRenderPlacements('{"id":"wrong"}')).toThrow();
     expect(() =>
