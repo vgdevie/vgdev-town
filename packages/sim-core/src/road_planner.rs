@@ -4701,6 +4701,51 @@ mod tests {
     }
 
     #[test]
+    fn glued_highway_turn_keeps_corner_pieces_on_the_shared_layout() {
+        let mut world = make_world();
+        for path in [
+            vec![(0, 0), (5, 0), (9, -4), (9, -9)],
+            vec![(0, 1), (5, 1), (10, -4), (10, -9)],
+        ] {
+            world
+                .build_road_path(&path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        let merges = super::super::road_merge::compute_road_merges(&roads).unwrap();
+        let layouts = super::super::compute_lane_layouts(&roads, &merges).unwrap();
+        let render = layouts.render_layouts(&roads).unwrap();
+        let corners = roads
+            .iter()
+            .filter(|road| road.id == "core:highway/diag_in")
+            .filter(|road| {
+                !merges
+                    .parallel_groups
+                    .iter()
+                    .any(|group| group.members.contains(road))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(corners.len(), 2, "{corners:?}");
+        for corner in corners {
+            assert!(layouts.flexible.contains(corner), "{corner:?}");
+            let layout = render
+                .iter()
+                .find(|layout| &layout.road == corner)
+                .unwrap_or_else(|| panic!("{corner:?} has no render layout"));
+            // Native half widths along the edge: 5 px straight, 4·√2 px diagonal.
+            // The corner must follow the glued pitch so no shoulder shows.
+            assert!(!layout.lanes.is_empty());
+            for lane in &layout.lanes {
+                for half in [lane.start_half_width, lane.end_half_width] {
+                    assert!(
+                        (half - 5.0).abs() > 0.1 && (half - 4.0 * 2f64.sqrt()).abs() > 0.1,
+                        "{corner:?}: {lane:?}"
+                    );
+                }
+            }
+        }
+    }
+    #[test]
     fn parallel_highway_turning_one_tile_later_still_fills_the_diagonal() {
         let segments = |path: &[(i32, i32)]| {
             path.windows(2)

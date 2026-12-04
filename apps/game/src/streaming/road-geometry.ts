@@ -36,12 +36,17 @@ export interface RoadRenderSeam {
   gore: boolean;
 }
 
-/** Равномерная раскладка полос склеенного куска в его локальных пикселях. */
+/**
+ * Равномерная раскладка полос склеенного куска в его локальных пикселях.
+ * Концы полос лежат на краях тайлов; полуширина конца измеряется вдоль края (`*Axis`).
+ */
 export interface RoadRenderLaneLayout {
   road: RoadRenderPlacement;
   lanes: Array<{
     start: RoadPoint;
     end: RoadPoint;
+    startAxis: RoadPoint;
+    endAxis: RoadPoint;
     startHalfWidth: number;
     endHalfWidth: number;
   }>;
@@ -94,6 +99,8 @@ export function parseRoadRenderLaneLayouts(
         return {
           start: parseLayoutPoint(entry.start),
           end: parseLayoutPoint(entry.end),
+          startAxis: parseLayoutPoint(entry.startAxis),
+          endAxis: parseLayoutPoint(entry.endAxis),
           startHalfWidth: parseLayoutNumber(entry.startHalfWidth),
           endHalfWidth: parseLayoutNumber(entry.endHalfWidth),
         };
@@ -569,6 +576,75 @@ function rasterize(piece: RoadPiece): Uint8Array {
 
 const layoutTexels = new Map<string, Uint8Array>();
 
+type LayoutLane = RoadRenderLaneLayout["lanes"][number];
+
+/** Четырёхугольник полосы: концы срезаны по краям тайлов, а не скруглены. */
+function laneQuad(lane: LayoutLane): RoadPoint[] {
+  const dx = lane.end.x - lane.start.x;
+  const dz = lane.end.z - lane.start.z;
+  const corner = (
+    point: RoadPoint,
+    axis: RoadPoint,
+    halfWidth: number,
+    sign: number,
+  ): RoadPoint => {
+    const facing = axis.z * dx - axis.x * dz >= 0 ? 1 : -1;
+    return {
+      x: point.x + axis.x * halfWidth * sign * facing,
+      z: point.z + axis.z * halfWidth * sign * facing,
+    };
+  };
+  return [
+    corner(lane.start, lane.startAxis, lane.startHalfWidth, -1),
+    corner(lane.end, lane.endAxis, lane.endHalfWidth, -1),
+    corner(lane.end, lane.endAxis, lane.endHalfWidth, 1),
+    corner(lane.start, lane.startAxis, lane.startHalfWidth, 1),
+  ];
+}
+
+function insideConvex(
+  point: RoadPoint,
+  polygon: readonly RoadPoint[],
+): boolean {
+  const epsilon = 1e-6;
+  let positive = false;
+  let negative = false;
+  for (let index = 0; index < polygon.length; index++) {
+    const start = polygon[index];
+    const end = polygon[(index + 1) % polygon.length];
+    const cross =
+      (end.x - start.x) * (point.z - start.z) -
+      (end.z - start.z) * (point.x - start.x);
+    if (cross > epsilon) positive = true;
+    if (cross < -epsilon) negative = true;
+    if (positive && negative) return false;
+  }
+  return true;
+}
+
+/** Пиксель разметки: на прямых — 1–2 px как в шаблоне, на наклонных — ровно один пиксель в строке. */
+function onDivider(
+  point: RoadPoint,
+  divider: RoadRenderLaneLayout["dividers"][number],
+): boolean {
+  const style = GAME_CONSTANTS.roads;
+  const dx = divider.end.x - divider.start.x;
+  const dz = divider.end.z - divider.start.z;
+  const half = style.meshMarkingWidthPixels / 2;
+  const epsilon = 1e-6;
+  if (Math.abs(dx) < epsilon || Math.abs(dz) < epsilon)
+    return segmentDistance(point, divider.start, divider.end) <= half;
+  const byRow = Math.abs(dz) >= Math.abs(dx);
+  const t = byRow
+    ? (point.z - divider.start.z) / dz
+    : (point.x - divider.start.x) / dx;
+  if (t < 0 || t > 1) return false;
+  const offset = byRow
+    ? point.x - (divider.start.x + dx * t)
+    : point.z - (divider.start.z + dz * t);
+  return offset > -half && offset <= half;
+}
+
 function rasterizeLayout(
   piece: RoadPiece,
   layout: RoadRenderLaneLayout,
@@ -584,49 +660,26 @@ function rasterizeLayout(
     profile.sidewalkPixelsPerSide > 0 && piece.mesh_hints.sidewalks !== false
       ? style.meshSidewalkPaletteIndex
       : style.meshShoulderPaletteIndex;
+  const quads = layout.lanes.map(laneQuad);
   const texels = new Uint8Array(width * height);
   for (let z = 0; z < height; z++) {
     for (let x = 0; x < width; x++) {
       const point = { x: x + 0.5, z: z + 0.5 };
-      const paved = layout.lanes.some((lane) => {
-        const dx = lane.end.x - lane.start.x;
-        const dz = lane.end.z - lane.start.z;
-        const lengthSquared = dx * dx + dz * dz;
-        const t =
-          lengthSquared === 0
-            ? 0
-            : Math.max(
-                0,
-                Math.min(
-                  1,
-                  ((point.x - lane.start.x) * dx +
-                    (point.z - lane.start.z) * dz) /
-                    lengthSquared,
-                ),
-              );
-        const halfWidth =
-          lane.startHalfWidth + (lane.endHalfWidth - lane.startHalfWidth) * t;
-        return (
-          Math.hypot(
-            point.x - lane.start.x - t * dx,
-            point.z - lane.start.z - t * dz,
-          ) <= halfWidth
-        );
-      });
+      const paved = quads.some((quad) => insideConvex(point, quad));
       let paletteIndex: number = paved
         ? style.meshAsphaltPaletteIndex
         : roadside;
       if (
         paved &&
         layout.dividers.some((divider) => {
-          const dx = divider.end.x - divider.start.x;
-          const dz = divider.end.z - divider.start.z;
-          const along = Math.abs(dx) >= Math.abs(dz) ? x : z;
+          const along =
+            Math.abs(divider.end.x - divider.start.x) >=
+            Math.abs(divider.end.z - divider.start.z)
+              ? x
+              : z;
           return (
             along % (style.meshMarkingDashPixels * 2) <
-              style.meshMarkingDashPixels &&
-            segmentDistance(point, divider.start, divider.end) <=
-              style.meshMarkingWidthPixels / 2
+              style.meshMarkingDashPixels && onDivider(point, divider)
           );
         })
       )
@@ -637,7 +690,6 @@ function rasterizeLayout(
   layoutTexels.set(key, texels);
   return texels;
 }
-
 function templateFor(placement: RoadRenderPlacement): RoadTemplate {
   const variant = placement.rotMirror & 7;
   const key = `${placement.id}:${variant}`;

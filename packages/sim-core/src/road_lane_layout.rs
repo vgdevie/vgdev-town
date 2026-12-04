@@ -19,8 +19,11 @@ const KEY_SCALE: f64 = 1024.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SlotLayout {
     offset: (f64, f64),
-    width_pixels: f64,
-    native_width_pixels: f64,
+    /// Ось края тайла, вдоль которой сдвигается слот (мировые пиксели).
+    axis: (f64, f64),
+    /// Ширина полосы, измеренная вдоль края тайла.
+    edge_width: f64,
+    native_edge_width: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -44,13 +47,19 @@ struct LayoutGroup {
 pub struct LaneLayouts {
     slots: BTreeMap<(PlacedRoad, PointKey), SlotLayout>,
     groups: Vec<LayoutGroup>,
+    /// Одиночные куски между склейками (внешний угол поворота): берут сдвиги соседей.
+    pub(crate) flexible: BTreeSet<PlacedRoad>,
 }
 
+/// Полоса в локальных пикселях куска. Концы лежат на краях тайлов; ширина
+/// концов измеряется вдоль края (`*_axis`), поэтому соседние полосы стыкуются без щелей.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderLayoutLane {
     pub start: [f64; 2],
     pub end: [f64; 2],
+    pub start_axis: [f64; 2],
+    pub end_axis: [f64; 2],
     pub start_half_width: f64,
     pub end_half_width: f64,
 }
@@ -216,8 +225,9 @@ fn layout_side(
             (slot.road.clone(), slot.key),
             SlotLayout {
                 offset: (axis.0 * along, axis.1 * along),
-                width_pixels: pitch,
-                native_width_pixels: lane_width,
+                axis,
+                edge_width: pitch / projection.abs(),
+                native_edge_width: lane_width / projection.abs(),
             },
         );
     }
@@ -285,24 +295,9 @@ fn layout_group(
         }
     }
     raw.extend(layout);
-    let right = (direction.1, -direction.0);
-    let mut ordered = main_lanes.into_iter().cloned().collect::<Vec<_>>();
-    ordered.sort_by(|first, second| {
-        let first_mid = (
-            (first.start.0 + first.end.0) / 2.0,
-            (first.start.1 + first.end.1) / 2.0,
-        );
-        let second_mid = (
-            (second.start.0 + second.end.0) / 2.0,
-            (second.start.1 + second.end.1) / 2.0,
-        );
-        dot(first_mid, right)
-            .total_cmp(&dot(second_mid, right))
-            .then_with(|| first.road.cmp(&second.road))
-    });
     Ok(Some(LayoutGroup {
         members: members.iter().cloned().collect(),
-        main_lanes: ordered,
+        main_lanes: ordered_main_lanes(main_lanes.into_iter().cloned()),
     }))
 }
 
@@ -328,15 +323,36 @@ pub fn compute_lane_layouts(
         .keys()
         .map(|(road, _)| road.clone())
         .collect::<BTreeSet<_>>();
-    let slot_keys = raw.keys().map(|(_, key)| *key).collect::<BTreeSet<_>>();
+    let mut road_keys = BTreeMap::<PlacedRoad, BTreeSet<PointKey>>::new();
     let mut owners = BTreeMap::<PointKey, BTreeSet<PlacedRoad>>::new();
     for road in roads {
-        for lane in drive_lanes(road, definition(index, road)?) {
+        let piece = definition(index, road)?;
+        let keys = road_keys.entry(road.clone()).or_default();
+        for lane in drive_lanes(road, piece) {
             for key in [lane.start_key, lane.end_key] {
-                if slot_keys.contains(&key) {
-                    owners.entry(key).or_default().insert(road.clone());
-                }
+                keys.insert(key);
+                owners.entry(key).or_default().insert(road.clone());
             }
+        }
+    }
+    let laid_out_at = |key: &PointKey, road: &PlacedRoad| {
+        owners.get(key).into_iter().flatten().any(|other| {
+            other != road && laid_out.contains(other) && raw.contains_key(&(other.clone(), *key))
+        })
+    };
+    let mut flexible = BTreeSet::new();
+    for road in roads {
+        if laid_out.contains(road)
+            || !matches!(
+                definition(index, road)?.shape.as_str(),
+                "straight" | "diag" | "diag_in"
+            )
+        {
+            continue;
+        }
+        let keys = &road_keys[road];
+        if !keys.is_empty() && keys.iter().all(|key| laid_out_at(key, road)) {
+            flexible.insert(road.clone());
         }
     }
     let mut slots = BTreeMap::new();
@@ -345,12 +361,12 @@ pub fn compute_lane_layouts(
             .get(key)
             .into_iter()
             .flatten()
-            .filter(|other| *other != road)
+            .filter(|other| *other != road && !flexible.contains(*other))
             .collect::<Vec<_>>();
         let layout = if others.iter().any(|other| !laid_out.contains(*other)) {
             SlotLayout {
                 offset: (0.0, 0.0),
-                width_pixels: own.native_width_pixels,
+                edge_width: own.native_edge_width,
                 ..*own
             }
         } else {
@@ -359,19 +375,39 @@ pub fn compute_lane_layouts(
                 .filter_map(|other| raw.get(&((*other).clone(), *key)))
                 .chain(std::iter::once(own))
                 .collect::<Vec<_>>();
-            let count = shared.len() as f64;
-            SlotLayout {
-                offset: (
-                    shared.iter().map(|slot| slot.offset.0).sum::<f64>() / count,
-                    shared.iter().map(|slot| slot.offset.1).sum::<f64>() / count,
-                ),
-                width_pixels: shared.iter().map(|slot| slot.width_pixels).sum::<f64>() / count,
-                ..*own
-            }
+            average(&shared, own)
         };
         slots.insert((road.clone(), *key), layout);
     }
-    Ok(LaneLayouts { slots, groups })
+    for road in &flexible {
+        for key in &road_keys[road] {
+            let shared = owners[key]
+                .iter()
+                .filter_map(|other| slots.get(&(other.clone(), *key)))
+                .collect::<Vec<_>>();
+            if let Some(first) = shared.first() {
+                let layout = average(&shared, first);
+                slots.insert((road.clone(), *key), layout);
+            }
+        }
+    }
+    Ok(LaneLayouts {
+        slots,
+        groups,
+        flexible,
+    })
+}
+
+fn average(shared: &[&SlotLayout], own: &SlotLayout) -> SlotLayout {
+    let count = shared.len() as f64;
+    SlotLayout {
+        offset: (
+            shared.iter().map(|slot| slot.offset.0).sum::<f64>() / count,
+            shared.iter().map(|slot| slot.offset.1).sum::<f64>() / count,
+        ),
+        edge_width: shared.iter().map(|slot| slot.edge_width).sum::<f64>() / count,
+        ..*own
+    }
 }
 
 impl LaneLayouts {
@@ -405,9 +441,50 @@ impl LaneLayouts {
         (
             apply(lane.start, start),
             apply(lane.end, end),
-            start.map_or(0.0, |slot| slot.width_pixels),
-            end.map_or(0.0, |slot| slot.width_pixels),
+            start.map_or(0.0, |slot| slot.edge_width),
+            end.map_or(0.0, |slot| slot.edge_width),
         )
+    }
+
+    fn render_lane(&self, road: &PlacedRoad, lane: &LayoutLane) -> RenderLayoutLane {
+        let (start, end, start_width, end_width) = self.shifted(lane);
+        let axis = |key: PointKey, point: (f64, f64)| {
+            let (x, z) = self
+                .slot(&lane.road, key)
+                .map_or_else(|| edge_axis(point), |slot| slot.axis);
+            // Локальная ось z направлена на юг.
+            [x, -z]
+        };
+        RenderLayoutLane {
+            start: local_pixels(road, start),
+            end: local_pixels(road, end),
+            start_axis: axis(lane.start_key, lane.start),
+            end_axis: axis(lane.end_key, lane.end),
+            start_half_width: start_width / 2.0,
+            end_half_width: end_width / 2.0,
+        }
+    }
+
+    fn divider(
+        &self,
+        road: &PlacedRoad,
+        left: &LayoutLane,
+        right: &LayoutLane,
+    ) -> RenderLayoutDivider {
+        let (left_start, left_end, _, _) = self.shifted(left);
+        let (mut right_start, mut right_end, _, _) = self.shifted(right);
+        let distance =
+            |first: (f64, f64), second: (f64, f64)| (first.0 - second.0).hypot(first.1 - second.1);
+        if distance(left_start, right_end) < distance(left_start, right_start) {
+            std::mem::swap(&mut right_start, &mut right_end);
+        }
+        let middle = |first: (f64, f64), second: (f64, f64)| {
+            ((first.0 + second.0) / 2.0, (first.1 + second.1) / 2.0)
+        };
+        RenderLayoutDivider {
+            start: local_pixels(road, middle(left_start, right_start)),
+            end: local_pixels(road, middle(left_end, right_end)),
+        }
     }
 
     /// Данные для отрисовки: полосы своего куска, соседние полосы через шов и разметка.
@@ -418,28 +495,23 @@ impl LaneLayouts {
         let index = catalog()?;
         let mut result = Vec::new();
         for road in roads {
-            let Some(group) = self
+            let group = self
                 .groups
                 .iter()
-                .find(|group| group.members.contains(road))
-            else {
+                .find(|group| group.members.contains(road));
+            if group.is_none() && !self.flexible.contains(road) {
                 continue;
-            };
+            }
             let own = drive_lanes(road, definition(index, road)?);
             let mut lanes = own
                 .iter()
-                .map(|lane| {
-                    let (start, end, start_width, end_width) = self.shifted(lane);
-                    RenderLayoutLane {
-                        start: local_pixels(road, start),
-                        end: local_pixels(road, end),
-                        start_half_width: start_width / 2.0,
-                        end_half_width: end_width / 2.0,
-                    }
-                })
+                .map(|lane| self.render_lane(road, lane))
                 .collect::<Vec<_>>();
-            let ranks = group
-                .main_lanes
+            let main_lanes = match group {
+                Some(group) => group.main_lanes.clone(),
+                None => ordered_main_lanes(own.iter().filter(|lane| is_main(lane)).cloned()),
+            };
+            let ranks = main_lanes
                 .iter()
                 .enumerate()
                 .filter(|(_, lane)| lane.road == *road)
@@ -449,39 +521,14 @@ impl LaneLayouts {
                 continue;
             };
             for rank in [first.checked_sub(1), Some(last + 1)].into_iter().flatten() {
-                if let Some(lane) = group.main_lanes.get(rank) {
-                    let (start, end, start_width, end_width) = self.shifted(lane);
-                    lanes.push(RenderLayoutLane {
-                        start: local_pixels(road, start),
-                        end: local_pixels(road, end),
-                        start_half_width: start_width / 2.0,
-                        end_half_width: end_width / 2.0,
-                    });
+                if let Some(lane) = main_lanes.get(rank) {
+                    lanes.push(self.render_lane(road, lane));
                 }
             }
-            let mut dividers = Vec::new();
-            for rank in first.saturating_sub(1)..=last {
-                let (Some(left), Some(right)) =
-                    (group.main_lanes.get(rank), group.main_lanes.get(rank + 1))
-                else {
-                    continue;
-                };
-                let (left_start, left_end, _, _) = self.shifted(left);
-                let (mut right_start, mut right_end, _, _) = self.shifted(right);
-                let distance = |first: (f64, f64), second: (f64, f64)| {
-                    (first.0 - second.0).hypot(first.1 - second.1)
-                };
-                if distance(left_start, right_end) < distance(left_start, right_start) {
-                    std::mem::swap(&mut right_start, &mut right_end);
-                }
-                let middle = |first: (f64, f64), second: (f64, f64)| {
-                    ((first.0 + second.0) / 2.0, (first.1 + second.1) / 2.0)
-                };
-                dividers.push(RenderLayoutDivider {
-                    start: local_pixels(road, middle(left_start, right_start)),
-                    end: local_pixels(road, middle(left_end, right_end)),
-                });
-            }
+            let dividers = (first.saturating_sub(1)..=last)
+                .filter_map(|rank| Some((main_lanes.get(rank)?, main_lanes.get(rank + 1)?)))
+                .map(|(left, right)| self.divider(road, left, right))
+                .collect();
             result.push(RenderLaneLayout {
                 road: road.clone(),
                 lanes,
@@ -492,6 +539,29 @@ impl LaneLayouts {
     }
 }
 
+/// Основные полосы по порядку поперёк направления движения первой из них.
+fn ordered_main_lanes(lanes: impl Iterator<Item = LayoutLane>) -> Vec<LayoutLane> {
+    let mut ordered = lanes.collect::<Vec<_>>();
+    let Some(direction) = ordered
+        .first()
+        .and_then(|lane| unit((lane.end.0 - lane.start.0, lane.end.1 - lane.start.1)))
+    else {
+        return ordered;
+    };
+    let right = (direction.1, -direction.0);
+    let middle = |lane: &LayoutLane| {
+        (
+            (lane.start.0 + lane.end.0) / 2.0,
+            (lane.start.1 + lane.end.1) / 2.0,
+        )
+    };
+    ordered.sort_by(|first, second| {
+        dot(middle(first), right)
+            .total_cmp(&dot(middle(second), right))
+            .then_with(|| first.road.cmp(&second.road))
+    });
+    ordered
+}
 #[cfg(test)]
 mod tests {
     use super::*;
