@@ -6,7 +6,6 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import {
   GAME_CONSTANTS,
   ROAD_PROFILES,
-  type QuarterTurn,
   type RoadHeightMode,
   type RoadPreviewResult,
   type RoadProfileId,
@@ -15,7 +14,6 @@ import {
 } from "@vgdev/shared";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
-import { BUILT_IN_ROAD_TEMPLATES } from "../bridge/road-templates";
 import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 
@@ -117,11 +115,13 @@ export function createRoadTools(
     command: Extract<SimWorkerCommand, { t: "road.preview" }>,
   ) => Promise<RoadPreviewResult>,
   onError: (error: Error) => void,
+  graph: { visible: boolean; setVisible(visible: boolean): void },
 ): {
   root: HTMLElement;
   isActive(): boolean;
   allowSinglePointerPan(): boolean;
   clearPreview(): void;
+  setGraphVisible(visible: boolean): void;
   dispose(): void;
 } {
   const strings = navigator.language.toLowerCase().startsWith("ru")
@@ -197,61 +197,24 @@ export function createRoadTools(
   const underBridge = document.createElement("input");
   underBridge.type = "checkbox";
   underBridgeLabel.append(underBridge, ` ${strings.roadUnderBridge}`);
-  const templateLabel = document.createElement("label");
-  templateLabel.textContent = `${strings.roadTemplate} `;
-  const templateSelect = document.createElement("select");
-  for (const template of BUILT_IN_ROAD_TEMPLATES) {
-    const option = document.createElement("option");
-    option.value = template.id;
-    option.textContent = strings.roadTemplates[template.id];
-    templateSelect.append(option);
-  }
-  templateLabel.append(templateSelect);
-  const templateRotationLabel = document.createElement("label");
-  templateRotationLabel.textContent = `${strings.roadTemplateRotation} `;
-  const templateRotationSelect = document.createElement("select");
-  const templateRotations: readonly QuarterTurn[] = [0, 90, 180, 270];
-  for (const rotation of templateRotations) {
-    const option = document.createElement("option");
-    option.value = String(rotation);
-    option.textContent = `${rotation}°`;
-    templateRotationSelect.append(option);
-  }
-  templateRotationLabel.append(templateRotationSelect);
-  let selectedTemplateRotation: QuarterTurn = 0;
-  templateRotationSelect.addEventListener("change", () => {
-    const rotation = templateRotations.find(
-      (value) => String(value) === templateRotationSelect.value,
-    );
-    if (rotation === undefined) {
-      const error = new Error("Invalid road template rotation.");
-      status.textContent = error.message;
-      onError(error);
-      return;
+  const graphLabel = document.createElement("label");
+  const graphCheckbox = document.createElement("input");
+  graphCheckbox.type = "checkbox";
+  graphCheckbox.checked = graph.visible;
+  graphLabel.append(graphCheckbox, ` ${strings.roadShowGraph}`);
+  graphCheckbox.addEventListener("change", () => {
+    try {
+      graph.setVisible(graphCheckbox.checked);
+    } catch (error) {
+      graphCheckbox.checked = !graphCheckbox.checked;
+      const normalized =
+        error instanceof Error ? error : new Error(String(error));
+      status.textContent = normalized.message;
+      status.dataset.state = "red";
+      onError(normalized);
     }
-    selectedTemplateRotation = rotation;
   });
-  let placingTemplate = false;
-  const placeTemplateButton = createButton(strings.roadTemplatePlace, () => {
-    placingTemplate = !placingTemplate;
-    placeTemplateButton.setAttribute("aria-pressed", String(placingTemplate));
-    startTile = undefined;
-    currentPath = undefined;
-    clearRuler();
-    clearPreviewMesh();
-    status.textContent = placingTemplate
-      ? strings.roadTemplateChooseOrigin
-      : "";
-  });
-  placeTemplateButton.setAttribute("aria-pressed", "false");
-  options.append(
-    heightLabel,
-    levelLabel,
-    underBridgeLabel,
-    templateLabel,
-    templateRotationLabel,
-    placeTemplateButton,
-  );
+  options.append(heightLabel, levelLabel, underBridgeLabel, graphLabel);
 
   let selectedProfile: RoadProfileId = "street";
   let startTile: TileCoordinate | undefined;
@@ -436,19 +399,6 @@ export function createRoadTools(
   };
 
   const buildAt = (tile: TileCoordinate) => {
-    if (placingTemplate) {
-      const sent = run({
-        t: "template.place",
-        id: templateSelect.value,
-        origin: tile,
-        rotation: selectedTemplateRotation,
-      });
-      if (!sent) return;
-      placingTemplate = false;
-      placeTemplateButton.setAttribute("aria-pressed", "false");
-      status.textContent = strings.roadTemplatePlaced;
-      return;
-    }
     if (!startTile) {
       startTile = tile;
       currentPath = undefined;
@@ -757,8 +707,6 @@ export function createRoadTools(
   details.addEventListener("toggle", () => {
     if (!details.open) {
       clearPreview();
-      placingTemplate = false;
-      placeTemplateButton.setAttribute("aria-pressed", "false");
       status.textContent = "";
     }
   });
@@ -773,6 +721,9 @@ export function createRoadTools(
     isActive: () => details.open,
     allowSinglePointerPan: () => !details.open,
     clearPreview,
+    setGraphVisible: (visible) => {
+      graphCheckbox.checked = visible;
+    },
     dispose() {
       clearPreview();
       scene.onAfterRenderObservable.remove(rulerObserver);

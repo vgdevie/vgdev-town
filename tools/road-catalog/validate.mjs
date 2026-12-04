@@ -624,7 +624,7 @@ export function validateRoadPiece(piece) {
     for (const signature of connector.signature.lanes) {
       const key = `${connector.id}|${signature.direction}|${signature.type}|${signature.lateralOffsetPx}`;
       const terminalTransition =
-        piece.shape === "end_join" &&
+        ["end_join", "diag_in"].includes(piece.shape) &&
         piece.mesh_hints?.incompatibleLanesTerminate === true;
       const terminalSidewalk =
         signature.type === "sidewalk" &&

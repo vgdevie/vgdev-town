@@ -1447,6 +1447,121 @@ fn insert_intersections(
     Ok(())
 }
 
+fn insert_diagonal_end_joins(
+    index: &CatalogIndex,
+    planned: &mut [PlacedRoad],
+    existing: &mut Vec<GlobalRoadPiece>,
+) -> Result<(), WorldError> {
+    if planned.len() < 2 {
+        return Ok(());
+    }
+    for (endpoint, neighbor) in [(0, 1), (planned.len() - 1, planned.len() - 2)] {
+        let end = &planned[endpoint];
+        let end_shape = definition(index, end)?;
+        let mut replacement = None;
+        'old: for (old_index, piece) in existing.iter().enumerate() {
+            let old = piece.placed();
+            if old.x != end.x || old.z != end.z || old.base_height != end.base_height {
+                continue;
+            }
+            let old_shape = definition(index, &old)?;
+            if !matches!(
+                (end_shape.shape.as_str(), old_shape.shape.as_str()),
+                ("diag", "straight" | "dead_end") | ("straight", "diag" | "diag_in")
+            ) {
+                continue;
+            }
+            let mut neighbors = Vec::new();
+            for other in existing.iter().map(GlobalRoadPiece::placed) {
+                if other != old && roads_connected(&old, &other)? {
+                    if planned.iter().any(|road| {
+                        road.x == other.x
+                            && road.z == other.z
+                            && road.base_height == other.base_height
+                    }) {
+                        continue 'old;
+                    }
+                    neighbors.push(other);
+                }
+            }
+            if neighbors.len() != 1 {
+                continue;
+            }
+            for (id, shapes) in &index.variants {
+                for (rotation, shape) in shapes.iter().enumerate() {
+                    if !matches!(shape.shape.as_str(), "diag_in" | "end_join" | "straight")
+                        || !shape.connectors.iter().all(|connector| {
+                            connector.signature.profile == end_shape.profile
+                                || connector.signature.profile == old_shape.profile
+                        })
+                    {
+                        continue;
+                    }
+                    for flags in [old.flags, old.flags ^ ONEWAY_REVERSE] {
+                        let candidate = PlacedRoad {
+                            id: id.clone(),
+                            rot_mirror: rotation as u8 | (old.rot_mirror & !((1 << 3) - 1)),
+                            flags,
+                            ..old.clone()
+                        };
+                        if roads_connected(&candidate, &planned[neighbor])?
+                            && roads_connected(&candidate, &neighbors[0])?
+                        {
+                            replacement = Some((
+                                old_index,
+                                candidate,
+                                shape.shape == "diag_in",
+                                neighbors[0].clone(),
+                            ));
+                            break 'old;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((old_index, candidate, diagonal_turn, old_neighbor)) = replacement {
+            existing.remove(old_index);
+            planned[endpoint] = candidate;
+            if !diagonal_turn {
+                if definition(index, &planned[neighbor])?.shape == "diag" {
+                    planned[neighbor].id = format!(
+                        "core:{}/diag_in",
+                        definition(index, &planned[neighbor])?.profile
+                    );
+                }
+                for piece in existing.iter_mut() {
+                    if piece.placed() == old_neighbor
+                        && definition(index, &old_neighbor)?.shape == "diag"
+                    {
+                        piece.id =
+                            format!("core:{}/diag_in", definition(index, &old_neighbor)?.profile);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn diagonal_junction_connects(
+    index: &CatalogIndex,
+    junction: &PlacedRoad,
+    neighbor: &PlacedRoad,
+    diagonal: bool,
+) -> Result<bool, WorldError> {
+    let shape = definition(index, junction)?;
+    let neighbor_shape = definition(index, neighbor)?;
+    Ok(shape
+        .connectors
+        .iter()
+        .filter(|connector| connector.id.starts_with("diagonal_") == diagonal)
+        .any(|connector| {
+            neighbor_shape.connectors.iter().any(|other| {
+                connectors_match(junction, shape, connector, neighbor, neighbor_shape, other)
+            })
+        }))
+}
+
 fn insert_diagonal_intersections(
     index: &CatalogIndex,
     bounds: crate::world::WorldBounds,
@@ -1472,9 +1587,6 @@ fn insert_diagonal_intersections(
                 };
             let straight_profile = definition(index, straight)?.profile.as_str();
             let diagonal_profile = definition(index, diagonal)?.profile.as_str();
-            if straight_profile == diagonal_profile {
-                continue;
-            }
             let Some(straight_vertical) = straight_axis(straight_shape) else {
                 continue;
             };
@@ -1655,7 +1767,17 @@ fn insert_diagonal_intersections(
                                         continue;
                                     }
                                     if roads_connected(&planned[road_index], neighbor)?
-                                        && !roads_connected(&candidate, neighbor)?
+                                        && !diagonal_junction_connects(
+                                            index,
+                                            &candidate,
+                                            neighbor,
+                                            matches!(
+                                                definition(index, &planned[road_index])?
+                                                    .shape
+                                                    .as_str(),
+                                                "diag" | "diag_in"
+                                            ),
+                                        )?
                                     {
                                         connected = false;
                                     }
@@ -1669,7 +1791,15 @@ fn insert_diagonal_intersections(
                                     }
                                     let neighbor = neighbor.placed();
                                     if roads_connected(&road, &neighbor)?
-                                        && !roads_connected(&candidate, &neighbor)?
+                                        && !diagonal_junction_connects(
+                                            index,
+                                            &candidate,
+                                            &neighbor,
+                                            matches!(
+                                                definition(index, &road)?.shape.as_str(),
+                                                "diag" | "diag_in"
+                                            ),
+                                        )?
                                     {
                                         connected = false;
                                     }
@@ -1892,6 +2022,104 @@ fn parallel_height_mismatches(
     Ok(mismatches.into_iter().collect())
 }
 
+fn highway_taper_path(
+    index: &CatalogIndex,
+    bounds: crate::world::WorldBounds,
+    path: &ExpandedPath,
+    existing: &[GlobalRoadPiece],
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+    height_mode: RoadHeightMode,
+    level: f64,
+) -> Result<Option<Vec<(i32, i32)>>, WorldError> {
+    if path.has_diagonal() || path.tiles.len() < 2 {
+        return Ok(None);
+    }
+    let first = path.tiles[0];
+    let last = *path.tiles.last().unwrap();
+    let direction = (path.tiles[1].0 - first.0, path.tiles[1].1 - first.1);
+    if !path
+        .tiles
+        .windows(2)
+        .all(|pair| (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1) == direction)
+    {
+        return Ok(None);
+    }
+    let vertical = direction.1 != 0;
+    let forward = direction.0 + direction.1 > 0;
+    let existing = existing
+        .iter()
+        .map(GlobalRoadPiece::placed)
+        .collect::<Vec<_>>();
+    if path
+        .tiles
+        .iter()
+        .any(|&(x, z)| existing.iter().any(|old| old.x == x && old.z == z))
+    {
+        return Ok(None);
+    }
+    for (dx, dz) in [(-direction.1, direction.0), (direction.1, -direction.0)] {
+        let shift = |tile: (i32, i32), along: i32| {
+            anchor(
+                i64::from(tile.0) + i64::from(dx) + i64::from(direction.0) * i64::from(along),
+                i64::from(tile.1) + i64::from(dz) + i64::from(direction.1) * i64::from(along),
+            )
+        };
+        let (Some(start), Some(end)) = (shift(first, -1), shift(last, 1)) else {
+            continue;
+        };
+        let mut height = None;
+        let mut compatible = true;
+        for tile in path
+            .tiles
+            .iter()
+            .filter_map(|&tile| shift(tile, 0))
+            .chain([start, end])
+        {
+            let mut matching = None;
+            for road in existing
+                .iter()
+                .filter(|road| road.x == tile.0 && road.z == tile.1)
+            {
+                let shape = definition(index, road)?;
+                if shape.profile == "highway"
+                    && shape.shape == "straight"
+                    && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0
+                    && one_way_flow_axis(road, shape, "highway", vertical) == Some(forward)
+                {
+                    matching = Some(road.base_height);
+                    break;
+                }
+            }
+            if let Some(actual) = matching {
+                if *height.get_or_insert(actual) != actual {
+                    compatible = false;
+                    break;
+                }
+            } else {
+                compatible = false;
+                break;
+            }
+        }
+        if !compatible {
+            continue;
+        }
+        let height = height.unwrap();
+        if height_mode == RoadHeightMode::Fixed && level != f64::from(height) {
+            continue;
+        }
+        let waypoints = vec![start, first, last, end];
+        let expanded = expand_path(bounds, &waypoints, true).map_err(|reason| {
+            WorldError::InvalidEdit(format!("invalid highway taper: {}", reason.code))
+        })?;
+        let tiles = expanded.tiles.into_iter().collect::<BTreeSet<_>>();
+        if terrain_height(chunks, &tiles)? != Ok(height) {
+            continue;
+        }
+        return Ok(Some(waypoints));
+    }
+    Ok(None)
+}
+
 fn prepare<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     waypoints: &[(i32, i32)],
@@ -1952,6 +2180,19 @@ fn prepare<S: ChunkSource>(
     let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
     let mut keys = candidate_anchor_chunks(index, world.bounds(), &query);
     let (mut chunks, mut pieces) = existing_global_pieces(world, &keys)?;
+    if profile == "highway" {
+        if let Some(taper_path) = highway_taper_path(
+            index,
+            world.bounds(),
+            &path,
+            &pieces,
+            &chunks,
+            height_mode,
+            level,
+        )? {
+            return prepare(world, &taper_path, profile, height_mode, level);
+        }
+    }
     let diagonal_ground_height = if path.has_diagonal() {
         terrain_height(&chunks, &tiles)?.ok()
     } else {
@@ -2086,6 +2327,7 @@ fn prepare<S: ChunkSource>(
             .collect::<BTreeSet<_>>();
         let mut candidate_pieces = pieces.clone();
         let mut candidate_plan = before_intersections.clone();
+        insert_diagonal_end_joins(index, &mut candidate_plan, &mut candidate_pieces)?;
         insert_intersections(
             index,
             world.bounds(),
@@ -2953,19 +3195,6 @@ mod tests {
 
     #[test]
     fn diagonal_intersections_are_rejected_by_triangle_overlap() {
-        let mut world = make_world();
-        world
-            .build_road_path(&[(0, 0), (2, 2)], "street", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        let crossing = world
-            .preview_road(&[(0, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        assert_eq!(crossing.status, "red");
-        assert_eq!(
-            crossing.reasons[0].code,
-            "diagonal_intersection_not_allowed"
-        );
-
         let mut diagonal_world = make_world();
         diagonal_world
             .build_road_path(&[(-3, -3), (3, 3)], "regional", RoadHeightMode::Follow, 0.0)
@@ -2977,14 +3206,201 @@ mod tests {
     }
 
     #[test]
+    fn shorter_parallel_highway_gets_drivable_diagonal_tapers_at_both_ends() {
+        use super::super::road_graph::{build_lane_graph, GraphConnectionKind};
+        for (dx, dz) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
+            for side in [-1, 1] {
+                let tile = |along, across| {
+                    (
+                        -16 + dx * along + dz * across,
+                        -16 + dz * along - dx * across,
+                    )
+                };
+                let trunk = [tile(0, 0), tile(10, 0)];
+                let parallel = [tile(3, side), tile(7, side)];
+                let mut world = make_world();
+                world
+                    .build_road_path(&trunk, "highway", RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                let before = stored_roads(&world);
+                let preview = world
+                    .preview_road(&parallel, "highway", RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(
+                    preview.status, "green",
+                    "{parallel:?}: {:?}",
+                    preview.reasons
+                );
+                world
+                    .build_road_path(&parallel, "highway", RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                let roads = stored_roads(&world);
+                let shapes = roads
+                    .iter()
+                    .map(|road| definition(catalog().unwrap(), road).unwrap().shape.as_str())
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    shapes.iter().filter(|&&shape| shape == "side_join").count(),
+                    2,
+                    "{parallel:?}: {roads:?}"
+                );
+                assert_eq!(
+                    shapes.iter().filter(|&&shape| shape == "diag_in").count(),
+                    2,
+                    "{parallel:?}: {roads:?}"
+                );
+                let graph = build_lane_graph(&roads.iter().cloned().collect::<Vec<_>>()).unwrap();
+                let turns = graph
+                    .lanes
+                    .iter()
+                    .filter(|lane| lane.kink45)
+                    .collect::<Vec<_>>();
+                assert!(!turns.is_empty());
+                for lane in turns {
+                    assert!(
+                        graph.connections.iter().any(|connection| connection.kind
+                            == GraphConnectionKind::Continue
+                            && connection.from_lane == lane.id),
+                        "missing exit: {}",
+                        lane.id
+                    );
+                    assert!(
+                        graph.connections.iter().any(|connection| connection.kind
+                            == GraphConnectionKind::Continue
+                            && connection.to_lane == lane.id),
+                        "missing entry: {}",
+                        lane.id
+                    );
+                }
+                world.undo().unwrap();
+                assert_eq!(stored_roads(&world), before);
+                world.redo().unwrap();
+                assert_eq!(stored_roads(&world), roads);
+            }
+        }
+    }
+
+    #[test]
+    fn opposite_parallel_highway_does_not_get_tapers() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, 0), (0, 10)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(&[(1, 7), (1, 3)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert!(stored_roads(&world)
+            .iter()
+            .all(|road| definition(catalog().unwrap(), road).unwrap().shape == "straight"));
+    }
+
+    #[test]
+    fn diagonal_paths_continue_straight_endpoints_without_a_junction() {
+        for profile in ROAD_PROFILES {
+            for rotation in 0..4 {
+                let rotate = |(x, z): (i32, i32)| match rotation {
+                    0 => (x, z),
+                    1 => (z, -x),
+                    2 => (-x, -z),
+                    _ => (-z, x),
+                };
+                for reverse in [false, true] {
+                    let mut paths = [
+                        vec![rotate((0, -4)), rotate((0, 0))],
+                        vec![rotate((0, 0)), rotate((4, 4))],
+                    ];
+                    if reverse {
+                        paths.reverse();
+                        for path in &mut paths {
+                            path.reverse();
+                        }
+                    }
+                    let mut world = make_world();
+                    world
+                        .build_road_path(&paths[0], profile.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    let before = stored_roads(&world);
+                    let preview = world
+                        .preview_road(&paths[1], profile.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    assert_eq!(
+                        preview.status, "green",
+                        "{} {paths:?}: {:?}",
+                        profile.id, preview.reasons
+                    );
+                    world
+                        .build_road_path(&paths[1], profile.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    let roads = stored_roads(&world);
+                    let turn = roads
+                        .iter()
+                        .find(|road| {
+                            definition(catalog().unwrap(), road).unwrap().shape == "diag_in"
+                        })
+                        .unwrap_or_else(|| panic!("{} {paths:?}: {roads:?}", profile.id));
+                    let connected = roads
+                        .iter()
+                        .filter(|road| *road != turn)
+                        .filter(|road| roads_connected(turn, road).unwrap())
+                        .count();
+                    assert_eq!(connected, 2, "{} {paths:?}", profile.id);
+                    world.undo().unwrap();
+                    assert_eq!(stored_roads(&world), before);
+                    world.redo().unwrap();
+                    assert_eq!(stored_roads(&world), roads);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn diagonal_endpoint_transitions_can_change_profile() {
+        for (straight, diagonal) in [
+            ("street", "regional"),
+            ("regional", "street"),
+            ("highway", "ramp"),
+            ("ramp", "highway"),
+        ] {
+            let mut world = make_world();
+            world
+                .build_road_path(&[(0, -4), (0, 0)], straight, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let preview = world
+                .preview_road(&[(0, 0), (4, 4)], diagonal, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(
+                preview.status, "green",
+                "{straight} to {diagonal}: {:?}",
+                preview.reasons
+            );
+            world
+                .build_road_path(&[(0, 0), (4, 4)], diagonal, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let roads = stored_roads(&world);
+            let turn = roads
+                .iter()
+                .find(|road| road.x == 0 && road.z == 0)
+                .unwrap();
+            assert_eq!(
+                roads
+                    .iter()
+                    .filter(|road| *road != turn)
+                    .filter(|road| roads_connected(turn, road).unwrap())
+                    .count(),
+                2
+            );
+        }
+    }
+
+    #[test]
     fn diagonal_roads_join_straight_roads_at_t_and_x_junctions() {
         let profiles = ROAD_PROFILES
             .iter()
             .filter(|profile| profile.id != "highway")
             .collect::<Vec<_>>();
         for (first_index, first) in profiles.iter().enumerate() {
-            for second in profiles.iter().skip(first_index + 1) {
-                for straight_profile in [first.id, second.id] {
+            for second in profiles.iter().skip(first_index) {
+                for straight_profile in BTreeSet::from([first.id, second.id]) {
                     let diagonal_profile = if straight_profile == first.id {
                         second.id
                     } else {

@@ -4,7 +4,7 @@ import type { SimWorkerCommand, WorkerToMainMessage } from "@vgdev/shared";
 test("real worker previews, builds, undoes and restores roads", async ({
   page,
 }) => {
-  await page.goto("/?test=road_catalog");
+  await page.goto("/?test=grid_basic");
   const result = await page.evaluate(async () => {
     const worker = new Worker(
       "/src/bridge/sim-worker.ts?worker_file&type=module",
@@ -227,9 +227,9 @@ test("real worker previews, builds, undoes and restores roads", async ({
   expect(result.changed).toBe(true);
   expect(result.undone).toBe(true);
   expect(result.redone).toBe(true);
-  expect(result.roadKinds).toEqual([["roads"]]);
+  expect(result.roadKinds).toEqual([["roads", "terrain"]]);
   expect(result.wetPreview.status).toBe("red");
-  expect(result.wetPreview.reasons[0].code).toBe("terrain_not_supported_yet");
+  expect(result.wetPreview.reasons[0].code).toBe("grade_too_steep");
   expect(result.wetBuildError).toBe("WORKER_COMMAND_FAILED");
   expect(result.rejectedUnchanged).toBe(true);
   expect(result.outside.status).toBe("red");

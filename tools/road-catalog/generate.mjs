@@ -441,7 +441,16 @@ function pushDiagonalJunction({
       : []),
   ];
   const connectors = connectorSpecs.map(({ id, profile, side, offset }) => ({
-    ...makeConnector(profile, side, reverseFor(profile), offset),
+    ...makeConnector(
+      profile,
+      side,
+      mainProfile === minorProfile
+        ? id.startsWith("straight_")
+          ? mainReverse
+          : minorReverse
+        : reverseFor(profile),
+      offset,
+    ),
     id,
   }));
   const lanes = makeLanePaths(
@@ -668,32 +677,34 @@ for (
   }
 }
 
-for (
-  let firstIndex = 0;
-  firstIndex < intersectionProfiles.length;
-  firstIndex++
-) {
+const diagonalProfiles = Object.keys(profiles);
+for (let firstIndex = 0; firstIndex < diagonalProfiles.length; firstIndex++) {
   for (
-    let secondIndex = firstIndex + 1;
-    secondIndex < intersectionProfiles.length;
+    let secondIndex = firstIndex;
+    secondIndex < diagonalProfiles.length;
     secondIndex++
   ) {
-    const firstProfile = intersectionProfiles[firstIndex];
-    const secondProfile = intersectionProfiles[secondIndex];
+    const firstProfile = diagonalProfiles[firstIndex];
+    const secondProfile = diagonalProfiles[secondIndex];
     const firstPriority = profiles[firstProfile].priorityClass;
     const secondPriority = profiles[secondProfile].priorityClass;
-    const equalPriority = firstPriority === secondPriority;
     const [mainProfile, minorProfile] =
       firstPriority > secondPriority ||
-      (equalPriority && firstProfile < secondProfile)
+      (firstPriority === secondPriority && firstProfile < secondProfile)
         ? [firstProfile, secondProfile]
         : [secondProfile, firstProfile];
     for (const mainReverse of flowVariants(mainProfile)) {
       for (const minorReverse of flowVariants(minorProfile)) {
-        for (const straightProfile of [mainProfile, minorProfile]) {
+        for (const straightProfile of new Set([mainProfile, minorProfile])) {
           const diagonalProfile =
             straightProfile === mainProfile ? minorProfile : mainProfile;
-          for (const shape of ["diag_t", "diag_x"]) {
+          const shapes =
+            straightProfile === "highway"
+              ? ["side_join"]
+              : diagonalProfile === "highway"
+                ? ["diag_t"]
+                : ["diag_t", "diag_x"];
+          for (const shape of shapes) {
             pushDiagonalJunction({
               mainProfile,
               minorProfile,
@@ -749,34 +760,6 @@ for (const minorProfile of intersectionProfiles) {
   }
 }
 
-for (const minorProfile of intersectionProfiles) {
-  for (const minorReverse of flowVariants(minorProfile)) {
-    const before = pieces.length;
-    pushDiagonalJunction({
-      mainProfile: "highway",
-      minorProfile,
-      shape: "side_join",
-      straightProfile: "highway",
-      diagonalProfile: minorProfile,
-      mainReverse: false,
-      minorReverse,
-    });
-    const piece = pieces.at(-1);
-    if (
-      !piece.lanes.some(
-        (lane) =>
-          lane.type === "drive" &&
-          piece.connectors.find((connector) => connector.id === lane.from)
-            ?.signature.profile !==
-            piece.connectors.find((connector) => connector.id === lane.to)
-              ?.signature.profile,
-      )
-    ) {
-      pieces.splice(before, 1);
-    }
-  }
-}
-
 const allProfiles = Object.keys(profiles).sort();
 for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
   for (
@@ -788,23 +771,29 @@ for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
     const toProfile = allProfiles[secondIndex];
     for (const fromReverse of flowVariants(fromProfile)) {
       for (const toReverse of flowVariants(toProfile)) {
-        pushPairedPiece({
-          mainProfile: fromProfile,
-          minorProfile: toProfile,
-          shape: "end_join",
-          mainSides: ["north"],
-          minorSides: ["south"],
-          mainReverse: fromReverse,
-          minorReverse: toReverse,
-          meshHints: {
-            transition: {
-              fromProfile,
-              toProfile,
-              incompatibleLanesTerminate: true,
-            },
-            incompatibleLanesTerminate: true,
-          },
-        });
+        for (const shape of ["end_join", "diag_in"]) {
+          for (const swapped of shape === "diag_in" ? [false, true] : [false])
+            pushPairedPiece({
+              mainProfile: fromProfile,
+              minorProfile: toProfile,
+              shape,
+              mainSides: [swapped ? "west" : "north"],
+              minorSides: [
+                shape === "end_join" ? "south" : swapped ? "north" : "west",
+              ],
+              variant: swapped ? "swapped" : "",
+              mainReverse: fromReverse,
+              minorReverse: toReverse,
+              meshHints: {
+                transition: {
+                  fromProfile,
+                  toProfile,
+                  incompatibleLanesTerminate: true,
+                },
+                incompatibleLanesTerminate: true,
+              },
+            });
+        }
       }
     }
   }

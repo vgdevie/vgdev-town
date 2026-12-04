@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 
-for (const scene of ["road_surfaces", "road_lanes", "road_bridges"]) {
+for (const scene of [
+  "road_surfaces",
+  "road_lanes",
+  "road_bridges",
+  "road_connections",
+]) {
   for (const camera of scene === "road_bridges" ? [0, 1, 2] : [0]) {
     test(`${scene} chunk meshes, camera ${camera}`, async ({ page }) => {
       test.setTimeout(90000);
@@ -29,9 +34,11 @@ for (const scene of ["road_surfaces", "road_lanes", "road_bridges"]) {
       await expect(page.locator(".game-canvas")).toHaveScreenshot(
         scene === "road_bridges"
           ? `road-bridges-${camera}.png`
-          : scene === "road_lanes"
-            ? "road-lanes.png"
-            : "road-surfaces.png",
+          : scene === "road_connections"
+            ? "road-connections.png"
+            : scene === "road_lanes"
+              ? "road-lanes.png"
+              : "road-surfaces.png",
         {
           animations: "disabled",
           threshold: 0,

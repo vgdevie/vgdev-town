@@ -315,7 +315,9 @@ function rasterize(piece: RoadPiece): Uint8Array {
     });
   if (
     segments.length === 0 &&
-    (piece.shape === "dead_end" || piece.shape === "end_join")
+    (piece.shape === "dead_end" ||
+      piece.shape === "end_join" ||
+      piece.shape === "diag_in")
   ) {
     for (const connector of piece.connectors) {
       for (const lane of connector.signature.lanes.filter(
@@ -328,7 +330,7 @@ function rasterize(piece: RoadPiece): Uint8Array {
           south: { x: 0, z: -1 },
           west: { x: 1, z: 0 },
         }[connector.side];
-        const length = piece.shape === "end_join" ? tilePixels / 2 : tilePixels;
+        const length = piece.shape === "dead_end" ? tilePixels : tilePixels / 2;
         segments.push({
           type: "line",
           start,

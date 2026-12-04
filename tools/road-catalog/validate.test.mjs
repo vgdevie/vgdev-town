@@ -150,7 +150,7 @@ test("generates every required profile and piece family", () => {
           (piece.mesh_hints.junction?.mainProfile === profile ||
             piece.mesh_hints.junction?.minorProfile === profile),
       );
-      if (profile === "highway") {
+      if (profile === "highway" && shape === "diag_x") {
         assert.equal(junctions.length, 0, `highway/${shape}`);
         continue;
       }

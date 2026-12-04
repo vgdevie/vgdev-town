@@ -317,6 +317,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene !== "cliff_corners" &&
     testScene !== "road_catalog" &&
     testScene !== "road_surfaces" &&
+    testScene !== "road_connections" &&
     testScene !== "road_bridges" &&
     waterScene === undefined
   ) {
@@ -390,6 +391,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene === "surface_smoothing" ||
     testScene === "cliff_corners" ||
     testScene === "road_surfaces" ||
+    testScene === "road_connections" ||
     testScene === "road_bridges" ||
     waterScene !== undefined;
   const isStreaming =
@@ -473,19 +475,18 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           : seaLevelSteps,
       )
     : undefined;
-  let laneOverlay =
-    meshes && parameters.get("lanes") === "1"
-      ? new LaneOverlay(scene)
-      : undefined;
+  const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
+  let laneGraphVisible = parameters.get("lanes") === "1";
   if (laneOverlay) {
     const activeOverlay = laneOverlay;
     const unsubscribe = client.onDebugLanes((message) => {
+      if (!laneGraphVisible) return;
       try {
         activeOverlay.update(message.buffers);
       } catch (error) {
-        unsubscribe();
         activeOverlay.dispose();
-        laneOverlay = undefined;
+        laneGraphVisible = false;
+        roadTools?.setGraphVisible(false);
         reportActionError(
           error instanceof Error ? error : new Error(String(error)),
         );
@@ -570,17 +571,20 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         ? await (await import("./streaming/wall-fixture")).wallFixture()
         : testScene === "surface_smoothing"
           ? await (await import("./streaming/surface-fixture")).surfaceFixture()
-          : testScene === "road_surfaces" || testScene === "road_bridges"
+          : testScene === "road_surfaces" ||
+              testScene === "road_bridges" ||
+              testScene === "road_connections"
             ? await (
                 await import("./streaming/road-mesh-fixture")
               ).roadMeshFixture(
                 testScene === "road_bridges",
-                laneOverlay
+                laneOverlay && laneGraphVisible
                   ? (serialized) =>
                       laneOverlay?.update([
                         new TextEncoder().encode(serialized).buffer,
                       ])
                   : undefined,
+                testScene === "road_connections",
               )
             : await (
                 await import("./streaming/chunk-seams-fixture")
@@ -686,6 +690,23 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           (command) => client.sendCommand(command),
           (command) => requestRoadPreview(client, command),
           reportActionError,
+          {
+            visible: laneGraphVisible,
+            setVisible: (visible) => {
+              if (!visible && client.isReady())
+                client.sendCommand({
+                  t: "debug.lanes",
+                  enabled: false,
+                  area: {
+                    kind: "tile",
+                    tile: [worldBounds.minX, worldBounds.minZ],
+                  },
+                });
+              laneGraphVisible = visible;
+              if (!visible) laneOverlay?.dispose();
+              else laneOverlay?.setOrigin(originX, originZ);
+            },
+          },
         )
       : undefined;
   if (roadTools) roadTools.root.inert = toolsLocked;
@@ -802,6 +823,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       miniMap?.updateCamera(globalX, globalZ);
       if (
         laneOverlay &&
+        laneGraphVisible &&
         performance.now() - lastLaneUpdate >=
           GAME_CONSTANTS.debug.overlayRefreshIntervalMs
       ) {

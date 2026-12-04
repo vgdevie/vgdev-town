@@ -481,12 +481,9 @@ fn is_tile_road(id: &str) -> bool {
 }
 
 fn is_diagonal_road(id: &str) -> bool {
-    matches!(
-        id.strip_prefix("core:")
-            .and_then(|id| id.split_once('/'))
-            .map(|(_, shape)| shape),
-        Some("diag" | "diag_in" | "diag_t" | "diag_x")
-    )
+    id.strip_prefix("core:")
+        .and_then(|id| id.split_once('/'))
+        .is_some_and(|(_, shape)| shape == "diag" || shape.starts_with("diag_"))
 }
 
 fn tile_piece_for_neighbors(
@@ -1695,7 +1692,10 @@ fn recalc_local_pieces(
         }
         let profile = road_profile_id(&global.id).unwrap_or_default().to_owned();
         let shape = definition(index, &global.placed())?;
-        if shape.shape == "slope" {
+        if !matches!(
+            shape.shape.as_str(),
+            "straight" | "dead_end" | "turn_90" | "t" | "x"
+        ) {
             continue;
         }
         if shape

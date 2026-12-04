@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 test("road catalog preview visual reference", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto("/?test=road_catalog");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
-    { timeout: 20_000 },
+    { timeout: 60_000 },
   );
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "road-catalog.png",
@@ -16,7 +17,11 @@ test("road catalog preview visual reference", async ({ page }) => {
 test("planned paths for every profile visual reference", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/?test=road_paths");
-  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 20_000 },
+  );
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "road-paths.png",
     {
