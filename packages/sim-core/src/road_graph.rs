@@ -409,8 +409,8 @@ fn lane_midpoint(lane: &GraphLane) -> Option<GraphPoint> {
 
 fn lane_change_allowed(first: &LaneGeometry, second: &LaneGeometry) -> bool {
     if first.lane.id == second.lane.id
-        || !matches!(first.shape.as_str(), "straight" | "diag")
-        || !matches!(second.shape.as_str(), "straight" | "diag")
+        || !matches!(first.shape.as_str(), "straight" | "diag" | "diag_in")
+        || !matches!(second.shape.as_str(), "straight" | "diag" | "diag_in")
         || i32::from(first.road.base_height) + first.from_height
             != i32::from(second.road.base_height) + second.from_height
         || i32::from(first.road.base_height) + first.to_height

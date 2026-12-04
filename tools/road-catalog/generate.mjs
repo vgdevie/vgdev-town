@@ -375,7 +375,9 @@ function pushPairedPiece({
       heightTiles,
       mask,
       triangles: mask.flatMap(([x, z]) =>
-        ["n", "e", "s", "w"].map((side) => [x, z, side]),
+        (shape === "diag_in" ? ["n", "w"] : ["n", "e", "s", "w"]).map(
+          (side) => [x, z, side],
+        ),
       ),
     },
     heights: { baseSteps: 0 },
@@ -399,6 +401,7 @@ function pushDiagonalJunction({
   diagonalProfile,
   mainReverse,
   minorReverse,
+  anti = false,
 }) {
   const widthTiles = 2;
   const heightTiles = 1;
@@ -427,7 +430,7 @@ function pushDiagonalJunction({
       id: "diagonal_south",
       profile: diagonalProfile,
       side: "south",
-      offset: halfTile,
+      offset: anti ? tilePixels + halfTile : halfTile,
     },
     ...(shape === "diag_x"
       ? [
@@ -435,7 +438,7 @@ function pushDiagonalJunction({
             id: "diagonal_north",
             profile: diagonalProfile,
             side: "north",
-            offset: tilePixels + halfTile,
+            offset: anti ? halfTile : tilePixels + halfTile,
           },
         ]
       : []),
@@ -475,7 +478,7 @@ function pushDiagonalJunction({
   const variant =
     straightProfile === mainProfile ? "main_straight" : "minor_straight";
   const directionSuffix = `${Number(mainReverse)}${Number(minorReverse)}`;
-  const pieceName = `${shape}_${minorProfile}_${variant}_${directionSuffix}`;
+  const pieceName = `${shape}${anti ? "_anti" : ""}_${minorProfile}_${variant}_${directionSuffix}`;
   pieces.push({
     schemaVersion: roads.catalogSchemaVersion,
     id: `core:${mainProfile}/${pieceName}`,
@@ -567,6 +570,8 @@ for (const profileId of Object.keys(profiles)) {
     shape: "diag_in",
     sides: ["north", "west"],
     allowedPortPairs: new Set(["north:west", "west:north"]),
+    // The 45° curb break fits the N/W half, leaving the other half for a parallel diagonal.
+    triangleSides: ["n", "w"],
     diagonal: true,
   });
 
@@ -705,15 +710,19 @@ for (let firstIndex = 0; firstIndex < diagonalProfiles.length; firstIndex++) {
                 ? ["diag_t"]
                 : ["diag_t", "diag_x"];
           for (const shape of shapes) {
-            pushDiagonalJunction({
-              mainProfile,
-              minorProfile,
-              shape,
-              straightProfile,
-              diagonalProfile,
-              mainReverse,
-              minorReverse,
-            });
+            // Mirroring swaps the driving side, so the crossing needs both diagonal handednesses.
+            for (const anti of shape === "diag_x" ? [false, true] : [false]) {
+              pushDiagonalJunction({
+                mainProfile,
+                minorProfile,
+                shape,
+                straightProfile,
+                diagonalProfile,
+                mainReverse,
+                minorReverse,
+                anti,
+              });
+            }
           }
         }
       }

@@ -1,0 +1,268 @@
+{
+  "schemaVersion": 3,
+  "id": "core:ramp/diag_x_anti_ramp_main_straight_11",
+  "profile": "ramp",
+  "shape": "diag_x",
+  "footprint": {
+    "widthTiles": 2,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ],
+      [
+        1,
+        0,
+        "n"
+      ],
+      [
+        1,
+        0,
+        "e"
+      ],
+      [
+        1,
+        0,
+        "s"
+      ],
+      [
+        1,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "heights": {
+    "baseSteps": 0
+  },
+  "connectors": [
+    {
+      "id": "straight_west",
+      "side": "west",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "straight_east",
+      "side": "east",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "diagonal_south",
+      "side": "south",
+      "offsetPx": 48,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "diagonal_north",
+      "side": "north",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "straight_east",
+      "to": "straight_west",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 64,
+            "z": 16
+          },
+          "end": {
+            "x": 0,
+            "z": 16
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "straight_east",
+      "to": "diagonal_south",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 64,
+            "z": 16
+          },
+          "end": {
+            "x": 32,
+            "z": 16
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 16
+          },
+          "end": {
+            "x": 48,
+            "z": 32
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_2",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "diagonal_north",
+      "to": "straight_west",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 0
+          },
+          "end": {
+            "x": 32,
+            "z": 16
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 16
+          },
+          "end": {
+            "x": 0,
+            "z": 16
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_3",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "diagonal_north",
+      "to": "diagonal_south",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 16,
+            "z": 0
+          },
+          "end": {
+            "x": 32,
+            "z": 16
+          }
+        },
+        {
+          "type": "line",
+          "start": {
+            "x": 32,
+            "z": 16
+          },
+          "end": {
+            "x": 48,
+            "z": 32
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {
+    "markings": "standard",
+    "sidewalks": false,
+    "barriers": false,
+    "diagonalWidthPixels": 22,
+    "diagonalCurbPixels": 6,
+    "diagonalTurnSpeedPenalty": false,
+    "junction": {
+      "mainProfile": "ramp",
+      "minorProfile": "ramp",
+      "mainPriority": 3,
+      "minorPriority": 3,
+      "equalPriority": true,
+      "straightProfile": "ramp",
+      "diagonalProfile": "ramp",
+      "stopLines": []
+    }
+  }
+}

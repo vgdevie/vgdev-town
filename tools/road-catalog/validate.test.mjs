@@ -44,9 +44,11 @@ test("validates diagonal half-tile footprints", () => {
   }
   piece.shape = "diag_in";
   piece.footprint.triangles = ["n", "e"].map((side) => [0, 0, side]);
+  assert.deepEqual(validateRoadPiece(piece), []);
+  piece.footprint.triangles = ["n", "s"].map((side) => [0, 0, side]);
   assert.ok(
     validateRoadPiece(piece).some((message) =>
-      message.includes("all four triangles"),
+      message.includes("two adjacent triangles"),
     ),
   );
   piece.footprint.widthTiles = 2;
@@ -127,11 +129,7 @@ test("generates every required profile and piece family", () => {
       assert.ok(piece, `${profile}/${shape}`);
       assert.equal(piece.footprint.widthTiles, 1, `${profile}/${shape}`);
       assert.equal(piece.footprint.heightTiles, 1, `${profile}/${shape}`);
-      assert.equal(
-        piece.footprint.triangles.length,
-        shape === "diag" ? 2 : 4,
-        `${profile}/${shape}`,
-      );
+      assert.equal(piece.footprint.triangles.length, 2, `${profile}/${shape}`);
       assert.equal(
         piece.mesh_hints.diagonalWidthPixels,
         22,
@@ -294,7 +292,8 @@ test("generates every required profile and piece family", () => {
     assert.ok(!piece.id.includes("curve_"));
     assert.equal(
       piece.footprint.triangles.length,
-      piece.footprint.mask.length * (piece.shape === "diag" ? 2 : 4),
+      piece.footprint.mask.length *
+        (["diag", "diag_in"].includes(piece.shape) ? 2 : 4),
     );
     for (const lane of piece.lanes) {
       assert.ok(lane.segments.every((segment) => segment.type === "line"));

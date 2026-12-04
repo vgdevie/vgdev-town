@@ -272,10 +272,11 @@ export function validateRoadPiece(piece) {
             (sides.includes("n") && sides.includes("s")) ||
             (sides.includes("e") && sides.includes("w"))
           );
-        if (piece.shape === "diag" ? !validHalf : sides.length !== 4) {
+        const halfTile = ["diag", "diag_in"].includes(piece.shape);
+        if (halfTile ? !validHalf : sides.length !== 4) {
           error(
             "footprint.triangles",
-            piece.shape === "diag"
+            halfTile
               ? "each diagonal tile must occupy two adjacent triangles"
               : "each road tile must occupy all four triangles",
           );

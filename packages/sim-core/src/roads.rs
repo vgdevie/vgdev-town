@@ -1630,6 +1630,9 @@ fn neighbors_for_tile_road(
                 .any(|connector| connector.side == other_side)
             {
                 other
+            } else if is_diagonal_road(&other.id) {
+                // Recalc never re-tiles diagonal pieces, so they cannot grow a missing side.
+                continue;
             } else {
                 connector_candidate(index, other_profile, &other, other_side)
             };

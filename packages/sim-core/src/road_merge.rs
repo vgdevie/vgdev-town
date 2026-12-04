@@ -87,7 +87,7 @@ fn merge_geometry(
     road: &PlacedRoad,
 ) -> Result<Option<MergeGeometry>, WorldError> {
     let shape = definition(index, road)?;
-    if !matches!(shape.shape.as_str(), "straight" | "diag") {
+    if !matches!(shape.shape.as_str(), "straight" | "diag" | "diag_in") {
         return Ok(None);
     }
     let profile = road_profile(&shape.profile).ok_or_else(|| {

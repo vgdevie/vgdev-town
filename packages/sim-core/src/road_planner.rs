@@ -139,6 +139,7 @@ fn expand_path(
     bounds: crate::world::WorldBounds,
     waypoints: &[(i32, i32)],
     allow_diagonal: bool,
+    z_first_start: bool,
 ) -> Result<ExpandedPath, RoadPreviewReason> {
     let Some(&first) = waypoints.first() else {
         return Err(RoadPreviewReason {
@@ -181,7 +182,7 @@ fn expand_path(
             Some(Direction::West) if step_x == -1 => true,
             Some(Direction::North) if step_z == 1 => false,
             Some(Direction::South) if step_z == -1 => false,
-            _ => true,
+            _ => !(z_first_start && result.len() == 1),
         };
         if diagonal_steps > 0 && previous_diagonal_direction == Some((step_x, step_z)) {
             x_first = matches!(
@@ -2108,7 +2109,7 @@ fn highway_taper_path(
             continue;
         }
         let waypoints = vec![start, first, last, end];
-        let expanded = expand_path(bounds, &waypoints, true).map_err(|reason| {
+        let expanded = expand_path(bounds, &waypoints, true, false).map_err(|reason| {
             WorldError::InvalidEdit(format!("invalid highway taper: {}", reason.code))
         })?;
         let tiles = expanded.tiles.into_iter().collect::<BTreeSet<_>>();
@@ -2127,8 +2128,29 @@ fn prepare<S: ChunkSource>(
     height_mode: RoadHeightMode,
     level: f64,
 ) -> Result<PreparedRoad, WorldError> {
+    let prepared = prepare_path(world, waypoints, profile, height_mode, level, false)?;
+    if prepared.preview.status != "red" {
+        return Ok(prepared);
+    }
+    // A diagonal leaving a straight road can only join it when its first step follows the road axis.
+    let alternative = prepare_path(world, waypoints, profile, height_mode, level, true)?;
+    Ok(if alternative.preview.status == "red" {
+        prepared
+    } else {
+        alternative
+    })
+}
+
+fn prepare_path<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    waypoints: &[(i32, i32)],
+    profile: &str,
+    height_mode: RoadHeightMode,
+    level: f64,
+    z_first_start: bool,
+) -> Result<PreparedRoad, WorldError> {
     world.require_road_catalog()?;
-    let mut path = match expand_path(world.bounds(), waypoints, true) {
+    let mut path = match expand_path(world.bounds(), waypoints, true, z_first_start) {
         Ok(path) => path,
         Err(reason) => {
             return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -2200,7 +2222,7 @@ fn prepare<S: ChunkSource>(
     };
     let mut diagonal_fallback = false;
     if path.has_diagonal() && diagonal_ground_height.is_none() {
-        path = match expand_path(world.bounds(), waypoints, false) {
+        path = match expand_path(world.bounds(), waypoints, false, z_first_start) {
             Ok(path) => path,
             Err(reason) => {
                 return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -3354,6 +3376,86 @@ mod tests {
     }
 
     #[test]
+    fn diagonals_leave_straight_road_ends_in_every_direction() {
+        let connected = |roads: &[PlacedRoad], from: (i32, i32), to: (i32, i32)| {
+            let owner = |tile| {
+                roads
+                    .iter()
+                    .position(|road| footprint(catalog().unwrap(), road).unwrap().contains(&tile))
+                    .unwrap_or_else(|| panic!("no road at {tile:?}: {roads:?}"))
+            };
+            let target = owner(to);
+            let mut seen = BTreeSet::from([owner(from)]);
+            let mut stack = seen.iter().copied().collect::<Vec<_>>();
+            while let Some(current) = stack.pop() {
+                for (next, road) in roads.iter().enumerate() {
+                    if !seen.contains(&next) && roads_connected(&roads[current], road).unwrap() {
+                        seen.insert(next);
+                        stack.push(next);
+                    }
+                }
+            }
+            seen.contains(&target)
+        };
+        for profile in ROAD_PROFILES {
+            for straight in [[(-4, 0), (0, 0)], [(0, -4), (0, 0)]] {
+                for (dx, dz) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                    let path = [(0, 0), (dx * 3, dz * 3)];
+                    let mut world = make_world();
+                    world
+                        .build_road_path(&straight, profile.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    let before = stored_roads(&world);
+                    let preview = world
+                        .preview_road(&path, profile.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    assert_eq!(
+                        preview.status, "green",
+                        "{} {straight:?} {path:?}: {:?}",
+                        profile.id, preview.reasons
+                    );
+                    world
+                        .build_road_path(&path, profile.id, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+                    let covered = roads
+                        .iter()
+                        .flat_map(|road| footprint(catalog().unwrap(), road).unwrap())
+                        .collect::<BTreeSet<_>>();
+                    for road in &before {
+                        assert!(
+                            footprint(catalog().unwrap(), road)
+                                .unwrap()
+                                .iter()
+                                .all(|tile| covered.contains(tile)),
+                            "the diagonal must preserve every existing road tile"
+                        );
+                    }
+                    assert!(
+                        connected(&roads, straight[0], path[1]),
+                        "{} {straight:?} {path:?}: {roads:?}",
+                        profile.id
+                    );
+                    world.undo().unwrap();
+                    assert_eq!(stored_roads(&world), before);
+                }
+            }
+        }
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -4), (0, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let before = stored_roads(&world);
+        world
+            .build_road_path(&[(-1, 0), (1, 2)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert!(
+            before.is_subset(&stored_roads(&world)),
+            "an unconnected diagonal must not reshape the straight end"
+        );
+    }
+
+    #[test]
     fn diagonal_endpoint_transitions_can_change_profile() {
         for (straight, diagonal) in [
             ("street", "regional"),
@@ -3421,6 +3523,7 @@ mod tests {
                         for (shape, path) in [
                             ("diag_t", vec![(-3, -3), (0, 0)]),
                             ("diag_x", vec![(-3, -3), (3, 3)]),
+                            ("diag_x", vec![(-3, 3), (3, -3)]),
                         ] {
                             let path = rotate_path(&path);
                             let mut world = make_world();
@@ -4441,5 +4544,100 @@ mod tests {
             .preview_road(&[(0, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
         assert_eq!(preview.status, "green");
+    }
+
+    #[test]
+    fn parallel_highway_diagonal_turns_fill_tiles_and_glue_lanes() {
+        let first = vec![(0, 0), (5, 0), (9, -4), (9, -9)];
+        let second = vec![(0, 1), (5, 1), (10, -4), (10, -9)];
+        for reverse in [false, true] {
+            let mut world = make_world();
+            world
+                .build_road_path(&first, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let first_roads = stored_roads(&world);
+            let second_path = if reverse {
+                second.iter().rev().copied().collect::<Vec<_>>()
+            } else {
+                second.clone()
+            };
+            let preview = world
+                .preview_road(&second_path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            assert_eq!(preview.status, "green", "reverse={reverse}");
+            world
+                .build_road_path(&second_path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+            let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+            // Both carriageways share every tile on the diagonal, leaving no grass between them.
+            for x in 6..=9 {
+                let z = 6 - x;
+                for side in [
+                    RoadTriangle::North,
+                    RoadTriangle::East,
+                    RoadTriangle::South,
+                    RoadTriangle::West,
+                ] {
+                    assert!(
+                        !world
+                            .road_pieces_at_triangle(x, z, side)
+                            .unwrap()
+                            .is_empty(),
+                        "({x},{z}) {side:?} reverse={reverse}"
+                    );
+                }
+            }
+            assert!(roads.iter().any(|road| road.id == "core:highway/diag_in"
+                && roads
+                    .iter()
+                    .any(|other| other != road && other.x == road.x && other.z == road.z)));
+
+            let between =
+                |a: &PlacedRoad, b: &PlacedRoad| first_roads.contains(a) != first_roads.contains(b);
+            let merges = super::super::road_merge::compute_road_merges(&roads).unwrap();
+            let glued_diagonals = merges
+                .seams
+                .iter()
+                .filter(|seam| {
+                    between(&seam.first, &seam.second) && !seam.first.id.ends_with("/straight")
+                })
+                .count();
+            let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();
+            let owner = |lane: &str| {
+                roads
+                    .iter()
+                    .find(|road| {
+                        lane.starts_with(&format!(
+                            "{}@{},{},{},",
+                            road.id, road.x, road.z, road.rot_mirror
+                        ))
+                    })
+                    .unwrap()
+                    .clone()
+            };
+            let changes = graph
+                .connections
+                .iter()
+                .filter(|connection| {
+                    connection.kind == super::super::road_graph::GraphConnectionKind::LaneChange
+                })
+                .map(|connection| (owner(&connection.from_lane), owner(&connection.to_lane)))
+                .filter(|(from, to)| between(from, to) && !from.id.ends_with("/straight"))
+                .collect::<Vec<_>>();
+            if reverse {
+                assert_eq!(glued_diagonals, 0);
+                assert!(changes.is_empty());
+            } else {
+                assert!(glued_diagonals >= 7, "{glued_diagonals}");
+                for forward in [true, false] {
+                    assert!(changes
+                        .iter()
+                        .any(|(from, _)| first_roads.contains(from) == forward));
+                }
+                assert!(changes.iter().any(|(from, to)| {
+                    from.id == "core:highway/diag_in" || to.id == "core:highway/diag_in"
+                }));
+            }
+        }
     }
 }
