@@ -1936,8 +1936,13 @@ fn prepare<S: ChunkSource>(
     let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
     let mut keys = candidate_anchor_chunks(index, world.bounds(), &query);
     let (mut chunks, mut pieces) = existing_global_pieces(world, &keys)?;
+    let diagonal_ground_height = if path.has_diagonal() {
+        terrain_height(&chunks, &tiles)?.ok()
+    } else {
+        None
+    };
     let mut diagonal_fallback = false;
-    if path.has_diagonal() && terrain_height(&chunks, &tiles)?.is_err() {
+    if path.has_diagonal() && diagonal_ground_height.is_none() {
         path = match expand_path(world.bounds(), waypoints, false) {
             Ok(path) => path,
             Err(reason) => {
@@ -2027,7 +2032,8 @@ fn prepare<S: ChunkSource>(
     };
     if path.has_diagonal()
         && (planned.iter().any(|road| {
-            road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 || road.base_height != 0
+            road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                || diagonal_ground_height != Some(road.base_height)
         }) || !elevation.terrain_targets.is_empty())
     {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -3011,6 +3017,88 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn diagonals_follow_flat_ground_above_and_below_zero() {
+        for ground in [-5, 7] {
+            for profile in ROAD_PROFILES {
+                for mode in [
+                    RoadHeightMode::Follow,
+                    RoadHeightMode::Hold,
+                    RoadHeightMode::Fixed,
+                ] {
+                    let mut world = make_world();
+                    for (cx, cz) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+                        let mut chunk = decode_chunk(world.get(cx, cz).unwrap()).unwrap();
+                        chunk.heights.fill(ground);
+                        world.put(cx, cz, encode_chunk(&chunk).unwrap()).unwrap();
+                    }
+                    let before = central_chunks(&mut world);
+                    let path = [(-2, -2), (2, 2)];
+                    let preview = world
+                        .preview_road(&path, profile.id, mode, f64::from(ground))
+                        .unwrap();
+                    assert_eq!(
+                        preview.status, "green",
+                        "{ground}, {}, {mode:?}: {:?}",
+                        profile.id, preview.reasons
+                    );
+                    assert!(preview.pieces.iter().any(|road| road.id.ends_with("/diag")));
+                    assert!(preview.pieces.iter().all(|road| road.base_height == ground));
+                    assert!(preview.terrain_changes.is_empty());
+                    world
+                        .build_road_path(&path, profile.id, mode, f64::from(ground))
+                        .unwrap();
+                    assert_eq!(stored_roads(&world), preview.pieces.into_iter().collect());
+                    world.undo().unwrap();
+                    assert_eq!(central_chunks(&mut world), before);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn diagonal_on_generated_map_crosses_negative_chunk_boundary() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world =
+            ChunkWorld::new(bounds, GeneratedSource::new(0, bounds, "plain", 0).unwrap()).unwrap();
+        let path = [(-35, 5), (-34, 6), (-33, 7), (-32, 8)];
+        let preview = world
+            .preview_road(&path, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+        assert!(preview.pieces.iter().any(|road| road.id.ends_with("/diag")));
+        assert!(preview.pieces.iter().all(|road| road.base_height != 0));
+        world
+            .build_road_path(&path, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert!(preview
+            .pieces
+            .iter()
+            .all(|road| world.road_pieces_at(road.x, road.z).unwrap().contains(road)));
+    }
+
+    #[test]
+    fn diagonal_fixed_level_cannot_raise_or_cut_the_ground() {
+        for level in [-1.0, 1.0, 2.0] {
+            let mut world = make_world();
+            let before = central_chunks(&mut world);
+            let path = [(-2, -2), (2, 2)];
+            let preview = world
+                .preview_road(&path, "street", RoadHeightMode::Fixed, level)
+                .unwrap();
+            assert_eq!(preview.status, "red", "{level}: {:?}", preview.reasons);
+            assert!(world
+                .build_road_path(&path, "street", RoadHeightMode::Fixed, level)
+                .is_err());
+            assert_eq!(central_chunks(&mut world), before);
         }
     }
 

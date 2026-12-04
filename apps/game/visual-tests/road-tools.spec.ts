@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import type { SimWorkerCommand, WorkerToMainMessage } from "@vgdev/shared";
+import type {
+  RoadProfileId,
+  SimWorkerCommand,
+  WorkerToMainMessage,
+} from "@vgdev/shared";
 
 interface RecoveryTestState {
   worker?: Worker;
@@ -10,6 +14,7 @@ interface RecoveryTestState {
   overlayUpdates: number;
   errors: string[];
   previews: string[];
+  previewPieceIds: string[];
 }
 
 declare global {
@@ -39,6 +44,7 @@ test("rejected road edits leave the game and undo history intact", async ({
       overlayUpdates: 0,
       errors: [],
       previews: [],
+      previewPieceIds: [],
     };
     window.recoveryTestState = state;
     window.Worker = new Proxy(window.Worker, {
@@ -53,8 +59,12 @@ test("rejected road edits leave the game and undo history intact", async ({
               const message = event.data;
               if (message.t === "world.ready") state.worldId = message.worldId;
               if (message.t === "world.delta") state.deltas++;
-              if (message.t === "preview")
+              if (message.t === "preview") {
                 state.previews.push(message.result.status);
+                state.previewPieceIds = message.result.pieces.map(
+                  (road) => road.id,
+                );
+              }
               if (message.t === "error")
                 state.errors.push(`${message.code}: ${message.message}`);
               if (message.t === "chunk.data") {
@@ -160,7 +170,10 @@ test("rejected road edits leave the game and undo history intact", async ({
     heightMode: "follow",
     level: 0,
   });
-  const previewHighway = async (path: readonly [number, number][]) => {
+  const previewRoad = async (
+    path: readonly [number, number][],
+    profile: RoadProfileId = "highway",
+  ) => {
     const before = await page.evaluate(() => ({
       previews: window.recoveryTestState.previews.length,
       errors: window.recoveryTestState.errors.length,
@@ -168,7 +181,7 @@ test("rejected road edits leave the game and undo history intact", async ({
     await send({
       t: "road.preview",
       path,
-      profile: "highway",
+      profile,
       heightMode: "follow",
       level: 0,
     });
@@ -189,7 +202,7 @@ test("rejected road edits leave the game and undo history intact", async ({
   };
 
   const empty = await snapshot();
-  await previewHighway([
+  await previewRoad([
     [2, 1],
     [2, 7],
   ]);
@@ -229,7 +242,7 @@ test("rejected road edits leave the game and undo history intact", async ({
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toBeHidden();
 
-  await previewHighway([
+  await previewRoad([
     [3, 1],
     [3, 7],
   ]);
@@ -244,6 +257,29 @@ test("rejected road edits leave the game and undo history intact", async ({
   expect(await snapshot()).toEqual(firstRoad);
   await apply({ t: "undo" });
   expect(await snapshot()).toEqual(empty);
+
+  const diagonal: [number, number][] = [
+    [-35, 5],
+    [-34, 6],
+    [-33, 7],
+    [-32, 8],
+  ];
+  await previewRoad(diagonal, "street");
+  expect(
+    await page.evaluate(() =>
+      window.recoveryTestState.previewPieceIds.some((id) =>
+        id.endsWith("/diag"),
+      ),
+    ),
+  ).toBe(true);
+  await apply({
+    t: "road.build",
+    path: diagonal,
+    profile: "street",
+    heightMode: "follow",
+    level: 0,
+  });
+  await expect(notice).toBeHidden();
 
   await page.evaluate(() => {
     const { worker } = window.recoveryTestState;
