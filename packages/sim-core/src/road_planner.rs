@@ -70,6 +70,8 @@ struct PreparedRoad {
     preview: RoadPreview,
     edits: Vec<ChunkEdit>,
     changed: Vec<(i32, i32)>,
+    shared_highway_diagonal_tiles: usize,
+    near_highway_diagonal: bool,
 }
 
 impl PreparedRoad {
@@ -78,6 +80,8 @@ impl PreparedRoad {
             preview,
             edits: Vec::new(),
             changed: Vec::new(),
+            shared_highway_diagonal_tiles: 0,
+            near_highway_diagonal: false,
         }
     }
 }
@@ -140,6 +144,7 @@ fn expand_path(
     waypoints: &[(i32, i32)],
     allow_diagonal: bool,
     z_first_start: bool,
+    flip_turns: bool,
 ) -> Result<ExpandedPath, RoadPreviewReason> {
     let Some(&first) = waypoints.first() else {
         return Err(RoadPreviewReason {
@@ -189,6 +194,9 @@ fn expand_path(
                 previous_direction,
                 Some(Direction::North | Direction::South)
             );
+        } else if flip_turns && diagonal_steps > 0 && result.len() > 1 {
+            // The other parity moves the transition one tile back and the diagonal one half-tile inward.
+            x_first = !x_first;
         }
         for _ in 0..diagonal_steps {
             let steps = if x_first {
@@ -2109,7 +2117,7 @@ fn highway_taper_path(
             continue;
         }
         let waypoints = vec![start, first, last, end];
-        let expanded = expand_path(bounds, &waypoints, true, false).map_err(|reason| {
+        let expanded = expand_path(bounds, &waypoints, true, false, false).map_err(|reason| {
             WorldError::InvalidEdit(format!("invalid highway taper: {}", reason.code))
         })?;
         let tiles = expanded.tiles.into_iter().collect::<BTreeSet<_>>();
@@ -2128,17 +2136,54 @@ fn prepare<S: ChunkSource>(
     height_mode: RoadHeightMode,
     level: f64,
 ) -> Result<PreparedRoad, WorldError> {
-    let prepared = prepare_path(world, waypoints, profile, height_mode, level, false)?;
-    if prepared.preview.status != "red" {
+    let prepared = prepare_path(world, waypoints, profile, height_mode, level, false, false)?;
+    let highway = profile == "highway";
+    if prepared.preview.status != "red"
+        && (!highway
+            || !prepared.near_highway_diagonal
+            || prepared.shared_highway_diagonal_tiles > 0)
+    {
         return Ok(prepared);
     }
     // A diagonal leaving a straight road can only join it when its first step follows the road axis.
-    let alternative = prepare_path(world, waypoints, profile, height_mode, level, true)?;
-    Ok(if alternative.preview.status == "red" {
-        prepared
+    // Highways also try the other step order at turns so a parallel carriageway turning one tile
+    // later still lies against an existing highway diagonal instead of leaving a grass strip.
+    let candidates: &[(bool, bool)] = if highway {
+        &[(true, false), (false, true), (true, true)]
     } else {
-        alternative
-    })
+        &[(true, false)]
+    };
+    let default_tiles = expand_path(world.bounds(), waypoints, true, false, false)
+        .ok()
+        .map(|path| path.tiles);
+    let mut tried = BTreeSet::from([default_tiles]);
+    let mut best = prepared;
+    for &(z_first_start, flip_turns) in candidates {
+        let tiles = expand_path(world.bounds(), waypoints, true, z_first_start, flip_turns)
+            .ok()
+            .map(|path| path.tiles);
+        if !tried.insert(tiles) {
+            continue;
+        }
+        let alternative = prepare_path(
+            world,
+            waypoints,
+            profile,
+            height_mode,
+            level,
+            z_first_start,
+            flip_turns,
+        )?;
+        if alternative.preview.status == "red" {
+            continue;
+        }
+        if best.preview.status == "red"
+            || alternative.shared_highway_diagonal_tiles > best.shared_highway_diagonal_tiles
+        {
+            best = alternative;
+        }
+    }
+    Ok(best)
 }
 
 fn prepare_path<S: ChunkSource>(
@@ -2148,9 +2193,10 @@ fn prepare_path<S: ChunkSource>(
     height_mode: RoadHeightMode,
     level: f64,
     z_first_start: bool,
+    flip_turns: bool,
 ) -> Result<PreparedRoad, WorldError> {
     world.require_road_catalog()?;
-    let mut path = match expand_path(world.bounds(), waypoints, true, z_first_start) {
+    let mut path = match expand_path(world.bounds(), waypoints, true, z_first_start, flip_turns) {
         Ok(path) => path,
         Err(reason) => {
             return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -2222,7 +2268,7 @@ fn prepare_path<S: ChunkSource>(
     };
     let mut diagonal_fallback = false;
     if path.has_diagonal() && diagonal_ground_height.is_none() {
-        path = match expand_path(world.bounds(), waypoints, false, z_first_start) {
+        path = match expand_path(world.bounds(), waypoints, false, z_first_start, flip_turns) {
             Ok(path) => path,
             Err(reason) => {
                 return Ok(PreparedRoad::rejected(RoadPreview::red(
@@ -2607,10 +2653,23 @@ fn prepare_path<S: ChunkSource>(
             tiles: height_mismatches,
         });
     }
+    let mut shared_highway_diagonal_tiles = 0;
+    let mut near_highway_diagonal = false;
+    for road in original
+        .iter()
+        .filter(|road| road.id.starts_with("core:highway/") && is_diagonal_road(&road.id))
+    {
+        for tile in footprint(index, road)? {
+            near_highway_diagonal |= affected.contains(&tile);
+            shared_highway_diagonal_tiles += usize::from(tiles.contains(&tile));
+        }
+    }
     Ok(PreparedRoad {
         preview,
         edits,
         changed,
+        shared_highway_diagonal_tiles,
+        near_highway_diagonal,
     })
 }
 
@@ -4637,6 +4696,99 @@ mod tests {
                 assert!(changes.iter().any(|(from, to)| {
                     from.id == "core:highway/diag_in" || to.id == "core:highway/diag_in"
                 }));
+            }
+        }
+    }
+
+    #[test]
+    fn parallel_highway_turning_one_tile_later_still_fills_the_diagonal() {
+        let segments = |path: &[(i32, i32)]| {
+            path.windows(2)
+                .map(|pair| {
+                    let ((ax, az), (bx, bz)) = (pair[0], pair[1]);
+                    let length = (bx - ax).abs().max((bz - az).abs());
+                    (0..=length)
+                        .map(|step| {
+                            (
+                                ax + (bx - ax).signum() * step,
+                                az + (bz - az).signum() * step,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        };
+        let inner = vec![(0, 0), (5, 0), (9, -4), (9, -9)];
+        let outer = vec![(0, 1), (5, 1), (10, -4), (10, -9)];
+        let outer_late = vec![(0, 1), (6, 1), (10, -3), (10, -9)];
+        let inner_late = vec![(0, 0), (6, 0), (9, -3), (9, -9)];
+        let mut cases = Vec::new();
+        for (first, second) in [(&inner, &outer_late), (&outer, &inner_late)] {
+            cases.push((vec![first.clone()], vec![second.clone()]));
+            cases.push((
+                vec![first.clone()],
+                vec![second.iter().rev().copied().collect()],
+            ));
+        }
+        cases.push((segments(&inner), segments(&outer_late)));
+        for (first, second) in cases {
+            let mut world = make_world();
+            for path in first.iter().chain(&second) {
+                let preview = world
+                    .preview_road(path, "highway", RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+                assert_eq!(preview.status, "green", "{path:?}: {:?}", preview.reasons);
+                world
+                    .build_road_path(path, "highway", RoadHeightMode::Follow, 0.0)
+                    .unwrap();
+            }
+            for x in 6..=9 {
+                let z = 6 - x;
+                for side in [
+                    RoadTriangle::North,
+                    RoadTriangle::East,
+                    RoadTriangle::South,
+                    RoadTriangle::West,
+                ] {
+                    assert!(
+                        !world
+                            .road_pieces_at_triangle(x, z, side)
+                            .unwrap()
+                            .is_empty(),
+                        "({x},{z}) {side:?} {second:?}"
+                    );
+                }
+            }
+        }
+
+        // Both outer carriageways turn one tile later than the aligned corner.
+        let mut world = make_world();
+        for path in [
+            [(0, 0), (5, 0), (9, -4), (9, -9)],
+            [(0, 1), (6, 1), (10, -3), (10, -9)],
+            [(0, 2), (6, 2), (11, -3), (11, -9)],
+        ] {
+            world
+                .build_road_path(&path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+        for (sum, xs) in [(6, 6..=9), (7, 6..=10)] {
+            for x in xs {
+                for side in [
+                    RoadTriangle::North,
+                    RoadTriangle::East,
+                    RoadTriangle::South,
+                    RoadTriangle::West,
+                ] {
+                    assert!(
+                        !world
+                            .road_pieces_at_triangle(x, sum - x, side)
+                            .unwrap()
+                            .is_empty(),
+                        "({x},{}) {side:?}",
+                        sum - x
+                    );
+                }
             }
         }
     }
