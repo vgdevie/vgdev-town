@@ -36,6 +36,81 @@ export interface RoadRenderSeam {
   gore: boolean;
 }
 
+/** Равномерная раскладка полос склеенного куска в его локальных пикселях. */
+export interface RoadRenderLaneLayout {
+  road: RoadRenderPlacement;
+  lanes: Array<{
+    start: RoadPoint;
+    end: RoadPoint;
+    startHalfWidth: number;
+    endHalfWidth: number;
+  }>;
+  dividers: Array<{ start: RoadPoint; end: RoadPoint }>;
+}
+
+function parseLayoutPoint(value: unknown): RoadPoint {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 2 ||
+    !value.every(
+      (coordinate: unknown) =>
+        typeof coordinate === "number" && Number.isFinite(coordinate),
+    )
+  )
+    throw new Error("Road lane layout contains an invalid point.");
+  return { x: value[0] as number, z: value[1] as number };
+}
+
+function parseLayoutNumber(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    throw new Error("Road lane layout contains an invalid width.");
+  return value;
+}
+
+export function parseRoadRenderLaneLayouts(
+  serialized: string,
+): RoadRenderLaneLayout[] {
+  const values: unknown = JSON.parse(serialized);
+  if (!Array.isArray(values))
+    throw new Error("Road lane layout data must be an array.");
+  return values.map((value: unknown) => {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("road" in value) ||
+      !("lanes" in value) ||
+      !Array.isArray(value.lanes) ||
+      !("dividers" in value) ||
+      !Array.isArray(value.dividers)
+    )
+      throw new Error("Road lane layout data contains an invalid entry.");
+    const [road] = parseRoadRenderPlacements(JSON.stringify([value.road]));
+    return {
+      road,
+      lanes: value.lanes.map((lane: unknown) => {
+        if (typeof lane !== "object" || lane === null)
+          throw new Error("Road lane layout contains an invalid lane.");
+        const entry = lane as Record<string, unknown>;
+        return {
+          start: parseLayoutPoint(entry.start),
+          end: parseLayoutPoint(entry.end),
+          startHalfWidth: parseLayoutNumber(entry.startHalfWidth),
+          endHalfWidth: parseLayoutNumber(entry.endHalfWidth),
+        };
+      }),
+      dividers: value.dividers.map((divider: unknown) => {
+        if (typeof divider !== "object" || divider === null)
+          throw new Error("Road lane layout contains an invalid divider.");
+        const entry = divider as Record<string, unknown>;
+        return {
+          start: parseLayoutPoint(entry.start),
+          end: parseLayoutPoint(entry.end),
+        };
+      }),
+    };
+  });
+}
+
 export function parseRoadRenderSeams(serialized: string): RoadRenderSeam[] {
   const values: unknown = JSON.parse(serialized);
   if (!Array.isArray(values))
@@ -492,6 +567,77 @@ function rasterize(piece: RoadPiece): Uint8Array {
   return texels;
 }
 
+const layoutTexels = new Map<string, Uint8Array>();
+
+function rasterizeLayout(
+  piece: RoadPiece,
+  layout: RoadRenderLaneLayout,
+): Uint8Array {
+  const key = `${piece.id}:${JSON.stringify(layout.lanes)}:${JSON.stringify(layout.dividers)}`;
+  const cached = layoutTexels.get(key);
+  if (cached) return cached;
+  const width = piece.footprint.widthTiles * tilePixels;
+  const height = piece.footprint.heightTiles * tilePixels;
+  const style = GAME_CONSTANTS.roads;
+  const profile = ROAD_PROFILES[piece.profile];
+  const roadside =
+    profile.sidewalkPixelsPerSide > 0 && piece.mesh_hints.sidewalks !== false
+      ? style.meshSidewalkPaletteIndex
+      : style.meshShoulderPaletteIndex;
+  const texels = new Uint8Array(width * height);
+  for (let z = 0; z < height; z++) {
+    for (let x = 0; x < width; x++) {
+      const point = { x: x + 0.5, z: z + 0.5 };
+      const paved = layout.lanes.some((lane) => {
+        const dx = lane.end.x - lane.start.x;
+        const dz = lane.end.z - lane.start.z;
+        const lengthSquared = dx * dx + dz * dz;
+        const t =
+          lengthSquared === 0
+            ? 0
+            : Math.max(
+                0,
+                Math.min(
+                  1,
+                  ((point.x - lane.start.x) * dx +
+                    (point.z - lane.start.z) * dz) /
+                    lengthSquared,
+                ),
+              );
+        const halfWidth =
+          lane.startHalfWidth + (lane.endHalfWidth - lane.startHalfWidth) * t;
+        return (
+          Math.hypot(
+            point.x - lane.start.x - t * dx,
+            point.z - lane.start.z - t * dz,
+          ) <= halfWidth
+        );
+      });
+      let paletteIndex: number = paved
+        ? style.meshAsphaltPaletteIndex
+        : roadside;
+      if (
+        paved &&
+        layout.dividers.some((divider) => {
+          const dx = divider.end.x - divider.start.x;
+          const dz = divider.end.z - divider.start.z;
+          const along = Math.abs(dx) >= Math.abs(dz) ? x : z;
+          return (
+            along % (style.meshMarkingDashPixels * 2) <
+              style.meshMarkingDashPixels &&
+            segmentDistance(point, divider.start, divider.end) <=
+              style.meshMarkingWidthPixels / 2
+          );
+        })
+      )
+        paletteIndex = style.meshMarkingPaletteIndex;
+      texels[z * width + x] = paletteIndex;
+    }
+  }
+  layoutTexels.set(key, texels);
+  return texels;
+}
+
 function templateFor(placement: RoadRenderPlacement): RoadTemplate {
   const variant = placement.rotMirror & 7;
   const key = `${placement.id}:${variant}`;
@@ -543,7 +689,11 @@ export function buildRoadGeometry(
   cz: number,
   seams: readonly RoadRenderSeam[] = [],
   layer: "ground" | "bridge" = "ground",
+  layouts: readonly RoadRenderLaneLayout[] = [],
 ): RoadGeometry {
+  const layoutByKey = new Map(
+    layouts.map((layout) => [placementKey(layout.road), layout]),
+  );
   const positions: number[] = [];
   const uvs: number[] = [];
   const atlasWidth = chunkSide * tilePixels;
@@ -558,13 +708,16 @@ export function buildRoadGeometry(
       (layer === "bridge")
     )
       continue;
-    const { piece, texels } = templateFor(placement);
+    const { piece, texels: templateTexels } = templateFor(placement);
     const ownKey = placementKey(placement);
+    const layout = layoutByKey.get(ownKey);
+    const texels = layout ? rasterizeLayout(piece, layout) : templateTexels;
     const ownSeams = seams
       .filter(
         (seam) =>
-          placementKey(seam.first) === ownKey ||
-          placementKey(seam.second) === ownKey,
+          (placementKey(seam.first) === ownKey ||
+            placementKey(seam.second) === ownKey) &&
+          !(layout && seam.seamType === "lane_divider"),
       )
       .map((seam) => {
         const first = roadCenter(seam.first);

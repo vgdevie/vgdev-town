@@ -3,6 +3,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   buildRoadGeometry,
   type RoadGeometry,
+  type RoadRenderLaneLayout,
   type RoadRenderPlacement,
   type RoadRenderSeam,
 } from "./road-geometry";
@@ -92,8 +93,16 @@ export function buildBridgeGeometry(
   cz: number,
   seams: readonly RoadRenderSeam[],
   parts: BridgeRenderParts,
+  layouts: readonly RoadRenderLaneLayout[] = [],
 ): BridgeGeometry {
-  const surface = buildRoadGeometry(placements, cx, cz, seams, "bridge");
+  const surface = buildRoadGeometry(
+    placements,
+    cx,
+    cz,
+    seams,
+    "bridge",
+    layouts,
+  );
   const positions: number[] = [];
   const indices: number[] = [];
   const uvs: number[] = [];

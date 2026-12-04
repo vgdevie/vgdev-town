@@ -6,8 +6,8 @@ use crate::road_catalog::{RoadCurveSegment, RoadLaneDirection, RoadLaneType, Roa
 use crate::road_profiles::road_profile;
 
 use super::{
-    catalog, compute_intersection_clusters, compute_road_merges, definition, PlacedRoad,
-    RoadMergeMap, ONEWAY_REVERSE,
+    catalog, compute_intersection_clusters, compute_lane_layouts, compute_road_merges, definition,
+    LaneLayouts, PlacedRoad, RoadMergeMap, ONEWAY_REVERSE,
 };
 use crate::world::WorldError;
 
@@ -954,6 +954,60 @@ pub fn build_lane_graph(roads: &[PlacedRoad]) -> Result<LaneGraph, WorldError> {
     build_lane_graph_with_controls(roads, &BTreeMap::new())
 }
 
+/// Сдвигает полосы склеенных кусков на равномерную раскладку. Связи уже
+/// построены по каталожной геометрии, поэтому сдвиг меняет только точки.
+fn apply_lane_layouts(lanes: &[LaneGeometry], layouts: &LaneLayouts, graph: &mut LaneGraph) {
+    if layouts.is_empty() {
+        return;
+    }
+    let meters = crate::constants::grid::METERS_PER_PIXEL;
+    let by_id = lanes
+        .iter()
+        .map(|lane| (lane.lane.id.as_str(), lane))
+        .collect::<BTreeMap<_, _>>();
+    for lane in &mut graph.lanes {
+        let Some(geometry) = by_id.get(lane.id.as_str()) else {
+            continue;
+        };
+        let (Some(first), Some(last)) = (lane.points.first(), lane.points.last()) else {
+            continue;
+        };
+        let base = i32::from(geometry.road.base_height);
+        let offset = |point: &GraphPoint, height: i32| {
+            layouts
+                .offset_at(
+                    &geometry.road,
+                    (point.x / meters, point.z / meters),
+                    base + height,
+                )
+                .unwrap_or_default()
+        };
+        let start = offset(first, geometry.from_height);
+        let end = offset(last, geometry.to_height);
+        if start == (0.0, 0.0) && end == (0.0, 0.0) {
+            continue;
+        }
+        let total = lane
+            .points
+            .windows(2)
+            .map(|pair| (pair[1].x - pair[0].x).hypot(pair[1].z - pair[0].z))
+            .sum::<f64>();
+        let mut travelled = 0.0;
+        let mut previous = *first;
+        for point in &mut lane.points {
+            travelled += (point.x - previous.x).hypot(point.z - previous.z);
+            previous = *point;
+            let fraction = if total > f64::EPSILON {
+                travelled / total
+            } else {
+                0.0
+            };
+            point.x += (start.0 + (end.0 - start.0) * fraction) * meters;
+            point.z += (start.1 + (end.1 - start.1) * fraction) * meters;
+        }
+    }
+}
+
 pub fn build_lane_graph_with_controls(
     roads: &[PlacedRoad],
     controls: &BTreeMap<PlacedRoad, String>,
@@ -984,6 +1038,7 @@ pub fn build_lane_graph_with_controls(
     add_continuations(&lanes, &mut graph)?;
     add_lane_changes(&lanes, &merges, &mut graph);
     intersection_graph(&clusters, &lanes, controls, &mut graph);
+    apply_lane_layouts(&lanes, &compute_lane_layouts(&roads, &merges)?, &mut graph);
     graph.connections.sort_by(|first, second| {
         first
             .from_lane
@@ -1270,6 +1325,36 @@ mod tests {
                     || (connection.from_lane.contains(&second)
                         && connection.to_lane.contains(&first))
             }));
+        }
+    }
+
+    #[test]
+    fn glued_highway_lanes_are_evenly_spaced_in_the_graph() {
+        let roads = [
+            road("core:highway/straight", 0, 0, 0),
+            road("core:highway/straight", 1, 0, 0),
+        ];
+        let graph = build_lane_graph(&roads).unwrap();
+        let mut positions = graph
+            .lanes
+            .iter()
+            .filter(|lane| {
+                let first = lane.points[0];
+                let last = lane.points[lane.points.len() - 1];
+                (first.x - last.x).abs() < 1e-9
+            })
+            .map(|lane| lane.points[0].x)
+            .collect::<Vec<_>>();
+        positions.sort_by(f64::total_cmp);
+        assert_eq!(positions.len(), 4);
+        let pitch = positions[1] - positions[0];
+        assert!(
+            pitch
+                > f64::from(crate::constants::roads::LANE_WIDTH_PIXELS)
+                    * crate::constants::grid::METERS_PER_PIXEL
+        );
+        for pair in positions.windows(2) {
+            assert!((pair[1] - pair[0] - pitch).abs() < 1e-9, "{positions:?}");
         }
     }
 

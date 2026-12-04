@@ -35,6 +35,12 @@ pub use road_merge::{
     RoadSeamType,
 };
 
+#[path = "road_lane_layout.rs"]
+mod lane_layout;
+pub use lane_layout::{
+    compute_lane_layouts, LaneLayouts, RenderLaneLayout, RenderLayoutDivider, RenderLayoutLane,
+};
+
 #[path = "road_planner.rs"]
 mod planner;
 pub use planner::{
@@ -75,7 +81,19 @@ pub(crate) struct RoadRenderPlacement {
 pub(crate) fn render_road_merge_seams(
     placements: &[RoadRenderPlacement],
 ) -> Result<Vec<RoadMergeSeam>, WorldError> {
-    let roads = placements
+    Ok(compute_road_merges(&render_placed_roads(placements))?.seams)
+}
+
+pub(crate) fn render_road_lane_layouts(
+    placements: &[RoadRenderPlacement],
+) -> Result<Vec<RenderLaneLayout>, WorldError> {
+    let roads = render_placed_roads(placements);
+    let merges = compute_road_merges(&roads)?;
+    compute_lane_layouts(&roads, &merges)?.render_layouts(&roads)
+}
+
+fn render_placed_roads(placements: &[RoadRenderPlacement]) -> Vec<PlacedRoad> {
+    placements
         .iter()
         .map(|road| PlacedRoad {
             id: road.id.clone(),
@@ -87,8 +105,7 @@ pub(crate) fn render_road_merge_seams(
             regional_id: 0,
             overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
         })
-        .collect::<Vec<_>>();
-    Ok(compute_road_merges(&roads)?.seams)
+        .collect()
 }
 
 #[derive(Default)]

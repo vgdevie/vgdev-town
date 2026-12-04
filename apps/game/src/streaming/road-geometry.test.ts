@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS, ROAD_CATALOG, ROAD_PROFILES } from "@vgdev/shared";
 import {
   buildRoadGeometry,
+  parseRoadRenderLaneLayouts,
   parseRoadRenderPlacements,
   type RoadRenderPlacement,
 } from "./road-geometry";
@@ -309,5 +310,66 @@ describe("chunk road geometry", () => {
     expect(
       merged.textureIndices[GAME_CONSTANTS.grid.texturePixelsPerTile - 1],
     ).toBe(GAME_CONSTANTS.roads.meshMarkingPaletteIndex);
+  });
+
+  it("paints glued lanes from the shared even layout instead of the seam overlay", () => {
+    const first = road("core:highway/straight");
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const [layout] = parseRoadRenderLaneLayouts(
+      JSON.stringify([
+        {
+          road: first,
+          lanes: [
+            {
+              start: [12.5, 32],
+              end: [12.5, 0],
+              startHalfWidth: 6.5,
+              endHalfWidth: 6.5,
+            },
+            {
+              start: [25.5, 32],
+              end: [25.5, 0],
+              startHalfWidth: 6.5,
+              endHalfWidth: 6.5,
+            },
+            {
+              start: [38.5, 32],
+              end: [38.5, 0],
+              startHalfWidth: 6.5,
+              endHalfWidth: 6.5,
+            },
+          ],
+          dividers: [
+            { start: [19, 32], end: [19, 0] },
+            { start: [32, 32], end: [32, 0] },
+          ],
+        },
+      ]),
+    );
+    const geometry = buildRoadGeometry([first], 0, 0, [], "ground", [layout]);
+    const row = (tile - 1) * tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const roads = GAME_CONSTANTS.roads;
+    expect(geometry.textureIndices[row + 5]).toBe(
+      roads.meshShoulderPaletteIndex,
+    );
+    expect(geometry.textureIndices[row + 6]).toBe(
+      roads.meshAsphaltPaletteIndex,
+    );
+    expect(geometry.textureIndices[row + 18]).toBe(
+      roads.meshMarkingPaletteIndex,
+    );
+    expect(geometry.textureIndices[row + 25]).toBe(
+      roads.meshAsphaltPaletteIndex,
+    );
+    expect(geometry.textureIndices[row + tile - 1]).toBe(
+      roads.meshMarkingPaletteIndex,
+    );
+    expect(() =>
+      parseRoadRenderLaneLayouts(
+        JSON.stringify([
+          { road: first, lanes: [{ start: [0] }], dividers: [] },
+        ]),
+      ),
+    ).toThrow();
   });
 });

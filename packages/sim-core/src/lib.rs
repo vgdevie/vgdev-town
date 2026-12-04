@@ -941,6 +941,16 @@ pub fn road_render_merge_seams(placements: &str) -> Result<String, JsValue> {
         .map_err(|error| JsValue::from_str(&format!("invalid road merge data: {error}")))
 }
 
+#[wasm_bindgen(js_name = roadRenderLaneLayouts)]
+pub fn road_render_lane_layouts(placements: &str) -> Result<String, JsValue> {
+    let placements: Vec<roads::RoadRenderPlacement> = serde_json::from_str(placements)
+        .map_err(|error| JsValue::from_str(&format!("invalid road render data: {error}")))?;
+    let layouts = roads::render_road_lane_layouts(&placements)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    serde_json::to_string(&layouts)
+        .map_err(|error| JsValue::from_str(&format!("invalid road layout data: {error}")))
+}
+
 fn decode_terrain_chunk(encoded: Vec<u8>) -> Result<TerrainChunk, JsValue> {
     let data = world_format::decode_chunk(&encoded)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;

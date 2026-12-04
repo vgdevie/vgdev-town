@@ -5,6 +5,7 @@ import init, {
   decodeRoadRenderTiles,
   decodeRoadRenderPieces,
   roadRenderMergeSeams,
+  roadRenderLaneLayouts,
   WaterRenderWorld,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS, type EdgeSide } from "@vgdev/shared";
@@ -14,6 +15,7 @@ import type { WallContext } from "./wall-geometry";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 import {
   buildRoadGeometry,
+  parseRoadRenderLaneLayouts,
   parseRoadRenderPlacements,
   parseRoadRenderSeams,
   type RoadRenderPlacement,
@@ -259,10 +261,19 @@ async function handle(message: MeshRequest): Promise<void> {
         if (neighbor) roads.push(...neighbor.roads);
       }
     }
-    const seams = parseRoadRenderSeams(
-      roadRenderMergeSeams(JSON.stringify(roads)),
+    const serializedRoads = JSON.stringify(roads);
+    const seams = parseRoadRenderSeams(roadRenderMergeSeams(serializedRoads));
+    const layouts = parseRoadRenderLaneLayouts(
+      roadRenderLaneLayouts(serializedRoads),
     );
-    geometry.roads = buildRoadGeometry(roads, message.cx, message.cz, seams);
+    geometry.roads = buildRoadGeometry(
+      roads,
+      message.cx,
+      message.cz,
+      seams,
+      "ground",
+      layouts,
+    );
     const bridgeBuffers: Transferable[] = [];
     if (
       roads.some(
@@ -280,6 +291,7 @@ async function handle(message: MeshRequest): Promise<void> {
         parseBridgeRenderParts(
           waterWorld.getBridgeParts(message.cx, message.cz),
         ),
+        layouts,
       );
       const { surface, structure } = geometry.bridges;
       bridgeBuffers.push(
