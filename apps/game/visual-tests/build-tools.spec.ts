@@ -1,0 +1,410 @@
+import { expect, test } from "@playwright/test";
+import type { SimWorkerCommand } from "@vgdev/shared";
+
+interface BuildToolTestState {
+  changes: (string | null)[];
+  commands: SimWorkerCommand[];
+  canvasPointers: string[];
+}
+
+declare global {
+  interface Window {
+    buildToolTestState: BuildToolTestState;
+  }
+}
+
+test.use({ locale: "en-US", hasTouch: true });
+test.setTimeout(120000);
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const state: BuildToolTestState = {
+      changes: [],
+      commands: [],
+      canvasPointers: [],
+    };
+    window.buildToolTestState = state;
+    window.addEventListener("toolchange", (event) => {
+      state.changes.push(
+        (event as CustomEvent<{ id: string | null }>).detail.id,
+      );
+    });
+    for (const type of ["pointerdown", "pointermove", "pointerup"]) {
+      document.addEventListener(
+        type,
+        (event) => {
+          if (event.target instanceof HTMLCanvasElement) {
+            state.canvasPointers.push(event.type);
+          }
+        },
+        true,
+      );
+    }
+    Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+      apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
+        const message = args[0] as {
+          t?: string;
+          command?: SimWorkerCommand;
+        };
+        if (message.t === "world.command" && message.command) {
+          state.commands.push(message.command);
+        }
+        return Reflect.apply(target, worker, args);
+      },
+    });
+  });
+});
+
+test("main menu is on the left and legacy panels are opt-in", async ({
+  page,
+}) => {
+  await page.goto("/?map=128&preset=plain&seed=0&trees=0");
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 60000 });
+  const menu = page.getByRole("button", { name: "Main menu" });
+  const hammer = page.getByRole("button", { name: "Tools", exact: true });
+  await expect(menu).toBeVisible({ timeout: 60000 });
+  await expect(hammer).toBeVisible();
+  const menuBox = await menu.boundingBox();
+  const hammerBox = await hammer.boundingBox();
+  if (!menuBox || !hammerBox) throw new Error("Missing HUD buttons.");
+  expect(menuBox.x).toBeLessThan(800 / 2);
+  expect(hammerBox.x).toBeGreaterThan(800 / 2);
+  expect(menuBox.width).toBeGreaterThanOrEqual(44);
+  expect(hammerBox.width).toBeGreaterThanOrEqual(44);
+  await expect(page.locator(".road-tools")).toBeHidden();
+  await expect(page.locator(".terrain-tools")).toBeHidden();
+});
+
+test("tree navigation selects a street and the graph is an independent toggle", async ({
+  page,
+}) => {
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    {
+      timeout: 60000,
+    },
+  );
+  const hammer = page.getByRole("button", { name: "Tools", exact: true });
+  const panel = page.getByRole("dialog", { name: "Tools" });
+  await hammer.click();
+  const box = await panel.boundingBox();
+  if (!box) throw new Error("Tools panel is unavailable.");
+  expect(Math.abs(box.width - 800 / 3)).toBeLessThan(1);
+  expect(box.height).toBe(600);
+  expect(
+    await panel.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+  ).toBe("rgba(38, 54, 52, 0.88)");
+  await expect(panel.locator(".build-tools__item")).toHaveText([
+    "Roads",
+    "Terrain",
+    "Demolish",
+    "Debug",
+  ]);
+  expect(
+    await panel
+      .locator(".build-tools__grid")
+      .evaluate(
+        (element) =>
+          getComputedStyle(element).gridTemplateColumns.split(" ").length,
+      ),
+  ).toBe(3);
+
+  await panel.getByRole("button", { name: "Roads", exact: true }).click();
+  await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
+    "Tools › Roads",
+  );
+  await expect(panel.locator(".build-tools__item")).toHaveCount(8);
+  await panel.getByRole("button", { name: "Street", exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "street",
+  );
+  expect(await page.evaluate(() => window.buildToolTestState.changes)).toEqual([
+    "street",
+  ]);
+  await page.touchscreen.tap(400, 450);
+  await page.touchscreen.tap(400, 400);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.buildToolTestState.commands.some(
+          (command) =>
+            command.t === "road.build" && command.profile === "street",
+        ),
+      ),
+    )
+    .toBe(true);
+
+  await hammer.click();
+  await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
+    "Tools › Roads",
+  );
+  await hammer.click();
+  await expect(panel).toBeHidden();
+  await hammer.click();
+  await panel.getByRole("button", { name: "‹ Back" }).click();
+  await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
+    "Tools",
+  );
+  await panel.getByRole("button", { name: "Debug", exact: true }).click();
+  await expect(panel.locator(".build-tools__item")).toHaveText([
+    "Home",
+    "Work",
+    "Shop",
+    "Warehouse",
+    "Remove marker",
+    "Wall type",
+    "Road graph",
+  ]);
+  const graph = panel.getByRole("button", { name: "Road graph" });
+  await expect(graph).toHaveAttribute("aria-pressed", "false");
+  await graph.click();
+  await expect(graph).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toBeVisible();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "street",
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.buildToolTestState.commands.some(
+          (command) => command.t === "debug.lanes" && command.enabled,
+        ),
+      ),
+    )
+    .toBe(true);
+  await graph.click();
+  await expect(graph).toHaveAttribute("aria-pressed", "false");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.buildToolTestState.commands.some(
+          (command) => command.t === "debug.lanes" && !command.enabled,
+        ),
+      ),
+    )
+    .toBe(true);
+  expect(await page.evaluate(() => window.buildToolTestState.changes)).toEqual([
+    "street",
+  ]);
+});
+
+test("a failed graph toggle retains its real state and reports the error", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+      apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
+        const message = args[0] as {
+          t?: string;
+          command?: SimWorkerCommand;
+        };
+        if (
+          message.t === "world.command" &&
+          message.command?.t === "debug.lanes" &&
+          !message.command.enabled
+        ) {
+          throw new Error("Cannot update the road graph.");
+        }
+        return Reflect.apply(target, worker, args);
+      },
+    });
+  });
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    {
+      timeout: 60000,
+    },
+  );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Tools" });
+  await panel.getByRole("button", { name: "Debug", exact: true }).click();
+  const graph = panel.getByRole("button", { name: "Road graph" });
+  await graph.click();
+  await expect(graph).toHaveAttribute("aria-pressed", "true");
+  await graph.click();
+  await expect(graph).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "Cannot update the road graph.",
+  );
+  await expect(panel).toBeVisible();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "",
+  );
+});
+
+test("portrait panel takes half the screen and closing gestures never reach the world", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    {
+      timeout: 60000,
+    },
+  );
+  const hammer = page.getByRole("button", { name: "Tools", exact: true });
+  const panel = page.getByRole("dialog", { name: "Tools" });
+  await hammer.click();
+  const box = await panel.boundingBox();
+  if (!box) throw new Error("Tools panel is unavailable.");
+  expect(box.width).toBe(195);
+  expect(box.height).toBe(844);
+  await page.setViewportSize({ width: 320, height: 640 });
+  const narrowBox = await panel.boundingBox();
+  if (!narrowBox) throw new Error("Tools panel is unavailable.");
+  expect(narrowBox.width).toBe(160);
+  const buttonSizes = await panel
+    .locator(".build-tools__item")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { width, height } = button.getBoundingClientRect();
+        return { width, height };
+      }),
+    );
+  expect(
+    buttonSizes.every(({ width, height }) => width >= 44 && height >= 44),
+  ).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.getByRole("button", { name: "Terrain", exact: true }).click();
+  await panel.getByRole("button", { name: "Raise", exact: true }).click();
+  await hammer.click();
+  await page.touchscreen.tap(70, 400);
+  await expect(panel).toBeHidden();
+  let state = await page.evaluate(() => window.buildToolTestState);
+  expect(state.canvasPointers).toEqual([]);
+  expect(state.commands.some((command) => command.t === "terrain.edit")).toBe(
+    false,
+  );
+
+  await hammer.click();
+  const session = await context.newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      { x: 45, y: 300, id: 1 },
+      { x: 105, y: 400, id: 2 },
+    ],
+  });
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [
+      { x: 65, y: 320, id: 1 },
+      { x: 125, y: 420, id: 2 },
+    ],
+  });
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(panel).toBeHidden();
+  state = await page.evaluate(() => window.buildToolTestState);
+  expect(state.canvasPointers).toEqual([]);
+  expect(state.commands.some((command) => command.t === "terrain.edit")).toBe(
+    false,
+  );
+});
+
+test("legacy controls share one selection and cancel the previous tool", async ({
+  page,
+}) => {
+  await page.goto("/?test=chunk_streaming&legacyTools=1");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    {
+      timeout: 60000,
+    },
+  );
+  const terrain = page.getByRole("region", { name: "Terrain and water tools" });
+  const roads = page.getByRole("region", { name: "Roads" });
+  await terrain.locator("summary").click();
+  await terrain.getByRole("button", { name: "Raise", exact: true }).click();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "raise",
+  );
+  await terrain.locator("summary").click();
+  await roads.locator("summary").click();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "street",
+  );
+  expect(
+    await page.evaluate(() => document.elementFromPoint(400, 400)?.tagName),
+  ).toBe("CANVAS");
+  await page.touchscreen.tap(400, 400);
+  await expect(page.locator(".road-ruler__mark").first()).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.buildToolTestState.commands.some(
+        (command) => command.t === "terrain.edit",
+      ),
+    ),
+  ).toBe(false);
+  await terrain.locator("summary").click();
+  await terrain
+    .getByRole("button", { name: "Remove water", exact: true })
+    .click();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "erase",
+  );
+  await expect(page.locator(".road-ruler__mark")).toHaveCount(0);
+  await terrain.locator("summary").click();
+  await page.touchscreen.tap(400, 400);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.buildToolTestState.commands.some(
+          (command) => command.t === "water.paint" && !command.add,
+        ),
+      ),
+    )
+    .toBe(true);
+  expect(
+    await page.evaluate(() =>
+      window.buildToolTestState.commands.some(
+        (command) => command.t === "road.build",
+      ),
+    ),
+  ).toBe(false);
+});
+
+test.describe("Russian locale", () => {
+  test.use({ locale: "ru-RU" });
+
+  test("the tool tree uses localized labels", async ({ page }) => {
+    await page.goto("/?test=chunk_streaming");
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 60000 },
+    );
+    await page
+      .getByRole("button", { name: "Инструменты", exact: true })
+      .click();
+    const panel = page.getByRole("dialog", { name: "Инструменты" });
+    await panel.getByRole("button", { name: "Дороги", exact: true }).click();
+    await expect(
+      panel.getByRole("navigation", { name: "Путь инструмента" }),
+    ).toHaveText("Инструменты › Дороги");
+    await panel.getByRole("button", { name: "Улица", exact: true }).click();
+    await expect(page.locator(".build-tools")).toHaveAttribute(
+      "data-current-tool",
+      "street",
+    );
+  });
+});

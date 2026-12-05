@@ -65,7 +65,7 @@ test("touch tools edit the world and undo and redo water", async ({
       },
     });
   });
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&legacyTools=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",

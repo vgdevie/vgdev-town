@@ -31,8 +31,10 @@ import {
   type RoadPathPreviewExample,
 } from "./render/road-catalog-preview";
 import type { WaterFixture } from "./streaming/water-fixture";
-import { createTerrainTools } from "./ui/terrain-tools";
+import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
+import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
+import type { ActiveToolId } from "./ui/tools/registry";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
 import {
@@ -68,7 +70,30 @@ app.append(canvas);
 const overlay = createDebugOverlay(app);
 const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
+const legacyToolsEnabled = parameters.get("legacyTools") === "1";
 const mapPresets = [...MAP_PRESETS, "mountains"] as const;
+
+function isRoadTool(
+  tool: ActiveToolId | null | undefined,
+): tool is RoadProfileId {
+  return (
+    tool != null && Object.prototype.hasOwnProperty.call(ROAD_PROFILES, tool)
+  );
+}
+
+function terrainToolFor(tool: ActiveToolId | null): TerrainTool {
+  switch (tool) {
+    case "raise":
+    case "lower":
+    case "smooth":
+    case "water":
+    case "flatten":
+    case "erase":
+      return tool;
+    default:
+      return "navigate";
+  }
+}
 
 function generatedWorldParameters(options?: NewWorldOptions): {
   seed: string;
@@ -165,6 +190,7 @@ const previewScene = isTestMode
 const waterPreview = previewScene !== undefined;
 let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
+let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
 if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
@@ -177,6 +203,10 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
     if (roadTools) {
       roadTools.root.inert = locked;
       if (locked) roadTools.clearPreview();
+    }
+    if (buildTools) {
+      if (locked) buildTools.close();
+      buildTools.root.inert = locked;
     }
     newGameMenu?.setLocked(locked);
     if (graphicsPanel) graphicsPanel.root.inert = locked;
@@ -477,6 +507,24 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     : undefined;
   const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
   let laneGraphVisible = parameters.get("lanes") === "1";
+  const setLaneGraphVisible = (visible: boolean) => {
+    if (visible === laneGraphVisible) return;
+    if (!visible && client.isReady()) {
+      client.sendCommand({
+        t: "debug.lanes",
+        enabled: false,
+        area: {
+          kind: "tile",
+          tile: [worldBounds.minX, worldBounds.minZ],
+        },
+      });
+    }
+    laneGraphVisible = visible;
+    if (!visible) laneOverlay?.dispose();
+    else laneOverlay?.setOrigin(originX, originZ);
+    roadTools?.setGraphVisible(visible);
+    buildTools?.setToggle("road-graph", visible);
+  };
   if (laneOverlay) {
     const activeOverlay = laneOverlay;
     const unsubscribe = client.onDebugLanes((message) => {
@@ -487,6 +535,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         activeOverlay.dispose();
         laneGraphVisible = false;
         roadTools?.setGraphVisible(false);
+        buildTools?.setToggle("road-graph", false);
         reportActionError(
           error instanceof Error ? error : new Error(String(error)),
         );
@@ -557,6 +606,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     unsubscribeClientError();
     tools?.dispose();
     roadTools?.dispose();
+    buildTools?.dispose();
     miniMap?.dispose();
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
@@ -672,9 +722,14 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           () => [originX, originZ],
           (command) => client.sendCommand(command),
           reportActionError,
+          (tool) =>
+            buildTools?.setCurrentTool(tool === "navigate" ? null : tool),
         )
       : undefined;
-  if (tools) tools.root.inert = toolsLocked;
+  if (tools) {
+    tools.root.inert = toolsLocked;
+    tools.root.hidden = !legacyToolsEnabled;
+  }
   roadTools =
     meshes &&
     isStreaming &&
@@ -692,24 +747,41 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           reportActionError,
           {
             visible: laneGraphVisible,
-            setVisible: (visible) => {
-              if (!visible && client.isReady())
-                client.sendCommand({
-                  t: "debug.lanes",
-                  enabled: false,
-                  area: {
-                    kind: "tile",
-                    tile: [worldBounds.minX, worldBounds.minZ],
-                  },
-                });
-              laneGraphVisible = visible;
-              if (!visible) laneOverlay?.dispose();
-              else laneOverlay?.setOrigin(originX, originZ);
-            },
+            setVisible: setLaneGraphVisible,
+          },
+          (profile) => {
+            if (profile) buildTools?.setCurrentTool(profile);
+            else if (isRoadTool(buildTools?.currentTool))
+              buildTools?.setCurrentTool(null);
           },
         )
       : undefined;
-  if (roadTools) roadTools.root.inert = toolsLocked;
+  if (roadTools) {
+    roadTools.root.inert = toolsLocked;
+    roadTools.root.hidden = !legacyToolsEnabled;
+  }
+  buildTools =
+    tools && roadTools
+      ? createBuildToolsPanel(applicationRoot, {
+          graphVisible: laneGraphVisible,
+          onToolChange: (tool) => {
+            if (isRoadTool(tool)) {
+              tools?.setTool("navigate");
+              roadTools?.activate(tool);
+              return;
+            }
+            roadTools?.deactivate();
+            const terrainTool = terrainToolFor(tool);
+            tools?.setTool(terrainTool);
+            if (tool && terrainTool === "navigate") {
+              overlay.showNotice(uiStrings.toolComingSoon);
+            }
+          },
+          onToggle: (_id, enabled) => setLaneGraphVisible(enabled),
+          onError: reportActionError,
+        })
+      : undefined;
+  if (buildTools) buildTools.root.inert = toolsLocked;
 
   const detachCamera = attachCameraControls(
     camera,
@@ -739,6 +811,10 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       canvas.inert = true;
       if (tools) tools.root.inert = true;
       if (roadTools) roadTools.root.inert = true;
+      if (buildTools) {
+        buildTools.close();
+        buildTools.root.inert = true;
+      }
       if (autosaveTimer !== undefined) {
         window.clearTimeout(autosaveTimer);
         autosaveTimer = undefined;
@@ -753,6 +829,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           canvas.inert = false;
           if (tools) tools.root.inert = toolsLocked;
           if (roadTools) roadTools.root.inert = toolsLocked;
+          if (buildTools) buildTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });
     });

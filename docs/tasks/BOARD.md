@@ -87,7 +87,7 @@
 | [M4-19](A-engine/M4-19.md) | Перекрёстки разных типов и примыкания к шоссе | A | agent | M4-04, M4-18 | heavy | done |
 | [M4-20](A-engine/M4-20.md) | Перекрёсток диагонали с прямой (T и X под 45°) | A | agent | M4-17, M4-19 | heavy | done |
 | [M4-21](A-engine/M4-21.md) | Отбойник между встречными шоссе | A | agent | M4-18 | standard | todo |
-| [M4-22](A-engine/M4-22.md) | Панель инструментов и реестр | A | agent | M4-13 | standard | todo |
+| [M4-22](A-engine/M4-22.md) | Панель инструментов и реестр | A | agent | M4-13 | standard | review |
 | [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | todo |
 | [M4-24](A-engine/M4-24.md) | Инструменты рельефа в новой панели | A | agent | M4-23 | standard | todo |
 | [M4-25](A-engine/M4-25.md) | Ядро: уровни, постоянная высота, конечный уровень, линейки, стыковка | A | agent | M4-06, M4-11, M4-17 | heavy | todo |

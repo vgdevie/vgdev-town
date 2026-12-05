@@ -11,7 +11,7 @@ import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 
-type Tool =
+export type TerrainTool =
   "navigate" | "raise" | "lower" | "flatten" | "smooth" | "water" | "erase";
 type Area = { minX: number; minZ: number; maxX: number; maxZ: number };
 
@@ -51,9 +51,11 @@ export function createTerrainTools(
   origin: () => readonly [number, number],
   send: (command: SimWorkerCommand) => void,
   onError: (error: Error) => void,
+  onToolChange: (tool: TerrainTool) => void,
 ): {
   root: HTMLElement;
   isNavigating(): boolean;
+  setTool(tool: TerrainTool): void;
   clearPreview(): void;
   cancel(): void;
   dispose(): void;
@@ -86,7 +88,7 @@ export function createTerrainTools(
   root.append(details);
   container.append(root);
 
-  let tool: Tool = "navigate";
+  let tool: TerrainTool = "navigate";
   let size: number = GAME_CONSTANTS.terrain.minBrushTiles;
   let activePointer: number | undefined;
   let pointerStart: { x: number; y: number } | undefined;
@@ -94,7 +96,7 @@ export function createTerrainTools(
   let multiPointer = false;
   let preview: LinesMesh | undefined;
   let area: Area | undefined;
-  const buttons = new Map<Tool, HTMLButtonElement>();
+  const buttons = new Map<TerrainTool, HTMLButtonElement>();
   const clearPreview = () => {
     preview?.dispose();
     preview = undefined;
@@ -106,7 +108,7 @@ export function createTerrainTools(
       clearPreview();
     }
   });
-  const toolOptions: readonly [Tool, string][] = [
+  const toolOptions: readonly [TerrainTool, string][] = [
     ["navigate", strings.toolNavigate],
     ["raise", strings.toolRaise],
     ["lower", strings.toolLower],
@@ -115,20 +117,27 @@ export function createTerrainTools(
     ["water", strings.toolWater],
     ["erase", strings.toolEraseWater],
   ];
+  const setTool = (nextTool: TerrainTool) => {
+    const option = toolOptions.find(([value]) => value === nextTool);
+    if (!option) throw new RangeError(`Unknown terrain tool: ${nextTool}`);
+    tool = nextTool;
+    summary.setAttribute("aria-label", `${strings.toolsTitle}: ${option[1]}`);
+    summary.title = `${strings.toolsTitle}: ${option[1]}`;
+    activePointer = undefined;
+    pointerStart = undefined;
+    clearPreview();
+    status.textContent = "";
+    for (const [name, element] of buttons)
+      element.setAttribute("aria-pressed", String(name === tool));
+  };
   for (const [value, label] of toolOptions) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
     button.setAttribute("aria-pressed", String(value === tool));
     button.addEventListener("click", () => {
-      tool = value;
-      summary.setAttribute("aria-label", `${strings.toolsTitle}: ${label}`);
-      summary.title = `${strings.toolsTitle}: ${label}`;
-      activePointer = undefined;
-      clearPreview();
-      status.textContent = "";
-      for (const [name, element] of buttons)
-        element.setAttribute("aria-pressed", String(name === tool));
+      setTool(value);
+      onToolChange(value);
     });
     buttons.set(value, button);
     toolbar.append(button);
@@ -322,6 +331,7 @@ export function createTerrainTools(
   return {
     root,
     isNavigating: () => tool === "navigate",
+    setTool,
     clearPreview,
     cancel() {
       activePointer = undefined;

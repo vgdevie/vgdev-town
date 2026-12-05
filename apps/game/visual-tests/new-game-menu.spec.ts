@@ -163,8 +163,9 @@ test("autosaved city opens automatically and survives returning to menu", async 
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
-  const tools = page.getByRole("region", { name: "Terrain and water tools" });
-  await tools.locator("summary").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const tools = page.getByRole("dialog", { name: "Tools" });
+  await tools.getByRole("button", { name: "Terrain", exact: true }).click();
   await tools.getByRole("button", { name: "Raise", exact: true }).click();
   await page.locator(".game-canvas").click({ position: { x: 400, y: 300 } });
   page.once("dialog", (dialog) => dialog.accept());
@@ -174,6 +175,11 @@ test("autosaved city opens automatically and survives returning to menu", async 
   });
   await page.locator("#continue-world").click();
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(
+    "Tools › Terrain",
+  );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
   await expect(page.locator("#app")).toHaveAttribute(

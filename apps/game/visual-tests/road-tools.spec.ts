@@ -319,7 +319,7 @@ test("a synchronous send failure does not claim that a road was sent", async ({
       },
     });
   });
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&legacyTools=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
@@ -372,7 +372,7 @@ test("a failed preview can be retried for the same path", async ({ page }) => {
       },
     });
   });
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&legacyTools=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
@@ -417,7 +417,7 @@ test("road tools expose the palette and build with two taps", async ({
       },
     });
   });
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&legacyTools=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",

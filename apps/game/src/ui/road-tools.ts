@@ -116,10 +116,13 @@ export function createRoadTools(
   ) => Promise<RoadPreviewResult>,
   onError: (error: Error) => void,
   graph: { visible: boolean; setVisible(visible: boolean): void },
+  onSelectionChange: (profile: RoadProfileId | null) => void,
 ): {
   root: HTMLElement;
   isActive(): boolean;
   allowSinglePointerPan(): boolean;
+  activate(profile: RoadProfileId): void;
+  deactivate(): void;
   clearPreview(): void;
   setGraphVisible(visible: boolean): void;
   dispose(): void;
@@ -535,6 +538,17 @@ export function createRoadTools(
     queuePathPreview(currentPath);
   };
 
+  const selectProfile = (profile: RoadProfileId) => {
+    if (selectedProfile !== profile) clearPreview();
+    selectedProfile = profile;
+    for (const element of palette.querySelectorAll("button")) {
+      element.setAttribute(
+        "aria-pressed",
+        String(element.dataset.profile === selectedProfile),
+      );
+    }
+    refreshCandidate();
+  };
   for (const profile of Object.keys(ROAD_PROFILES) as RoadProfileId[]) {
     const button = document.createElement("button");
     button.type = "button";
@@ -551,14 +565,8 @@ export function createRoadTools(
     label.textContent = strings.roadProfiles[profile];
     button.append(icon, label);
     button.addEventListener("click", () => {
-      selectedProfile = profile;
-      for (const element of palette.querySelectorAll("button")) {
-        element.setAttribute(
-          "aria-pressed",
-          String(element.dataset.profile === selectedProfile),
-        );
-      }
-      refreshCandidate();
+      selectProfile(profile);
+      onSelectionChange(profile);
     });
     palette.append(button);
   }
@@ -709,6 +717,7 @@ export function createRoadTools(
       clearPreview();
       status.textContent = "";
     }
+    onSelectionChange(details.open ? selectedProfile : null);
   });
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
@@ -720,6 +729,15 @@ export function createRoadTools(
     root,
     isActive: () => details.open,
     allowSinglePointerPan: () => !details.open,
+    activate(profile) {
+      selectProfile(profile);
+      details.open = true;
+    },
+    deactivate() {
+      details.open = false;
+      clearPreview();
+      status.textContent = "";
+    },
     clearPreview,
     setGraphVisible: (visible) => {
       graphCheckbox.checked = visible;
