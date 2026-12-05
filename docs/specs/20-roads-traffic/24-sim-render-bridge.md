@@ -15,8 +15,12 @@
 { t: "terrain.edit", op, area, amount }
 { t: "water.paint", tiles, add }
 { t: "edge.override", tile, edge, wallType }
-{ t: "road.preview", path, profile, heightMode, level }   // ответ: preview
-{ t: "road.build", path, profile, heightMode, level }
+{ t: "road.preview", path, profile, startLevel, endLevel, constantHeight, join }   // ответ: preview
+{ t: "road.build", path, profile, startLevel, endLevel, constantHeight, join }
+{ t: "road.rulers", requestId, start, profile, startLevel, endLevel, constantHeight, join }   // ответ: road.rulers.result
+{ t: "demolish.area", min, max }                    // ответ: demolish.result
+{ t: "debug.marker.place", tile, kind, size }       // kind: home | work | shop | depot; size 1…4
+{ t: "debug.marker.remove", tile }
 { t: "road.remove", tiles, underBridge? }
 { t: "road.setOneway", tiles, reversed, underBridge? }
 { t: "blueprint.save", area, name }                 // ответ: blueprint.saved
@@ -40,6 +44,24 @@
 
 `building.place.rotation` — индекс четверти оборота `0…3`, как в спеке 16;
 значения в градусах не принимаются.
+
+Изменено 2026-12-05 (ADR 0018, M4-25): `heightMode` и `level` в `road.preview`/`road.build`
+заменены на `startLevel` и `endLevel` (целые 0…`ROAD_MAX_LEVEL`), `constantHeight`
+(bool; при `true` требуется `endLevel = startLevel`) и `join` (bool, стыковка
+концов). Семантика — `21`, «Уровни…» и «Стыковка». Старые поля принимаются
+одну версию протокола и переводятся: `follow` → уровень 0 без постоянной высоты,
+`hold` → постоянная высота, `fixed`+`level` → уровень без постоянной высоты.
+`road.rulers` возвращает `{ t: "road.rulers.result", requestId, startOk, reason?,
+directions: [{ dx, dz, tiles: [{ tile, class: "flat" | "changed" | "blocked",
+reason? }] }] }` — 8 направлений до `ROAD_RULER_MAX_TILES`; `changed` —
+участок до тайла содержит склон, рампу, насыпь, выемку или мост; список
+направления обрывается на первом непроходимом тайле. `demolish.area` —
+одна атомарная операция отмены; ответ `{ t: "demolish.result", removed:
+{ roadPieces, buildings, props, markers, edgeOverrides } }` или `error` с
+кодом. `debug.marker.*` — метки поездок (`25`), операции отмены.
+Новые коды причин: `start_level_mismatch`, `ramp_too_short`,
+`ramp_not_straight`, `level_out_of_range`; сноса: `demolish_area_too_large`,
+`demolish_regional_gate`, `demolish_last_connection`, `chunk_not_loaded`.
 
 `road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
 (`follow | hold | fixed`) и `level`; профиль берётся из каталога
