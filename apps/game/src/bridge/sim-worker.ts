@@ -8,6 +8,7 @@ import type {
   CommandRejection,
   ErrorMessage,
   HistoryState,
+  SimWorkerCommand,
   WorkerReadyMessage,
   WorkerToMainMessage,
   WorldBounds,
@@ -80,6 +81,43 @@ function isTileCoordinate(value: unknown): value is [number, number] {
         coordinate < limit,
     )
   );
+}
+
+function roadLevelOptions(
+  input: Extract<SimWorkerCommand, { t: "road.build" | "road.preview" }>,
+): {
+  startLevel: number;
+  endLevel: number;
+  constantHeight: boolean;
+  join: boolean;
+} {
+  if (typeof input.startLevel === "number") {
+    if (
+      typeof input.endLevel !== "number" ||
+      typeof input.constantHeight !== "boolean" ||
+      typeof input.join !== "boolean"
+    )
+      throw new Error("Invalid road height options.");
+    return {
+      startLevel: input.startLevel,
+      endLevel: input.endLevel,
+      constantHeight: input.constantHeight,
+      join: input.join,
+    };
+  }
+  switch (input.heightMode) {
+    case "follow":
+      return { startLevel: 0, endLevel: 0, constantHeight: false, join: true };
+    case "hold":
+      return { startLevel: 0, endLevel: 0, constantHeight: true, join: true };
+    case "fixed":
+      return {
+        startLevel: input.level,
+        endLevel: input.level,
+        constantHeight: false,
+        join: true,
+      };
+  }
 }
 
 function postError(message: ErrorMessage): void {
@@ -890,11 +928,19 @@ async function handleMessage(input: unknown): Promise<void> {
       }
       const currentWorld = world;
       const tiles = Int32Array.from(input.path.flat());
-      const { profile, heightMode, level } = input;
+      const { profile } = input;
+      const options = roadLevelOptions(input);
       if (input.t === "road.preview") {
         const result: unknown = JSON.parse(
           changeWorld(() =>
-            currentWorld.previewRoad(tiles, profile, heightMode, level),
+            currentWorld.previewRoadLevels(
+              tiles,
+              profile,
+              options.startLevel,
+              options.endLevel,
+              options.constantHeight,
+              options.join,
+            ),
           ),
         );
         const response = { t: "preview", result };
@@ -905,9 +951,45 @@ async function handleMessage(input: unknown): Promise<void> {
         return;
       }
       const changed = changeWorld(() =>
-        currentWorld.buildRoadPath(tiles, profile, heightMode, level),
+        currentWorld.buildRoadPathLevels(
+          tiles,
+          profile,
+          options.startLevel,
+          options.endLevel,
+          options.constantHeight,
+          options.join,
+        ),
       );
       postChangedChunks(changed, ["roads", "terrain"]);
+      return;
+    }
+    if (input.t === "road.rulers") {
+      const currentWorld = world;
+      const result = JSON.parse(
+        changeWorld(() =>
+          currentWorld.roadRulers(
+            input.start[0],
+            input.start[1],
+            input.profile,
+            input.startLevel,
+            input.endLevel,
+            input.constantHeight,
+            input.join,
+          ),
+        ),
+      );
+      const response = {
+        t: "road.rulers.result",
+        requestId: input.requestId,
+        ...result,
+      };
+      if (
+        !isRoadResponseMessage(response) ||
+        response.t !== "road.rulers.result"
+      ) {
+        throw new Error("WASM returned invalid road rulers.");
+      }
+      workerScope.postMessage(response);
       return;
     }
     if (input.t === "road.remove") {

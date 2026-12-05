@@ -1,4 +1,9 @@
-export { GAME_CONSTANTS } from "../constants.js";
+export {
+  BRIDGE_LEVEL_STEPS,
+  GAME_CONSTANTS,
+  ROAD_MAX_LEVEL,
+  ROAD_RULER_MAX_TILES,
+} from "../constants.js";
 export {
   BUILDING_VALIDATION_CODES,
   type BuildingValidationCode,
@@ -51,6 +56,7 @@ export type {
   RoadPreviewReasonCode,
   RoadPreviewResult,
   RoadPreviewStatus,
+  RoadRulersResultMessage,
   RoadResponseMessage,
   SavedChunk,
   SimWorkerCommand,

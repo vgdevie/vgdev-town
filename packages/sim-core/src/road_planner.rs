@@ -11,6 +11,40 @@ pub enum RoadHeightMode {
     Fixed,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RoadLevelOptions {
+    pub start_level: i32,
+    pub end_level: i32,
+    pub constant_height: bool,
+    pub join: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoadRulersResult {
+    pub start_ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+    pub directions: Vec<RoadRulerDirection>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoadRulerDirection {
+    pub dx: i32,
+    pub dz: i32,
+    pub tiles: Vec<RoadRulerTile>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoadRulerTile {
+    pub tile: (i32, i32),
+    pub class: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RoadPreviewReason {
     pub code: &'static str,
@@ -1869,6 +1903,132 @@ impl<S: ChunkSource> ChunkWorld<S> {
         apply_prepared_road_changes(self, plan.edits)?;
         Ok(plan.changed)
     }
+
+    pub fn preview_road_levels(
+        &mut self,
+        path: &[(i32, i32)],
+        profile: &str,
+        options: RoadLevelOptions,
+    ) -> Result<RoadPreview, WorldError> {
+        Ok(prepare_with_options(
+            self,
+            path,
+            profile,
+            RoadHeightMode::Follow,
+            0.0,
+            Some(options),
+        )?
+        .preview)
+    }
+
+    pub fn build_road_path_levels(
+        &mut self,
+        path: &[(i32, i32)],
+        profile: &str,
+        options: RoadLevelOptions,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let plan = prepare_with_options(
+            self,
+            path,
+            profile,
+            RoadHeightMode::Follow,
+            0.0,
+            Some(options),
+        )?;
+        if plan.preview.status == "red" {
+            return Err(WorldError::RoadRejected(plan.preview.reasons[0].clone()));
+        }
+        apply_prepared_road_changes(self, plan.edits)?;
+        Ok(plan.changed)
+    }
+
+    pub fn road_rulers(
+        &mut self,
+        start: (i32, i32),
+        profile: &str,
+        options: RoadLevelOptions,
+    ) -> Result<RoadRulersResult, WorldError> {
+        if !self.bounds().contains_tile(start.0, start.1) {
+            return Ok(RoadRulersResult {
+                start_ok: false,
+                reason: Some("outside_world"),
+                directions: Vec::new(),
+            });
+        }
+        let index = catalog()?;
+        let start_tiles = BTreeSet::from([start]);
+        let keys = candidate_anchor_chunks(index, self.bounds(), &start_tiles);
+        let (chunks, existing) = existing_global_pieces(self, &keys)?;
+        if start_level_mismatch(index, &chunks, &existing, start, options.start_level)? {
+            return Ok(RoadRulersResult {
+                start_ok: false,
+                reason: Some("start_level_mismatch"),
+                directions: Vec::new(),
+            });
+        }
+        let steps = crate::constants::roads::ROAD_RULER_MAX_TILES;
+        let mut result = RoadRulersResult {
+            start_ok: true,
+            reason: None,
+            directions: Vec::with_capacity(8),
+        };
+        for (dx, dz) in [
+            (0, 1),
+            (1, 1),
+            (1, 0),
+            (1, -1),
+            (0, -1),
+            (-1, -1),
+            (-1, 0),
+            (-1, 1),
+        ] {
+            let mut direction = RoadRulerDirection {
+                dx,
+                dz,
+                tiles: Vec::new(),
+            };
+            if result.start_ok {
+                for distance in 1..=steps {
+                    let Some(x) = start.0.checked_add(dx * distance) else {
+                        break;
+                    };
+                    let Some(z) = start.1.checked_add(dz * distance) else {
+                        break;
+                    };
+                    let tile = (x, z);
+                    let preview = self.preview_road_levels(&[start, tile], profile, options)?;
+                    if preview.status == "red" {
+                        let reason = preview.reasons.first().map(|reason| reason.code);
+                        if reason == Some("start_level_mismatch") {
+                            result.start_ok = false;
+                            result.reason = reason;
+                            direction.tiles.clear();
+                            break;
+                        }
+                        direction.tiles.push(RoadRulerTile {
+                            tile,
+                            class: "blocked",
+                            reason,
+                        });
+                        break;
+                    }
+                    let changed = preview.status == "yellow"
+                        || !preview.terrain_changes.is_empty()
+                        || !preview.bridges.is_empty()
+                        || preview.pieces.iter().any(|piece| {
+                            piece.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                        });
+                    direction.tiles.push(RoadRulerTile {
+                        tile,
+                        class: if changed { "changed" } else { "flat" },
+                        reason: None,
+                    });
+                }
+            }
+            result.directions.push(direction);
+        }
+        Ok(result)
+    }
 }
 
 fn resolve_bridge_supports<S: ChunkSource>(
@@ -2132,7 +2292,23 @@ fn prepare<S: ChunkSource>(
     height_mode: RoadHeightMode,
     level: f64,
 ) -> Result<PreparedRoad, WorldError> {
-    let prepared = prepare_path(world, waypoints, profile, height_mode, level, false, false)?;
+    prepare_with_options(world, waypoints, profile, height_mode, level, None)
+}
+
+fn prepare_with_options<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    waypoints: &[(i32, i32)],
+    profile: &str,
+    height_mode: RoadHeightMode,
+    level: f64,
+    level_options: Option<RoadLevelOptions>,
+) -> Result<PreparedRoad, WorldError> {
+    let options = RoadPreparationOptions {
+        height_mode,
+        level,
+        level_options,
+    };
+    let prepared = prepare_path(world, waypoints, profile, options, false, false)?;
     let highway = profile == "highway";
     if prepared.preview.status != "red"
         && (!highway
@@ -2165,8 +2341,7 @@ fn prepare<S: ChunkSource>(
             world,
             waypoints,
             profile,
-            height_mode,
-            level,
+            options,
             z_first_start,
             flip_turns,
         )?;
@@ -2182,15 +2357,60 @@ fn prepare<S: ChunkSource>(
     Ok(best)
 }
 
+#[derive(Clone, Copy)]
+struct RoadPreparationOptions {
+    height_mode: RoadHeightMode,
+    level: f64,
+    level_options: Option<RoadLevelOptions>,
+}
+
+fn start_level_mismatch(
+    index: &CatalogIndex,
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+    existing: &[GlobalRoadPiece],
+    start: (i32, i32),
+    expected_level: i32,
+) -> Result<bool, WorldError> {
+    let (data, offset) = tile_data(chunks, start)?;
+    let first = offset * crate::constants::terrain::CORNERS_PER_TILE as usize;
+    let maximum_terrain = data.heights[first..first + 4]
+        .iter()
+        .copied()
+        .max()
+        .map(i32::from)
+        .expect("each terrain tile has four corners");
+    let bridge_steps = f64::from(crate::constants::terrain::BRIDGE_LEVEL_STEPS);
+    let mut has_road = false;
+    for piece in existing {
+        let road = piece.placed();
+        if !footprint(index, &road)?.contains(&start) {
+            continue;
+        }
+        has_road = true;
+        let actual_level = ((f64::from(i32::from(road.base_height) - maximum_terrain)
+            / bridge_steps)
+            .round() as i32)
+            .clamp(0, crate::constants::roads::ROAD_MAX_LEVEL);
+        if actual_level == expected_level {
+            return Ok(false);
+        }
+    }
+    Ok(has_road)
+}
+
 fn prepare_path<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     waypoints: &[(i32, i32)],
     profile: &str,
-    height_mode: RoadHeightMode,
-    level: f64,
+    preparation: RoadPreparationOptions,
     z_first_start: bool,
     flip_turns: bool,
 ) -> Result<PreparedRoad, WorldError> {
+    let RoadPreparationOptions {
+        height_mode,
+        level,
+        level_options,
+    } = preparation;
     world.require_road_catalog()?;
     let mut path = match expand_path(world.bounds(), waypoints, true, z_first_start, flip_turns) {
         Ok(path) => path,
@@ -2204,6 +2424,19 @@ fn prepare_path<S: ChunkSource>(
     };
     if !level.is_finite() || level.fract() != 0.0 {
         return Err(WorldError::InvalidEdit("invalid road height level".into()));
+    }
+    if level_options.is_some_and(|options| {
+        options.start_level < 0
+            || options.start_level > crate::constants::roads::ROAD_MAX_LEVEL
+            || options.end_level < 0
+            || options.end_level > crate::constants::roads::ROAD_MAX_LEVEL
+            || (options.constant_height && options.start_level != options.end_level)
+    }) {
+        return Ok(PreparedRoad::rejected(RoadPreview::red(
+            "level_out_of_range",
+            path.tiles.clone(),
+            Vec::new(),
+        )));
     }
     let index = catalog()?;
     let mut planned = match geometry(index, profile, &path)? {
@@ -2254,7 +2487,14 @@ fn prepare_path<S: ChunkSource>(
             height_mode,
             level,
         )? {
-            return prepare(world, &taper_path, profile, height_mode, level);
+            return prepare_with_options(
+                world,
+                &taper_path,
+                profile,
+                height_mode,
+                level,
+                level_options,
+            );
         }
     }
     let diagonal_ground_height = if path.has_diagonal() {
@@ -2307,6 +2547,15 @@ fn prepare_path<S: ChunkSource>(
         (chunks, pieces) = existing_global_pieces(world, &keys)?;
         diagonal_fallback = true;
     }
+    if let Some(options) = level_options {
+        if start_level_mismatch(index, &chunks, &pieces, path.tiles[0], options.start_level)? {
+            return Ok(PreparedRoad::rejected(RoadPreview::red(
+                "start_level_mismatch",
+                vec![path.tiles[0]],
+                planned,
+            )));
+        }
+    }
     let fixed_level = if level < f64::from(i16::MIN) || level > f64::from(i16::MAX) {
         return Err(WorldError::EditRejected(
             EditRejection::RoadHeightOutOfRange,
@@ -2321,6 +2570,7 @@ fn prepare_path<S: ChunkSource>(
             path: &path,
             mode: height_mode,
             level: fixed_level,
+            level_options,
         },
         &mut planned,
         &chunks,
@@ -2381,7 +2631,9 @@ fn prepare_path<S: ChunkSource>(
         keys = next_keys;
         (chunks, pieces) = existing_global_pieces(world, &keys)?;
     }
-    insert_end_joins(index, &mut planned, &pieces)?;
+    if level_options.is_none_or(|options| options.join) {
+        insert_end_joins(index, &mut planned, &pieces)?;
+    }
     let before_intersections = planned.clone();
     let mut original;
     loop {
@@ -2391,7 +2643,9 @@ fn prepare_path<S: ChunkSource>(
             .collect::<BTreeSet<_>>();
         let mut candidate_pieces = pieces.clone();
         let mut candidate_plan = before_intersections.clone();
-        insert_diagonal_end_joins(index, &mut candidate_plan, &mut candidate_pieces)?;
+        if level_options.is_none_or(|options| options.join) {
+            insert_diagonal_end_joins(index, &mut candidate_plan, &mut candidate_pieces)?;
+        }
         insert_intersections(
             index,
             world.bounds(),
@@ -2547,7 +2801,33 @@ fn prepare_path<S: ChunkSource>(
         }
         pieces.push(GlobalRoadPiece::from_placed(road));
     }
-    recalc_local_pieces(index, &mut pieces, &affected, RecalcMode::PreserveParallel)?;
+    let mut excluded_joins = BTreeSet::new();
+    let recalc_mode = if level_options.is_some_and(|options| !options.join) {
+        let side_index = |side| match side {
+            RoadSide::North => NORTH,
+            RoadSide::East => EAST,
+            RoadSide::South => SOUTH,
+            RoadSide::West => WEST,
+        };
+        if let Some(first) = path.tiles.first() {
+            if let Some(second) = path.tiles.get(1) {
+                if let Some(direction) = Direction::between(*first, *second) {
+                    excluded_joins.insert((*first, side_index(direction.opposite().side())));
+                }
+            }
+        }
+        if let Some(last) = path.tiles.last() {
+            if let Some(previous) = path.tiles.iter().rev().nth(1) {
+                if let Some(direction) = Direction::between(*previous, *last) {
+                    excluded_joins.insert((*last, side_index(direction.side())));
+                }
+            }
+        }
+        RecalcMode::PreserveParallelNoJoin(&excluded_joins)
+    } else {
+        RecalcMode::PreserveParallel
+    };
+    recalc_local_pieces(index, &mut pieces, &affected, recalc_mode)?;
     let mut intersection_tiles = BTreeSet::new();
     for piece in &pieces {
         let road = piece.placed();
@@ -2731,6 +3011,174 @@ mod tests {
             .into_iter()
             .map(|(cx, cz)| world.get(cx, cz).unwrap().to_vec())
             .collect()
+    }
+
+    #[test]
+    fn level_paths_validate_the_start_and_provide_preview_consistent_rulers() {
+        let flat_level = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        let mut world = make_world();
+        world
+            .build_road_path_levels(&[(0, 0), (0, 4)], "street", flat_level)
+            .unwrap();
+        let wrong_level = world
+            .preview_road_levels(
+                &[(0, 0), (0, 3)],
+                "street",
+                RoadLevelOptions {
+                    start_level: 1,
+                    ..flat_level
+                },
+            )
+            .unwrap();
+        assert_eq!(wrong_level.reasons[0].code, "start_level_mismatch");
+        let matching_level = world
+            .preview_road_levels(&[(0, 0), (0, 3)], "street", flat_level)
+            .unwrap();
+        assert_ne!(matching_level.status, "red");
+
+        let start = (8, 8);
+        set_tile_terrain(&mut world, (8, 9), 1, false);
+        let rulers = world.road_rulers(start, "street", flat_level).unwrap();
+        assert!(rulers.start_ok);
+        assert_eq!(rulers.directions.len(), 8);
+        let mut saw_changed = false;
+        let mut saw_blocked = false;
+        for direction in &rulers.directions {
+            assert!(
+                direction.tiles.len() <= crate::constants::roads::ROAD_RULER_MAX_TILES as usize
+            );
+            let mut blocked = false;
+            for ruler_tile in &direction.tiles {
+                assert!(!blocked, "tiles continued after a blocked tile");
+                let preview = world
+                    .preview_road_levels(&[start, ruler_tile.tile], "street", flat_level)
+                    .unwrap();
+                if preview.status == "red" {
+                    assert_eq!(ruler_tile.class, "blocked");
+                    assert_eq!(
+                        ruler_tile.reason,
+                        preview.reasons.first().map(|reason| reason.code)
+                    );
+                    saw_blocked = true;
+                    blocked = true;
+                } else {
+                    let changed = preview.status == "yellow"
+                        || !preview.terrain_changes.is_empty()
+                        || !preview.bridges.is_empty()
+                        || preview.pieces.iter().any(|piece| {
+                            piece.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                        });
+                    assert_eq!(ruler_tile.class, if changed { "changed" } else { "flat" });
+                    saw_changed |= changed;
+                    assert!(ruler_tile.reason.is_none());
+                }
+            }
+        }
+        assert!(saw_changed);
+        assert!(saw_blocked);
+    }
+
+    #[test]
+    fn constant_height_over_a_valley_uses_a_bridge() {
+        let mut world = make_world();
+        for z in 0..=4 {
+            set_tile_terrain(&mut world, (0, z), if z == 2 { 0 } else { 2 }, false);
+        }
+        let preview = world
+            .preview_road_levels(
+                &[(0, 0), (0, 4)],
+                "street",
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: true,
+                    join: true,
+                },
+            )
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        assert!(!preview.bridges.is_empty());
+        assert!(preview
+            .pieces
+            .iter()
+            .any(|piece| piece.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0));
+    }
+
+    #[test]
+    fn disabling_join_keeps_adjacent_segments_disconnected() {
+        let mut world = make_world();
+        let joined = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        world
+            .build_road_path_levels(&[(0, 0), (0, 2)], "street", joined)
+            .unwrap();
+        let original = stored_roads(&world);
+        let separated = RoadLevelOptions {
+            join: false,
+            ..joined
+        };
+        let preview = world
+            .preview_road_levels(&[(0, 3), (0, 5)], "street", separated)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        world
+            .build_road_path_levels(&[(0, 3), (0, 5)], "street", separated)
+            .unwrap();
+        let roads = stored_roads(&world);
+        assert!(original.is_subset(&roads));
+    }
+
+    #[test]
+    fn disabling_join_keeps_parallel_one_way_lanes_mergeable() {
+        let mut world = make_world();
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        world
+            .build_road_path_levels(&[(-3, 0), (3, 0)], "street_oneway", options)
+            .unwrap();
+        let original = stored_roads(&world);
+        let preview = world
+            .preview_road_levels(
+                &[(-3, 1), (3, 1)],
+                "street_oneway",
+                RoadLevelOptions {
+                    join: false,
+                    ..options
+                },
+            )
+            .unwrap();
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+        world
+            .build_road_path_levels(
+                &[(-3, 1), (3, 1)],
+                "street_oneway",
+                RoadLevelOptions {
+                    join: false,
+                    ..options
+                },
+            )
+            .unwrap();
+        let roads = stored_roads(&world);
+        assert!(original.is_subset(&roads));
+        assert!(roads.iter().all(|road| {
+            matches!(
+                definition(catalog().unwrap(), road).unwrap().shape.as_str(),
+                "straight" | "dead_end"
+            )
+        }));
     }
 
     #[test]

@@ -41,6 +41,8 @@ export const GAME_CONSTANTS = {
     normalizerPeakStartSteps: 64,
     normalizerPeakCompression: 0.5,
     normalizerSandHeightAboveSeaSteps: 1,
+    brushSizesTiles: [1, 3, 5, 7, 9],
+    defaultBrushSizeTiles: 3,
     surfaceGrass: 0,
     surfaceDirt: 1,
     surfaceSand: 2,
@@ -78,6 +80,8 @@ export const GAME_CONSTANTS = {
     wallCapTint: [1.08, 1.08, 1.08],
   },
   roads: {
+    roadMaxLevel: 5,
+    roadRulerMaxTiles: 24,
     catalogSchemaVersion: 3,
     laneWidthPixels: 10,
     turnCornerSpeedKmh: 15,
@@ -527,3 +531,7 @@ export const GAME_CONSTANTS = {
     roadCatalogPreviewLabelFontPixels: 28,
   },
 } as const;
+
+export const ROAD_MAX_LEVEL = GAME_CONSTANTS.roads.roadMaxLevel;
+export const ROAD_RULER_MAX_TILES = GAME_CONSTANTS.roads.roadRulerMaxTiles;
+export const BRIDGE_LEVEL_STEPS = GAME_CONSTANTS.terrain.bridgeLevelSteps;

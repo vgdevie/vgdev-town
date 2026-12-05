@@ -89,8 +89,8 @@
 | [M4-21](A-engine/M4-21.md) | Отбойник между встречными шоссе | A | agent | M4-18 | standard | todo |
 | [M4-22](A-engine/M4-22.md) | Панель инструментов и реестр | A | agent | M4-13 | standard | review |
 | [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | done |
-| [M4-24](A-engine/M4-24.md) | Инструменты рельефа в новой панели | A | agent | M4-23 | standard | todo |
-| [M4-25](A-engine/M4-25.md) | Ядро: уровни, постоянная высота, конечный уровень, линейки, стыковка | A | agent | M4-06, M4-11, M4-17 | heavy | todo |
+| [M4-24](A-engine/M4-24.md) | Инструменты рельефа в новой панели | A | agent | M4-23 | standard | review |
+| [M4-25](A-engine/M4-25.md) | Ядро: уровни, постоянная высота, конечный уровень, линейки, стыковка | A | agent | M4-06, M4-11, M4-17 | heavy | review |
 | [M4-26](A-engine/M4-26.md) | UI дорог: фазы подменю, линейки, цепочка | A | agent | M4-23, M4-25 | standard | todo |
 | [M4-27](A-engine/M4-27.md) | Приглушение дорог других уровней | A | agent | M4-25, M4-07, M4-08 | standard | todo |
 | [M4-28](A-engine/M4-28.md) | Снос областью | A | agent | M4-23, M1-12 | heavy | todo |

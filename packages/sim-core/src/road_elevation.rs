@@ -18,6 +18,7 @@ pub(super) struct RoadElevationRequest<'a> {
     pub path: &'a ExpandedPath,
     pub mode: RoadHeightMode,
     pub level: i32,
+    pub level_options: Option<RoadLevelOptions>,
 }
 
 #[derive(Clone, Copy)]
@@ -172,6 +173,73 @@ fn tile_height_profile(
     Ok(heights)
 }
 
+fn tile_height_profile_levels(
+    samples: &[TerrainSample],
+    path: &ExpandedPath,
+    options: RoadLevelOptions,
+) -> Result<Vec<i32>, &'static str> {
+    let Some(first) = samples.first() else {
+        return Err("unsupported_piece");
+    };
+    if options.constant_height && options.start_level != options.end_level {
+        return Err("level_out_of_range");
+    }
+
+    let level_steps = crate::constants::terrain::BRIDGE_LEVEL_STEPS;
+    let start_offset = options.start_level * level_steps;
+    let end_offset = options.end_level * level_steps;
+    let mut heights = samples
+        .iter()
+        .map(|sample| sample.height + start_offset)
+        .collect::<Vec<_>>();
+    if options.constant_height {
+        heights.fill(first.height + start_offset);
+    } else {
+        let level_delta = options.end_level - options.start_level;
+        if level_delta != 0 {
+            let ramp_edges = level_delta.abs() * level_steps;
+            if heights.len().saturating_sub(1) < ramp_edges as usize {
+                return Err("ramp_too_short");
+            }
+            let ramp_start_edge = heights.len() - 1 - ramp_edges as usize;
+            let ramp_direction = path
+                .tiles
+                .windows(2)
+                .nth(ramp_start_edge)
+                .and_then(|pair| Direction::between(pair[0], pair[1]));
+            if path.diagonal_edges[ramp_start_edge..]
+                .iter()
+                .any(|&diagonal| diagonal)
+                || ramp_direction.is_none()
+                || path.tiles[ramp_start_edge..]
+                    .windows(2)
+                    .any(|pair| Direction::between(pair[0], pair[1]) != ramp_direction)
+            {
+                return Err("ramp_not_straight");
+            }
+            let direction = level_delta.signum();
+            for step in 1..=ramp_edges {
+                let position = ramp_start_edge + step as usize;
+                heights[position] += direction * step;
+            }
+        } else {
+            for (height, sample) in heights.iter_mut().zip(samples) {
+                *height = sample.height + start_offset;
+            }
+        }
+        if heights.last().copied() != samples.last().map(|sample| sample.height + end_offset) {
+            return Err("grade_too_steep");
+        }
+    }
+
+    if heights.windows(2).any(|pair| {
+        (pair[1] - pair[0]).abs() > crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE
+    }) {
+        return Err("grade_too_steep");
+    }
+    Ok(heights)
+}
+
 fn slope_corners(direction: Direction, low: i16, high: i16) -> [i16; 4] {
     match direction {
         Direction::North => [high, high, low, low],
@@ -192,13 +260,18 @@ pub(super) fn apply(
         path,
         mode,
         level,
+        level_options,
     } = request;
     let samples = path
         .tiles
         .iter()
         .map(|&tile| sample(chunks, tile))
         .collect::<Result<Vec<_>, _>>()?;
-    let levels = match tile_height_profile(&samples, mode, level) {
+    let levels = match level_options {
+        Some(options) => tile_height_profile_levels(&samples, path, options),
+        None => tile_height_profile(&samples, mode, level),
+    };
+    let levels = match levels {
         Ok(levels) => levels,
         Err(code) => {
             return Ok(Err(RoadPreviewReason {
@@ -392,4 +465,144 @@ fn bridge_runs(bridge_indices: &BTreeSet<usize>, tiles: &[(i32, i32)]) -> Vec<Br
                 .collect(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn samples(heights: &[i32]) -> Vec<TerrainSample> {
+        heights
+            .iter()
+            .map(|&height| TerrainSample {
+                height,
+                corners: [height as i16; 4],
+                water: false,
+            })
+            .collect()
+    }
+
+    fn path(tiles: &[(i32, i32)]) -> ExpandedPath {
+        ExpandedPath {
+            tiles: tiles.to_vec(),
+            diagonal_edges: vec![false; tiles.len().saturating_sub(1)],
+            diagonal_transitions: vec![false; tiles.len()],
+        }
+    }
+
+    #[test]
+    fn level_offsets_follow_terrain_or_hold_the_start_height() {
+        let terrain = samples(&[0, 1, 2, 1]);
+        let route = path(&[(0, 0), (1, 0), (2, 0), (3, 0)]);
+        assert_eq!(
+            tile_height_profile_levels(
+                &terrain,
+                &route,
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Ok(vec![0, 1, 2, 1]),
+        );
+        assert_eq!(
+            tile_height_profile_levels(
+                &terrain,
+                &route,
+                RoadLevelOptions {
+                    start_level: 2,
+                    end_level: 2,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Ok(vec![4, 5, 6, 5]),
+        );
+        assert_eq!(
+            tile_height_profile_levels(
+                &terrain,
+                &route,
+                RoadLevelOptions {
+                    start_level: 2,
+                    end_level: 2,
+                    constant_height: true,
+                    join: true,
+                },
+            ),
+            Ok(vec![4, 4, 4, 4]),
+        );
+    }
+
+    #[test]
+    fn end_ramps_require_a_long_enough_straight_and_preserve_grade() {
+        let flat = samples(&[0; 5]);
+        let straight = path(&[(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]);
+        assert_eq!(
+            tile_height_profile_levels(
+                &flat,
+                &straight,
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 2,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Ok(vec![0, 1, 2, 3, 4]),
+        );
+        assert_eq!(
+            tile_height_profile_levels(
+                &samples(&[0; 4]),
+                &path(&[(0, 0), (1, 0), (2, 0), (3, 0)]),
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 2,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Err("ramp_too_short"),
+        );
+        assert_eq!(
+            tile_height_profile_levels(
+                &flat,
+                &path(&[(0, 0), (1, 0), (1, 1), (1, 2), (1, 3)]),
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 2,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Err("ramp_not_straight"),
+        );
+        assert_eq!(
+            tile_height_profile_levels(
+                &flat,
+                &straight,
+                RoadLevelOptions {
+                    start_level: 2,
+                    end_level: 0,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Ok(vec![4, 3, 2, 1, 0]),
+        );
+        assert_eq!(
+            tile_height_profile_levels(
+                &samples(&[0, 2]),
+                &path(&[(0, 0), (1, 0)]),
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: false,
+                    join: true,
+                },
+            ),
+            Err("grade_too_steep"),
+        );
+    }
 }

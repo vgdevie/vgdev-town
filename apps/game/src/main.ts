@@ -198,7 +198,6 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
   pwaPanel = startPwaUi(app, canvas, overlay.compassButton, (locked) => {
     toolsLocked = locked;
     if (tools) {
-      tools.root.inert = locked;
       if (locked) tools.cancel();
     }
     if (roadTools) {
@@ -717,7 +716,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     isStreaming &&
     (testScene === null || testScene === "chunk_streaming")
       ? createTerrainTools(
-          applicationRoot,
           canvas,
           scene,
           meshes,
@@ -725,14 +723,9 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           () => [originX, originZ],
           (command) => client.sendCommand(command),
           reportActionError,
-          (tool) =>
-            buildTools?.setCurrentTool(tool === "navigate" ? null : tool),
+          () => overlay.showNotice(uiStrings.brushUnavailable),
         )
       : undefined;
-  if (tools) {
-    tools.root.inert = toolsLocked;
-    tools.root.hidden = !legacyToolsEnabled;
-  }
   roadTools =
     meshes &&
     isStreaming &&
@@ -769,13 +762,63 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           graphVisible: laneGraphVisible,
           onToolChange: (tool) => {
             tools?.cancel();
+            const terrainTool = terrainToolFor(tool);
+            if (
+              terrainTool === "raise" ||
+              terrainTool === "lower" ||
+              terrainTool === "smooth" ||
+              terrainTool === "water"
+            ) {
+              const sizes = GAME_CONSTANTS.terrain.brushSizesTiles;
+              const updateBrushSubmenu = () => {
+                const index = sizes.findIndex(
+                  (size) => size === tools?.getBrushSize(),
+                );
+                buildTools?.setSubmenuRows([
+                  {
+                    id: "brush",
+                    label: uiStrings.brushSize,
+                    value: tools?.getBrushSize(),
+                    buttons: [
+                      {
+                        id: "brush-decrease",
+                        label: uiStrings.brushDecrease,
+                        icon: "minus",
+                        unavailableReason:
+                          index <= 0 ? uiStrings.brushMinimum : undefined,
+                        onPress: () => {
+                          if (index > 0) tools?.setBrushSize(sizes[index - 1]);
+                          updateBrushSubmenu();
+                        },
+                      },
+                      {
+                        id: "brush-increase",
+                        label: uiStrings.brushIncrease,
+                        icon: "plus",
+                        unavailableReason:
+                          index >= sizes.length - 1
+                            ? uiStrings.brushMaximum
+                            : undefined,
+                        onPress: () => {
+                          if (index < sizes.length - 1)
+                            tools?.setBrushSize(sizes[index + 1]);
+                          updateBrushSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                ]);
+              };
+              updateBrushSubmenu();
+            } else {
+              buildTools?.setSubmenuRows([]);
+            }
             if (isRoadTool(tool)) {
               tools?.setTool("navigate");
               roadTools?.activate(tool);
               return;
             }
             roadTools?.deactivate();
-            const terrainTool = terrainToolFor(tool);
             tools?.setTool(terrainTool);
             if (tool && terrainTool === "navigate") {
               overlay.showNotice(uiStrings.toolComingSoon);
@@ -846,7 +889,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     mainMenuButton = createMainMenuButton(applicationRoot, () => {
       if (mainMenuButton) mainMenuButton.root.disabled = true;
       canvas.inert = true;
-      if (tools) tools.root.inert = true;
+      tools?.cancel();
       if (roadTools) roadTools.root.inert = true;
       if (buildTools) {
         buildTools.close();
@@ -864,7 +907,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         .catch((error: unknown) => {
           reportSaveError(error);
           canvas.inert = false;
-          if (tools) tools.root.inert = toolsLocked;
           if (roadTools) roadTools.root.inert = toolsLocked;
           if (buildTools) buildTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;

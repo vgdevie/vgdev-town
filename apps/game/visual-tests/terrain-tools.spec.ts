@@ -7,9 +7,8 @@ test.use({
   isMobile: true,
 });
 
-test("touch tools edit the world and undo and redo water", async ({
+test("terrain tools edit terrain and water from the build-tools panel", async ({
   page,
-  context,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -22,12 +21,7 @@ test("touch tools edit the world and undo and redo water", async ({
       deltas: number;
       chunks: Record<string, ArrayBuffer>;
       baselineChunks: Record<string, ArrayBuffer>;
-    } = {
-      commands: [],
-      deltas: 0,
-      chunks: {},
-      baselineChunks: {},
-    };
+    } = { commands: [], deltas: 0, chunks: {}, baselineChunks: {} };
     Object.assign(window, { toolTestState: state });
     const seen = new WeakSet<Worker>();
     Worker.prototype.addEventListener = new Proxy(
@@ -65,13 +59,12 @@ test("touch tools edit the world and undo and redo water", async ({
       },
     });
   });
-  await page.goto("/?test=chunk_streaming&legacyTools=1");
+  await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
     { timeout: 60000 },
   );
-  const tools = page.getByRole("region", { name: "Terrain and water tools" });
   const state = () =>
     page.evaluate(
       () =>
@@ -81,12 +74,12 @@ test("touch tools edit the world and undo and redo water", async ({
               commands: {
                 t: string;
                 op?: string;
-                sharp?: boolean;
+                area?: { min: number[]; max: number[] };
                 tiles?: number[][];
                 add?: boolean;
-                area?: { min: number[]; max: number[] };
               }[];
               deltas: number;
+              chunks: Record<string, ArrayBuffer>;
             };
           }
         ).toolTestState,
@@ -95,6 +88,27 @@ test("touch tools edit the world and undo and redo water", async ({
     expect
       .poll(async () => (await state()).deltas)
       .toBeGreaterThanOrEqual(count);
+  const selectTool = async (tool: string) => {
+    const panel = page.locator(".build-tools__panel");
+    const currentTool = page.locator(".build-tools__current");
+    if (await currentTool.isVisible()) {
+      await currentTool.click();
+    } else {
+      await page.getByRole("button", { name: "Tools", exact: true }).click();
+      await panel.getByRole("button", { name: "Terrain", exact: true }).click();
+    }
+    await panel.getByRole("button", { name: tool, exact: true }).click();
+  };
+  const setBrushSize = async (size: number) => {
+    const row = page.locator('.tool-submenu__row[data-row="brush"]');
+    const value = async () =>
+      Number(await row.locator(".tool-submenu__value").textContent());
+    while ((await value()) > size)
+      await row.getByRole("button", { name: "Decrease brush size" }).click();
+    while ((await value()) < size)
+      await row.getByRole("button", { name: "Increase brush size" }).click();
+    await expect(row.locator(".tool-submenu__value")).toHaveText(String(size));
+  };
   const tileState = async (tile: number[], baseline = false) =>
     page.evaluate(
       async ({ tile, baseline, side, waterSection, heightsSection }) => {
@@ -106,12 +120,11 @@ test("touch tools edit the world and undo and redo water", async ({
             };
           }
         ).toolTestState;
+        const chunks = baseline ? state.baselineChunks : state.chunks;
         const [x, z] = tile;
         const cx = Math.floor(x / side);
         const cz = Math.floor(z / side);
-        const compressed = (baseline ? state.baselineChunks : state.chunks)[
-          `${cx},${cz}`
-        ];
+        const compressed = chunks[`${cx},${cz}`];
         if (!compressed) throw new Error("Missing chunk data");
         const stream = new Blob([compressed.slice(10)])
           .stream()
@@ -145,22 +158,7 @@ test("touch tools edit the world and undo and redo water", async ({
         heightsSection: GAME_CONSTANTS.worldFormat.sectionHeights,
       },
     );
-
-  await tools.locator("summary").click();
-  await tools.getByLabel("Brush size").selectOption("2");
-  await tools.getByLabel("Sharp edge").check();
-  await tools.getByRole("button", { name: "Raise", exact: true }).click();
-  const panel = tools.locator("details");
-  const summary = panel.locator("summary");
-  await expect(summary).toHaveAttribute(
-    "aria-label",
-    "Terrain and water tools: Raise",
-  );
-  await expect(summary).toHaveText("");
-  await summary.click();
-  await expect(panel).not.toHaveAttribute("open");
-  await expect(tools.getByLabel("Brush size")).toBeHidden();
-  const session = await context.newCDPSession(page);
+  const session = await page.context().newCDPSession(page);
   const canvas = page.locator("canvas");
   await page.evaluate(() => {
     const state = (
@@ -171,96 +169,96 @@ test("touch tools edit the world and undo and redo water", async ({
         };
       }
     ).toolTestState;
-    state.baselineChunks = { ...state.chunks };
+    state.baselineChunks = Object.fromEntries(
+      Object.entries(state.chunks).map(([key, buffer]) => [
+        key,
+        buffer.slice(0),
+      ]),
+    );
   });
-  const before = await canvas.screenshot();
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: 195, y: 250 }],
-  });
-  expect(
-    (await state()).commands.filter((command) => command.t === "terrain.edit"),
-  ).toHaveLength(0);
-  expect((await canvas.screenshot()).equals(before)).toBe(false);
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
+  const tap = async (x: number, y: number) => {
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  };
+
+  await selectTool("Raise");
+  await setBrushSize(1);
+  await tap(195, 250);
   await delta(1);
-  const terrain = (await state()).commands.find(
+  const raise = (await state()).commands.findLast(
     (command) => command.t === "terrain.edit",
   );
-  expect(terrain).toMatchObject({ op: "raise", sharp: true });
-  if (!terrain?.area) throw new Error("Missing terrain area");
-  expect((await tileState(terrain.area.min)).heights).toEqual(
-    (await tileState(terrain.area.min, true)).heights.map(
-      (height) => height + 1,
+  expect(raise).toMatchObject({ op: "raise" });
+  if (!raise?.area) throw new Error("Missing raise area");
+  expect(raise.area.max[0] - raise.area.min[0] + 1).toBe(1);
+  expect(raise.area.max[1] - raise.area.min[1] + 1).toBe(1);
+  const initialRaisedTile = await tileState(raise.area.min, true);
+  const raisedTile = await tileState(raise.area.min);
+  expect(raisedTile.heights).not.toEqual(initialRaisedTile.heights);
+
+  await selectTool("Smooth");
+  await setBrushSize(1);
+  await tap(195, 250);
+  await delta(2);
+  expect(
+    (await state()).commands.filter(
+      (command) => command.t === "terrain.edit" && command.op === "smooth",
     ),
+  ).toHaveLength(1);
+  const smoothedTile = await tileState(raise.area.min);
+  expect(smoothedTile.heights).not.toEqual(raisedTile.heights);
+
+  await selectTool("Lower");
+  await setBrushSize(9);
+  const beforeLowerTile = await tileState(raise.area.min);
+  await tap(195, 250);
+  await delta(3);
+  const lower = (await state()).commands.findLast(
+    (command) => command.t === "terrain.edit",
+  );
+  expect(lower).toMatchObject({ op: "lower" });
+  if (!lower?.area) throw new Error("Missing lower area");
+  expect(lower.area.max[0] - lower.area.min[0] + 1).toBe(9);
+  expect(lower.area.max[1] - lower.area.min[1] + 1).toBe(9);
+  expect((await tileState(raise.area.min)).heights).not.toEqual(
+    beforeLowerTile.heights,
   );
 
-  await summary.click();
-  await expect(panel).toHaveAttribute("open", "");
-  await expect(tools.getByLabel("Brush size")).toHaveValue("2");
-  await expect(tools.getByLabel("Sharp edge")).toBeChecked();
-  await expect(tools.getByRole("button", { name: "Raise" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await tools.getByRole("button", { name: "Add water", exact: true }).click();
-  await expect
-    .poll(async () => {
-      await page.mouse.move(195, 350);
-      return tools.locator(".terrain-tools__status").textContent();
-    })
-    .toBe("");
-  await page.touchscreen.tap(195, 350);
-  await delta(2);
-  const water = (await state()).commands.find(
+  await selectTool("Water");
+  await setBrushSize(1);
+  await tap(195, 350);
+  await delta(4);
+  const water = (await state()).commands.findLast(
     (command) => command.t === "water.paint",
   );
   expect(water?.add).toBe(true);
-  expect(water?.tiles).toHaveLength(4);
-  if (!water?.tiles) throw new Error("Missing water tiles");
-  for (const tile of water.tiles)
-    expect((await tileState(tile)).wet).toBe(true);
-  const raisedTile = await tileState(terrain.area.min);
-  await tools.getByRole("button", { name: "Undo", exact: true }).click();
-  await delta(3);
-  for (const tile of water.tiles)
-    expect((await tileState(tile)).wet).toBe(false);
-  await tools.getByRole("button", { name: "Redo", exact: true }).click();
-  await delta(4);
-  for (const tile of water.tiles)
-    expect((await tileState(tile)).wet).toBe(true);
-  expect((await tileState(terrain.area.min)).heights).toEqual(
-    raisedTile.heights,
-  );
-  await tools
-    .getByRole("button", { name: "Remove water", exact: true })
-    .click();
-  await page.touchscreen.tap(195, 350);
+  expect(water?.tiles).toHaveLength(1);
+  if (!water?.tiles) throw new Error("Missing water tile");
+  const waterTile = water.tiles[0];
+  expect((await tileState(waterTile)).wet).toBe(true);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await delta(5);
-  for (const tile of water.tiles)
-    expect((await tileState(tile)).wet).toBe(false);
-  expect(
-    (await state()).commands
-      .filter((command) => command.t === "water.paint")
-      .at(-1)?.add,
-  ).toBe(false);
-  const count = (await state()).commands.filter(
+  expect((await tileState(waterTile)).wet).toBe(false);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await delta(6);
+  expect((await tileState(waterTile)).wet).toBe(true);
+
+  await tap(195, 350);
+  await delta(7);
+  const waterCommands = (await state()).commands.filter(
     (command) => command.t === "water.paint",
-  ).length;
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: 195, y: 250 }],
-  });
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchCancel",
-    touchPoints: [],
-  });
-  expect(
-    (await state()).commands.filter((command) => command.t === "water.paint"),
-  ).toHaveLength(count);
+  );
+  expect(waterCommands.at(-1)?.add).toBe(false);
+  expect((await tileState(waterTile)).wet).toBe(false);
+
+  const previousDeltas = (await state()).deltas;
   const beforeDrag = await canvas.screenshot();
   await session.send("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -277,8 +275,6 @@ test("touch tools edit the world and undo and redo water", async ({
   await expect
     .poll(async () => (await canvas.screenshot()).equals(beforeDrag))
     .toBe(false);
-  expect(
-    (await state()).commands.filter((command) => command.t === "water.paint"),
-  ).toHaveLength(count);
+  expect((await state()).deltas).toBe(previousDeltas);
   expect(errors).toEqual([]);
 });

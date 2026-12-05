@@ -44,6 +44,8 @@ pub mod terrain {
     pub const NORMALIZER_PEAK_START_STEPS: i32 = 64;
     pub const NORMALIZER_PEAK_COMPRESSION: f64 = 0.5;
     pub const NORMALIZER_SAND_HEIGHT_ABOVE_SEA_STEPS: i32 = 1;
+    pub const BRUSH_SIZES_TILES: [i32; 5] = [1, 3, 5, 7, 9];
+    pub const DEFAULT_BRUSH_SIZE_TILES: i32 = 3;
     pub const SURFACE_GRASS: i32 = 0;
     pub const SURFACE_DIRT: i32 = 1;
     pub const SURFACE_SAND: i32 = 2;
@@ -81,6 +83,8 @@ pub mod terrain {
 }
 
 pub mod roads {
+    pub const ROAD_MAX_LEVEL: i32 = 5;
+    pub const ROAD_RULER_MAX_TILES: i32 = 24;
     pub const CATALOG_SCHEMA_VERSION: i32 = 3;
     pub const LANE_WIDTH_PIXELS: i32 = 10;
     pub const TURN_CORNER_SPEED_KMH: i32 = 15;

@@ -30,8 +30,19 @@ const source = vi.hoisted(() => ({
     action: "preview" | "build";
     path: number[];
     profile: string;
-    heightMode: string;
-    level: number;
+    startLevel: number;
+    endLevel: number;
+    constantHeight: boolean;
+    join: boolean;
+  }[],
+  roadRulerCalls: [] as {
+    x: number;
+    z: number;
+    profile: string;
+    startLevel: number;
+    endLevel: number;
+    constantHeight: boolean;
+    join: boolean;
   }[],
   templateCalls: [] as {
     placements: string;
@@ -107,19 +118,23 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.edgeOverrideCalls.push({ x, z, side, wallType });
       return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
     }
-    previewRoad(
+    previewRoadLevels(
       tiles: Int32Array,
       profile: string,
-      heightMode: string,
-      level: number,
+      startLevel: number,
+      endLevel: number,
+      constantHeight: boolean,
+      join: boolean,
     ) {
       if (source.fail) throw sourceFailure();
       source.roadPathCalls.push({
         action: "preview",
         path: [...tiles],
         profile,
-        heightMode,
-        level,
+        startLevel,
+        endLevel,
+        constantHeight,
+        join,
       });
       return JSON.stringify({
         status: source.roadRejected ? "red" : "green",
@@ -131,11 +146,13 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
         bridges: [],
       });
     }
-    buildRoadPath(
+    buildRoadPathLevels(
       tiles: Int32Array,
       profile: string,
-      heightMode: string,
-      level: number,
+      startLevel: number,
+      endLevel: number,
+      constantHeight: boolean,
+      join: boolean,
     ) {
       if (source.fail) throw sourceFailure();
       if (source.wasmPanic)
@@ -155,8 +172,10 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
         action: "build",
         path: [...tiles],
         profile,
-        heightMode,
-        level,
+        startLevel,
+        endLevel,
+        constantHeight,
+        join,
       });
       const cx = Math.floor(tiles[0] / 16);
       const cz = Math.floor(tiles[1] / 16);
@@ -164,6 +183,27 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.undoStack.push({ changed, kind: 2 });
       this.redoStack.length = 0;
       return this.shift(changed, 1);
+    }
+    roadRulers(
+      x: number,
+      z: number,
+      profile: string,
+      startLevel: number,
+      endLevel: number,
+      constantHeight: boolean,
+      join: boolean,
+    ) {
+      if (source.fail) throw sourceFailure();
+      source.roadRulerCalls.push({
+        x,
+        z,
+        profile,
+        startLevel,
+        endLevel,
+        constantHeight,
+        join,
+      });
+      return JSON.stringify({ startOk: true, directions: [] });
     }
     placeRoadTemplate(placements: string, originX: number, originZ: number) {
       source.templateCalls.push({ placements, originX, originZ });
@@ -309,6 +349,7 @@ afterEach(() => {
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
   source.roadPathCalls.length = 0;
+  source.roadRulerCalls.length = 0;
   source.templateCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -448,8 +489,10 @@ it("reports road-only undo and redo as road deltas", async () => {
     t: "road.build",
     path: [[0, 0]],
     profile: "regional",
-    heightMode: "hold",
-    level: 1,
+    startLevel: 0,
+    endLevel: 0,
+    constantHeight: true,
+    join: true,
   });
   command({ t: "undo" });
   command({ t: "redo" });
@@ -480,10 +523,78 @@ it("reports road-only undo and redo as road deltas", async () => {
       action: "build",
       path: [0, 0],
       profile: "regional",
-      heightMode: "hold",
-      level: 1,
+      startLevel: 0,
+      endLevel: 0,
+      constantHeight: true,
+      join: true,
     },
   ]);
+});
+
+it("routes road ruler requests through the new height options", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: {
+      t: "road.rulers",
+      requestId: 7,
+      start: [2, -3],
+      profile: "street",
+      startLevel: 1,
+      endLevel: 2,
+      constantHeight: false,
+      join: false,
+    },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "road.rulers.result")).toBe(
+      true,
+    ),
+  );
+  expect(source.roadRulerCalls).toEqual([
+    {
+      x: 2,
+      z: -3,
+      profile: "street",
+      startLevel: 1,
+      endLevel: 2,
+      constantHeight: false,
+      join: false,
+    },
+  ]);
+  expect(
+    messages.find((message) => message.t === "road.rulers.result"),
+  ).toEqual({
+    t: "road.rulers.result",
+    requestId: 7,
+    startOk: true,
+    directions: [],
+  });
 });
 
 it("returns lane graph bytes and clears the overlay when disabled", async () => {
@@ -790,8 +901,10 @@ it("forwards structured rejection reasons and preserves unexpected diagnostics",
   const road = {
     path: [[0, 0]],
     profile: "street",
-    heightMode: "follow",
-    level: 0,
+    startLevel: 0,
+    endLevel: 0,
+    constantHeight: false,
+    join: true,
   };
   source.roadRejected = true;
   command({ t: "road.preview", ...road });
@@ -1078,8 +1191,10 @@ it("routes water painting and history, validates tiles and reports source errors
       action: "preview",
       path: [0, 0],
       profile: "street",
-      heightMode: "follow",
-      level: 0,
+      startLevel: 0,
+      endLevel: 0,
+      constantHeight: false,
+      join: true,
     },
   ]);
   expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(4);

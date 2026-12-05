@@ -8,6 +8,7 @@ import type {
   MainToSimWorkerMessage,
   PongMessage,
   RoadPreviewResult,
+  RoadRulersResultMessage,
   SavedChunk,
   SimWorkerCommand,
   WorkerToMainMessage,
@@ -111,6 +112,9 @@ export class SimulationClient {
   private readonly roadPreviewListeners = new Set<
     (result: RoadPreviewResult) => void
   >();
+  private readonly roadRulersListeners = new Set<
+    (result: RoadRulersResultMessage) => void
+  >();
   private readonly laneListeners = new Set<
     (message: DebugLanesDataMessage) => void
   >();
@@ -199,6 +203,13 @@ export class SimulationClient {
   onRoadPreview(listener: (result: RoadPreviewResult) => void): () => void {
     this.roadPreviewListeners.add(listener);
     return () => this.roadPreviewListeners.delete(listener);
+  }
+
+  onRoadRulers(
+    listener: (result: RoadRulersResultMessage) => void,
+  ): () => void {
+    this.roadRulersListeners.add(listener);
+    return () => this.roadRulersListeners.delete(listener);
   }
 
   onDebugLanes(listener: (message: DebugLanesDataMessage) => void): () => void {
@@ -432,6 +443,12 @@ export class SimulationClient {
       for (const listener of this.roadPreviewListeners) {
         listener(message.result);
       }
+      return;
+    }
+
+    if (message.t === "road.rulers.result") {
+      if (!this.worldReady) return;
+      for (const listener of this.roadRulersListeners) listener(message);
       return;
     }
 

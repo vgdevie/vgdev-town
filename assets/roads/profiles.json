@@ -5,6 +5,8 @@
   "maxRoadRiseStepsPerTile": 1,
   "roadCurveContinuityToleranceMeters": 0.001,
   "roads": {
+    "roadMaxLevel": 5,
+    "roadRulerMaxTiles": 24,
     "catalogSchemaVersion": 3,
     "laneWidthPixels": 10,
     "turnCornerSpeedKmh": 15,

@@ -75,6 +75,28 @@ const roadCommands: RoadCommand[] = [
     heightMode: "fixed",
     level: 1,
   },
+  {
+    t: "road.preview",
+    path: [
+      [0, 0],
+      [4, 0],
+    ],
+    profile: "street",
+    startLevel: 0,
+    endLevel: 2,
+    constantHeight: false,
+    join: true,
+  },
+  {
+    t: "road.rulers",
+    requestId: 7,
+    start: [0, 0],
+    profile: "street",
+    startLevel: 0,
+    endLevel: 0,
+    constantHeight: false,
+    join: true,
+  },
   { t: "road.remove", tiles: [[0, 0]] },
   { t: "road.remove", tiles: [[0, 0]], underBridge: true },
   { t: "road.remove", tiles: [[0, 0]], triangle: "w" },
@@ -114,6 +136,18 @@ const workerResponses: WorkerToMainMessage[] = [
   { t: "blueprint.saved", id: "blueprint-1" },
   { t: "debug.lanes.data", buffers: [new ArrayBuffer(4)] },
   { t: "debug.traffic.data", data: { counters: [] } },
+  {
+    t: "road.rulers.result",
+    requestId: 7,
+    startOk: true,
+    directions: [
+      {
+        dx: 1,
+        dz: 0,
+        tiles: [{ tile: [1, 0], class: "flat" }],
+      },
+    ],
+  },
 ];
 
 it("validates and structured-clones every road command", () => {

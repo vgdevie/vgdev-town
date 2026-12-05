@@ -44,8 +44,8 @@ pub use lane_layout::{
 #[path = "road_planner.rs"]
 mod planner;
 pub use planner::{
-    compute_intersection_clusters, IntersectionCluster, RoadHeightMode, RoadPreview,
-    RoadPreviewReason,
+    compute_intersection_clusters, IntersectionCluster, RoadHeightMode, RoadLevelOptions,
+    RoadPreview, RoadPreviewReason, RoadRulerDirection, RoadRulerTile, RoadRulersResult,
 };
 
 const NORTH: usize = 0;
@@ -777,7 +777,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
     fn place_road_pieces_with_mode(
         &mut self,
         placements: &[PlacedRoad],
-        mode: RecalcMode,
+        mode: RecalcMode<'_>,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
         if placements.is_empty() {
             return Ok(Vec::new());
@@ -1534,10 +1534,11 @@ pub fn roads_connected(left: &PlacedRoad, right: &PlacedRoad) -> Result<bool, Wo
 }
 
 #[derive(Clone, Copy)]
-enum RecalcMode {
+enum RecalcMode<'a> {
     // Raw tile batches infer joins; planned paths and templates preserve parallel axes.
     Autotile,
     PreserveParallel,
+    PreserveParallelNoJoin(&'a BTreeSet<((i32, i32), usize)>),
 }
 
 fn neighbors_for_tile_road(
@@ -1546,7 +1547,7 @@ fn neighbors_for_tile_road(
     occupied: &BTreeMap<(i32, i32), TileRoadOccupancy>,
     current: &PlacedRoad,
     profile: &str,
-    mode: RecalcMode,
+    mode: RecalcMode<'_>,
 ) -> Result<[bool; 4], WorldError> {
     let mut result = [false; 4];
     for &(dx, dz, direction) in &[(0, 1, NORTH), (1, 0, EAST), (0, -1, SOUTH), (-1, 0, WEST)] {
@@ -1560,6 +1561,20 @@ fn neighbors_for_tile_road(
             WEST => RoadSide::West,
             _ => unreachable!(),
         };
+        if let RecalcMode::PreserveParallelNoJoin(excluded) = mode {
+            let opposite = match direction {
+                NORTH => SOUTH,
+                EAST => WEST,
+                SOUTH => NORTH,
+                WEST => EAST,
+                _ => unreachable!(),
+            };
+            if excluded.contains(&((current.x, current.z), direction))
+                || excluded.contains(&((nx, nz), opposite))
+            {
+                continue;
+            }
+        }
         let current_shape = definition(index, current)?;
         let candidate = if current_shape
             .connectors
@@ -1612,8 +1627,10 @@ fn neighbors_for_tile_road(
                         )
                     })
             };
-            if matches!(mode, RecalcMode::PreserveParallel)
-                && profile == other_profile
+            if matches!(
+                mode,
+                RecalcMode::PreserveParallel | RecalcMode::PreserveParallelNoJoin(_)
+            ) && profile == other_profile
                 && road_profile(profile).is_some_and(|profile| profile.mergeable)
                 && current.base_height == other.base_height
                 && runs_alongside(current_shape)
@@ -1678,7 +1695,7 @@ fn recalc_local_pieces(
     index: &CatalogIndex,
     pieces: &mut [GlobalRoadPiece],
     affected: &BTreeSet<(i32, i32)>,
-    mode: RecalcMode,
+    mode: RecalcMode<'_>,
 ) -> Result<(), WorldError> {
     let snapshot = pieces.to_vec();
     let occupied = occupancy(index, &snapshot)?;

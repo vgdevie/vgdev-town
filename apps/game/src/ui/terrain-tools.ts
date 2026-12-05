@@ -8,8 +8,6 @@ import {
   type WorldBounds,
 } from "@vgdev/shared";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
-import { createIcon } from "./icons";
-import { UI_STRINGS } from "./strings";
 
 export type TerrainTool =
   "navigate" | "raise" | "lower" | "flatten" | "smooth" | "water" | "erase";
@@ -25,8 +23,9 @@ export function brushArea(
     !Number.isInteger(size) ||
     !Number.isInteger(x) ||
     !Number.isInteger(z) ||
-    size < GAME_CONSTANTS.terrain.minBrushTiles ||
-    size > GAME_CONSTANTS.terrain.maxBrushTiles ||
+    !GAME_CONSTANTS.terrain.brushSizesTiles.some(
+      (brushSize) => brushSize === size,
+    ) ||
     x < bounds.minX ||
     x > bounds.maxX ||
     z < bounds.minZ ||
@@ -43,7 +42,6 @@ export function brushArea(
 }
 
 export function createTerrainTools(
-  container: HTMLElement,
   canvas: HTMLCanvasElement,
   scene: Scene,
   meshes: ChunkMeshSet,
@@ -51,120 +49,64 @@ export function createTerrainTools(
   origin: () => readonly [number, number],
   send: (command: SimWorkerCommand) => void,
   onError: (error: Error) => void,
-  onToolChange: (tool: TerrainTool) => void,
+  onUnavailable: () => void,
 ): {
-  root: HTMLElement;
   isNavigating(): boolean;
+  getBrushSize(): number;
+  setBrushSize(size: number): void;
   setTool(tool: TerrainTool): void;
   clearPreview(): void;
   cancel(): void;
   dispose(): void;
 } {
-  const strings = navigator.language.toLowerCase().startsWith("ru")
-    ? UI_STRINGS.ru
-    : UI_STRINGS.en;
-  const root = document.createElement("section");
-  root.className = "terrain-tools";
-  root.setAttribute("aria-label", strings.toolsTitle);
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.className = "terrain-tools__summary";
-  summary.append(createIcon("terrain"));
-  summary.setAttribute(
-    "aria-label",
-    `${strings.toolsTitle}: ${strings.toolNavigate}`,
-  );
-  summary.title = `${strings.toolsTitle}: ${strings.toolNavigate}`;
-  const toolbar = document.createElement("div");
-  toolbar.className = "terrain-tools__buttons";
-  const options = document.createElement("div");
-  options.className = "terrain-tools__options";
-  const hint = document.createElement("p");
-  hint.textContent = strings.toolHint;
-  const status = document.createElement("p");
-  status.className = "terrain-tools__status";
-  status.setAttribute("role", "status");
-  details.append(summary, toolbar, options, hint, status);
-  root.append(details);
-  container.append(root);
-
   let tool: TerrainTool = "navigate";
-  let size: number = GAME_CONSTANTS.terrain.minBrushTiles;
+  let size: number = GAME_CONSTANTS.terrain.defaultBrushSizeTiles;
   let activePointer: number | undefined;
   let pointerStart: { x: number; y: number } | undefined;
   const pointers = new Set<number>();
   let multiPointer = false;
   let preview: LinesMesh | undefined;
   let area: Area | undefined;
-  const buttons = new Map<TerrainTool, HTMLButtonElement>();
+  let centerTile: readonly [number, number] | undefined;
+  let lastPointerEvent: PointerEvent | undefined;
   const clearPreview = () => {
     preview?.dispose();
     preview = undefined;
     area = undefined;
+    centerTile = undefined;
+    lastPointerEvent = undefined;
   };
-  details.addEventListener("toggle", () => {
-    if (!details.open) {
-      activePointer = undefined;
-      clearPreview();
+  const setBrushSize = (nextSize: number) => {
+    if (
+      !GAME_CONSTANTS.terrain.brushSizesTiles.some(
+        (brushSize) => brushSize === nextSize,
+      )
+    ) {
+      throw new RangeError(`Unsupported brush size: ${nextSize}`);
     }
-  });
-  const toolOptions: readonly [TerrainTool, string][] = [
-    ["navigate", strings.toolNavigate],
-    ["raise", strings.toolRaise],
-    ["lower", strings.toolLower],
-    ["flatten", strings.toolFlatten],
-    ["smooth", strings.toolSmooth],
-    ["water", strings.toolWater],
-    ["erase", strings.toolEraseWater],
-  ];
+    const pointer = lastPointerEvent;
+    size = nextSize;
+    clearPreview();
+    if (pointer) updatePreview(pointer);
+  };
   const setTool = (nextTool: TerrainTool) => {
-    const option = toolOptions.find(([value]) => value === nextTool);
-    if (!option) throw new RangeError(`Unknown terrain tool: ${nextTool}`);
+    if (
+      ![
+        "navigate",
+        "raise",
+        "lower",
+        "flatten",
+        "smooth",
+        "water",
+        "erase",
+      ].includes(nextTool)
+    )
+      throw new RangeError(`Unknown terrain tool: ${nextTool}`);
     tool = nextTool;
-    summary.setAttribute("aria-label", `${strings.toolsTitle}: ${option[1]}`);
-    summary.title = `${strings.toolsTitle}: ${option[1]}`;
     activePointer = undefined;
     pointerStart = undefined;
     clearPreview();
-    status.textContent = "";
-    for (const [name, element] of buttons)
-      element.setAttribute("aria-pressed", String(name === tool));
   };
-  for (const [value, label] of toolOptions) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.setAttribute("aria-pressed", String(value === tool));
-    button.addEventListener("click", () => {
-      setTool(value);
-      onToolChange(value);
-    });
-    buttons.set(value, button);
-    toolbar.append(button);
-  }
-  const brushLabel = document.createElement("label");
-  brushLabel.textContent = `${strings.brushSize} `;
-  const brush = document.createElement("select");
-  for (
-    let value = GAME_CONSTANTS.terrain.minBrushTiles;
-    value <= GAME_CONSTANTS.terrain.maxBrushTiles;
-    value++
-  ) {
-    const option = document.createElement("option");
-    option.value = String(value);
-    option.textContent = `${value} × ${value}`;
-    brush.append(option);
-  }
-  brush.addEventListener("change", () => {
-    size = Number(brush.value);
-    clearPreview();
-  });
-  brushLabel.append(brush);
-  const sharpLabel = document.createElement("label");
-  const sharp = document.createElement("input");
-  sharp.type = "checkbox";
-  sharpLabel.append(sharp, ` ${strings.sharpEdge}`);
-  options.append(brushLabel, sharpLabel);
   const run = (command: SimWorkerCommand) => {
     if (canvas.inert) return;
     try {
@@ -173,19 +115,9 @@ export function createTerrainTools(
       onError(error instanceof Error ? error : new Error(String(error)));
     }
   };
-  for (const [command, label] of [
-    ["undo", strings.undo],
-    ["redo", strings.redo],
-  ] as const) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.addEventListener("click", () => run({ t: command }));
-    options.append(button);
-  }
-
   const updatePreview = (event: PointerEvent) => {
     clearPreview();
+    lastPointerEvent = event;
     if (tool === "navigate" || canvas.inert) return;
     const rect = canvas.getBoundingClientRect();
     const pick = scene.pick(
@@ -193,10 +125,7 @@ export function createTerrainTools(
       event.clientY - rect.top,
       (mesh) => meshes.isGround(mesh),
     );
-    if (!pick?.hit || !pick.pickedPoint) {
-      status.textContent = strings.brushUnavailable;
-      return;
-    }
+    if (!pick?.hit || !pick.pickedPoint) return;
     const [originX, originZ] = origin();
     const meters = GAME_CONSTANTS.grid.metersPerTile;
     const x = Math.floor((pick.pickedPoint.x + originX) / meters);
@@ -206,19 +135,14 @@ export function createTerrainTools(
       x > bounds.maxX ||
       z < bounds.minZ ||
       z > bounds.maxZ
-    ) {
-      status.textContent = strings.brushUnavailable;
+    )
       return;
-    }
     const next = brushArea(x, z, size, bounds);
     const lines = [];
     for (let tz = next.minZ; tz <= next.maxZ; tz++) {
       for (let tx = next.minX; tx <= next.maxX; tx++) {
         const outline = meshes.tileOutline(tx, tz);
-        if (!outline) {
-          status.textContent = strings.brushUnavailable;
-          return;
-        }
+        if (!outline) return;
         lines.push(outline);
       }
     }
@@ -226,7 +150,7 @@ export function createTerrainTools(
     preview.color = Color3.White();
     preview.isPickable = false;
     area = next;
-    status.textContent = "";
+    centerTile = [x, z];
   };
 
   const down = (event: PointerEvent) => {
@@ -298,13 +222,23 @@ export function createTerrainTools(
       return;
     }
     updatePreview(event);
-    if (!area) return;
+    if (!area) {
+      onUnavailable();
+      return;
+    }
     const selected = area;
     if (tool === "water" || tool === "erase") {
       const tiles: [number, number][] = [];
       for (let z = selected.minZ; z <= selected.maxZ; z++)
         for (let x = selected.minX; x <= selected.maxX; x++) tiles.push([x, z]);
-      run({ t: "water.paint", tiles, add: tool === "water" });
+      const isWater = centerTile
+        ? meshes.isWater(centerTile[0], centerTile[1])
+        : undefined;
+      if (isWater === undefined) {
+        onUnavailable();
+        return;
+      }
+      run({ t: "water.paint", tiles, add: tool === "water" && !isWater });
     } else if (tool !== "navigate") {
       run({
         t: "terrain.edit",
@@ -315,13 +249,13 @@ export function createTerrainTools(
           max: [selected.maxX, selected.maxZ],
         },
         amount: GAME_CONSTANTS.terrain.maxCornerHeightDifferenceSteps,
-        sharp: sharp.checked,
+        sharp: false,
       });
     }
-    clearPreview();
   };
-  const leave = () => {
-    if (activePointer === undefined) clearPreview();
+  const leave = (event: PointerEvent) => {
+    if (activePointer === undefined && event.pointerType === "mouse")
+      clearPreview();
   };
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
@@ -329,8 +263,9 @@ export function createTerrainTools(
   canvas.addEventListener("pointercancel", finish);
   canvas.addEventListener("pointerleave", leave);
   return {
-    root,
     isNavigating: () => tool === "navigate",
+    getBrushSize: () => size,
+    setBrushSize,
     setTool,
     clearPreview,
     cancel() {
@@ -352,7 +287,6 @@ export function createTerrainTools(
       canvas.removeEventListener("pointerup", finish);
       canvas.removeEventListener("pointercancel", finish);
       canvas.removeEventListener("pointerleave", leave);
-      root.remove();
     },
   };
 }

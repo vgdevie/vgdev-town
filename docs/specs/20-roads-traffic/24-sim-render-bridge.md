@@ -63,9 +63,11 @@ reason? }] }] }` — 8 направлений до `ROAD_RULER_MAX_TILES`; `chan
 `ramp_not_straight`, `level_out_of_range`; сноса: `demolish_area_too_large`,
 `demolish_regional_gate`, `demolish_last_connection`, `chunk_not_loaded`.
 
-`road.preview` и `road.build` имеют одинаковые `path`, `profile`, `heightMode`
-(`follow | hold | fixed`) и `level`; профиль берётся из каталога
-`ROAD_PROFILES`. Изменено 2026-11-29 (ADR 0016, M4-15): поле `radius` удалено —
+В текущей версии `road.preview` и `road.build` используют `path`, `profile`,
+`startLevel`, `endLevel`, `constantHeight` и `join`; профиль берётся из каталога
+`ROAD_PROFILES`. Старые `heightMode` и `level` принимаются только для
+совместимости с предыдущей версией согласно преобразованиям выше. Изменено
+2026-11-29 (ADR 0016, M4-15): поле `radius` удалено —
 повороты только резкие 90° (диагонали 45° — ADR 0017). Область чертежа и
 отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
 содержит `load`, `selected_vehicle_route` и/или `counters`.
@@ -102,7 +104,7 @@ UI показывает локализованный текст по коду п
   меш с неизвестной занятостью не строится.
 - `{ t: "world.delta", worldId, chunks: [[cx, cz, kinds]] }` — что пересобрать после изменения.
 - Изменено 2026-12-05 (M4-31, Q80): `{ t: "world.history", worldId,
-  history: { canUndo, canRedo } }` сообщает доступность по фактическим стекам
+history: { canUndo, canRedo } }` сообщает доступность по фактическим стекам
   ядра после её изменения, в том числе при пустом списке изменённых чанков.
   Сообщение отправляется до данных и дельты; если состояние не изменилось,
   дополнительного сообщения нет. Отклонённая ядром команда и пустая операция
@@ -113,7 +115,7 @@ UI показывает локализованный текст по коду п
 - `{ t: "preview", result }` — ответ инструменту: `{ status: green|yellow|red, reasons: [{ code, tiles }], pieces, terrainChanges, bridges }`; коды причин — перечисление в `packages/shared` (тексты — в UI).
 - Изменено 2026-12-05 (M4-32, Q81): ожидаемый отказ операции ядра приходит
   как `{ t: "error", worldId, code: "COMMAND_REJECTED", message,
-  reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTION_CODES` в
+reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTION_CODES` в
   `packages/shared`; `tiles` при наличии содержит глобальные координаты тайлов
   `int32`. Причина отклонённого `road.build` совпадает с первой причиной
   красного `road.preview` при одинаковых параметрах и неизменном мире.

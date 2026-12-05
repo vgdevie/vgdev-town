@@ -307,6 +307,18 @@ export class ChunkMeshSet {
     return false;
   }
 
+  isWater(tx: number, tz: number): boolean | undefined {
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const cx = Math.floor(tx / side);
+    const cz = Math.floor(tz / side);
+    const chunk = this.chunks.get(`${cx},${cz}`);
+    if (!chunk) return undefined;
+    const localX = tx - cx * side;
+    const localZ = tz - cz * side;
+    const index = localZ * side + localX;
+    return (chunk.waterMask[Math.floor(index / 8)] & (1 << (index % 8))) !== 0;
+  }
+
   tileOutline(tx: number, tz: number): Vector3[] | undefined {
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const cx = Math.floor(tx / side);

@@ -642,10 +642,10 @@ test("history follows the core across tools and rejects without changing the wor
     await page.evaluate(() => window.historyTestState.errors[3]),
   ).toMatchObject({
     code: "COMMAND_REJECTED",
-    reason: { code: "road_height_out_of_range" },
+    reason: { code: "level_out_of_range" },
   });
   await expect(page.locator(".game-error").getByRole("alert")).toContainText(
-    "Road height is outside the supported range",
+    "The selected road level is not supported",
   );
 
   await page.evaluate(() => {
@@ -731,7 +731,7 @@ test.describe("Russian rejection notices", () => {
   });
 });
 
-test("legacy controls share one selection and cancel the previous tool", async ({
+test("build tools switch between terrain and road inputs without stale selection", async ({
   page,
 }) => {
   await page.goto("/?test=chunk_streaming&legacyTools=1");
@@ -742,20 +742,11 @@ test("legacy controls share one selection and cancel the previous tool", async (
       timeout: 60000,
     },
   );
-  const terrain = page.getByRole("region", { name: "Terrain and water tools" });
+  const panel = page.getByRole("dialog", { name: "Tools" });
   const roads = page.getByRole("region", { name: "Roads" });
-  await terrain.locator("summary").click();
-  await terrain.getByRole("button", { name: "Raise", exact: true }).click();
-  await expect(page.locator(".build-tools")).toHaveAttribute(
-    "data-current-tool",
-    "raise",
-  );
-  await terrain.locator("summary").click();
-  const changeTool = page.getByRole("button", { name: "Change tool: Raise" });
-  await changeTool.click();
-  await expect(page.getByRole("dialog", { name: "Tools" })).toBeVisible();
-  await changeTool.click();
-  await roads.locator("summary").click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Roads", exact: true }).click();
+  await panel.getByRole("button", { name: "Street", exact: true }).click();
   await expect(page.locator(".build-tools")).toHaveAttribute(
     "data-current-tool",
     "street",
@@ -764,7 +755,7 @@ test("legacy controls share one selection and cancel the previous tool", async (
     await page.evaluate(() => document.elementFromPoint(400, 400)?.tagName),
   ).toBe("CANVAS");
   await page.touchscreen.tap(400, 400);
-  await expect(page.locator(".road-ruler__mark").first()).toBeVisible();
+  await expect(roads.locator("details")).toHaveAttribute("open", "");
   expect(
     await page.evaluate(() =>
       window.buildToolTestState.commands.some(
@@ -772,26 +763,17 @@ test("legacy controls share one selection and cancel the previous tool", async (
       ),
     ),
   ).toBe(false);
-  await terrain.locator("summary").click();
-  await terrain
-    .getByRole("button", { name: "Remove water", exact: true })
-    .click();
+  await page.locator(".build-tools__current").click();
+  await panel.locator(".build-tools__back").click();
+  await panel.getByRole("button", { name: "Terrain", exact: true }).click();
+  await panel.getByRole("button", { name: "Water", exact: true }).click();
   await expect(page.locator(".build-tools")).toHaveAttribute(
     "data-current-tool",
-    "erase",
+    "water",
   );
   await expect(page.locator(".road-ruler__mark")).toHaveCount(0);
-  await terrain.locator("summary").click();
+  await expect(roads.locator("details")).not.toHaveAttribute("open", "");
   await page.touchscreen.tap(400, 400);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.buildToolTestState.commands.some(
-          (command) => command.t === "water.paint" && !command.add,
-        ),
-      ),
-    )
-    .toBe(true);
   expect(
     await page.evaluate(() =>
       window.buildToolTestState.commands.some(

@@ -189,6 +189,85 @@ fn build_road_path<S: ChunkSource>(
         .map_err(wasm_world_error)
 }
 
+fn road_level_path_inputs(tiles: Vec<i32>) -> Result<Vec<(i32, i32)>, JsValue> {
+    if tiles.len() % 2 != 0 {
+        return Err(JsValue::from_str("road path coordinates must be pairs"));
+    }
+    Ok(tiles
+        .chunks_exact(2)
+        .map(|pair| (pair[0], pair[1]))
+        .collect())
+}
+
+fn road_level_options(
+    start_level: i32,
+    end_level: i32,
+    constant_height: bool,
+    join: bool,
+) -> roads::RoadLevelOptions {
+    roads::RoadLevelOptions {
+        start_level,
+        end_level,
+        constant_height,
+        join,
+    }
+}
+
+fn preview_road_levels<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: Vec<i32>,
+    profile: &str,
+    start_level: i32,
+    end_level: i32,
+    constant_height: bool,
+    join: bool,
+) -> Result<String, JsValue> {
+    let path = road_level_path_inputs(tiles)?;
+    let preview = world
+        .preview_road_levels(
+            &path,
+            profile,
+            road_level_options(start_level, end_level, constant_height, join),
+        )
+        .map_err(wasm_world_error)?;
+    serde_json::to_string(&preview)
+        .map_err(|error| JsValue::from_str(&format!("invalid road preview: {error}")))
+}
+
+fn build_road_path_levels<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: Vec<i32>,
+    profile: &str,
+    start_level: i32,
+    end_level: i32,
+    constant_height: bool,
+    join: bool,
+) -> Result<Vec<i32>, JsValue> {
+    let path = road_level_path_inputs(tiles)?;
+    world
+        .build_road_path_levels(
+            &path,
+            profile,
+            road_level_options(start_level, end_level, constant_height, join),
+        )
+        .map(flatten_chunks)
+        .map_err(wasm_world_error)
+}
+
+fn road_rulers<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    start_x: i32,
+    start_z: i32,
+    profile: &str,
+    options: roads::RoadLevelOptions,
+) -> Result<String, JsValue> {
+    let result = world
+        .road_rulers((start_x, start_z), profile, options)
+        .map_err(wasm_world_error)?;
+    serde_json::to_string(&result)
+        .map_err(|error| JsValue::from_str(&format!("invalid road rulers: {error}")))
+}
+
 fn lane_graph_json<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     min_x: i32,
@@ -461,6 +540,69 @@ impl FlatWorld {
         level: f64,
     ) -> Result<Vec<i32>, JsValue> {
         build_road_path(&mut self.world, path, profile, height_mode, level)
+    }
+
+    #[wasm_bindgen(js_name = previewRoadLevels)]
+    pub fn preview_road_levels(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        start_level: i32,
+        end_level: i32,
+        constant_height: bool,
+        join: bool,
+    ) -> Result<String, JsValue> {
+        preview_road_levels(
+            &mut self.world,
+            path,
+            profile,
+            start_level,
+            end_level,
+            constant_height,
+            join,
+        )
+    }
+
+    #[wasm_bindgen(js_name = buildRoadPathLevels)]
+    pub fn build_road_path_levels(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        start_level: i32,
+        end_level: i32,
+        constant_height: bool,
+        join: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        build_road_path_levels(
+            &mut self.world,
+            path,
+            profile,
+            start_level,
+            end_level,
+            constant_height,
+            join,
+        )
+    }
+
+    #[wasm_bindgen(js_name = roadRulers)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn road_rulers(
+        &mut self,
+        start_x: i32,
+        start_z: i32,
+        profile: &str,
+        start_level: i32,
+        end_level: i32,
+        constant_height: bool,
+        join: bool,
+    ) -> Result<String, JsValue> {
+        road_rulers(
+            &mut self.world,
+            start_x,
+            start_z,
+            profile,
+            road_level_options(start_level, end_level, constant_height, join),
+        )
     }
 
     #[wasm_bindgen(js_name = removeRoads)]
@@ -753,6 +895,69 @@ impl GeneratedWorld {
         level: f64,
     ) -> Result<Vec<i32>, JsValue> {
         build_road_path(&mut self.world, path, profile, height_mode, level)
+    }
+
+    #[wasm_bindgen(js_name = previewRoadLevels)]
+    pub fn preview_road_levels(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        start_level: i32,
+        end_level: i32,
+        constant_height: bool,
+        join: bool,
+    ) -> Result<String, JsValue> {
+        preview_road_levels(
+            &mut self.world,
+            path,
+            profile,
+            start_level,
+            end_level,
+            constant_height,
+            join,
+        )
+    }
+
+    #[wasm_bindgen(js_name = buildRoadPathLevels)]
+    pub fn build_road_path_levels(
+        &mut self,
+        path: Vec<i32>,
+        profile: &str,
+        start_level: i32,
+        end_level: i32,
+        constant_height: bool,
+        join: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        build_road_path_levels(
+            &mut self.world,
+            path,
+            profile,
+            start_level,
+            end_level,
+            constant_height,
+            join,
+        )
+    }
+
+    #[wasm_bindgen(js_name = roadRulers)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn road_rulers(
+        &mut self,
+        start_x: i32,
+        start_z: i32,
+        profile: &str,
+        start_level: i32,
+        end_level: i32,
+        constant_height: bool,
+        join: bool,
+    ) -> Result<String, JsValue> {
+        road_rulers(
+            &mut self.world,
+            start_x,
+            start_z,
+            profile,
+            road_level_options(start_level, end_level, constant_height, join),
+        )
     }
 
     #[wasm_bindgen(js_name = removeRoads)]

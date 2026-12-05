@@ -12,6 +12,23 @@ export type TileCoordinate = readonly [tx: number, tz: number];
 export type QuarterTurn = 0 | 90 | 180 | 270;
 export type BuildingRotation = 0 | 1 | 2 | 3;
 export type RoadHeightMode = "follow" | "hold" | "fixed";
+type RoadHeightOptions =
+  | {
+      startLevel: number;
+      endLevel: number;
+      constantHeight: boolean;
+      join: boolean;
+      heightMode?: never;
+      level?: never;
+    }
+  | {
+      heightMode: RoadHeightMode;
+      level: number;
+      startLevel?: never;
+      endLevel?: never;
+      constantHeight?: never;
+      join?: never;
+    };
 export type EdgeSide = "north" | "east" | "south" | "west";
 export type EdgeOverrideWallType = "auto" | "retaining_wall" | "cliff" | "quay";
 export type EdgeOverrideCommand = Extract<
@@ -38,6 +55,10 @@ export const ROAD_PREVIEW_REASON_CODES = [
   "merge_left_not_allowed",
   "short_merge_lane",
   "unsupported_piece",
+  "start_level_mismatch",
+  "ramp_too_short",
+  "ramp_not_straight",
+  "level_out_of_range",
 ] as const;
 export type RoadPreviewReasonCode = (typeof ROAD_PREVIEW_REASON_CODES)[number];
 export const COMMAND_REJECTION_CODES = [
@@ -59,6 +80,10 @@ export const COMMAND_REJECTION_CODES = [
   "template_on_water",
   "intersection_requires_flat",
   "debug_area_too_large",
+  "start_level_mismatch",
+  "ramp_too_short",
+  "ramp_not_straight",
+  "level_out_of_range",
   "not_implemented",
 ] as const;
 export type CommandRejectionCode = (typeof COMMAND_REJECTION_CODES)[number];
@@ -95,19 +120,25 @@ export type SimWorkerCommand =
       edge: EdgeSide;
       wallType: EdgeOverrideWallType;
     }
-  | {
+  | ({
       t: "road.build";
       path: readonly TileCoordinate[];
       profile: RoadProfileId;
-      heightMode: RoadHeightMode;
-      level: number;
-    }
-  | {
+    } & RoadHeightOptions)
+  | ({
       t: "road.preview";
       path: readonly TileCoordinate[];
       profile: RoadProfileId;
-      heightMode: RoadHeightMode;
-      level: number;
+    } & RoadHeightOptions)
+  | {
+      t: "road.rulers";
+      requestId: number;
+      start: TileCoordinate;
+      profile: RoadProfileId;
+      startLevel: number;
+      endLevel: number;
+      constantHeight: boolean;
+      join: boolean;
     }
   | {
       t: "road.remove";
@@ -265,6 +296,22 @@ export interface PreviewMessage {
   result: RoadPreviewResult;
 }
 
+export interface RoadRulersResultMessage {
+  t: "road.rulers.result";
+  requestId: number;
+  startOk: boolean;
+  reason?: RoadPreviewReasonCode;
+  directions: readonly {
+    dx: number;
+    dz: number;
+    tiles: readonly {
+      tile: TileCoordinate;
+      class: "flat" | "changed" | "blocked";
+      reason?: RoadPreviewReasonCode;
+    }[];
+  }[];
+}
+
 export interface RoadPreviewResult {
   status: RoadPreviewStatus;
   reasons: readonly {
@@ -340,6 +387,7 @@ export type WorkerToMainMessage =
   | ChunkDataMessage
   | WorldDeltaMessage
   | PreviewMessage
+  | RoadRulersResultMessage
   | BlueprintSavedMessage
   | DebugLanesDataMessage
   | DebugTrafficDataMessage
@@ -355,6 +403,7 @@ export type RoadCommand = Extract<
     t:
       | "road.preview"
       | "road.build"
+      | "road.rulers"
       | "road.remove"
       | "road.setOneway"
       | "template.place"
@@ -366,6 +415,7 @@ export type RoadCommand = Extract<
 
 export type RoadResponseMessage =
   | PreviewMessage
+  | RoadRulersResultMessage
   | BlueprintSavedMessage
   | DebugLanesDataMessage
   | DebugTrafficDataMessage;
@@ -381,6 +431,7 @@ const debugTrafficLayers = new Set<string>([
 const roadCommandTypes = new Set([
   "road.preview",
   "road.build",
+  "road.rulers",
   "road.remove",
   "road.setOneway",
   "template.place",
@@ -419,8 +470,20 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
       return (
         isTileCoordinateList(value.path) &&
         isRoadProfileId(value.profile) &&
-        isRoadHeightMode(value.heightMode) &&
-        Number.isSafeInteger(value.level)
+        isRoadHeightOptions(value)
+      );
+    case "road.rulers":
+      return (
+        typeof value.requestId === "number" &&
+        Number.isSafeInteger(value.requestId) &&
+        value.requestId >= 0 &&
+        isTileCoordinate(value.start) &&
+        isRoadProfileId(value.profile) &&
+        isRoadLevel(value.startLevel) &&
+        isRoadLevel(value.endLevel) &&
+        typeof value.constantHeight === "boolean" &&
+        typeof value.join === "boolean" &&
+        (!value.constantHeight || value.startLevel === value.endLevel)
       );
     case "road.remove":
       return (
@@ -513,6 +576,36 @@ export function isRoadResponseMessage(
         Array.isArray(result.bridges)
       );
     }
+    case "road.rulers.result":
+      return (
+        typeof value.requestId === "number" &&
+        Number.isSafeInteger(value.requestId) &&
+        value.requestId >= 0 &&
+        typeof value.startOk === "boolean" &&
+        (value.reason === undefined ||
+          roadPreviewReasonCodes.has(String(value.reason))) &&
+        Array.isArray(value.directions) &&
+        value.directions.every(
+          (direction: unknown) =>
+            isRecord(direction) &&
+            Number.isInteger(direction.dx) &&
+            Number.isInteger(direction.dz) &&
+            Math.abs(direction.dx as number) <= 1 &&
+            Math.abs(direction.dz as number) <= 1 &&
+            (direction.dx !== 0 || direction.dz !== 0) &&
+            Array.isArray(direction.tiles) &&
+            direction.tiles.every(
+              (tile: unknown) =>
+                isRecord(tile) &&
+                isTileCoordinate(tile.tile) &&
+                (tile.class === "flat" ||
+                  tile.class === "changed" ||
+                  tile.class === "blocked") &&
+                (tile.reason === undefined ||
+                  roadPreviewReasonCodes.has(String(tile.reason))),
+            ),
+        )
+      );
     case "blueprint.saved":
       return isNonEmptyString(value.id);
     case "debug.lanes.data":
@@ -587,8 +680,32 @@ function isRoadTriangle(value: unknown): value is RoadTriangle {
   return value === "n" || value === "e" || value === "s" || value === "w";
 }
 
+function isRoadHeightOptions(value: Record<string, unknown>): boolean {
+  if ("startLevel" in value) {
+    return (
+      isRoadLevel(value.startLevel) &&
+      isRoadLevel(value.endLevel) &&
+      typeof value.constantHeight === "boolean" &&
+      typeof value.join === "boolean" &&
+      (!value.constantHeight || value.startLevel === value.endLevel)
+    );
+  }
+  return (
+    isRoadHeightMode(value.heightMode) && Number.isSafeInteger(value.level)
+  );
+}
+
 function isRoadHeightMode(value: unknown): value is RoadHeightMode {
   return value === "follow" || value === "hold" || value === "fixed";
+}
+
+function isRoadLevel(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= GAME_CONSTANTS.roads.roadMaxLevel
+  );
 }
 
 function isBuildingRotation(value: unknown): value is BuildingRotation {

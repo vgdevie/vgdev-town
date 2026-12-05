@@ -215,10 +215,6 @@ body {
   font-size: 0.875rem;
 }
 
-.terrain-tools__summary::-webkit-details-marker {
-  display: none;
-}
-
 .graphics-panel__form {
   display: grid;
   gap: 0.35rem;
@@ -240,69 +236,10 @@ body {
   margin: 0.2rem;
 }
 
-.terrain-tools {
-  position: absolute;
-  inset-inline-start: 1rem;
-  inset-block-end: 1rem;
-  width: max-content;
-  max-width: min(28rem, calc(100vw - 2rem));
-  padding: 0.5rem;
-  color: #f3f5f4;
-  background: #263634;
-  font: 0.875rem sans-serif;
-  border-radius: 0.4rem;
-}
-
-.terrain-tools__summary {
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  cursor: pointer;
-  list-style: none;
-  touch-action: manipulation;
-}
-
-.terrain-tools__summary:focus-visible,
 .mini-map__toggle:focus-visible,
 .mini-map__viewport:focus-visible {
   outline: 2px solid #fff3a6;
   outline-offset: 2px;
-}
-
-.terrain-tools__buttons,
-.terrain-tools__options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  padding-block: 0.15rem;
-}
-
-.terrain-tools button,
-.terrain-tools select {
-  flex: none;
-  min-height: 2.75rem;
-}
-
-.terrain-tools button[aria-pressed="true"] {
-  color: #263634;
-  background: #d9c46c;
-}
-
-.terrain-tools label {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.terrain-tools p {
-  margin: 0.2rem 0 0;
-}
-
-.terrain-tools__status:empty {
-  display: none;
 }
 
 .road-tools {
