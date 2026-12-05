@@ -15,7 +15,7 @@ use crate::road_catalog::{
 use crate::road_profiles::road_profile;
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
-use crate::world::{ChunkSource, ChunkWorld, WorldError};
+use crate::world::{BuildingErrorCode, ChunkSource, ChunkWorld, EditRejection, WorldError};
 
 #[path = "road_bridge.rs"]
 mod bridge;
@@ -445,9 +445,7 @@ fn template_tile_corners<S: ChunkSource>(
     (x, z): (i32, i32),
 ) -> Result<[i16; 4], WorldError> {
     if !world.bounds().contains_tile(x, z) {
-        return Err(WorldError::InvalidEdit(
-            "road template footprint is outside the world".into(),
-        ));
+        return Err(WorldError::OutsideWorld(x, z));
     }
     let cx = x.div_euclid(CHUNK_SIDE as i32);
     let cz = z.div_euclid(CHUNK_SIDE as i32);
@@ -557,9 +555,7 @@ fn tile_piece_for_neighbors(
         }
         3 => {
             if profile == "highway" {
-                return Err(WorldError::InvalidEdit(
-                    "highway intersections are not allowed".into(),
-                ));
+                return Err(WorldError::EditRejected(EditRejection::HighwayIntersection));
             }
             let missing = neighbors
                 .iter()
@@ -575,9 +571,7 @@ fn tile_piece_for_neighbors(
             ("t", rotation)
         }
         _ if profile == "highway" => {
-            return Err(WorldError::InvalidEdit(
-                "highway intersections are not allowed".into(),
-            ));
+            return Err(WorldError::EditRejected(EditRejection::HighwayIntersection));
         }
         _ => ("x", 0),
     };
@@ -600,9 +594,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             || i64::from(max_z) - i64::from(min_z)
                 >= i64::from(crate::constants::grid::TILES_PER_SIMULATION_REGION_EDGE)
         {
-            return Err(WorldError::InvalidEdit(
-                "lane graph area must fit in one simulation region".into(),
-            ));
+            return Err(WorldError::EditRejected(EditRejection::DebugAreaTooLarge));
         }
         let min_x = min_x.max(bounds.min_x);
         let min_z = min_z.max(bounds.min_z);
@@ -752,9 +744,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
     ) -> Result<Vec<PlacedRoad>, WorldError> {
         self.require_road_catalog()?;
         if !self.bounds().contains_tile(x, z) {
-            return Err(WorldError::InvalidEdit(
-                "road edit tile is outside the world".into(),
-            ));
+            return Err(WorldError::OutsideWorld(x, z));
         }
         let index = catalog()?;
         let tiles = BTreeSet::from([(x, z)]);
@@ -798,15 +788,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut tiles = BTreeSet::new();
         for road in placements {
             if !bounds.contains_tile(road.x, road.z) {
-                return Err(WorldError::InvalidEdit(
-                    "road anchor is outside the world".into(),
-                ));
+                return Err(WorldError::OutsideWorld(road.x, road.z));
             }
             for tile in footprint_tiles(index, road)? {
                 if !bounds.contains_tile(tile.0, tile.1) {
-                    return Err(WorldError::InvalidEdit(
-                        "road footprint is outside the world".into(),
-                    ));
+                    return Err(WorldError::OutsideWorld(tile.0, tile.1));
                 }
                 tiles.insert(tile);
             }
@@ -814,7 +800,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         for &tile in &tiles {
             if self.building_occupies(tile)? {
-                return Err(WorldError::Building("footprint_occupied"));
+                return Err(WorldError::Building(BuildingErrorCode::FootprintOccupied));
             }
         }
         let changed_tiles = tiles.iter().copied().collect::<Vec<_>>();
@@ -827,18 +813,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
             let shape = definition(index, road)?;
             if matches!(shape.shape.as_str(), "t" | "x") {
                 if shape.profile == "highway" {
-                    return Err(WorldError::InvalidEdit(
-                        "highway intersection is not allowed".into(),
-                    ));
+                    return Err(WorldError::EditRejected(EditRejection::HighwayIntersection));
                 }
                 if shape
                     .connectors
                     .iter()
                     .any(|connector| connector.height_steps != shape.heights.base_steps)
                 {
-                    return Err(WorldError::InvalidEdit(
-                        "intersection connectors must be at one height".into(),
-                    ));
+                    return Err(WorldError::EditRejected(EditRejection::IntersectionHeight));
                 }
                 require_flat_intersection(&original_chunks, index, road)?;
             }
@@ -874,16 +856,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
             ));
         }
         if !self.bounds().contains_tile(origin.0, origin.1) {
-            return Err(WorldError::InvalidEdit(
-                "road template anchor is outside the world".into(),
-            ));
+            return Err(WorldError::OutsideWorld(origin.0, origin.1));
         }
 
         let anchor_corners = template_tile_corners(self, origin)?;
         let ground_height = anchor_corners[0];
         if anchor_corners.iter().any(|&height| height != ground_height) {
-            return Err(WorldError::InvalidEdit(
-                "road template anchor requires flat terrain".into(),
+            return Err(WorldError::EditRejected(
+                EditRejection::TemplateRequiresFlat,
             ));
         }
 
@@ -891,22 +871,22 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut absolute = Vec::with_capacity(placements.len());
         for placement in placements {
             let mut road = placement.clone();
-            road.base_height = road
-                .base_height
-                .checked_add(ground_height)
-                .ok_or_else(|| WorldError::InvalidEdit("road height is out of range".into()))?;
+            road.base_height =
+                road.base_height
+                    .checked_add(ground_height)
+                    .ok_or(WorldError::EditRejected(
+                        EditRejection::RoadHeightOutOfRange,
+                    ))?;
 
             for (x, z) in footprint_tiles(index, &road)? {
                 let corners = template_tile_corners(self, (x, z))?;
                 if corners.iter().any(|&height| height != ground_height) {
-                    return Err(WorldError::InvalidEdit(
-                        "road template requires flat terrain".into(),
+                    return Err(WorldError::EditRejected(
+                        EditRejection::TemplateRequiresFlat,
                     ));
                 }
                 if template_tile_has_water(self, (x, z))? {
-                    return Err(WorldError::InvalidEdit(
-                        "road template cannot be placed on water".into(),
-                    ));
+                    return Err(WorldError::EditRejected(EditRejection::TemplateOnWater));
                 }
             }
             absolute.push(road);
@@ -1246,17 +1226,15 @@ fn require_clearance(
     if !occupied.levels.contains_key(&level)
         && occupied.levels.len() >= crate::constants::roads::MAX_ROADS_PER_TILE as usize
     {
-        return Err(WorldError::InvalidEdit(
-            "too many road levels on a tile".into(),
-        ));
+        return Err(WorldError::EditRejected(EditRejection::RoadLevelsFull));
     }
     if let Some(existing) = occupied.levels.get(&level) {
         if triangles.iter().any(|&side| {
             let owners = &occupied.triangles[triangle_index(side)];
             existing.iter().any(|owner| owners.contains(owner))
         }) {
-            return Err(WorldError::InvalidEdit(
-                "road triangle is already occupied".into(),
+            return Err(WorldError::EditRejected(
+                EditRejection::RoadTriangleOccupied,
             ));
         }
     }
@@ -1272,9 +1250,7 @@ fn require_clearance(
             0
         };
         if clearance < crate::constants::roads::BRIDGE_CLEARANCE_STEPS {
-            return Err(WorldError::InvalidEdit(
-                "road tile is occupied or lacks vertical clearance".into(),
-            ));
+            return Err(WorldError::EditRejected(EditRejection::RoadNoClearance));
         }
     }
     Ok(())
@@ -1290,13 +1266,17 @@ fn road_height_range(index: &CatalogIndex, road: &PlacedRoad) -> Result<(i32, i3
     }
     low = low
         .checked_add(i32::from(road.base_height))
-        .ok_or_else(|| WorldError::InvalidEdit("road height is out of range".into()))?;
+        .ok_or(WorldError::EditRejected(
+            EditRejection::RoadHeightOutOfRange,
+        ))?;
     high = high
         .checked_add(i32::from(road.base_height))
-        .ok_or_else(|| WorldError::InvalidEdit("road height is out of range".into()))?;
+        .ok_or(WorldError::EditRejected(
+            EditRejection::RoadHeightOutOfRange,
+        ))?;
     if i16::try_from(low).is_err() || i16::try_from(high).is_err() {
-        return Err(WorldError::InvalidEdit(
-            "road height is out of range".into(),
+        return Err(WorldError::EditRejected(
+            EditRejection::RoadHeightOutOfRange,
         ));
     }
     Ok((low, high))
@@ -1321,8 +1301,8 @@ fn require_flat_intersection(
         for &corner in &data.heights[tile * corners..(tile + 1) * corners] {
             match height {
                 Some(expected) if corner != expected => {
-                    return Err(WorldError::InvalidEdit(
-                        "intersection requires flat terrain".into(),
+                    return Err(WorldError::EditRejected(
+                        EditRejection::IntersectionRequiresFlat,
                     ));
                 }
                 None => height = Some(corner),
@@ -1854,7 +1834,7 @@ fn prepare_road_changes<S: ChunkSource>(
                     .position(|id| id == &global.id)
                     .ok_or_else(|| WorldError::InvalidEdit("road id table error".into()))?;
                 let id_index = u16::try_from(id_index)
-                    .map_err(|_| WorldError::InvalidEdit("too many road ids".into()))?;
+                    .map_err(|_| WorldError::EditRejected(EditRejection::TooManyRoadTypes))?;
                 encoded_pieces.push(RoadPieceInstance {
                     id_index,
                     ..global.piece
@@ -1914,15 +1894,13 @@ fn apply_road_patch<S: ChunkSource>(
     let mut tiles = Vec::with_capacity(builds.len());
     for build in builds {
         if !bounds.contains_tile(build.x, build.z) {
-            return Err(WorldError::InvalidEdit(
-                "road edit tile is outside the world".into(),
-            ));
+            return Err(WorldError::OutsideWorld(build.x, build.z));
         }
         tiles.push((build.x, build.z));
     }
     for &tile in &tiles {
         if world.building_occupies(tile)? {
-            return Err(WorldError::Building("footprint_occupied"));
+            return Err(WorldError::Building(BuildingErrorCode::FootprintOccupied));
         }
     }
     let index = catalog()?;
@@ -1987,9 +1965,7 @@ fn apply_removal_patch<S: ChunkSource>(
     let bounds = world.bounds();
     for &(x, z) in tiles {
         if !bounds.contains_tile(x, z) {
-            return Err(WorldError::InvalidEdit(
-                "road edit tile is outside the world".into(),
-            ));
+            return Err(WorldError::OutsideWorld(x, z));
         }
     }
     let index = catalog()?;
@@ -2042,9 +2018,7 @@ fn apply_oneway_patch<S: ChunkSource>(
     let bounds = world.bounds();
     for &(x, z) in tiles {
         if !bounds.contains_tile(x, z) {
-            return Err(WorldError::InvalidEdit(
-                "road edit tile is outside the world".into(),
-            ));
+            return Err(WorldError::OutsideWorld(x, z));
         }
     }
     let index = catalog()?;
@@ -2413,9 +2387,15 @@ mod tests {
         let mut world = road_world();
         world.paint_water(&[(0, 0)], true).unwrap();
         let before = world.modified_chunks();
+        let chunk = world.get(0, 0).unwrap().to_vec();
         let road = placed("core:street/straight", 0, 0);
-        assert!(world.place_road_template(&[road], (0, 0)).is_err());
+        assert_eq!(
+            world.place_road_template(&[road], (0, 0)),
+            Err(WorldError::EditRejected(EditRejection::TemplateOnWater))
+        );
         assert_eq!(world.modified_chunks(), before);
+        assert_eq!(world.get(0, 0).unwrap(), chunk);
+        assert!(world.can_undo() && !world.can_redo());
         assert!(world.road_pieces_at(0, 0).unwrap().is_empty());
     }
 
@@ -2432,7 +2412,12 @@ mod tests {
             .unwrap();
         let before = world.modified_chunks();
         let road = placed("core:street/straight", 1, 0);
-        assert!(world.place_road_template(&[road], (0, 0)).is_err());
+        assert_eq!(
+            world.place_road_template(&[road], (0, 0)),
+            Err(WorldError::EditRejected(
+                EditRejection::TemplateRequiresFlat
+            ))
+        );
         assert_eq!(world.modified_chunks(), before);
         assert!(world.road_pieces_at(1, 0).unwrap().is_empty());
     }

@@ -286,8 +286,8 @@ pub(super) fn apply(
                 }
                 let base = previous - entry.height_steps;
                 let Ok(base) = i16::try_from(base) else {
-                    return Err(WorldError::InvalidEdit(
-                        "road height is out of range".into(),
+                    return Err(WorldError::EditRejected(
+                        EditRejection::RoadHeightOutOfRange,
                     ));
                 };
                 candidate.base_height = base;
@@ -303,8 +303,8 @@ pub(super) fn apply(
             road = slope;
         } else {
             let Ok(height) = i16::try_from(levels[position]) else {
-                return Err(WorldError::InvalidEdit(
-                    "road height is out of range".into(),
+                return Err(WorldError::EditRejected(
+                    EditRejection::RoadHeightOutOfRange,
                 ));
             };
             road.base_height = height;
@@ -326,10 +326,10 @@ pub(super) fn apply(
             let after =
                 if let Some(previous) = previous.filter(|&height| height != levels[position]) {
                     let low = i16::try_from(previous.min(levels[position])).map_err(|_| {
-                        WorldError::InvalidEdit("terrain height is out of range".into())
+                        WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange)
                     })?;
                     let high = i16::try_from(previous.max(levels[position])).map_err(|_| {
-                        WorldError::InvalidEdit("terrain height is out of range".into())
+                        WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange)
                     })?;
                     let direction = directions[position - 1];
                     slope_corners(
@@ -343,7 +343,7 @@ pub(super) fn apply(
                     )
                 } else {
                     let height = i16::try_from(levels[position]).map_err(|_| {
-                        WorldError::InvalidEdit("terrain height is out of range".into())
+                        WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange)
                     })?;
                     [height; 4]
                 };

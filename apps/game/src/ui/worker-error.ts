@@ -1,4 +1,4 @@
-import { ROAD_PREVIEW_REASON_CODES } from "@vgdev/shared";
+import { isCommandRejection, type CommandRejectionCode } from "@vgdev/shared";
 import type { SimulationError } from "../bridge/simulation-client";
 import type { UI_STRINGS } from "./strings";
 
@@ -8,16 +8,28 @@ export function workerErrorReason(
   error: SimulationError,
   strings: Strings,
 ): string {
-  if (error.code === "WORKER_COMMAND_FAILED") {
-    const reasonCode = /road build rejected: ([a-z_]+) at /.exec(
-      error.message,
-    )?.[1];
-    const roadReason = ROAD_PREVIEW_REASON_CODES.find(
-      (code) => code === reasonCode,
-    );
-    if (roadReason) return strings.roadReasons[roadReason];
-  }
-
+  const reasons: Record<CommandRejectionCode, string> = {
+    ...strings.roadReasons,
+    road_on_footprint: strings.workerErrors.roadOnFootprint,
+    water_on_footprint: strings.workerErrors.waterOnFootprint,
+    terrace_not_supported: strings.workerErrors.terraceNotSupported,
+    unsupported_terrace: strings.workerErrors.unsupportedTerrace,
+    chunk_not_loaded: strings.workerErrors.chunkNotLoaded,
+    unsupported_buildings_version: strings.workerErrors.buildingsVersion,
+    invalid_building: strings.workerErrors.invalidBuilding,
+    too_many_buildings: strings.workerErrors.tooManyBuildings,
+    too_many_building_types: strings.workerErrors.tooManyBuildingTypes,
+    too_many_road_types: strings.workerErrors.tooManyRoadTypes,
+    terrain_height_out_of_range: strings.workerErrors.terrainHeightOutOfRange,
+    road_height_out_of_range: strings.workerErrors.roadHeightOutOfRange,
+    edge_without_wall: strings.workerErrors.edgeWithoutWall,
+    template_requires_flat: strings.workerErrors.templateRequiresFlat,
+    template_on_water: strings.workerErrors.templateOnWater,
+    intersection_requires_flat: strings.workerErrors.intersectionRequiresFlat,
+    debug_area_too_large: strings.workerErrors.debugAreaTooLarge,
+    not_implemented: strings.toolComingSoon,
+  };
+  if (isCommandRejection(error.reason)) return reasons[error.reason.code];
   const known: Partial<Record<SimulationError["code"], string>> = {
     CHUNK_OUTSIDE_WORLD: strings.roadReasons.outside_world,
     outside_world: strings.roadReasons.outside_world,

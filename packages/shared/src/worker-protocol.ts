@@ -40,6 +40,32 @@ export const ROAD_PREVIEW_REASON_CODES = [
   "unsupported_piece",
 ] as const;
 export type RoadPreviewReasonCode = (typeof ROAD_PREVIEW_REASON_CODES)[number];
+export const COMMAND_REJECTION_CODES = [
+  ...ROAD_PREVIEW_REASON_CODES,
+  "road_on_footprint",
+  "water_on_footprint",
+  "terrace_not_supported",
+  "unsupported_terrace",
+  "chunk_not_loaded",
+  "unsupported_buildings_version",
+  "invalid_building",
+  "too_many_buildings",
+  "too_many_building_types",
+  "too_many_road_types",
+  "terrain_height_out_of_range",
+  "road_height_out_of_range",
+  "edge_without_wall",
+  "template_requires_flat",
+  "template_on_water",
+  "intersection_requires_flat",
+  "debug_area_too_large",
+  "not_implemented",
+] as const;
+export type CommandRejectionCode = (typeof COMMAND_REJECTION_CODES)[number];
+export interface CommandRejection {
+  code: CommandRejectionCode;
+  tiles?: readonly TileCoordinate[];
+}
 export type DebugTrafficLayer = "load" | "selected_vehicle_route" | "counters";
 export type TerrainEditOperation = "raise" | "lower" | "flatten" | "smooth";
 export type TerrainEditArea =
@@ -272,29 +298,38 @@ export interface VehicleFrameMessage {
   buffer: ArrayBuffer;
 }
 
-export interface ErrorMessage {
+interface ErrorMessageBase {
   t: "error";
-  code:
-    | "WASM_INIT_FAILED"
-    | "WASM_PANIC"
-    | "UNSUPPORTED_MESSAGE"
-    | "WORLD_INIT_FAILED"
-    | "WORLD_NOT_READY"
-    | "CHUNK_OUTSIDE_WORLD"
-    | "CHUNK_SOURCE_FAILED"
-    | "WORKER_COMMAND_FAILED"
-    | "outside_world"
-    | "footprint_occupied"
-    | "road_on_footprint"
-    | "water_on_footprint"
-    | "terrace_not_supported"
-    | "unsupported_terrace"
-    | "chunk_not_loaded"
-    | "unsupported_buildings_version"
-    | "not_implemented";
   message: string;
   worldId?: number;
 }
+
+export type ErrorMessage =
+  | (ErrorMessageBase & {
+      code: "COMMAND_REJECTED";
+      reason: CommandRejection;
+    })
+  | (ErrorMessageBase & {
+      code:
+        | "WASM_INIT_FAILED"
+        | "WASM_PANIC"
+        | "UNSUPPORTED_MESSAGE"
+        | "WORLD_INIT_FAILED"
+        | "WORLD_NOT_READY"
+        | "CHUNK_OUTSIDE_WORLD"
+        | "CHUNK_SOURCE_FAILED"
+        | "WORKER_COMMAND_FAILED"
+        | "outside_world"
+        | "footprint_occupied"
+        | "road_on_footprint"
+        | "water_on_footprint"
+        | "terrace_not_supported"
+        | "unsupported_terrace"
+        | "chunk_not_loaded"
+        | "unsupported_buildings_version"
+        | "not_implemented";
+      reason?: CommandRejection;
+    });
 
 export type WorkerToMainMessage =
   | WorkerReadyMessage
@@ -337,6 +372,7 @@ export type RoadResponseMessage =
 
 const roadProfileIds = new Set<string>(Object.keys(ROAD_PROFILES));
 const roadPreviewReasonCodes = new Set<string>(ROAD_PREVIEW_REASON_CODES);
+const commandRejectionCodes = new Set<string>(COMMAND_REJECTION_CODES);
 const debugTrafficLayers = new Set<string>([
   "load",
   "selected_vehicle_route",
@@ -489,6 +525,15 @@ export function isRoadResponseMessage(
     default:
       return false;
   }
+}
+
+export function isCommandRejection(value: unknown): value is CommandRejection {
+  return (
+    isRecord(value) &&
+    typeof value.code === "string" &&
+    commandRejectionCodes.has(value.code) &&
+    (value.tiles === undefined || isTileCoordinateList(value.tiles))
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

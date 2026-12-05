@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   isEdgeOverrideCommand,
   isBuildingCommand,
+  isCommandRejection,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
@@ -9,6 +10,17 @@ import {
   type RoadCommand,
   type WorkerToMainMessage,
 } from "@vgdev/shared";
+
+it("validates structured command rejections and their tile coordinates", () => {
+  expect(
+    isCommandRejection({ code: "unsupported_piece", tiles: [[-1, 2]] }),
+  ).toBe(true);
+  expect(isCommandRejection({ code: "edge_without_wall" })).toBe(true);
+  expect(isCommandRejection({ code: "unknown_reason" })).toBe(false);
+  expect(isCommandRejection({ code: "outside_world", tiles: [[1.5, 0]] })).toBe(
+    false,
+  );
+});
 
 it("validates manual wall overrides, including the automatic reset type", () => {
   expect(

@@ -7,7 +7,7 @@ use world_format::{
 
 use crate::constants::{building, terrain};
 use crate::terrain_edit::ChunkEdit;
-use crate::world::{ChunkSource, ChunkWorld, WorldError};
+use crate::world::{BuildingErrorCode, ChunkSource, ChunkWorld, EditRejection, WorldError};
 
 const SIDE: i32 = CHUNK_SIDE as i32;
 
@@ -40,12 +40,12 @@ impl PlacedBuilding {
                     .origin
                     .0
                     .checked_add(dx)
-                    .ok_or(WorldError::Building("outside_world"))?;
+                    .ok_or(WorldError::Building(BuildingErrorCode::OutsideWorld))?;
                 let z = self
                     .origin
                     .1
                     .checked_add(dz)
-                    .ok_or(WorldError::Building("outside_world"))?;
+                    .ok_or(WorldError::Building(BuildingErrorCode::OutsideWorld))?;
                 tiles.push((x, z));
             }
         }
@@ -66,7 +66,9 @@ fn section(data: &ChunkData) -> Result<(Vec<String>, Vec<BuildingInstance>), Wor
         .map_err(|error| WorldError::InvalidChunk(error.to_string()))?
     {
         BuildingSection::V1 { ids, instances } => Ok((ids, instances)),
-        BuildingSection::Unknown(_) => Err(WorldError::Building("unsupported_buildings_version")),
+        BuildingSection::Unknown(_) => {
+            Err(WorldError::Building(BuildingErrorCode::UnsupportedVersion))
+        }
     }
 }
 
@@ -130,7 +132,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
     pub fn building_at(&mut self, x: i32, z: i32) -> Result<Option<PlacedBuilding>, WorldError> {
         let bounds = self.bounds();
         if !bounds.contains_tile(x, z) {
-            return Err(WorldError::Building("outside_world"));
+            return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
         }
         let min_x = (i64::from(x) - i64::from(building::MAX_FOOTPRINT_TILES) + 1)
             .max(i64::from(bounds.min_x));
@@ -176,7 +178,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             || i32::from(size.1) > building::MAX_FOOTPRINT_TILES
             || rotation > 3
         {
-            return Err(WorldError::InvalidEdit("invalid building instance".into()));
+            return Err(WorldError::EditRejected(EditRejection::InvalidBuilding));
         }
         let mut placed = PlacedBuilding {
             asset_id: asset_id.to_owned(),
@@ -190,21 +192,21 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut chunks = BTreeSet::new();
         for &(x, z) in &tiles {
             if !self.bounds().contains_tile(x, z) {
-                return Err(WorldError::Building("outside_world"));
+                return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
             }
             chunks.insert(chunk_of(x, z));
         }
         if chunks.iter().any(|&(cx, cz)| !self.is_resident(cx, cz)) {
-            return Err(WorldError::Building("chunk_not_loaded"));
+            return Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded));
         }
         let mut min_height = i16::MAX;
         let mut max_height = i16::MIN;
         for &(x, z) in &tiles {
             if self.building_at(x, z)?.is_some() {
-                return Err(WorldError::Building("footprint_occupied"));
+                return Err(WorldError::Building(BuildingErrorCode::FootprintOccupied));
             }
             if !self.road_pieces_at(x, z)?.is_empty() {
-                return Err(WorldError::Building("road_on_footprint"));
+                return Err(WorldError::Building(BuildingErrorCode::RoadOnFootprint));
             }
             let (cx, cz) = chunk_of(x, z);
             let data = decode_chunk(self.get(cx, cz)?)
@@ -212,7 +214,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             let index = tile_index(x, z);
             if data.water_mask[index / u8::BITS as usize] & (1 << (index % u8::BITS as usize)) != 0
             {
-                return Err(WorldError::Building("water_on_footprint"));
+                return Err(WorldError::Building(BuildingErrorCode::WaterOnFootprint));
             }
             let offset = index * terrain::CORNERS_PER_TILE as usize;
             for &height in &data.heights[offset..offset + terrain::CORNERS_PER_TILE as usize] {
@@ -223,7 +225,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if i32::from(max_height) - i32::from(min_height)
             > terrain::MAX_CORNER_HEIGHT_DIFFERENCE_STEPS
         {
-            return Err(WorldError::Building("terrace_not_supported"));
+            return Err(WorldError::Building(BuildingErrorCode::TerraceNotSupported));
         }
         placed.base_height = max_height;
         let (cx, cz) = chunk_of(origin.0, origin.1);
@@ -232,9 +234,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             decode_chunk(&before).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
         let (mut ids, mut instances) = section(&data)?;
         if instances.len() >= building::MAX_BUILDINGS_PER_CHUNK as usize {
-            return Err(WorldError::InvalidEdit(
-                "too many buildings in chunk".into(),
-            ));
+            return Err(WorldError::EditRejected(EditRejection::TooManyBuildings));
         }
         let id_index = match ids.iter().position(|id| id == asset_id) {
             Some(index) => index,
@@ -245,7 +245,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         };
         instances.push(BuildingInstance {
             id_index: u16::try_from(id_index)
-                .map_err(|_| WorldError::InvalidEdit("too many building ids".into()))?,
+                .map_err(|_| WorldError::EditRejected(EditRejection::TooManyBuildingTypes))?,
             x: origin.0.rem_euclid(SIDE) as u8,
             z: origin.1.rem_euclid(SIDE) as u8,
             width: size.0,
@@ -275,7 +275,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let tiles = placed.tiles()?;
         let chunks: BTreeSet<_> = tiles.iter().map(|&(x, z)| chunk_of(x, z)).collect();
         if chunks.iter().any(|&(cx, cz)| !self.is_resident(cx, cz)) {
-            return Err(WorldError::Building("chunk_not_loaded"));
+            return Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded));
         }
         for &(tx, tz) in &tiles {
             if self.building_at(tx, tz)?.as_ref() != Some(&placed) {
@@ -408,19 +408,19 @@ mod tests {
         world.get(-1, 0).unwrap();
         assert_eq!(
             world.place_building("core:building/test", (2, 1), (-1, 0), 0),
-            Err(WorldError::Building("chunk_not_loaded"))
+            Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded))
         );
         world.get(0, 0).unwrap();
         world.paint_water(&[(0, 0)], true).unwrap();
         assert_eq!(
             world.place_building("core:building/test", (2, 1), (-1, 0), 0),
-            Err(WorldError::Building("water_on_footprint"))
+            Err(WorldError::Building(BuildingErrorCode::WaterOnFootprint))
         );
         world.paint_water(&[(0, 0)], false).unwrap();
         world.build_roads(&[(0, 0, 0)]).unwrap();
         assert_eq!(
             world.place_building("core:building/test", (2, 1), (-1, 0), 0),
-            Err(WorldError::Building("road_on_footprint"))
+            Err(WorldError::Building(BuildingErrorCode::RoadOnFootprint))
         );
         world.remove_roads(&[(0, 0)]).unwrap();
         world
@@ -428,12 +428,12 @@ mod tests {
             .unwrap();
         assert_eq!(
             world.place_building("core:building/test", (1, 1), (0, 0), 0),
-            Err(WorldError::Building("footprint_occupied"))
+            Err(WorldError::Building(BuildingErrorCode::FootprintOccupied))
         );
         assert_eq!(world.building_at(-1, 0).unwrap().unwrap().size, (2, 1));
         assert_eq!(
             world.paint_water(&[(1, 0), (0, 0)], true),
-            Err(WorldError::Building("footprint_occupied"))
+            Err(WorldError::Building(BuildingErrorCode::FootprintOccupied))
         );
         assert_eq!(
             decode_chunk(world.get(0, 0).unwrap()).unwrap().water_mask[0] & 2,
@@ -441,7 +441,7 @@ mod tests {
         );
         assert_eq!(
             world.build_roads(&[(0, 0, 0)]),
-            Err(WorldError::Building("footprint_occupied"))
+            Err(WorldError::Building(BuildingErrorCode::FootprintOccupied))
         );
         assert_eq!(
             world.place_road_pieces(&[crate::roads::PlacedRoad {
@@ -454,7 +454,7 @@ mod tests {
                 regional_id: 0,
                 overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
             }]),
-            Err(WorldError::Building("footprint_occupied"))
+            Err(WorldError::Building(BuildingErrorCode::FootprintOccupied))
         );
         assert!(world.road_pieces_at(0, 0).unwrap().is_empty());
         let preview = world
@@ -469,7 +469,7 @@ mod tests {
         assert_eq!(preview.reasons[0].code, "footprint_occupied");
         assert_eq!(
             world.place_building("core:building/test", (1, 1), (32, 0), 0),
-            Err(WorldError::Building("outside_world"))
+            Err(WorldError::Building(BuildingErrorCode::OutsideWorld))
         );
     }
 
@@ -484,11 +484,11 @@ mod tests {
         assert_eq!(world.get(0, 0).unwrap(), unknown);
         assert_eq!(
             world.building_at(0, 0),
-            Err(WorldError::Building("unsupported_buildings_version"))
+            Err(WorldError::Building(BuildingErrorCode::UnsupportedVersion))
         );
         assert_eq!(
             world.place_building("core:building/test", (1, 1), (0, 0), 0),
-            Err(WorldError::Building("unsupported_buildings_version"))
+            Err(WorldError::Building(BuildingErrorCode::UnsupportedVersion))
         );
         assert_eq!(world.get(0, 0).unwrap(), unknown);
     }
@@ -513,7 +513,7 @@ mod tests {
             if origin == i32::MAX {
                 assert_eq!(
                     world.place_building("core:building/test", (2, 1), (origin, origin), 0),
-                    Err(WorldError::Building("outside_world"))
+                    Err(WorldError::Building(BuildingErrorCode::OutsideWorld))
                 );
             }
         }
@@ -565,7 +565,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             world.place_building("core:building/test", (1, 1), (-1, 0), 0),
-            Err(WorldError::Building("road_on_footprint"))
+            Err(WorldError::Building(BuildingErrorCode::RoadOnFootprint))
         );
     }
 
@@ -577,7 +577,7 @@ mod tests {
         world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
         assert_eq!(
             world.place_building("core:building/a", (2, 1), (0, 0), 0),
-            Err(WorldError::Building("terrace_not_supported"))
+            Err(WorldError::Building(BuildingErrorCode::TerraceNotSupported))
         );
         chunk.heights[4..8].fill(0);
         chunk.heights[0] = 1;

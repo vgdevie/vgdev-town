@@ -11,7 +11,7 @@ pub enum RoadHeightMode {
     Fixed,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RoadPreviewReason {
     pub code: &'static str,
     pub tiles: Vec<(i32, i32)>,
@@ -1864,11 +1864,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
     ) -> Result<Vec<(i32, i32)>, WorldError> {
         let plan = prepare(self, path, profile, height_mode, level)?;
         if plan.preview.status == "red" {
-            let reason = &plan.preview.reasons[0];
-            return Err(WorldError::InvalidEdit(format!(
-                "road build rejected: {} at {:?}",
-                reason.code, reason.tiles
-            )));
+            return Err(WorldError::RoadRejected(plan.preview.reasons[0].clone()));
         }
         apply_prepared_road_changes(self, plan.edits)?;
         Ok(plan.changed)
@@ -2312,8 +2308,8 @@ fn prepare_path<S: ChunkSource>(
         diagonal_fallback = true;
     }
     let fixed_level = if level < f64::from(i16::MIN) || level > f64::from(i16::MAX) {
-        return Err(WorldError::InvalidEdit(
-            "road height is out of range".into(),
+        return Err(WorldError::EditRejected(
+            EditRejection::RoadHeightOutOfRange,
         ));
     } else {
         level as i32
@@ -2527,7 +2523,11 @@ fn prepare_path<S: ChunkSource>(
             let existing = occupied.entry(tile).or_default();
             match require_clearance(existing, road, &sides, index) {
                 Ok(()) => {}
-                Err(WorldError::InvalidEdit(_)) => {
+                Err(WorldError::EditRejected(
+                    EditRejection::RoadLevelsFull
+                    | EditRejection::RoadTriangleOccupied
+                    | EditRejection::RoadNoClearance,
+                )) => {
                     return Ok(PreparedRoad::rejected(RoadPreview::red(
                         "footprint_occupied",
                         vec![tile],
@@ -3097,17 +3097,18 @@ mod tests {
             .unwrap();
         let before = central_chunks(&mut world);
         let crossing = [(-3, 0), (3, 0)];
+        let preview = world
+            .preview_road(&crossing, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "red");
         assert_eq!(
             world
-                .preview_road(&crossing, "highway", RoadHeightMode::Follow, 0.0)
-                .unwrap()
-                .status,
-            "red"
+                .build_road_path(&crossing, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap_err(),
+            WorldError::RoadRejected(preview.reasons[0].clone())
         );
-        assert!(world
-            .build_road_path(&crossing, "highway", RoadHeightMode::Follow, 0.0)
-            .is_err());
         assert_eq!(central_chunks(&mut world), before);
+        assert!(world.can_undo() && !world.can_redo());
         world.undo().unwrap();
         assert!(stored_roads(&world).is_empty());
         world.redo().unwrap();

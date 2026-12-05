@@ -57,6 +57,95 @@ pub fn canonical_edge_address(
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BuildingErrorCode {
+    OutsideWorld,
+    FootprintOccupied,
+    RoadOnFootprint,
+    WaterOnFootprint,
+    TerraceNotSupported,
+    ChunkNotLoaded,
+    UnsupportedVersion,
+}
+
+impl BuildingErrorCode {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::OutsideWorld => "outside_world",
+            Self::FootprintOccupied => "footprint_occupied",
+            Self::RoadOnFootprint => "road_on_footprint",
+            Self::WaterOnFootprint => "water_on_footprint",
+            Self::TerraceNotSupported => "terrace_not_supported",
+            Self::ChunkNotLoaded => "chunk_not_loaded",
+            Self::UnsupportedVersion => "unsupported_buildings_version",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EditRejection {
+    InvalidBuilding,
+    TooManyBuildings,
+    TooManyBuildingTypes,
+    TooManyRoadTypes,
+    TerrainHeightOutOfRange,
+    RoadHeightOutOfRange,
+    EdgeWithoutWall,
+    TemplateRequiresFlat,
+    TemplateOnWater,
+    RoadLevelsFull,
+    RoadTriangleOccupied,
+    RoadNoClearance,
+    HighwayIntersection,
+    IntersectionHeight,
+    IntersectionRequiresFlat,
+    DebugAreaTooLarge,
+}
+
+impl EditRejection {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::InvalidBuilding => "invalid_building",
+            Self::TooManyBuildings => "too_many_buildings",
+            Self::TooManyBuildingTypes => "too_many_building_types",
+            Self::TooManyRoadTypes => "too_many_road_types",
+            Self::TerrainHeightOutOfRange => "terrain_height_out_of_range",
+            Self::RoadHeightOutOfRange => "road_height_out_of_range",
+            Self::EdgeWithoutWall => "edge_without_wall",
+            Self::TemplateRequiresFlat => "template_requires_flat",
+            Self::TemplateOnWater => "template_on_water",
+            Self::RoadLevelsFull | Self::RoadTriangleOccupied | Self::RoadNoClearance => {
+                "footprint_occupied"
+            }
+            Self::HighwayIntersection => "highway_crossing_not_allowed",
+            Self::IntersectionHeight => "height_mismatch",
+            Self::IntersectionRequiresFlat => "intersection_requires_flat",
+            Self::DebugAreaTooLarge => "debug_area_too_large",
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::InvalidBuilding => "invalid building instance",
+            Self::TooManyBuildings => "too many buildings in chunk",
+            Self::TooManyBuildingTypes => "too many building ids",
+            Self::TooManyRoadTypes => "too many road ids",
+            Self::TerrainHeightOutOfRange => "terrain height is out of range",
+            Self::RoadHeightOutOfRange => "road height is out of range",
+            Self::EdgeWithoutWall => "cannot override an edge without a wall",
+            Self::TemplateRequiresFlat => "road template requires flat terrain",
+            Self::TemplateOnWater => "road template cannot be placed on water",
+            Self::RoadLevelsFull => "too many road levels on a tile",
+            Self::RoadTriangleOccupied => "road triangle is already occupied",
+            Self::RoadNoClearance => "road tile is occupied or lacks vertical clearance",
+            Self::HighwayIntersection => "highway intersections are not allowed",
+            Self::IntersectionHeight => "intersection connectors must be at one height",
+            Self::IntersectionRequiresFlat => "intersection requires flat terrain",
+            Self::DebugAreaTooLarge => "lane graph area must fit in one simulation region",
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum WorldError {
     InvalidBounds,
@@ -64,7 +153,23 @@ pub enum WorldError {
     Source(String),
     InvalidChunk(String),
     InvalidEdit(String),
-    Building(&'static str),
+    Building(BuildingErrorCode),
+    EditRejected(EditRejection),
+    RoadRejected(crate::roads::RoadPreviewReason),
+}
+
+pub type RejectionDetails<'a> = (&'static str, Option<&'a [(i32, i32)]>);
+
+impl WorldError {
+    pub fn rejection(&self) -> Option<RejectionDetails<'_>> {
+        match self {
+            Self::OutsideWorld(_, _) => Some(("outside_world", None)),
+            Self::Building(code) => Some((code.code(), None)),
+            Self::EditRejected(reason) => Some((reason.code(), None)),
+            Self::RoadRejected(reason) => Some((reason.code, Some(&reason.tiles))),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for WorldError {
@@ -75,7 +180,13 @@ impl fmt::Display for WorldError {
             Self::Source(message) => write!(f, "chunk source failed: {message}"),
             Self::InvalidChunk(message) => write!(f, "invalid chunk: {message}"),
             Self::InvalidEdit(message) => write!(f, "invalid edit: {message}"),
-            Self::Building(code) => write!(f, "{code}"),
+            Self::Building(code) => write!(f, "{}", code.code()),
+            Self::EditRejected(reason) => write!(f, "invalid edit: {}", reason.message()),
+            Self::RoadRejected(reason) => write!(
+                f,
+                "invalid edit: road build rejected: {} at {:?}",
+                reason.code, reason.tiles
+            ),
         }
     }
 }
@@ -415,9 +526,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             if !was_resident {
                 self.release(cx, cz);
             }
-            return Err(WorldError::InvalidEdit(
-                "cannot override an edge without a wall".into(),
-            ));
+            return Err(WorldError::EditRejected(EditRejection::EdgeWithoutWall));
         }
 
         let existing = data
@@ -483,6 +592,16 @@ mod tests {
         };
         let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
         let original = world.get(0, 0).unwrap().to_vec();
+        assert!(!world.can_undo() && !world.can_redo());
+        let edge_error = world
+            .set_edge_override(0, 0, EdgeSide::North, Some(EdgeWallType::Cliff))
+            .unwrap_err();
+        assert_eq!(
+            edge_error,
+            WorldError::EditRejected(EditRejection::EdgeWithoutWall)
+        );
+        assert_eq!(edge_error.rejection(), Some(("edge_without_wall", None)));
+        assert_eq!(world.get(0, 0).unwrap(), original);
         assert!(!world.can_undo() && !world.can_redo());
         assert!(world.undo().unwrap().is_empty());
         assert!(world.redo().unwrap().is_empty());

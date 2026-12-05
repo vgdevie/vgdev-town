@@ -5,6 +5,10 @@ const source = vi.hoisted(() => ({
   fail: false,
   failMask: false,
   emptyHistoryDelta: false,
+  roadRejected: false,
+  edgeRejected: false,
+  technicalFailure: false,
+  wasmPanic: false,
   onewayCalls: [] as {
     tiles: number[];
     reversed: boolean;
@@ -35,6 +39,13 @@ const source = vi.hoisted(() => ({
     originZ: number;
   }[],
 }));
+
+function sourceFailure(): Error {
+  return Object.assign(new Error("chunk source failed: missing"), {
+    worldSourceFailure: true,
+  });
+}
+
 vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
   coreVersion: () => "test",
@@ -43,16 +54,21 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     private readonly undoStack: { changed: number[]; kind: number }[] = [];
     private readonly redoStack: { changed: number[]; kind: number }[] = [];
     getChunk(cx: number, cz: number) {
-      if (source.fail) throw new Error("source unavailable");
+      if (source.fail) throw sourceFailure();
+      if (source.technicalFailure)
+        throw new Error("invalid chunk: corrupt data");
       return new Uint8Array([this.chunks.get(`${cx},${cz}`) ?? 0]);
     }
     buildingOccupancyMask() {
-      if (source.failMask) throw new Error("unsupported_buildings_version");
+      if (source.failMask)
+        throw Object.assign(new Error("unsupported building data"), {
+          reason: { code: "unsupported_buildings_version" },
+        });
       return new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
     }
     releaseChunk() {}
     laneGraph(minX: number, minZ: number, maxX: number, maxZ: number) {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
       return JSON.stringify({ lanes: [], area: [minX, minZ, maxX, maxZ] });
     }
     placeBuilding(_id: string, _w: number, _d: number, x: number, z: number) {
@@ -65,7 +81,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
     }
     editTerrain(_operation: number, minX: number, minZ: number) {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
       const cx = Math.floor(minX / 16);
       const cz = Math.floor(minZ / 16);
       const changed = [cx - 1, cz, cx, cz];
@@ -74,7 +90,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return this.shift(changed, 1);
     }
     paintWater(tiles: Int32Array, add: boolean) {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
       const cx = Math.floor(tiles[0] / 16);
       const cz = Math.floor(tiles[1] / 16);
       const changed = [cx - 1, cz, cx, cz];
@@ -83,7 +99,11 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return this.shift(changed, add ? 1 : -1);
     }
     setEdgeOverride(x: number, z: number, side: number, wallType: number) {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
+      if (source.edgeRejected)
+        throw Object.assign(new Error("edge diagnostic"), {
+          reason: { code: "edge_without_wall" },
+        });
       source.edgeOverrideCalls.push({ x, z, side, wallType });
       return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
     }
@@ -93,7 +113,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       heightMode: string,
       level: number,
     ) {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
       source.roadPathCalls.push({
         action: "preview",
         path: [...tiles],
@@ -102,8 +122,10 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
         level,
       });
       return JSON.stringify({
-        status: "green",
-        reasons: [],
+        status: source.roadRejected ? "red" : "green",
+        reasons: source.roadRejected
+          ? [{ code: "unsupported_piece", tiles: [[0, 0]] }]
+          : [],
         pieces: [],
         terrainChanges: [],
         bridges: [],
@@ -115,7 +137,20 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       heightMode: string,
       level: number,
     ) {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
+      if (source.wasmPanic)
+        throw Object.assign(new WebAssembly.RuntimeError("unreachable"), {
+          reason: { code: "unsupported_piece", tiles: [[0, 0]] },
+        });
+      if (source.roadRejected)
+        throw Object.assign(new Error("road diagnostic"), {
+          reason: { code: "unsupported_piece", tiles: [[0, 0]] },
+        });
+      if (source.technicalFailure)
+        throw Object.assign(
+          new Error("internal road build rejected: unsupported_piece at x"),
+          { reason: { code: "unsupported_piece", tiles: [[0.5, 0]] } },
+        );
       source.roadPathCalls.push({
         action: "build",
         path: [...tiles],
@@ -216,7 +251,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
     }
     getChunk(cx: number, cz: number) {
-      if (source.fail) throw new Error("source unavailable");
+      if (source.fail) throw sourceFailure();
       const key = `${cx},${cz}`;
       if (!this.chunks.has(key)) {
         this.chunks.set(
@@ -232,7 +267,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.chunks.delete(`${cx},${cz}`);
     }
     laneGraph() {
-      if (source.fail) throw new Error("chunk source failed: missing");
+      if (source.fail) throw sourceFailure();
       return JSON.stringify({ lanes: [] });
     }
     editTerrain() {
@@ -266,6 +301,10 @@ afterEach(() => {
   source.fail = false;
   source.failMask = false;
   source.emptyHistoryDelta = false;
+  source.roadRejected = false;
+  source.edgeRejected = false;
+  source.technicalFailure = false;
+  source.wasmPanic = false;
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
@@ -717,6 +756,115 @@ it("places built-in templates as one road edit and validates their footprint", a
   ).toEqual(["UNSUPPORTED_MESSAGE", "CHUNK_OUTSIDE_WORLD"]);
   expect(messages.find((message) => message.t === "world.delta")).toMatchObject(
     { chunks: [[0, 0, ["roads"]]] },
+  );
+});
+
+it("forwards structured rejection reasons and preserves unexpected diagnostics", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  const road = {
+    path: [[0, 0]],
+    profile: "street",
+    heightMode: "follow",
+    level: 0,
+  };
+  source.roadRejected = true;
+  command({ t: "road.preview", ...road });
+  command({ t: "road.build", ...road });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "error")).toBe(true),
+  );
+  const preview = messages.find((message) => message.t === "preview");
+  const rejected = messages.find((message) => message.t === "error");
+  if (!preview || !rejected || rejected.code !== "COMMAND_REJECTED")
+    throw new Error("Missing structured road rejection.");
+  expect(rejected.reason).toEqual(preview.result.reasons[0]);
+  expect(rejected.message).toBe("road diagnostic");
+
+  source.roadRejected = false;
+  source.edgeRejected = true;
+  command({
+    t: "edge.override",
+    tile: [0, 0],
+    edge: "north",
+    wallType: "cliff",
+  });
+  await vi.waitFor(() =>
+    expect(messages.filter((message) => message.t === "error")).toHaveLength(2),
+  );
+  expect(
+    messages.filter((message) => message.t === "error").at(-1),
+  ).toMatchObject({
+    code: "COMMAND_REJECTED",
+    reason: { code: "edge_without_wall" },
+    message: "edge diagnostic",
+  });
+
+  source.edgeRejected = false;
+  source.technicalFailure = true;
+  command({ t: "road.build", ...road });
+  await vi.waitFor(() =>
+    expect(messages.filter((message) => message.t === "error")).toHaveLength(3),
+  );
+  expect(messages.filter((message) => message.t === "error").at(-1)).toEqual({
+    t: "error",
+    code: "WORKER_COMMAND_FAILED",
+    message: "internal road build rejected: unsupported_piece at x",
+    worldId: 0,
+  });
+  command({ t: "chunks.want", list: [[0, 0, 0]] });
+  await vi.waitFor(() =>
+    expect(messages.filter((message) => message.t === "error")).toHaveLength(4),
+  );
+  expect(messages.filter((message) => message.t === "error").at(-1)).toEqual({
+    t: "error",
+    code: "WORKER_COMMAND_FAILED",
+    message: "invalid chunk: corrupt data",
+    worldId: 0,
+  });
+  source.technicalFailure = false;
+  source.wasmPanic = true;
+  const close = vi.fn();
+  vi.stubGlobal("close", close);
+  command({ t: "road.build", ...road });
+  await vi.waitFor(() =>
+    expect(messages.filter((message) => message.t === "error")).toHaveLength(5),
+  );
+  expect(messages.filter((message) => message.t === "error").at(-1)).toEqual({
+    t: "error",
+    code: "WASM_PANIC",
+    message: "unreachable",
+    worldId: 0,
+  });
+  expect(close).toHaveBeenCalledOnce();
+  expect(messages.filter((message) => message.t === "world.delta")).toEqual([]);
+  expect(messages.filter((message) => message.t === "world.history")).toEqual(
+    [],
   );
 });
 

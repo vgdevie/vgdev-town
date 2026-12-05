@@ -14,9 +14,61 @@ declare global {
       chunks: Record<string, number[]>;
       deltaCount: number;
       worldId: number;
+      previews: Extract<WorkerToMainMessage, { t: "preview" }>[];
+      errors: Extract<WorkerToMainMessage, { t: "error" }>[];
     };
     historyTestWorker: Worker;
   }
+}
+
+function observeHistoryWorker(): void {
+  window.historyTestState = {
+    chunks: {},
+    deltaCount: 0,
+    worldId: 0,
+    previews: [],
+    errors: [],
+  };
+  const observed = new WeakSet<Worker>();
+  Worker.prototype.addEventListener = new Proxy(
+    Worker.prototype.addEventListener,
+    {
+      apply(target, worker: Worker, args: [string, ...unknown[]]) {
+        if (args[0] === "message" && !observed.has(worker)) {
+          observed.add(worker);
+          Reflect.apply(target, worker, [
+            "message",
+            (event: MessageEvent<WorkerToMainMessage>) => {
+              if (worker !== window.historyTestWorker) return;
+              const response = event.data;
+              if (response.t === "chunk.data") {
+                window.historyTestState.chunks[
+                  `${response.cx},${response.cz}`
+                ] = Array.from(new Uint8Array(response.buffers[0]));
+              } else if (response.t === "world.delta") {
+                window.historyTestState.deltaCount++;
+              } else if (response.t === "preview") {
+                window.historyTestState.previews.push(response);
+              } else if (response.t === "error") {
+                window.historyTestState.errors.push(response);
+              }
+            },
+          ]);
+        }
+        return Reflect.apply(target, worker, args);
+      },
+    },
+  );
+  Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+    apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
+      const message = args[0] as { t?: string; worldId?: number };
+      if (message.t === "world.init" && typeof message.worldId === "number") {
+        window.historyTestWorker = worker;
+        window.historyTestState.worldId = message.worldId;
+      }
+      return Reflect.apply(target, worker, args);
+    },
+  });
 }
 
 test.use({ locale: "en-US", hasTouch: true });
@@ -405,49 +457,7 @@ test("reset cancels an unfinished road and unavailable history explains why", as
 test("history follows the core across tools and rejects without changing the world", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    window.historyTestState = {
-      chunks: {},
-      deltaCount: 0,
-      worldId: 0,
-    };
-    const observed = new WeakSet<Worker>();
-    Worker.prototype.addEventListener = new Proxy(
-      Worker.prototype.addEventListener,
-      {
-        apply(target, worker: Worker, args: [string, ...unknown[]]) {
-          if (args[0] === "message" && !observed.has(worker)) {
-            observed.add(worker);
-            Reflect.apply(target, worker, [
-              "message",
-              (event: MessageEvent<WorkerToMainMessage>) => {
-                if (worker !== window.historyTestWorker) return;
-                const response = event.data;
-                if (response.t === "chunk.data") {
-                  window.historyTestState.chunks[
-                    `${response.cx},${response.cz}`
-                  ] = Array.from(new Uint8Array(response.buffers[0]));
-                } else if (response.t === "world.delta") {
-                  window.historyTestState.deltaCount++;
-                }
-              },
-            ]);
-          }
-          return Reflect.apply(target, worker, args);
-        },
-      },
-    );
-    Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
-      apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
-        const message = args[0] as { t?: string; worldId?: number };
-        if (message.t === "world.init" && typeof message.worldId === "number") {
-          window.historyTestWorker = worker;
-          window.historyTestState.worldId = message.worldId;
-        }
-        return Reflect.apply(target, worker, args);
-      },
-    });
-  });
+  await page.addInitScript(observeHistoryWorker);
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
@@ -510,6 +520,134 @@ test("history follows the core across tools and rejects without changing the wor
     ),
   ).toEqual(edited[changedChunk]);
 
+  const road = {
+    path: [
+      [0, 0],
+      [1, 0],
+      [0, 0],
+    ],
+    profile: "street",
+    heightMode: "follow",
+    level: 0,
+  };
+  await page.evaluate((request) => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: { t: "road.preview", ...request },
+    });
+  }, road);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.previews.length))
+    .toBe(1);
+  const preview = await page.evaluate(
+    () => window.historyTestState.previews[0].result,
+  );
+  expect(preview.status).toBe("red");
+  expect(preview.reasons[0]).toEqual({
+    code: "unsupported_piece",
+    tiles: [[0, 0]],
+  });
+  await page.evaluate((request) => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: { t: "road.build", ...request },
+    });
+  }, road);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.errors.length))
+    .toBe(1);
+  const rejection = await page.evaluate(
+    () => window.historyTestState.errors[0],
+  );
+  expect(rejection.code).toBe("COMMAND_REJECTED");
+  expect(rejection.reason).toEqual(preview.reasons[0]);
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "This road piece is not supported",
+  );
+
+  await page.evaluate(() => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: {
+        t: "edge.override",
+        tile: [30, 30],
+        edge: "north",
+        wallType: "cliff",
+      },
+    });
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.errors.length))
+    .toBe(2);
+  expect(
+    await page.evaluate(() => window.historyTestState.errors[1]),
+  ).toMatchObject({
+    code: "COMMAND_REJECTED",
+    reason: { code: "edge_without_wall" },
+  });
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "There is no wall on this edge",
+  );
+
+  await page.evaluate(() => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: {
+        t: "building.place",
+        assetId: "core:building/test",
+        size: [1, 1],
+        origin: [100000, 100000],
+        rotation: 0,
+        terrace: "none",
+      },
+    });
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.errors.length))
+    .toBe(3);
+  expect(
+    await page.evaluate(() => window.historyTestState.errors[2]),
+  ).toMatchObject({
+    code: "COMMAND_REJECTED",
+    reason: { code: "outside_world" },
+  });
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "Outside the map",
+  );
+
+  await page.evaluate(() => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: {
+        t: "road.build",
+        path: [
+          [10, 10],
+          [11, 10],
+        ],
+        profile: "street",
+        heightMode: "fixed",
+        level: 40000,
+      },
+    });
+  });
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.errors.length))
+    .toBe(4);
+  expect(
+    await page.evaluate(() => window.historyTestState.errors[3]),
+  ).toMatchObject({
+    code: "COMMAND_REJECTED",
+    reason: { code: "road_height_out_of_range" },
+  });
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "Road height is outside the supported range",
+  );
+
   await page.evaluate(() => {
     window.historyTestWorker.postMessage({
       t: "world.command",
@@ -520,15 +658,77 @@ test("history follows the core across tools and rejects without changing the wor
   await expect(page.locator(".game-error").getByRole("alert")).toContainText(
     "Outside the map",
   );
+  await page.evaluate(() => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: null,
+    });
+  });
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "UNSUPPORTED_MESSAGE: Expected a world command.",
+  );
+  await page.evaluate(() => {
+    window.historyTestWorker.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          t: "error",
+          code: "WORKER_COMMAND_FAILED",
+          message: "internal road build rejected: unsupported_piece at x",
+          worldId: window.historyTestState.worldId,
+        },
+      }),
+    );
+  });
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "WORKER_COMMAND_FAILED: internal road build rejected: unsupported_piece at x",
+  );
   await expect(undo).toBeEnabled();
   await expect(redo).toBeDisabled();
   expect(await page.evaluate(() => window.historyTestState.deltaCount)).toBe(3);
-  expect(
-    await page.evaluate(
-      (key) => window.historyTestState.chunks[key],
-      changedChunk,
-    ),
-  ).toEqual(edited[changedChunk]);
+  expect(await page.evaluate(() => window.historyTestState.chunks)).toEqual(
+    edited,
+  );
+});
+
+test.describe("Russian rejection notices", () => {
+  test.use({ locale: "ru-RU" });
+
+  test("localizes a real WASM road rejection", async ({ page }) => {
+    await page.addInitScript(observeHistoryWorker);
+    await page.goto("/?test=chunk_streaming");
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 60000 },
+    );
+    await page.evaluate(() => {
+      window.historyTestWorker.postMessage({
+        t: "world.command",
+        worldId: window.historyTestState.worldId,
+        command: {
+          t: "road.build",
+          path: [
+            [0, 0],
+            [1, 0],
+            [0, 0],
+          ],
+          profile: "street",
+          heightMode: "follow",
+          level: 0,
+        },
+      });
+    });
+    await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+      "Этот тип участка не поддерживается",
+    );
+    expect(
+      await page.evaluate(() => window.historyTestState.errors[0]),
+    ).toMatchObject({
+      code: "COMMAND_REJECTED",
+      reason: { code: "unsupported_piece", tiles: [[0, 0]] },
+    });
+  });
 });
 
 test("legacy controls share one selection and cancel the previous tool", async ({

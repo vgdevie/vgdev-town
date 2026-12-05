@@ -5,7 +5,7 @@ use world_format::{decode_chunk, encode_chunk, ChunkData, CHUNK_SIDE, TILE_COUNT
 use crate::constants::{terrain, water};
 use crate::terrain::TerrainChunk;
 use crate::terrain_edit::ChunkEdit;
-use crate::world::{ChunkSource, ChunkWorld, WorldError};
+use crate::world::{BuildingErrorCode, ChunkSource, ChunkWorld, WorldError};
 
 const SIDE: i32 = CHUNK_SIDE as i32;
 const CORNERS: usize = terrain::CORNERS_PER_TILE as usize;
@@ -267,7 +267,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if add {
             for &(x, z) in tiles {
                 if self.bounds().contains_tile(x, z) && self.building_at(x, z)?.is_some() {
-                    return Err(WorldError::Building("footprint_occupied"));
+                    return Err(WorldError::Building(BuildingErrorCode::FootprintOccupied));
                 }
             }
         }

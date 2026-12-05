@@ -6,7 +6,7 @@ use world_format::{decode_chunk, encode_chunk, ChunkData, CHUNK_SIDE, TILE_COUNT
 use crate::constants::terrain as terrain_constants;
 use crate::terrain::TerrainChunk;
 use crate::water::prepare_changes;
-use crate::world::{ChunkSource, ChunkWorld, WorldError};
+use crate::world::{ChunkSource, ChunkWorld, EditRejection, WorldError};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TerrainEditOperation {
@@ -161,7 +161,7 @@ impl<S: ChunkSource> Patch<'_, S> {
 
     fn set_height(&mut self, (x, z, corner): Node, value: i32) -> Result<(), WorldError> {
         let value = i16::try_from(value)
-            .map_err(|_| WorldError::InvalidEdit("terrain height is out of range".into()))?;
+            .map_err(|_| WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange))?;
         let index = tile_index(x, z) * CORNERS + corner;
         self.chunk(x, z)?.heights[index] = value;
         Ok(())
@@ -554,14 +554,15 @@ impl<S: ChunkSource> ChunkWorld<S> {
         sharp: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
         let bounds = self.bounds();
-        if area.min_x > area.max_x
-            || area.min_z > area.max_z
-            || !bounds.contains_tile(area.min_x, area.min_z)
-            || !bounds.contains_tile(area.max_x, area.max_z)
-        {
+        if area.min_x > area.max_x || area.min_z > area.max_z {
             return Err(WorldError::InvalidEdit(
-                "terrain edit area is outside the world".into(),
+                "terrain edit area has invalid bounds".into(),
             ));
+        }
+        for (x, z) in [(area.min_x, area.min_z), (area.max_x, area.max_z)] {
+            if !bounds.contains_tile(x, z) {
+                return Err(WorldError::OutsideWorld(x, z));
+            }
         }
         let mut patch = Patch {
             world: self,
@@ -603,6 +604,32 @@ mod tests {
 
     fn world() -> ChunkWorld<FlatSource> {
         ChunkWorld::new(BOUNDS, FlatSource::new().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn out_of_range_height_is_rejected_without_changing_world_or_history() {
+        let mut world = world();
+        let original = world.get(0, 0).unwrap().to_vec();
+        world
+            .edit_terrain(
+                TerrainEditOperation::Raise,
+                TileArea::tile(5, 5),
+                i16::MAX,
+                true,
+            )
+            .unwrap();
+        let edited = world.get(0, 0).unwrap().to_vec();
+        assert_eq!(
+            world.edit_terrain(TerrainEditOperation::Raise, TileArea::tile(5, 5), 1, true),
+            Err(WorldError::EditRejected(
+                EditRejection::TerrainHeightOutOfRange
+            ))
+        );
+        assert_eq!(world.get(0, 0).unwrap(), edited);
+        assert!(world.can_undo() && !world.can_redo());
+        world.undo().unwrap();
+        assert_eq!(world.get(0, 0).unwrap(), original);
+        assert!(!world.can_undo() && world.can_redo());
     }
 
     fn data(world: &mut ChunkWorld<FlatSource>, cx: i32, cz: i32) -> ChunkData {
@@ -869,7 +896,7 @@ mod tests {
         assert_eq!(corners(&mut world, 31, 31), [1, 1, 1, 1]);
         assert!(matches!(
             world.edit_terrain(TerrainEditOperation::Raise, TileArea::tile(32, 0), 1, false),
-            Err(WorldError::InvalidEdit(_))
+            Err(WorldError::OutsideWorld(_, _))
         ));
         assert_seamless(&mut world);
     }

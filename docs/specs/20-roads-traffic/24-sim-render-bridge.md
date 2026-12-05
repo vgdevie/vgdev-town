@@ -111,6 +111,17 @@ UI показывает локализованный текст по коду п
 - `kinds` включает `buildings` для каждого чанка, затронутого постановкой,
   удалением и undo/redo здания; соседние меши пересобирает очередь рендера.
 - `{ t: "preview", result }` — ответ инструменту: `{ status: green|yellow|red, reasons: [{ code, tiles }], pieces, terrainChanges, bridges }`; коды причин — перечисление в `packages/shared` (тексты — в UI).
+- Изменено 2026-12-05 (M4-32, Q81): ожидаемый отказ операции ядра приходит
+  как `{ t: "error", worldId, code: "COMMAND_REJECTED", message,
+  reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTION_CODES` в
+  `packages/shared`; `tiles` при наличии содержит глобальные координаты тайлов
+  `int32`. Причина отклонённого `road.build` совпадает с первой причиной
+  красного `road.preview` при одинаковых параметрах и неизменном мире.
+  Проверяемые Worker отказы `CHUNK_OUTSIDE_WORLD`, `unsupported_terrace`,
+  `unsupported_buildings_version` и `not_implemented` также содержат `reason`.
+  UI локализует известный код, не разбирая `message`. Неизвестные ошибки и
+  некорректные причины сохраняют исходную диагностику; сбой источника остаётся
+  `CHUNK_SOURCE_FAILED`, паника — `WASM_PANIC`.
 - Изменено 2026-11-30 (M4-04): `road.preview` и `road.build` используют один
   детерминированный планировщик. При неизменном мире и одинаковой команде
   постройка применяет показанные куски, включая пересчитанные примыкания;

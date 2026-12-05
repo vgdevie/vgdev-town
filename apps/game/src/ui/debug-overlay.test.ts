@@ -33,23 +33,31 @@ describe("tool notices", () => {
 
   it("localizes known rejection reasons and preserves unknown details", () => {
     const rejected = new SimulationError(
-      "WORKER_COMMAND_FAILED",
-      "invalid edit: road build rejected: highway_crossing_not_allowed at [(1, 2)]",
+      "COMMAND_REJECTED",
+      "opaque diagnostic",
+      { code: "highway_crossing_not_allowed", tiles: [[1, 2]] },
     );
     expect(workerErrorReason(rejected, UI_STRINGS.ru)).toBe(
       "Шоссе пересекаются только мостом",
     );
     expect(
       workerErrorReason(
-        new SimulationError("water_on_footprint", "water_on_footprint"),
+        new SimulationError("COMMAND_REJECTED", "opaque", {
+          code: "water_on_footprint",
+        }),
         UI_STRINGS.ru,
       ),
     ).toBe("На этом месте находится вода");
+    expect(workerErrorReason(rejected, UI_STRINGS.en)).toBe(
+      "Highways can only cross on bridges",
+    );
+    const diagnostic =
+      "internal road build rejected: highway_crossing_not_allowed at [(1, 2)]";
     expect(
       workerErrorReason(
-        new SimulationError("WORKER_COMMAND_FAILED", "unknown detail"),
+        new SimulationError("WORKER_COMMAND_FAILED", diagnostic),
         UI_STRINGS.ru,
       ),
-    ).toBe("unknown detail");
+    ).toBe(diagnostic);
   });
 });

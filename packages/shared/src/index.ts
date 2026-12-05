@@ -31,6 +31,8 @@ export type {
   BuildingCommand,
   ChunkDataMessage,
   ChunkCoordinate,
+  CommandRejection,
+  CommandRejectionCode,
   DebugLanesDataMessage,
   DebugTrafficDataMessage,
   DebugTrafficLayer,
@@ -63,9 +65,11 @@ export type {
 } from "./worker-protocol.js";
 export {
   isBuildingCommand,
+  isCommandRejection,
   isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
   ROAD_PREVIEW_REASON_CODES,
+  COMMAND_REJECTION_CODES,
 } from "./worker-protocol.js";

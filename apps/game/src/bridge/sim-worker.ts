@@ -5,6 +5,7 @@ import init, {
   echoBuffer,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import type {
+  CommandRejection,
   ErrorMessage,
   HistoryState,
   WorkerReadyMessage,
@@ -15,6 +16,7 @@ import type {
 import {
   GAME_CONSTANTS,
   isBuildingCommand,
+  isCommandRejection,
   isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,
@@ -47,25 +49,17 @@ function getErrorMessage(error: unknown): string {
 class ChunkSourceError extends Error {}
 
 function getChunk(world: SimulationWorld, cx: number, cz: number): Uint8Array {
-  try {
-    return world.getChunk(cx, cz);
-  } catch (error) {
-    if (error instanceof WebAssembly.RuntimeError) throw error;
-    throw new ChunkSourceError(getErrorMessage(error));
-  }
+  return changeWorld(() => world.getChunk(cx, cz));
 }
-
-const sourceFailurePrefix = "chunk source failed";
 
 function changeWorld<T>(change: () => T): T {
   try {
     return change();
   } catch (error) {
     if (error instanceof WebAssembly.RuntimeError) throw error;
-    const message = getErrorMessage(error);
-    if (message.startsWith(sourceFailurePrefix))
-      throw new ChunkSourceError(message);
-    throw new Error(message);
+    if (isRecord(error) && error.worldSourceFailure === true)
+      throw new ChunkSourceError(getErrorMessage(error));
+    throw error;
   }
 }
 
@@ -89,23 +83,22 @@ function isTileCoordinate(value: unknown): value is [number, number] {
 }
 
 function postError(message: ErrorMessage): void {
-  workerScope.postMessage(message);
+  const reason =
+    message.reason ??
+    (message.code === "CHUNK_OUTSIDE_WORLD"
+      ? { code: "outside_world" as const }
+      : message.code === "unsupported_terrace"
+        ? { code: "unsupported_terrace" as const }
+        : message.code === "not_implemented"
+          ? { code: "not_implemented" as const }
+          : undefined);
+  workerScope.postMessage(reason ? { ...message, reason } : message);
 }
 
-function buildingErrorCode(error: unknown): ErrorMessage["code"] | undefined {
-  const message = getErrorMessage(error);
-  switch (message) {
-    case "outside_world":
-    case "footprint_occupied":
-    case "road_on_footprint":
-    case "water_on_footprint":
-    case "terrace_not_supported":
-    case "chunk_not_loaded":
-    case "unsupported_buildings_version":
-      return message;
-    default:
-      return undefined;
-  }
+function rejectionReason(error: unknown): CommandRejection | undefined {
+  return isRecord(error) && isCommandRejection(error.reason)
+    ? error.reason
+    : undefined;
 }
 
 function postChunkData(
@@ -122,8 +115,11 @@ function postChunkData(
       changeWorld(() => currentWorld.buildingOccupancyMask(cx, cz)),
     );
   } catch (error) {
-    if (buildingErrorCode(error) !== "unsupported_buildings_version")
-      throw error;
+    const reason =
+      error instanceof WebAssembly.RuntimeError
+        ? undefined
+        : rejectionReason(error);
+    if (reason?.code !== "unsupported_buildings_version") throw error;
     workerScope.postMessage(
       {
         t: "chunk.data",
@@ -139,6 +135,7 @@ function postChunkData(
     postError({
       t: "error",
       code: "unsupported_buildings_version",
+      reason,
       message: `Building occupancy is unavailable for chunk (${cx}, ${cz}).`,
       worldId: activeWorldId,
     });
@@ -224,7 +221,7 @@ function postHistoryChanges(changed: Int32Array): void {
   postChunkDeltas(chunks);
 }
 
-function getWasmErrorCode(error: unknown): ErrorMessage["code"] {
+function getWasmErrorCode(error: unknown): "WASM_PANIC" | "WASM_INIT_FAILED" {
   return error instanceof WebAssembly.RuntimeError
     ? "WASM_PANIC"
     : "WASM_INIT_FAILED";
@@ -261,12 +258,26 @@ void wasmReady.then(({ coreVersion: version }) => {
 
 workerScope.addEventListener("message", (event) => {
   void handleMessage(event.data).catch((error: unknown) => {
+    const reason =
+      error instanceof WebAssembly.RuntimeError
+        ? undefined
+        : rejectionReason(error);
+    if (reason) {
+      postError({
+        t: "error",
+        code: "COMMAND_REJECTED",
+        reason,
+        message: getErrorMessage(error),
+        worldId: activeWorldId,
+      });
+      return;
+    }
     const code =
       error instanceof WebAssembly.RuntimeError
         ? "WASM_PANIC"
         : error instanceof ChunkSourceError
           ? "CHUNK_SOURCE_FAILED"
-          : (buildingErrorCode(error) ?? "WORKER_COMMAND_FAILED");
+          : "WORKER_COMMAND_FAILED";
     postError({
       t: "error",
       code,
@@ -860,19 +871,18 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     if (input.t === "road.build" || input.t === "road.preview") {
       const bounds = worldBounds;
-      if (
-        input.t === "road.build" &&
-        input.path.some(
-          ([x, z]: readonly [number, number]) =>
-            x < bounds.minX ||
-            x > bounds.maxX ||
-            z < bounds.minZ ||
-            z > bounds.maxZ,
-        )
-      ) {
+      const outside = input.path.find(
+        ([x, z]: readonly [number, number]) =>
+          x < bounds.minX ||
+          x > bounds.maxX ||
+          z < bounds.minZ ||
+          z > bounds.maxZ,
+      );
+      if (input.t === "road.build" && outside) {
         postError({
           t: "error",
           code: "CHUNK_OUTSIDE_WORLD",
+          reason: { code: "outside_world", tiles: [outside] },
           message: "Road build tile is outside the world.",
           worldId: activeWorldId,
         });

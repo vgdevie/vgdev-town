@@ -1,6 +1,7 @@
 import type {
   BufferTransferResultMessage,
   ChunkDataMessage,
+  CommandRejection,
   DebugLanesDataMessage,
   ErrorMessage,
   HistoryState,
@@ -34,6 +35,7 @@ export class SimulationError extends Error {
   constructor(
     readonly code: ErrorMessage["code"] | "WORKER_FAILURE",
     message: string,
+    readonly reason?: CommandRejection,
   ) {
     super(message);
     this.name = "SimulationError";
@@ -449,6 +451,7 @@ export class SimulationClient {
       message.code === "WASM_PANIC" && this.currentWorldId !== undefined
         ? `${detail}; session world state was lost and cannot be restored.`
         : detail,
+      message.reason,
     );
     const wasReady = this.ready;
     console.error(error);

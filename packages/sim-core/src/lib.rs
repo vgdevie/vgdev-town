@@ -22,6 +22,44 @@ use world::{
 };
 use world_format::{EdgeSide, EdgeWallType};
 
+fn set_js_property(target: &JsValue, key: &str, value: &JsValue) {
+    assert!(
+        js_sys::Reflect::set(target, &JsValue::from_str(key), value)
+            .expect("Could not encode world error"),
+        "Could not set world error property"
+    );
+}
+
+fn wasm_world_error(error: WorldError) -> JsValue {
+    let message = error.to_string();
+    let reason = error.rejection();
+    let source_failure = matches!(&error, WorldError::Source(_));
+    if reason.is_none() && !source_failure {
+        return JsValue::from_str(&message);
+    }
+
+    let result: JsValue = js_sys::Error::new(&message).into();
+    if source_failure {
+        set_js_property(&result, "worldSourceFailure", &JsValue::TRUE);
+    }
+    if let Some((code, tiles)) = reason {
+        let detail = js_sys::Object::new();
+        set_js_property(detail.as_ref(), "code", &JsValue::from_str(code));
+        if let Some(tiles) = tiles {
+            let coordinates = js_sys::Array::new();
+            for &(x, z) in tiles {
+                coordinates.push(&js_sys::Array::of2(
+                    &JsValue::from_f64(f64::from(x)),
+                    &JsValue::from_f64(f64::from(z)),
+                ));
+            }
+            set_js_property(detail.as_ref(), "tiles", coordinates.as_ref());
+        }
+        set_js_property(&result, "reason", detail.as_ref());
+    }
+    result
+}
+
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
     chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
 }
@@ -38,7 +76,7 @@ fn place_building<S: ChunkSource>(
     world
         .place_building(asset_id, (width, depth), (x, z), rotation)
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn set_edge_override<S: ChunkSource>(
@@ -60,7 +98,7 @@ fn set_edge_override<S: ChunkSource>(
     world
         .set_edge_override(x, z, side, wall_type)
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
@@ -89,7 +127,7 @@ fn place_named_roads<S: ChunkSource>(
     world
         .place_road_pieces(&placements)
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn place_road_template<S: ChunkSource>(
@@ -103,7 +141,7 @@ fn place_road_template<S: ChunkSource>(
     world
         .place_road_template(&placements, (origin_x, origin_z))
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn road_path_inputs(
@@ -132,7 +170,7 @@ fn preview_road_path<S: ChunkSource>(
     let (path, mode) = road_path_inputs(tiles, height_mode)?;
     let preview = world
         .preview_road(&path, profile, mode, level)
-        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        .map_err(wasm_world_error)?;
     serde_json::to_string(&preview)
         .map_err(|error| JsValue::from_str(&format!("invalid road preview: {error}")))
 }
@@ -148,7 +186,7 @@ fn build_road_path<S: ChunkSource>(
     world
         .build_road_path(&path, profile, mode, level)
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn lane_graph_json<S: ChunkSource>(
@@ -160,7 +198,7 @@ fn lane_graph_json<S: ChunkSource>(
 ) -> Result<String, JsValue> {
     let graph = world
         .lane_graph_in_area(min_x, min_z, max_x, max_z)
-        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        .map_err(wasm_world_error)?;
     serde_json::to_string(&graph)
         .map_err(|error| JsValue::from_str(&format!("invalid lane graph: {error}")))
 }
@@ -193,7 +231,7 @@ fn set_oneway_at_tiles<S: ChunkSource>(
     world
         .set_road_oneway_triangle_selected(&tiles, reversed, under_bridge, road_triangle(triangle)?)
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn remove_roads_at_tiles<S: ChunkSource>(
@@ -212,7 +250,7 @@ fn remove_roads_at_tiles<S: ChunkSource>(
     world
         .remove_roads_triangle_selected(&tiles, under_bridge, road_triangle(triangle)?)
         .map(flatten_chunks)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+        .map_err(wasm_world_error)
 }
 
 fn flatten_water_tile(tile: WaterTile) -> Vec<i32> {
@@ -266,14 +304,12 @@ impl FlatWorld {
         self.world
             .get(cx, cz)
             .map(|data| data.to_vec())
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = putChunk)]
     pub fn put_chunk(&mut self, cx: i32, cz: i32, data: Vec<u8>) -> Result<(), JsValue> {
-        self.world
-            .put(cx, cz, data)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+        self.world.put(cx, cz, data).map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = releaseChunk)]
@@ -299,14 +335,14 @@ impl FlatWorld {
         self.world
             .remove_building(x, z)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = buildingOccupancyMask)]
     pub fn building_occupancy_mask(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
         self.world
             .building_occupancy_mask(cx, cz)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     /// Edits terrain in global tile coordinates; returns changed chunks as `[cx, cz, ...]`.
@@ -338,7 +374,7 @@ impl FlatWorld {
         self.world
             .edit_terrain(operation, area, amount, sharp)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = paintWater)]
@@ -350,7 +386,7 @@ impl FlatWorld {
         self.world
             .paint_water(&tiles, add)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = setEdgeOverride)]
@@ -376,7 +412,7 @@ impl FlatWorld {
         self.world
             .build_roads(&tiles)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = laneGraph)]
@@ -454,7 +490,7 @@ impl FlatWorld {
         self.world
             .set_road_oneway(&tiles, base_height, reversed)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = setRoadOnewayAtTiles)]
@@ -471,10 +507,7 @@ impl FlatWorld {
     /// Returns an empty array for dry tiles; wet tile data is documented in 12-water.md.
     #[wasm_bindgen(js_name = getWaterTile)]
     pub fn get_water_tile(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
-        let tile = self
-            .world
-            .water_tile(x, z)
-            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let tile = self.world.water_tile(x, z).map_err(wasm_world_error)?;
         let Some(tile) = tile else {
             return Ok(Vec::new());
         };
@@ -495,14 +528,14 @@ impl FlatWorld {
         self.world
             .undo()
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     pub fn redo(&mut self) -> Result<Vec<i32>, JsValue> {
         self.world
             .redo()
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = undoWithKinds)]
@@ -510,7 +543,7 @@ impl FlatWorld {
         self.world
             .undo_detailed()
             .map(flatten_history)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = redoWithKinds)]
@@ -518,7 +551,7 @@ impl FlatWorld {
         self.world
             .redo_detailed()
             .map(flatten_history)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 }
 
@@ -562,14 +595,14 @@ impl GeneratedWorld {
         self.world
             .get(cx, cz)
             .map(|data| data.to_vec())
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = putChunk)]
     pub fn put_chunk(&mut self, cx: i32, cz: i32, data: Vec<u8>) -> Result<(), JsValue> {
         self.world
             .put_generated_if_changed(cx, cz, data)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = releaseChunk)]
@@ -595,14 +628,14 @@ impl GeneratedWorld {
         self.world
             .remove_building(x, z)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = buildingOccupancyMask)]
     pub fn building_occupancy_mask(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
         self.world
             .building_occupancy_mask(cx, cz)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = editTerrain)]
@@ -633,7 +666,7 @@ impl GeneratedWorld {
         self.world
             .edit_terrain(operation, area, amount, sharp)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = paintWater)]
@@ -645,7 +678,7 @@ impl GeneratedWorld {
         self.world
             .paint_water(&tiles, add)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = setEdgeOverride)]
@@ -671,7 +704,7 @@ impl GeneratedWorld {
         self.world
             .build_roads(&tiles)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = laneGraph)]
@@ -749,7 +782,7 @@ impl GeneratedWorld {
         self.world
             .set_road_oneway(&tiles, base_height, reversed)
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = setRoadOnewayAtTiles)]
@@ -777,14 +810,14 @@ impl GeneratedWorld {
         self.world
             .undo()
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     pub fn redo(&mut self) -> Result<Vec<i32>, JsValue> {
         self.world
             .redo()
             .map(flatten_chunks)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = undoWithKinds)]
@@ -792,7 +825,7 @@ impl GeneratedWorld {
         self.world
             .undo_detailed()
             .map(flatten_history)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = redoWithKinds)]
@@ -800,7 +833,7 @@ impl GeneratedWorld {
         self.world
             .redo_detailed()
             .map(flatten_history)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = modifiedChunks)]

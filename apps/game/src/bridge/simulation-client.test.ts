@@ -214,15 +214,17 @@ describe("SimulationClient", () => {
 
     worker.send({
       t: "error",
-      code: "WORKER_COMMAND_FAILED",
+      code: "COMMAND_REJECTED",
       message: "invalid edit",
+      reason: { code: "edge_without_wall" },
       worldId: 0,
     });
     expect(onError).toHaveBeenCalledOnce();
     const error = onError.mock.calls[0][0];
     expect(error).toBeInstanceOf(SimulationError);
     expect(error).toMatchObject({
-      code: "WORKER_COMMAND_FAILED",
+      code: "COMMAND_REJECTED",
+      reason: { code: "edge_without_wall" },
       fatal: false,
     });
     expect(client.isReady()).toBe(true);
