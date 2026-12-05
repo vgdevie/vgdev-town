@@ -3,6 +3,7 @@ import type {
   ChunkDataMessage,
   DebugLanesDataMessage,
   ErrorMessage,
+  HistoryState,
   MainToSimWorkerMessage,
   PongMessage,
   RoadPreviewResult,
@@ -68,6 +69,17 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+function isHistoryState(value: unknown): value is HistoryState {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "canUndo" in value &&
+    typeof value.canUndo === "boolean" &&
+    "canRedo" in value &&
+    typeof value.canRedo === "boolean"
+  );
+}
+
 function createWorker(): WorkerPort {
   return new Worker(new URL("./sim-worker.ts", import.meta.url), {
     type: "module",
@@ -91,6 +103,9 @@ export class SimulationClient {
   private readonly worldDeltaListeners = new Set<
     (message: WorldDeltaMessage) => void
   >();
+  private readonly historyListeners = new Set<
+    (history: HistoryState | undefined) => void
+  >();
   private readonly roadPreviewListeners = new Set<
     (result: RoadPreviewResult) => void
   >();
@@ -102,6 +117,7 @@ export class SimulationClient {
   private currentWorldId: number | undefined;
   private nextWorldId = 0;
   private worldReady = false;
+  private history: HistoryState | undefined;
   private pendingWorld:
     | { id: number; resolve: () => void; reject: (error: Error) => void }
     | undefined;
@@ -170,6 +186,14 @@ export class SimulationClient {
     return () => this.worldDeltaListeners.delete(listener);
   }
 
+  onHistoryState(
+    listener: (history: HistoryState | undefined) => void,
+  ): () => void {
+    this.historyListeners.add(listener);
+    listener(this.history);
+    return () => this.historyListeners.delete(listener);
+  }
+
   onRoadPreview(listener: (result: RoadPreviewResult) => void): () => void {
     this.roadPreviewListeners.add(listener);
     return () => this.roadPreviewListeners.delete(listener);
@@ -201,6 +225,7 @@ export class SimulationClient {
     );
     this.currentWorldId = id;
     this.worldReady = false;
+    this.setHistoryState(undefined);
     return new Promise<void>((resolve, reject) => {
       this.pendingWorld = { id, resolve, reject };
       try {
@@ -262,6 +287,7 @@ export class SimulationClient {
       return;
     }
     this.disposed = true;
+    this.setHistoryState(undefined);
     const error = new Error("Simulation client was disposed.");
     this.rejectOutstanding(error);
     this.pendingWorld?.reject(error);
@@ -322,10 +348,25 @@ export class SimulationClient {
         message.worldId === this.currentWorldId &&
         this.pendingWorld?.id === message.worldId
       ) {
+        if (!isHistoryState(message.history)) {
+          this.handleWorkerFailure(new Error("Invalid world history state."));
+          return;
+        }
         this.worldReady = true;
+        this.setHistoryState(message.history);
         this.pendingWorld.resolve();
         this.pendingWorld = undefined;
       }
+      return;
+    }
+
+    if (message.t === "world.history") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      if (!isHistoryState(message.history)) {
+        this.handleWorkerFailure(new Error("Invalid world history state."));
+        return;
+      }
+      this.setHistoryState(message.history);
       return;
     }
 
@@ -422,10 +463,12 @@ export class SimulationClient {
     }
     if (message.code === "WASM_PANIC") {
       this.worldReady = false;
+      this.setHistoryState(undefined);
       this.pendingWorld?.reject(error);
       this.pendingWorld = undefined;
     } else if (message.code === "WORLD_NOT_READY") {
       this.worldReady = false;
+      this.setHistoryState(undefined);
     }
     for (const listener of this.errorListeners) listener(error);
     if (!this.ready) {
@@ -454,6 +497,7 @@ export class SimulationClient {
         : `Simulation worker failed; session world state was lost: ${error.message}`,
     );
     this.worldReady = false;
+    this.setHistoryState(undefined);
     for (const listener of this.errorListeners) listener(failure);
     this.pendingWorld?.reject(failure);
     this.pendingWorld = undefined;
@@ -472,6 +516,11 @@ export class SimulationClient {
     this.worker?.terminate();
     this.worker = undefined;
     this.startWorker();
+  }
+
+  private setHistoryState(history: HistoryState | undefined): void {
+    this.history = history;
+    for (const listener of this.historyListeners) listener(history);
   }
 
   private rejectOutstanding(error: Error): void {

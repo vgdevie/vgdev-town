@@ -72,7 +72,11 @@ async function initialize(
       worker.postedMessages.some((message) => message.t === "world.init"),
     ).toBe(true),
   );
-  worker.send({ t: "world.ready", worldId: 0 });
+  worker.send({
+    t: "world.ready",
+    worldId: 0,
+    history: { canUndo: false, canRedo: false },
+  });
   await initializing;
 }
 
@@ -457,6 +461,93 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("forwards history for the active world and clears it on failure", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    const listener = vi.fn();
+    const unsubscribe = client.onHistoryState(listener);
+    expect(listener).toHaveBeenLastCalledWith(undefined);
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    expect(listener).toHaveBeenLastCalledWith({
+      canUndo: false,
+      canRedo: false,
+    });
+
+    worker.send({
+      t: "world.history",
+      worldId: 0,
+      history: { canUndo: true, canRedo: false },
+    });
+    expect(listener).toHaveBeenLastCalledWith({
+      canUndo: true,
+      canRedo: false,
+    });
+    const nextWorld = client.initializeWorld({
+      bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+      source: { kind: "flat" },
+    });
+    await vi.waitFor(() =>
+      expect(
+        worker.postedMessages.filter((message) => message.t === "world.init"),
+      ).toHaveLength(2),
+    );
+    expect(listener).toHaveBeenLastCalledWith(undefined);
+    const calls = listener.mock.calls.length;
+    worker.send({
+      t: "world.history",
+      worldId: 0,
+      history: { canUndo: true, canRedo: true },
+    });
+    worker.send({
+      t: "world.ready",
+      worldId: 0,
+      history: { canUndo: true, canRedo: true },
+    });
+    expect(listener).toHaveBeenCalledTimes(calls);
+    worker.send({
+      t: "world.ready",
+      worldId: 1,
+      history: { canUndo: false, canRedo: false },
+    });
+    await nextWorld;
+    worker.send({
+      t: "world.history",
+      worldId: 0,
+      history: { canUndo: true, canRedo: true },
+    });
+    expect(listener).toHaveBeenLastCalledWith({
+      canUndo: false,
+      canRedo: false,
+    });
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    worker.send({
+      t: "error",
+      code: "WORKER_COMMAND_FAILED",
+      message: "rejected",
+      worldId: 1,
+    });
+    expect(listener).toHaveBeenLastCalledWith({
+      canUndo: false,
+      canRedo: false,
+    });
+    const invalidMessage = {
+      t: "world.history" as const,
+      worldId: 1,
+      history: { canUndo: "yes", canRedo: false },
+    };
+    // @ts-expect-error Exercise a malformed Worker payload at runtime.
+    worker.send(invalidMessage);
+    expect(listener).toHaveBeenLastCalledWith(undefined);
+    expect(worker.terminated).toBe(true);
+    unsubscribe();
+    const finalCalls = listener.mock.calls.length;
+    client.dispose();
+    expect(listener).toHaveBeenCalledTimes(finalCalls);
+  });
+
   it("rejects stale world responses and reports loss on worker restart", async () => {
     const workers: FakeWorker[] = [];
     const client = new SimulationClient(() => {
@@ -490,9 +581,17 @@ describe("SimulationClient", () => {
       kinds: [],
       buffers: [],
     });
-    first.send({ t: "world.ready", worldId: 0 });
+    first.send({
+      t: "world.ready",
+      worldId: 0,
+      history: { canUndo: true, canRedo: true },
+    });
     expect(onChunk).not.toHaveBeenCalled();
-    first.send({ t: "world.ready", worldId: 1 });
+    first.send({
+      t: "world.ready",
+      worldId: 1,
+      history: { canUndo: false, canRedo: false },
+    });
     await nextWorld;
     first.send({
       t: "chunk.data",

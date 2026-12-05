@@ -481,6 +481,16 @@ impl FlatWorld {
         Ok(flatten_water_tile(tile))
     }
 
+    #[wasm_bindgen(js_name = canUndo)]
+    pub fn can_undo(&self) -> bool {
+        self.world.can_undo()
+    }
+
+    #[wasm_bindgen(js_name = canRedo)]
+    pub fn can_redo(&self) -> bool {
+        self.world.can_redo()
+    }
+
     pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {
         self.world
             .undo()
@@ -751,6 +761,16 @@ impl GeneratedWorld {
         triangle: &str,
     ) -> Result<Vec<i32>, JsValue> {
         set_oneway_at_tiles(&mut self.world, tiles, reversed, under_bridge, triangle)
+    }
+
+    #[wasm_bindgen(js_name = canUndo)]
+    pub fn can_undo(&self) -> bool {
+        self.world.can_undo()
+    }
+
+    #[wasm_bindgen(js_name = canRedo)]
+    pub fn can_redo(&self) -> bool {
+        self.world.can_redo()
     }
 
     pub fn undo(&mut self) -> Result<Vec<i32>, JsValue> {

@@ -60,8 +60,9 @@ export const UI_STRINGS = {
     buildToolsPath: "Tool path",
     buildToolChange: "Change tool",
     buildToolReset: "Cancel tool",
-    buildToolHistoryUnavailable:
-      "Undo and redo are unavailable until history state is supported.",
+    buildToolHistoryUnavailable: "World is not ready.",
+    buildToolNothingToUndo: "Nothing to undo yet.",
+    buildToolNothingToRedo: "Nothing to redo yet.",
     buildToolUndoRedo: "Undo | Redo",
     terrainTitle: "Terrain",
     demolishTitle: "Demolish",
@@ -237,8 +238,9 @@ export const UI_STRINGS = {
     buildToolsPath: "Путь инструмента",
     buildToolChange: "Сменить инструмент",
     buildToolReset: "Сбросить инструмент",
-    buildToolHistoryUnavailable:
-      "Отмена и возврат недоступны до поддержки состояния истории.",
+    buildToolHistoryUnavailable: "Мир ещё не готов.",
+    buildToolNothingToUndo: "Пока нечего отменять.",
+    buildToolNothingToRedo: "Пока нечего возвращать.",
     buildToolUndoRedo: "Отменить | Вернуть",
     terrainTitle: "Рельеф",
     demolishTitle: "Снос",

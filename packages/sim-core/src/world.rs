@@ -205,6 +205,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.redo.clear();
     }
 
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     /// Reverts the latest edit; returns the chunks it changed (empty if none).
     pub fn undo(&mut self) -> Result<Vec<(i32, i32)>, WorldError> {
         self.undo_detailed().map(HistoryDelta::chunks)
@@ -464,6 +472,40 @@ impl<S: ChunkSource> ChunkWorld<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_availability_follows_actual_edits_and_rejections() {
+        let bounds = WorldBounds {
+            min_x: 0,
+            min_z: 0,
+            max_x: 15,
+            max_z: 15,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let original = world.get(0, 0).unwrap().to_vec();
+        assert!(!world.can_undo() && !world.can_redo());
+        assert!(world.undo().unwrap().is_empty());
+        assert!(world.redo().unwrap().is_empty());
+
+        world.paint_water(&[(0, 0)], true).unwrap();
+        let edited = world.get(0, 0).unwrap().to_vec();
+        assert_ne!(original, edited);
+        assert!(world.can_undo() && !world.can_redo());
+        world.undo().unwrap();
+        assert_eq!(world.get(0, 0).unwrap(), original);
+        assert!(!world.can_undo() && world.can_redo());
+
+        assert!(world.paint_water(&[(0, 0)], false).unwrap().is_empty());
+        assert!(world.paint_water(&[(16, 0)], true).is_err());
+        assert!(!world.can_undo() && world.can_redo());
+        world.redo().unwrap();
+        assert_eq!(world.get(0, 0).unwrap(), edited);
+        assert!(world.can_undo() && !world.can_redo());
+
+        world.undo().unwrap();
+        world.paint_water(&[(1, 0)], true).unwrap();
+        assert!(world.can_undo() && !world.can_redo());
+    }
 
     #[test]
     fn canonical_edge_addresses_are_shared_across_chunk_seams() {

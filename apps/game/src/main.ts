@@ -786,27 +786,36 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           onError: reportActionError,
         })
       : undefined;
+  let unsubscribeHistory: (() => void) | undefined;
   if (buildTools) {
     buildTools.root.inert = toolsLocked;
     buildTools.root.classList.toggle("build-tools--legacy", legacyToolsEnabled);
-    buildTools.setHistoryRow({
-      id: "history",
-      label: uiStrings.buildToolUndoRedo,
-      buttons: (["undo", "redo"] as const).map((command) => ({
-        id: command,
-        label: uiStrings[command],
-        icon: command,
-        unavailableReason: uiStrings.buildToolHistoryUnavailable,
-        onPress: () => {
-          try {
-            client.sendCommand({ t: command });
-          } catch (error) {
-            reportActionError(
-              error instanceof Error ? error : new Error(String(error)),
-            );
-          }
-        },
-      })),
+    unsubscribeHistory = client.onHistoryState((history) => {
+      buildTools?.setHistoryRow({
+        id: "history",
+        label: uiStrings.buildToolUndoRedo,
+        buttons: (["undo", "redo"] as const).map((command) => ({
+          id: command,
+          label: uiStrings[command],
+          icon: command,
+          unavailableReason: !history
+            ? uiStrings.buildToolHistoryUnavailable
+            : !(command === "undo" ? history.canUndo : history.canRedo)
+              ? command === "undo"
+                ? uiStrings.buildToolNothingToUndo
+                : uiStrings.buildToolNothingToRedo
+              : undefined,
+          onPress: () => {
+            try {
+              client.sendCommand({ t: command });
+            } catch (error) {
+              reportActionError(
+                error instanceof Error ? error : new Error(String(error)),
+              );
+            }
+          },
+        })),
+      });
     });
   }
 
@@ -825,6 +834,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   );
   const disposeWorld = disposeStreaming;
   disposeStreaming = () => {
+    unsubscribeHistory?.();
     detachCamera();
     window.removeEventListener("resize", resizeGraphics);
     applyGraphics = undefined;

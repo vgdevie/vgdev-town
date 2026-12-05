@@ -176,9 +176,21 @@ export type MainToSimWorkerMessage =
   | PingMessage
   | BufferTransferTestMessage;
 
+export interface HistoryState {
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
 export interface WorldReadyMessage {
   t: "world.ready";
   worldId: number;
+  history: HistoryState;
+}
+
+export interface WorldHistoryMessage {
+  t: "world.history";
+  worldId: number;
+  history: HistoryState;
 }
 
 export interface WorldExportMessage {
@@ -287,6 +299,7 @@ export interface ErrorMessage {
 export type WorkerToMainMessage =
   | WorkerReadyMessage
   | WorldReadyMessage
+  | WorldHistoryMessage
   | PongMessage
   | BufferTransferResultMessage
   | ChunkDataMessage

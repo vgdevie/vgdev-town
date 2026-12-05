@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { SimWorkerCommand } from "@vgdev/shared";
+import type { SimWorkerCommand, WorkerToMainMessage } from "@vgdev/shared";
 
 interface BuildToolTestState {
   changes: (string | null)[];
@@ -10,6 +10,12 @@ interface BuildToolTestState {
 declare global {
   interface Window {
     buildToolTestState: BuildToolTestState;
+    historyTestState: {
+      chunks: Record<string, number[]>;
+      deltaCount: number;
+      worldId: number;
+    };
+    historyTestWorker: Worker;
   }
 }
 
@@ -365,9 +371,7 @@ test("reset cancels an unfinished road and unavailable history explains why", as
     undoBox.y + undoBox.height / 2,
   );
   const notice = page.locator(".game-error");
-  await expect(notice.getByRole("alert")).toHaveText(
-    "Undo and redo are unavailable until history state is supported.",
-  );
+  await expect(notice.getByRole("alert")).toHaveText("Nothing to undo yet.");
   const noticeBox = await notice.boundingBox();
   if (!noticeBox) throw new Error("Toast is unavailable.");
   expect(Math.abs(noticeBox.x + noticeBox.width / 2 - 400)).toBeLessThan(1);
@@ -396,6 +400,135 @@ test("reset cancels an unfinished road and unavailable history explains why", as
         command.t === "redo",
     ),
   ).toBe(false);
+});
+
+test("history follows the core across tools and rejects without changing the world", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.historyTestState = {
+      chunks: {},
+      deltaCount: 0,
+      worldId: 0,
+    };
+    const observed = new WeakSet<Worker>();
+    Worker.prototype.addEventListener = new Proxy(
+      Worker.prototype.addEventListener,
+      {
+        apply(target, worker: Worker, args: [string, ...unknown[]]) {
+          if (args[0] === "message" && !observed.has(worker)) {
+            observed.add(worker);
+            Reflect.apply(target, worker, [
+              "message",
+              (event: MessageEvent<WorkerToMainMessage>) => {
+                if (worker !== window.historyTestWorker) return;
+                const response = event.data;
+                if (response.t === "chunk.data") {
+                  window.historyTestState.chunks[
+                    `${response.cx},${response.cz}`
+                  ] = Array.from(new Uint8Array(response.buffers[0]));
+                } else if (response.t === "world.delta") {
+                  window.historyTestState.deltaCount++;
+                }
+              },
+            ]);
+          }
+          return Reflect.apply(target, worker, args);
+        },
+      },
+    );
+    Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+      apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
+        const message = args[0] as { t?: string; worldId?: number };
+        if (message.t === "world.init" && typeof message.worldId === "number") {
+          window.historyTestWorker = worker;
+          window.historyTestState.worldId = message.worldId;
+        }
+        return Reflect.apply(target, worker, args);
+      },
+    });
+  });
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 60000 },
+  );
+  const before = await page.evaluate(() =>
+    structuredClone(window.historyTestState.chunks),
+  );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Tools" });
+  await panel.getByRole("button", { name: "Terrain", exact: true }).click();
+  await panel.getByRole("button", { name: "Raise", exact: true }).click();
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await page.touchscreen.tap(400, 400);
+  await expect(undo).toBeEnabled();
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.deltaCount))
+    .toBe(1);
+  const edited = await page.evaluate(() =>
+    structuredClone(window.historyTestState.chunks),
+  );
+  const changedChunk = Object.keys(edited).find(
+    (key) =>
+      before[key] &&
+      JSON.stringify(before[key]) !== JSON.stringify(edited[key]),
+  );
+  if (!changedChunk)
+    throw new Error("The terrain edit did not change a resident chunk.");
+
+  await page.getByRole("button", { name: "Change tool: Raise" }).click();
+  await panel.getByRole("button", { name: "‹ Back" }).click();
+  await panel.getByRole("button", { name: "Roads", exact: true }).click();
+  await panel.getByRole("button", { name: "Street", exact: true }).click();
+  await undo.click();
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.deltaCount))
+    .toBe(2);
+  expect(
+    await page.evaluate(
+      (key) => window.historyTestState.chunks[key],
+      changedChunk,
+    ),
+  ).toEqual(before[changedChunk]);
+  await redo.click();
+  await expect(undo).toBeEnabled();
+  await expect(redo).toBeDisabled();
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.deltaCount))
+    .toBe(3);
+  expect(
+    await page.evaluate(
+      (key) => window.historyTestState.chunks[key],
+      changedChunk,
+    ),
+  ).toEqual(edited[changedChunk]);
+
+  await page.evaluate(() => {
+    window.historyTestWorker.postMessage({
+      t: "world.command",
+      worldId: window.historyTestState.worldId,
+      command: { t: "water.paint", tiles: [[100000, 100000]], add: true },
+    });
+  });
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "Outside the map",
+  );
+  await expect(undo).toBeEnabled();
+  await expect(redo).toBeDisabled();
+  expect(await page.evaluate(() => window.historyTestState.deltaCount)).toBe(3);
+  expect(
+    await page.evaluate(
+      (key) => window.historyTestState.chunks[key],
+      changedChunk,
+    ),
+  ).toEqual(edited[changedChunk]);
 });
 
 test("legacy controls share one selection and cancel the previous tool", async ({

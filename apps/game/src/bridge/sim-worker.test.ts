@@ -4,6 +4,7 @@ import { GAME_CONSTANTS, type WorkerToMainMessage } from "@vgdev/shared";
 const source = vi.hoisted(() => ({
   fail: false,
   failMask: false,
+  emptyHistoryDelta: false,
   onewayCalls: [] as {
     tiles: number[];
     reversed: boolean;
@@ -160,17 +161,29 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.redoStack.length = 0;
       return this.shift(changed, 1);
     }
+    canUndo() {
+      return this.undoStack.length > 0;
+    }
+    canRedo() {
+      return this.redoStack.length > 0;
+    }
     undoWithKinds() {
       const edit = this.undoStack.pop();
       if (!edit) return new Int32Array();
       this.redoStack.push(edit);
-      return this.tag(this.shift(edit.changed, -1), edit.kind);
+      const changed = this.shift(edit.changed, -1);
+      return source.emptyHistoryDelta
+        ? new Int32Array()
+        : this.tag(changed, edit.kind);
     }
     redoWithKinds() {
       const edit = this.redoStack.pop();
       if (!edit) return new Int32Array();
       this.undoStack.push(edit);
-      return this.tag(this.shift(edit.changed, 1), edit.kind);
+      const changed = this.shift(edit.changed, 1);
+      return source.emptyHistoryDelta
+        ? new Int32Array()
+        : this.tag(changed, edit.kind);
     }
     private tag(changed: Int32Array, kind: number) {
       const result: number[] = [];
@@ -231,6 +244,12 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     setEdgeOverride() {
       return new Int32Array();
     }
+    canUndo() {
+      return false;
+    }
+    canRedo() {
+      return false;
+    }
     undoWithKinds() {
       return new Int32Array();
     }
@@ -246,6 +265,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
 afterEach(() => {
   source.fail = false;
   source.failMask = false;
+  source.emptyHistoryDelta = false;
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
@@ -573,7 +593,11 @@ it("initializes generated worlds and rejects invalid generation parameters", asy
     },
   });
   await vi.waitFor(() =>
-    expect(messages).toContainEqual({ t: "world.ready", worldId: 0 }),
+    expect(messages).toContainEqual({
+      t: "world.ready",
+      worldId: 0,
+      history: { canUndo: false, canRedo: false },
+    }),
   );
   send({
     t: "world.command",
@@ -694,6 +718,97 @@ it("places built-in templates as one road edit and validates their footprint", a
   expect(messages.find((message) => message.t === "world.delta")).toMatchObject(
     { chunks: [[0, 0, ["roads"]]] },
   );
+});
+
+it("reports actual history state across edits, empty deltas, errors and worlds", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  const bounds = { minX: -16, minZ: -16, maxX: 15, maxZ: 15 };
+  send({ t: "world.init", worldId: 0, bounds, source: { kind: "flat" } });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual({
+      t: "world.ready",
+      worldId: 0,
+      history: { canUndo: false, canRedo: false },
+    }),
+  );
+  let requestId = 0;
+  const command = async (value: unknown) => {
+    send({ t: "world.command", worldId: 0, command: value });
+    const currentRequestId = requestId++;
+    send({ t: "system.ping", requestId: currentRequestId });
+    await vi.waitFor(() =>
+      expect(
+        messages.some(
+          (message) =>
+            message.t === "system.pong" &&
+            message.requestId === currentRequestId,
+        ),
+      ).toBe(true),
+    );
+  };
+  const histories = () =>
+    messages
+      .filter((message) => message.t === "world.history")
+      .map((message) => message.history);
+
+  await command({ t: "undo" });
+  expect(histories()).toEqual([]);
+  await command({ t: "water.paint", tiles: [[0, 0]], add: true });
+  expect(histories()).toEqual([{ canUndo: true, canRedo: false }]);
+
+  source.emptyHistoryDelta = true;
+  const deltasBeforeUndo = messages.filter((m) => m.t === "world.delta").length;
+  await command({ t: "undo" });
+  source.emptyHistoryDelta = false;
+  expect(histories().at(-1)).toEqual({ canUndo: false, canRedo: true });
+  expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(
+    deltasBeforeUndo,
+  );
+  await command({ t: "undo" });
+  await command({ t: "road.remove", tiles: [[0, 0]] });
+  source.fail = true;
+  await command({ t: "water.paint", tiles: [[0, 0]], add: true });
+  source.fail = false;
+  expect(messages.filter((m) => m.t === "error").at(-1)).toMatchObject({
+    code: "CHUNK_SOURCE_FAILED",
+  });
+  expect(histories()).toHaveLength(2);
+
+  await command({ t: "redo" });
+  expect(histories().at(-1)).toEqual({ canUndo: true, canRedo: false });
+  await command({ t: "undo" });
+  expect(histories().at(-1)).toEqual({ canUndo: false, canRedo: true });
+  await command({ t: "water.paint", tiles: [[1, 0]], add: true });
+  expect(histories().at(-1)).toEqual({ canUndo: true, canRedo: false });
+  send({ t: "world.init", worldId: 1, bounds, source: { kind: "flat" } });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual({
+      t: "world.ready",
+      worldId: 1,
+      history: { canUndo: false, canRedo: false },
+    }),
+  );
+  await command({ t: "undo" });
+  expect(messages.filter((m) => m.t === "error").at(-1)).toMatchObject({
+    code: "WORLD_NOT_READY",
+    worldId: 0,
+  });
+  expect(histories()).toHaveLength(5);
 });
 
 it("routes water painting and history, validates tiles and reports source errors", async () => {
@@ -950,7 +1065,11 @@ it.each([128, 1024])(
     const bounds = { minX: -half, minZ: -half, maxX: half - 1, maxZ: half - 1 };
     send({ t: "world.init", worldId: 0, bounds, source: { kind: "flat" } });
     await vi.waitFor(() =>
-      expect(messages).toContainEqual({ t: "world.ready", worldId: 0 }),
+      expect(messages).toContainEqual({
+        t: "world.ready",
+        worldId: 0,
+        history: { canUndo: false, canRedo: false },
+      }),
     );
     const edge = half / 16;
     send({
@@ -1011,7 +1130,11 @@ it.each([128, 1024])(
     );
     send({ t: "world.init", worldId: 1, bounds, source: { kind: "flat" } });
     await vi.waitFor(() =>
-      expect(messages).toContainEqual({ t: "world.ready", worldId: 1 }),
+      expect(messages).toContainEqual({
+        t: "world.ready",
+        worldId: 1,
+        history: { canUndo: false, canRedo: false },
+      }),
     );
     send({
       t: "world.command",

@@ -6,6 +6,7 @@ import init, {
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import type {
   ErrorMessage,
+  HistoryState,
   WorkerReadyMessage,
   WorkerToMainMessage,
   WorldBounds,
@@ -36,6 +37,7 @@ let world: FlatWorld | GeneratedWorld | undefined;
 type SimulationWorld = FlatWorld | GeneratedWorld;
 let worldBounds: WorldBounds | undefined;
 let activeWorldId: number | undefined;
+let lastHistory: HistoryState | undefined;
 const residentChunks = new Set<string>();
 
 function getErrorMessage(error: unknown): string {
@@ -155,12 +157,33 @@ function postChunkData(
   );
 }
 
+function historyState(currentWorld: SimulationWorld): HistoryState {
+  return { canUndo: currentWorld.canUndo(), canRedo: currentWorld.canRedo() };
+}
+
+function postHistoryIfChanged(
+  currentWorld: SimulationWorld,
+  worldId: number,
+): void {
+  const history = historyState(currentWorld);
+  if (
+    lastHistory &&
+    history.canUndo === lastHistory.canUndo &&
+    history.canRedo === lastHistory.canRedo
+  ) {
+    return;
+  }
+  workerScope.postMessage({ t: "world.history", worldId, history });
+  lastHistory = history;
+}
+
 /** Sends data for changed chunks the client holds and a delta for all of them. */
 function postChunkDeltas(
   chunks: [number, number, ("terrain" | "roads" | "buildings")[]][],
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
+  postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {
     if (!residentChunks.has(`${cx},${cz}`)) continue;
     postChunkData(world, cx, cz, kinds);
@@ -442,7 +465,12 @@ async function handleMessage(input: unknown): Promise<void> {
     };
     activeWorldId = input.worldId;
     residentChunks.clear();
-    workerScope.postMessage({ t: "world.ready", worldId: activeWorldId });
+    lastHistory = historyState(world);
+    workerScope.postMessage({
+      t: "world.ready",
+      worldId: activeWorldId,
+      history: lastHistory,
+    });
     return;
   }
 
