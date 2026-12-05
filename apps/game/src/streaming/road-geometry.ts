@@ -2,6 +2,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import {
   GAME_CONSTANTS,
   ROAD_CATALOG,
+  ROAD_MAX_LEVEL,
   ROAD_PROFILES,
   connectorLanePoint,
   mirrorRoadPiece,
@@ -24,6 +25,15 @@ export interface RoadGeometry {
   uvs: Float32Array;
   textureIndices: Uint8Array;
   indices: Uint16Array;
+  levelGroups: readonly RoadLevelGroup[];
+}
+
+export interface RoadLevelGroup {
+  levelMask: number;
+  verticesStart: number;
+  verticesCount: number;
+  indexStart: number;
+  indexCount: number;
 }
 
 export interface RoadRenderSeam {
@@ -706,6 +716,12 @@ function templateFor(placement: RoadRenderPlacement): RoadTemplate {
   return template;
 }
 
+export function roadPieceForPlacement(
+  placement: RoadRenderPlacement,
+): RoadPiece {
+  return templateFor(placement).piece;
+}
+
 function placementKey(road: RoadRenderPlacement): string {
   return `${road.id}:${road.x}:${road.z}:${road.rotMirror}:${road.baseHeight}:${road.flags}`;
 }
@@ -742,15 +758,17 @@ export function buildRoadGeometry(
   seams: readonly RoadRenderSeam[] = [],
   layer: "ground" | "bridge" = "ground",
   layouts: readonly RoadRenderLaneLayout[] = [],
+  terrainHeight?: (x: number, z: number) => number | undefined,
 ): RoadGeometry {
   const layoutByKey = new Map(
     layouts.map((layout) => [placementKey(layout.road), layout]),
   );
-  const positions: number[] = [];
-  const uvs: number[] = [];
+  const groupedGeometry = new Map<
+    number,
+    { positions: number[]; uvs: number[]; indices: number[] }
+  >();
   const atlasWidth = chunkSide * tilePixels;
   const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
-  const indices: number[] = [];
   const chunkX = cx * chunkSide;
   const chunkZ = cz * chunkSide;
 
@@ -807,18 +825,55 @@ export function buildRoadGeometry(
         x: tileX * tilePixels + point.x,
         z: tileZ * tilePixels + point.z,
       }));
-      const firstIndex = positions.length / 3;
+      const terrainSteps = terrainHeight?.(globalX, globalZ);
+      if (terrainHeight && terrainSteps === undefined) {
+        throw new Error(
+          `Road level is missing terrain height at ${globalX},${globalZ}.`,
+        );
+      }
+      const maxTerrainSteps = terrainSteps ?? placement.baseHeight;
+      const tilePositions: number[] = [];
+      const tileUvs: number[] = [];
+      const relativeLevels: number[] = [];
       for (const point of tileVertices) {
         const x = (placement.x - chunkX + point.x / tilePixels) * tileMeters;
         const z =
           (placement.z - chunkZ + 1 - point.z / tilePixels) * tileMeters;
-        positions.push(x, roadHeight(piece, point, placement.baseHeight), z);
-        uvs.push(
+        const height = roadHeight(piece, point, placement.baseHeight);
+        tilePositions.push(x, height, z);
+        tileUvs.push(
           x / GAME_CONSTANTS.grid.metersPerChunkEdge,
           z / GAME_CONSTANTS.grid.metersPerChunkEdge,
         );
+        relativeLevels.push(
+          (height -
+            maxTerrainSteps * GAME_CONSTANTS.terrain.heightStepMeters -
+            GAME_CONSTANTS.roads.meshSurfaceOffsetMeters) /
+            (GAME_CONSTANTS.terrain.heightStepMeters *
+              GAME_CONSTANTS.terrain.bridgeLevelSteps),
+        );
       }
-      indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
+      const lowestLevel = Math.max(
+        0,
+        Math.min(ROAD_MAX_LEVEL, Math.round(Math.min(...relativeLevels))),
+      );
+      const highestLevel = Math.max(
+        0,
+        Math.min(ROAD_MAX_LEVEL, Math.round(Math.max(...relativeLevels))),
+      );
+      let levelMask = 0;
+      for (let level = lowestLevel; level <= highestLevel; level++)
+        levelMask |= 1 << level;
+      const group = groupedGeometry.get(levelMask) ?? {
+        positions: [],
+        uvs: [],
+        indices: [],
+      };
+      const firstIndex = group.positions.length / 3;
+      group.positions.push(...tilePositions);
+      group.uvs.push(...tileUvs);
+      group.indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
+      groupedGeometry.set(levelMask, group);
     }
     const sourceWidth = piece.footprint.widthTiles * tilePixels;
     for (const [tileX, tileZ] of piece.footprint.mask) {
@@ -878,6 +933,26 @@ export function buildRoadGeometry(
     }
   }
 
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const levelGroups: RoadLevelGroup[] = [];
+  for (const [levelMask, group] of [...groupedGeometry.entries()].sort(
+    ([first], [second]) => first - second,
+  )) {
+    const verticesStart = positions.length / 3;
+    const indexStart = indices.length;
+    positions.push(...group.positions);
+    uvs.push(...group.uvs);
+    indices.push(...group.indices.map((index) => index + verticesStart));
+    levelGroups.push({
+      levelMask,
+      verticesStart,
+      verticesCount: group.positions.length / 3,
+      indexStart,
+      indexCount: group.indices.length,
+    });
+  }
   const normals: number[] = [];
   VertexData.ComputeNormals(positions, indices, normals);
   return {
@@ -886,6 +961,7 @@ export function buildRoadGeometry(
     uvs: Float32Array.from(uvs),
     textureIndices,
     indices: Uint16Array.from(indices),
+    levelGroups,
   };
 }
 

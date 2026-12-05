@@ -73,6 +73,58 @@ describe("chunk road geometry", () => {
     expect(geometry.uvs.every((uv) => uv >= 0 && uv <= 1)).toBe(true);
   });
 
+  it("groups road triangles by terrain-relative level and keeps ramps in both levels", () => {
+    const levelOne = buildRoadGeometry(
+      [
+        road("core:street/straight", {
+          baseHeight: GAME_CONSTANTS.terrain.bridgeLevelSteps,
+          flags: GAME_CONSTANTS.roads.bridgeFlag,
+        }),
+      ],
+      0,
+      0,
+      [],
+      "bridge",
+      [],
+      () => 0,
+    );
+    expect(levelOne.levelGroups.map(({ levelMask }) => levelMask)).toEqual([
+      1 << 1,
+    ]);
+
+    const ramp = buildRoadGeometry(
+      [
+        road("core:street/slope", {
+          flags: GAME_CONSTANTS.roads.bridgeFlag,
+        }),
+      ],
+      0,
+      0,
+      [],
+      "bridge",
+      [],
+      () => 0,
+    );
+    expect(ramp.levelGroups.map(({ levelMask }) => levelMask)).toEqual([
+      1 << 0,
+      (1 << 0) | (1 << 1),
+    ]);
+  });
+
+  it("requires loaded terrain when level metadata is requested", () => {
+    expect(() =>
+      buildRoadGeometry(
+        [road("core:street/straight")],
+        0,
+        0,
+        [],
+        "ground",
+        [],
+        () => undefined,
+      ),
+    ).toThrow("Road level is missing terrain height");
+  });
+
   it("aligns both pixel columns of straight dashed markings in every rotation", () => {
     const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
     const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;

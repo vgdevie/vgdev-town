@@ -1123,13 +1123,14 @@ fn insert_end_joins(
     index: &CatalogIndex,
     planned: &mut [PlacedRoad],
     existing: &[GlobalRoadPiece],
+    levelled: bool,
 ) -> Result<(), WorldError> {
     // Keep an existing endpoint when extending it; the transition belongs to the new segment.
     if planned.len() > 1 {
         for (endpoint, neighbor) in [(0, 1), (planned.len() - 1, planned.len() - 2)] {
-            let end = &planned[endpoint];
-            let next = &planned[neighbor];
-            let end_shape = definition(index, end)?;
+            let end = planned[endpoint].clone();
+            let next = planned[neighbor].clone();
+            let end_shape = definition(index, &end)?;
             let side = match (
                 i64::from(next.x) - i64::from(end.x),
                 i64::from(next.z) - i64::from(end.z),
@@ -1140,12 +1141,51 @@ fn insert_end_joins(
                 (-1, 0) => RoadSide::West,
                 _ => continue,
             };
+            let opposite_side = match side {
+                RoadSide::North => RoadSide::South,
+                RoadSide::East => RoadSide::West,
+                RoadSide::South => RoadSide::North,
+                RoadSide::West => RoadSide::East,
+            };
+            if levelled {
+                let next_shape = definition(index, &next)?;
+                let next_connector_height = next_shape
+                    .connectors
+                    .iter()
+                    .find(|connector| connector.side == opposite_side)
+                    .map(|connector| i32::from(next.base_height) + connector.height_steps);
+                if let Some(next_connector_height) = next_connector_height {
+                    for piece in existing {
+                        let old = piece.placed();
+                        if old.x != end.x || old.z != end.z {
+                            continue;
+                        }
+                        let old_shape = definition(index, &old)?;
+                        if old_shape.profile != end_shape.profile {
+                            continue;
+                        }
+                        let Some(old_connector) = old_shape
+                            .connectors
+                            .iter()
+                            .find(|connector| connector.side == side)
+                        else {
+                            continue;
+                        };
+                        if i32::from(old.base_height) + old_connector.height_steps
+                            == next_connector_height
+                        {
+                            planned[endpoint] = old;
+                            break;
+                        }
+                    }
+                }
+            }
             if !matches!(end_shape.shape.as_str(), "straight" | "dead_end")
                 || !end_shape.connectors.iter().any(|c| c.side == side)
             {
                 continue;
             }
-            let Some(axis) = straight_axis(definition(index, next)?) else {
+            let Some(axis) = straight_axis(definition(index, &next)?) else {
                 continue;
             };
             if matches!(side, RoadSide::North | RoadSide::South) != axis {
@@ -2010,7 +2050,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
                             class: "blocked",
                             reason,
                         });
-                        break;
+                        if reason != Some("ramp_too_short") {
+                            break;
+                        }
+                        continue;
                     }
                     let changed = preview.status == "yellow"
                         || !preview.terrain_changes.is_empty()
@@ -2632,7 +2675,7 @@ fn prepare_path<S: ChunkSource>(
         (chunks, pieces) = existing_global_pieces(world, &keys)?;
     }
     if level_options.is_none_or(|options| options.join) {
-        insert_end_joins(index, &mut planned, &pieces)?;
+        insert_end_joins(index, &mut planned, &pieces, level_options.is_some())?;
     }
     let before_intersections = planned.clone();
     let mut original;
@@ -3081,6 +3124,64 @@ mod tests {
         }
         assert!(saw_changed);
         assert!(saw_blocked);
+    }
+
+    #[test]
+    fn rulers_continue_past_endpoints_that_are_too_short_for_a_ramp() {
+        let mut world = make_world();
+        let start = (8, 8);
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 2,
+            constant_height: false,
+            join: true,
+        };
+        let rulers = world.road_rulers(start, "street", options).unwrap();
+        let north = rulers
+            .directions
+            .iter()
+            .find(|direction| direction.dx == 0 && direction.dz == 1)
+            .unwrap();
+
+        assert_eq!(north.tiles[0].reason, Some("ramp_too_short"));
+        let ramp_endpoint = north
+            .tiles
+            .iter()
+            .find(|tile| tile.tile == (start.0, start.1 + 4))
+            .unwrap();
+        assert_ne!(ramp_endpoint.class, "blocked");
+        assert_eq!(ramp_endpoint.reason, None);
+    }
+
+    #[test]
+    fn levelled_segments_can_continue_from_a_ramp_endpoint() {
+        let mut world = make_world();
+        let uphill = RoadLevelOptions {
+            start_level: 0,
+            end_level: 2,
+            constant_height: false,
+            join: true,
+        };
+        world
+            .build_road_path_levels(&[(8, 8), (8, 14)], "street", uphill)
+            .unwrap();
+        let downhill = RoadLevelOptions {
+            start_level: 2,
+            end_level: 0,
+            ..uphill
+        };
+
+        let rulers = world.road_rulers((8, 14), "street", downhill).unwrap();
+        assert!(rulers.start_ok, "{:?}", rulers.reason);
+        let endpoint = rulers.directions[0]
+            .tiles
+            .iter()
+            .find(|tile| tile.tile == (8, 19))
+            .unwrap();
+        assert_ne!(endpoint.class, "blocked", "{:?}", endpoint.reason);
+        world
+            .build_road_path_levels(&[(8, 14), (8, 19)], "street", downhill)
+            .unwrap();
     }
 
     #[test]

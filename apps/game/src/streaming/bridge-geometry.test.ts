@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
-import { buildBridgeGeometry, parseBridgeRenderParts } from "./bridge-geometry";
+import {
+  buildBridgeGeometry,
+  findUnconnectedBridgeEnds,
+  parseBridgeRenderParts,
+} from "./bridge-geometry";
 import { buildRoadGeometry, type RoadRenderPlacement } from "./road-geometry";
 
 const bridge: RoadRenderPlacement = {
@@ -79,6 +83,17 @@ it("deforms the slab and rails with a ramp, and extends shared piers down to the
       .filter((_, index) => index % 3 === 0)
       .some((x) => x > GAME_CONSTANTS.grid.metersPerTile),
   ).toBe(true);
+});
+
+it("caps only open bridge connectors", () => {
+  expect(
+    findUnconnectedBridgeEnds([bridge]).map(({ connector }) => connector.side),
+  ).toEqual(["north", "south"]);
+  expect(
+    findUnconnectedBridgeEnds([bridge, { ...bridge, z: 1 }]).map(
+      ({ placement, connector }) => `${placement.z}:${connector.side}`,
+    ),
+  ).toEqual(["0:south", "1:north"]);
 });
 
 it("parses derived supports and rejects invalid geometry data", () => {

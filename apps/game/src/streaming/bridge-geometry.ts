@@ -1,11 +1,17 @@
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  connectorLanePoint,
+  type RoadConnector,
+  type RoadSide,
+} from "@vgdev/shared";
 import {
   buildRoadGeometry,
   type RoadGeometry,
   type RoadRenderLaneLayout,
   type RoadRenderPlacement,
   type RoadRenderSeam,
+  roadPieceForPlacement,
 } from "./road-geometry";
 import type { WallGeometry } from "./wall-geometry";
 
@@ -33,6 +39,55 @@ export interface BridgeRenderParts {
 export interface BridgeGeometry {
   surface: RoadGeometry;
   structure: WallGeometry;
+}
+
+export interface UnconnectedBridgeEnd {
+  placement: RoadRenderPlacement;
+  connector: RoadConnector;
+}
+
+const oppositeSide: Record<RoadSide, RoadSide> = {
+  north: "south",
+  east: "west",
+  south: "north",
+  west: "east",
+};
+
+function bridgeConnectorKey(
+  placement: RoadRenderPlacement,
+  connector: RoadConnector,
+): string {
+  const piece = roadPieceForPlacement(placement);
+  const point = connectorLanePoint(connector, piece.footprint, undefined);
+  const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  return [
+    placement.x * tilePixels + point.x,
+    (placement.z + 1) * tilePixels - point.z,
+    placement.baseHeight + connector.heightSteps,
+  ].join(":");
+}
+
+export function findUnconnectedBridgeEnds(
+  placements: readonly RoadRenderPlacement[],
+): UnconnectedBridgeEnd[] {
+  const connectors = placements.flatMap((placement) =>
+    roadPieceForPlacement(placement).connectors.map((connector) => ({
+      placement,
+      connector,
+      key: bridgeConnectorKey(placement, connector),
+    })),
+  );
+  return connectors
+    .filter(({ placement, connector, key }) => {
+      if (!(placement.flags & GAME_CONSTANTS.roads.bridgeFlag)) return false;
+      return !connectors.some(
+        (other) =>
+          other.placement !== placement &&
+          other.key === key &&
+          other.connector.side === oppositeSide[connector.side],
+      );
+    })
+    .map(({ placement, connector }) => ({ placement, connector }));
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -94,6 +149,7 @@ export function buildBridgeGeometry(
   seams: readonly RoadRenderSeam[],
   parts: BridgeRenderParts,
   layouts: readonly RoadRenderLaneLayout[] = [],
+  terrainHeight?: (x: number, z: number) => number | undefined,
 ): BridgeGeometry {
   const surface = buildRoadGeometry(
     placements,
@@ -102,6 +158,7 @@ export function buildBridgeGeometry(
     seams,
     "bridge",
     layouts,
+    terrainHeight,
   );
   const positions: number[] = [];
   const indices: number[] = [];
@@ -164,6 +221,45 @@ export function buildBridgeGeometry(
       [x0, y0, z0],
     ]);
   };
+  const addRail = (first: Point, second: Point) => {
+    const [x0, y0, z0] = first;
+    const [x1, y1, z1] = second;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const length = Math.hypot(dx, dz);
+    const nx = (-dz / length) * railWidth;
+    const nz = (dx / length) * railWidth;
+    addFace([
+      [x0, y0, z0],
+      [x1, y1, z1],
+      [x1, y1 + railHeight, z1],
+      [x0, y0 + railHeight, z0],
+    ]);
+    addFace([
+      [x1 + nx, y1, z1 + nz],
+      [x0 + nx, y0, z0 + nz],
+      [x0 + nx, y0 + railHeight, z0 + nz],
+      [x1 + nx, y1 + railHeight, z1 + nz],
+    ]);
+    addFace([
+      [x0, y0 + railHeight, z0],
+      [x1, y1 + railHeight, z1],
+      [x1 + nx, y1 + railHeight, z1 + nz],
+      [x0 + nx, y0 + railHeight, z0 + nz],
+    ]);
+    addFace([
+      [x0, y0, z0],
+      [x0, y0 + railHeight, z0],
+      [x0 + nx, y0 + railHeight, z0 + nz],
+      [x0 + nx, y0, z0 + nz],
+    ]);
+    addFace([
+      [x1 + nx, y1, z1 + nz],
+      [x1 + nx, y1 + railHeight, z1 + nz],
+      [x1, y1 + railHeight, z1],
+      [x1, y1, z1],
+    ]);
+  };
   const edges = new Map<
     string,
     { first: Point; second: Point; count: number }
@@ -222,43 +318,55 @@ export function buildBridgeGeometry(
       );
     });
     if (!placement) continue;
-    const [x0, y0, z0] = first;
-    const [x1, y1, z1] = second;
-    const dx = x1 - x0;
-    const dz = z1 - z0;
-    const length = Math.hypot(dx, dz);
-    const nx = (-dz / length) * railWidth;
-    const nz = (dx / length) * railWidth;
-    addFace([
-      [x0, y0, z0],
-      [x1, y1, z1],
-      [x1, y1 + railHeight, z1],
-      [x0, y0 + railHeight, z0],
-    ]);
-    addFace([
-      [x1 + nx, y1, z1 + nz],
-      [x0 + nx, y0, z0 + nz],
-      [x0 + nx, y0 + railHeight, z0 + nz],
-      [x1 + nx, y1 + railHeight, z1 + nz],
-    ]);
-    addFace([
-      [x0, y0 + railHeight, z0],
-      [x1, y1 + railHeight, z1],
-      [x1 + nx, y1 + railHeight, z1 + nz],
-      [x0 + nx, y0 + railHeight, z0 + nz],
-    ]);
-    addFace([
-      [x0, y0, z0],
-      [x0, y0 + railHeight, z0],
-      [x0 + nx, y0 + railHeight, z0 + nz],
-      [x0 + nx, y0, z0 + nz],
-    ]);
-    addFace([
-      [x1 + nx, y1, z1 + nz],
-      [x1 + nx, y1 + railHeight, z1 + nz],
-      [x1, y1 + railHeight, z1],
-      [x1, y1, z1],
-    ]);
+    addRail(first, second);
+  }
+  const openEnds = findUnconnectedBridgeEnds(placements);
+  for (const { placement, connector } of openEnds) {
+    const piece = roadPieceForPlacement(placement);
+    const width = piece.footprint.widthTiles;
+    const height = piece.footprint.heightTiles;
+    const minX =
+      (placement.x - cx * grid.tilesPerChunkEdge) * grid.metersPerTile;
+    const maxX = minX + width * grid.metersPerTile;
+    const minZ =
+      (placement.z + 1 - height - cz * grid.tilesPerChunkEdge) *
+      grid.metersPerTile;
+    const maxZ = minZ + height * grid.metersPerTile;
+    const coordinate =
+      connector.side === "north"
+        ? (placement.z + 1 - cz * grid.tilesPerChunkEdge) * grid.metersPerTile
+        : connector.side === "south"
+          ? (placement.z + 1 - height - cz * grid.tilesPerChunkEdge) *
+            grid.metersPerTile
+          : connector.side === "east"
+            ? (placement.x + width - cx * grid.tilesPerChunkEdge) *
+              grid.metersPerTile
+            : (placement.x - cx * grid.tilesPerChunkEdge) * grid.metersPerTile;
+    const edgeHeight =
+      (placement.baseHeight + connector.heightSteps) *
+        terrain.heightStepMeters +
+      roads.meshSurfaceOffsetMeters;
+    for (const { first, second, count } of edges.values()) {
+      if (count !== 1) continue;
+      const isNorthSouth =
+        connector.side === "north" || connector.side === "south";
+      const aligned = isNorthSouth
+        ? Math.abs(first[2] - coordinate) <= roads.meshSurfaceOffsetMeters &&
+          Math.abs(second[2] - coordinate) <= roads.meshSurfaceOffsetMeters &&
+          (first[0] + second[0]) / 2 >= minX &&
+          (first[0] + second[0]) / 2 <= maxX
+        : Math.abs(first[0] - coordinate) <= roads.meshSurfaceOffsetMeters &&
+          Math.abs(second[0] - coordinate) <= roads.meshSurfaceOffsetMeters &&
+          (first[2] + second[2]) / 2 >= minZ &&
+          (first[2] + second[2]) / 2 <= maxZ;
+      if (
+        aligned &&
+        Math.abs(first[1] - edgeHeight) <= roads.meshSurfaceOffsetMeters &&
+        Math.abs(second[1] - edgeHeight) <= roads.meshSurfaceOffsetMeters
+      ) {
+        addRail(first, second);
+      }
+    }
   }
   const center = (x: number, z: number): [number, number] => [
     (x - cx * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,

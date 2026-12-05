@@ -9,6 +9,7 @@ import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
 import type {
   RoadPreviewResult,
   RoadProfileId,
+  RoadRulersResultMessage,
   SimWorkerCommand,
 } from "@vgdev/shared";
 import { ChunkMeshSet } from "./streaming/chunk-meshes";
@@ -71,7 +72,6 @@ app.append(canvas);
 const overlay = createDebugOverlay(app);
 const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
-const legacyToolsEnabled = parameters.get("legacyTools") === "1";
 const mapPresets = [...MAP_PRESETS, "mountains"] as const;
 
 function isRoadTool(
@@ -201,7 +201,7 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
       if (locked) tools.cancel();
     }
     if (roadTools) {
-      roadTools.root.inert = locked;
+      roadTools.setLocked(locked);
       if (locked) roadTools.clearPreview();
     }
     if (buildTools) {
@@ -524,7 +524,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     laneGraphVisible = visible;
     if (!visible) laneOverlay?.dispose();
     else laneOverlay?.setOrigin(originX, originZ);
-    roadTools?.setGraphVisible(visible);
     buildTools?.setToggle("road-graph", visible);
   };
   if (laneOverlay) {
@@ -536,7 +535,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       } catch (error) {
         activeOverlay.dispose();
         laneGraphVisible = false;
-        roadTools?.setGraphVisible(false);
         buildTools?.setToggle("road-graph", false);
         reportActionError(
           error instanceof Error ? error : new Error(String(error)),
@@ -734,28 +732,18 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           applicationRoot,
           canvas,
           scene,
-          camera,
           meshes,
           worldBounds,
           () => [originX, originZ],
-          (command) => client.sendCommand(command),
-          (command) => requestRoadPreview(client, command),
+          (command) => requestRoadRulers(client, command),
+          (command) => requestRoadBuild(client, command),
           reportActionError,
-          {
-            visible: laneGraphVisible,
-            setVisible: setLaneGraphVisible,
-          },
-          (profile) => {
-            if (profile) buildTools?.setCurrentTool(profile);
-            else if (isRoadTool(buildTools?.currentTool))
-              buildTools?.setCurrentTool(null);
-          },
+          (notice) => overlay.showNotice(notice),
+          (level) => meshes?.setSelectedRoadLevel(level),
+          (rows) => buildTools?.setSubmenuRows(rows),
         )
       : undefined;
-  if (roadTools) {
-    roadTools.root.inert = toolsLocked;
-    roadTools.root.hidden = !legacyToolsEnabled;
-  }
+  roadTools?.setLocked(toolsLocked);
   buildTools =
     tools && roadTools
       ? createBuildToolsPanel(applicationRoot, {
@@ -832,7 +820,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
   let unsubscribeHistory: (() => void) | undefined;
   if (buildTools) {
     buildTools.root.inert = toolsLocked;
-    buildTools.root.classList.toggle("build-tools--legacy", legacyToolsEnabled);
     unsubscribeHistory = client.onHistoryState((history) => {
       buildTools?.setHistoryRow({
         id: "history",
@@ -890,7 +877,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       if (mainMenuButton) mainMenuButton.root.disabled = true;
       canvas.inert = true;
       tools?.cancel();
-      if (roadTools) roadTools.root.inert = true;
+      roadTools?.setLocked(true);
       if (buildTools) {
         buildTools.close();
         buildTools.root.inert = true;
@@ -907,7 +894,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         .catch((error: unknown) => {
           reportSaveError(error);
           canvas.inert = false;
-          if (roadTools) roadTools.root.inert = toolsLocked;
+          roadTools?.setLocked(toolsLocked);
           if (buildTools) buildTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });
@@ -1069,6 +1056,35 @@ function requestRoadBuild(
     } catch (error) {
       unsubscribeDelta();
       unsubscribeError();
+      reject(error);
+    }
+  });
+}
+
+function requestRoadRulers(
+  client: SimulationClient,
+  command: Extract<SimWorkerCommand, { t: "road.rulers" }>,
+): Promise<RoadRulersResultMessage> {
+  return new Promise((resolve, reject) => {
+    let unsubscribeRulers = () => {};
+    let unsubscribeError = () => {};
+    const cleanup = () => {
+      unsubscribeRulers();
+      unsubscribeError();
+    };
+    unsubscribeRulers = client.onRoadRulers((result) => {
+      if (result.requestId !== command.requestId) return;
+      cleanup();
+      resolve(result);
+    });
+    unsubscribeError = client.onError((error) => {
+      cleanup();
+      reject(error);
+    });
+    try {
+      client.sendCommand(command);
+    } catch (error) {
+      cleanup();
       reject(error);
     }
   });

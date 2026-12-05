@@ -185,19 +185,6 @@ test("tree navigation selects a street and the graph is an independent toggle", 
   expect(await page.evaluate(() => window.buildToolTestState.changes)).toEqual([
     "street",
   ]);
-  await page.touchscreen.tap(400, 450);
-  await page.touchscreen.tap(400, 400);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.buildToolTestState.commands.some(
-          (command) =>
-            command.t === "road.build" && command.profile === "street",
-        ),
-      ),
-    )
-    .toBe(true);
-
   const currentTool = page.getByRole("button", {
     name: "Change tool: Street",
   });
@@ -431,7 +418,18 @@ test("reset cancels an unfinished road and unavailable history explains why", as
   await expect(notice).toBeHidden();
 
   await page.touchscreen.tap(400, 400);
-  await expect(page.locator(".road-ruler__mark").first()).toBeVisible();
+  await expect(
+    page.locator('.tool-submenu [data-row="road-end-level"]'),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.buildToolTestState.commands.some(
+          (command) => command.t === "road.rulers",
+        ),
+      ),
+    )
+    .toBe(true);
   await page.getByRole("button", { name: "Cancel tool" }).click();
   await expect(
     page.getByRole("button", { name: "Tools", exact: true }),
@@ -440,7 +438,7 @@ test("reset cancels an unfinished road and unavailable history explains why", as
     "data-current-tool",
     "",
   );
-  await expect(page.locator(".road-ruler__mark")).toHaveCount(0);
+  await expect(page.locator(".tool-submenu")).toBeHidden();
   await page.touchscreen.tap(400, 350);
   const state = await page.evaluate(() => window.buildToolTestState);
   expect(state.changes).toEqual(["street", null]);
@@ -734,7 +732,7 @@ test.describe("Russian rejection notices", () => {
 test("build tools switch between terrain and road inputs without stale selection", async ({
   page,
 }) => {
-  await page.goto("/?test=chunk_streaming&legacyTools=1");
+  await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
@@ -743,7 +741,6 @@ test("build tools switch between terrain and road inputs without stale selection
     },
   );
   const panel = page.getByRole("dialog", { name: "Tools" });
-  const roads = page.getByRole("region", { name: "Roads" });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await panel.getByRole("button", { name: "Roads", exact: true }).click();
   await panel.getByRole("button", { name: "Street", exact: true }).click();
@@ -755,7 +752,9 @@ test("build tools switch between terrain and road inputs without stale selection
     await page.evaluate(() => document.elementFromPoint(400, 400)?.tagName),
   ).toBe("CANVAS");
   await page.touchscreen.tap(400, 400);
-  await expect(roads.locator("details")).toHaveAttribute("open", "");
+  await expect(
+    page.locator('.tool-submenu [data-row="road-end-level"]'),
+  ).toBeVisible();
   expect(
     await page.evaluate(() =>
       window.buildToolTestState.commands.some(
@@ -771,8 +770,12 @@ test("build tools switch between terrain and road inputs without stale selection
     "data-current-tool",
     "water",
   );
-  await expect(page.locator(".road-ruler__mark")).toHaveCount(0);
-  await expect(roads.locator("details")).not.toHaveAttribute("open", "");
+  await expect(
+    page.locator('.tool-submenu [data-row="road-end-level"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('.tool-submenu [data-row="road-end-level"]'),
+  ).toHaveCount(0);
   await page.touchscreen.tap(400, 400);
   expect(
     await page.evaluate(() =>

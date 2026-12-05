@@ -82,6 +82,7 @@ export const GAME_CONSTANTS = {
   roads: {
     roadMaxLevel: 5,
     roadRulerMaxTiles: 24,
+    roadOtherLevelOpacity: 0.35,
     catalogSchemaVersion: 3,
     laneWidthPixels: 10,
     turnCornerSpeedKmh: 15,

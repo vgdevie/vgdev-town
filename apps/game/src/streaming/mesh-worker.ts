@@ -150,6 +150,18 @@ async function handle(message: MeshRequest): Promise<void> {
         adjacent.heights[start + 3],
       ];
     };
+    const terrainHeight = (x: number, z: number) => {
+      const terrainChunkX = Math.floor(x / side);
+      const terrainChunkZ = Math.floor(z / side);
+      const terrainChunk = chunks.get(key(terrainChunkX, terrainChunkZ));
+      if (!terrainChunk) return undefined;
+      const localX = x - terrainChunkX * side;
+      const localZ = z - terrainChunkZ * side;
+      const start =
+        (localZ * side + localX) * GAME_CONSTANTS.terrain.cornersPerTile;
+      const end = start + GAME_CONSTANTS.terrain.cornersPerTile;
+      return Math.max(...terrainChunk.heights.subarray(start, end));
+    };
     const edgeOffsets: Record<
       EdgeSide,
       readonly [dx: number, dz: number, opposite: EdgeSide]
@@ -273,6 +285,7 @@ async function handle(message: MeshRequest): Promise<void> {
       seams,
       "ground",
       layouts,
+      terrainHeight,
     );
     const bridgeBuffers: Transferable[] = [];
     if (
@@ -292,6 +305,7 @@ async function handle(message: MeshRequest): Promise<void> {
           waterWorld.getBridgeParts(message.cx, message.cz),
         ),
         layouts,
+        terrainHeight,
       );
       const { surface, structure } = geometry.bridges;
       bridgeBuffers.push(

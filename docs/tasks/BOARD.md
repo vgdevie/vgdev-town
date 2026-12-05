@@ -91,8 +91,8 @@
 | [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | done |
 | [M4-24](A-engine/M4-24.md) | Инструменты рельефа в новой панели | A | agent | M4-23 | standard | review |
 | [M4-25](A-engine/M4-25.md) | Ядро: уровни, постоянная высота, конечный уровень, линейки, стыковка | A | agent | M4-06, M4-11, M4-17 | heavy | review |
-| [M4-26](A-engine/M4-26.md) | UI дорог: фазы подменю, линейки, цепочка | A | agent | M4-23, M4-25 | standard | todo |
-| [M4-27](A-engine/M4-27.md) | Приглушение дорог других уровней | A | agent | M4-25, M4-07, M4-08 | standard | todo |
+| [M4-26](A-engine/M4-26.md) | UI дорог: фазы подменю, линейки, цепочка | A | agent | M4-23, M4-25 | standard | review |
+| [M4-27](A-engine/M4-27.md) | Приглушение дорог других уровней | A | agent | M4-25, M4-07, M4-08 | standard | review |
 | [M4-28](A-engine/M4-28.md) | Снос областью | A | agent | M4-23, M1-12 | heavy | todo |
 | [M4-29](A-engine/M4-29.md) | Раздел «Отладка»: метки поездок и отладочные инструменты | A | agent | M4-23 | heavy | todo |
 | [M4-30](A-engine/M4-30.md) | Приёмка интерфейса инструментов на телефоне | A | agent+human | M4-24, M4-26, M4-27, M4-28, M4-29, M3-01 | standard | todo |

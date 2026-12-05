@@ -1,46 +1,33 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import {
   GAME_CONSTANTS,
+  ROAD_MAX_LEVEL,
   ROAD_PROFILES,
-  type RoadHeightMode,
-  type RoadPreviewResult,
+  type RoadPreviewReasonCode,
   type RoadProfileId,
+  type RoadRulersResultMessage,
   type SimWorkerCommand,
   type WorldBounds,
 } from "@vgdev/shared";
-import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
+import type { ToolSubmenuRow } from "./tools/submenu";
 
-type Direction = readonly [x: number, z: number];
 type TileCoordinate = readonly [x: number, z: number];
+type RulerCommand = Extract<SimWorkerCommand, { t: "road.rulers" }>;
+type RoadBuildCommand = Extract<SimWorkerCommand, { t: "road.build" }>;
+type RoadToolStrings = (typeof UI_STRINGS)["en"] | (typeof UI_STRINGS)["ru"];
 
-const directions: readonly Direction[] = [
-  [0, -1],
-  [1, -1],
-  [1, 0],
-  [1, 1],
-  [0, 1],
-  [-1, 1],
-  [-1, 0],
-  [-1, -1],
-];
-
-const profileIcons: Record<RoadProfileId, string> = {
-  dirt: "·",
-  street: "↔",
-  street_oneway: "→",
-  regional: "━",
-  transit: "▥",
-  transit_oneway: "▶",
-  highway: "⇉",
-  ramp: "↗",
-};
+interface RulerTile {
+  tile: TileCoordinate;
+  class: "flat" | "changed" | "blocked";
+  reason?: RoadPreviewReasonCode;
+}
 
 function isWithinBounds(tile: TileCoordinate, bounds: WorldBounds): boolean {
   return (
@@ -74,7 +61,9 @@ export function roadPathFromTiles(
   return path.every((tile) => isWithinBounds(tile, bounds)) ? path : undefined;
 }
 
-type RoadToolStrings = (typeof UI_STRINGS)["en"] | (typeof UI_STRINGS)["ru"];
+function tileKey([x, z]: TileCoordinate): string {
+  return `${x},${z}`;
+}
 
 function createButton(
   label: string,
@@ -89,302 +78,266 @@ function createButton(
   return button;
 }
 
-function formatRoadReason(
+function roadReason(
   strings: RoadToolStrings,
-  result: RoadPreviewResult,
+  reason: RoadPreviewReasonCode | undefined,
 ): string {
-  if (result.reasons.length > 0) {
-    const labels = result.reasons.map(({ code }) => strings.roadReasons[code]);
-    return [...new Set(labels)].join("; ");
-  }
-  if (result.status === "yellow") return strings.roadPreviewWarning;
-  if (result.status === "red") return strings.roadPreviewInvalid;
-  return strings.roadPreviewReady;
+  return reason ? strings.roadReasons[reason] : strings.roadUnavailable;
 }
 
 export function createRoadTools(
   container: HTMLElement,
   canvas: HTMLCanvasElement,
   scene: Scene,
-  camera: ArcRotateCamera,
   meshes: ChunkMeshSet,
   bounds: WorldBounds,
   origin: () => readonly [number, number],
-  send: (command: SimWorkerCommand) => void,
-  requestPreview: (
-    command: Extract<SimWorkerCommand, { t: "road.preview" }>,
-  ) => Promise<RoadPreviewResult>,
+  requestRulers: (command: RulerCommand) => Promise<RoadRulersResultMessage>,
+  buildRoad: (command: RoadBuildCommand) => Promise<void>,
   onError: (error: Error) => void,
-  graph: { visible: boolean; setVisible(visible: boolean): void },
-  onSelectionChange: (profile: RoadProfileId | null) => void,
+  onNotice: (message: string) => void,
+  onLevelChange: (level: number) => void,
+  onSubmenuChange: (rows: readonly ToolSubmenuRow[]) => void,
 ): {
-  root: HTMLElement;
   isActive(): boolean;
+  isLocked(): boolean;
   allowSinglePointerPan(): boolean;
   activate(profile: RoadProfileId): void;
   deactivate(): void;
   clearPreview(): void;
-  setGraphVisible(visible: boolean): void;
+  setLocked(locked: boolean): void;
+  getSubmenuRows(): ToolSubmenuRow[];
   dispose(): void;
 } {
   const strings = navigator.language.toLowerCase().startsWith("ru")
     ? UI_STRINGS.ru
     : UI_STRINGS.en;
-  const root = document.createElement("section");
-  root.className = "road-tools";
-  root.setAttribute("aria-label", strings.roadsTitle);
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.className = "road-tools__summary";
-  summary.append(
-    createIcon("map"),
-    document.createTextNode(strings.roadsTitle),
-  );
-  summary.setAttribute("aria-label", strings.roadsTitle);
-  const palette = document.createElement("div");
-  palette.className = "road-tools__palette";
-  const options = document.createElement("div");
-  options.className = "road-tools__options";
-  const hint = document.createElement("p");
-  hint.textContent = strings.roadToolHint;
-  const status = document.createElement("p");
-  status.className = "road-tools__status";
-  status.setAttribute("role", "status");
-  const menu = document.createElement("div");
-  menu.className = "road-tools__context";
-  menu.setAttribute("role", "group");
-  menu.setAttribute("aria-label", strings.roadContextMenu);
-  menu.hidden = true;
-  details.append(summary, palette, options, hint, status, menu);
-  root.append(details);
-  container.append(root);
-
-  const heightLabel = document.createElement("label");
-  heightLabel.textContent = `${strings.roadHeight} `;
-  const heightMode = document.createElement("select");
-  const heightOptions: readonly [RoadHeightMode, string][] = [
-    ["follow", strings.roadHeightFollow],
-    ["hold", strings.roadHeightHold],
-    ["fixed", strings.roadHeightFixed],
-  ];
-  for (const [value, label] of heightOptions) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    heightMode.append(option);
-  }
-  heightLabel.append(heightMode);
-  const levelLabel = document.createElement("label");
-  levelLabel.textContent = `${strings.roadLevel} `;
-  const level = document.createElement("select");
-  const levelStep =
-    GAME_CONSTANTS.terrain.bridgeLevelSteps /
-    GAME_CONSTANTS.roads.maxBridgeLevels;
-  for (
-    let value = levelStep;
-    value <= GAME_CONSTANTS.roads.maxBridgeLevels;
-    value += levelStep
-  ) {
-    const option = document.createElement("option");
-    option.value = String(value);
-    option.textContent = `+${value}`;
-    level.append(option);
-  }
-  levelLabel.append(level);
-  heightMode.addEventListener("change", () => {
-    levelLabel.hidden = heightMode.value !== "fixed";
-    refreshCandidate();
-  });
-  levelLabel.hidden = true;
-  const underBridgeLabel = document.createElement("label");
-  const underBridge = document.createElement("input");
-  underBridge.type = "checkbox";
-  underBridgeLabel.append(underBridge, ` ${strings.roadUnderBridge}`);
-  const graphLabel = document.createElement("label");
-  const graphCheckbox = document.createElement("input");
-  graphCheckbox.type = "checkbox";
-  graphCheckbox.checked = graph.visible;
-  graphLabel.append(graphCheckbox, ` ${strings.roadShowGraph}`);
-  graphCheckbox.addEventListener("change", () => {
-    try {
-      graph.setVisible(graphCheckbox.checked);
-    } catch (error) {
-      graphCheckbox.checked = !graphCheckbox.checked;
-      const normalized =
-        error instanceof Error ? error : new Error(String(error));
-      status.textContent = normalized.message;
-      status.dataset.state = "red";
-      onError(normalized);
-    }
-  });
-  options.append(heightLabel, levelLabel, underBridgeLabel, graphLabel);
-
-  let selectedProfile: RoadProfileId = "street";
-  let startTile: TileCoordinate | undefined;
-  let currentPath: TileCoordinate[] | undefined;
-  let lastPreviewKey = "";
-  let contextTile: TileCoordinate | undefined;
-  let previewMesh: LinesMesh | undefined;
-  let previewRevision = 0;
-  let previewRunning = false;
-  let queuedPreview:
-    | {
-        command: Extract<SimWorkerCommand, { t: "road.preview" }>;
-        revision: number;
-      }
-    | undefined;
-  let anchorHeight = 0;
-  let activePointer: number | undefined;
-  let pointerStart: { x: number; y: number } | undefined;
-  const pointers = new Set<number>();
-  let multiPointer = false;
   const ruler = document.createElement("div");
   ruler.className = "road-ruler";
   ruler.setAttribute("aria-hidden", "true");
   container.append(ruler);
-  let rulerMarkers: { tile: TileCoordinate; element: HTMLSpanElement }[] = [];
-  let lastRulerUpdate = 0;
 
-  const clearPreviewMesh = () => {
-    previewMesh?.dispose();
-    previewMesh = undefined;
+  let selectedProfile: RoadProfileId = "street";
+  let startTile: TileCoordinate | undefined;
+  let startLevel = 0;
+  let endLevel = 0;
+  let join = true;
+  let constantHeight = false;
+  let active = false;
+  let locked = false;
+  let pending = false;
+  let rulerRequestId = 0;
+  let rulerRevision = 0;
+  let rulerTiles = new Map<string, RulerTile>();
+  let lineMeshes: LinesMesh[] = [];
+  let pointerId: number | undefined;
+  let pointerStart: { x: number; y: number } | undefined;
+  let longPressTimer: number | undefined;
+  let longPressHandled = false;
+
+  const emitSubmenu = () => onSubmenuChange(getSubmenuRows());
+  const clearRulerMeshes = () => {
+    for (const mesh of lineMeshes) mesh.dispose();
+    lineMeshes = [];
   };
   const clearRuler = () => {
+    clearRulerMeshes();
     ruler.replaceChildren();
-    rulerMarkers = [];
+    rulerTiles = new Map();
   };
   const clearPreview = () => {
     startTile = undefined;
-    currentPath = undefined;
-    lastPreviewKey = "";
-    previewRevision++;
-    queuedPreview = undefined;
-    clearPreviewMesh();
+    rulerRevision++;
+    pending = false;
     clearRuler();
-    menu.hidden = true;
+    emitSubmenu();
   };
-  const drawPath = (path: readonly TileCoordinate[], color: Color3) => {
-    clearPreviewMesh();
-    const points = path.map(([x, z]) => {
-      const outline = meshes.tileOutline(x, z);
-      if (outline) {
-        const center = outline
-          .slice(0, -1)
-          .reduce((sum, point) => sum.addInPlace(point), Vector3.Zero())
-          .scaleInPlace(1 / (outline.length - 1));
-        return center;
-      }
-      const meters = GAME_CONSTANTS.grid.metersPerTile;
-      const [originX, originZ] = origin();
-      return new Vector3(
-        (x + 0.5) * meters - originX,
-        anchorHeight,
-        (z + 0.5) * meters - originZ,
+  const makeRulerCommand = (
+    tile: TileCoordinate,
+    level: number,
+  ): RulerCommand => ({
+    t: "road.rulers",
+    requestId: rulerRequestId++,
+    start: tile,
+    profile: selectedProfile,
+    startLevel: level,
+    endLevel: constantHeight ? level : endLevel,
+    constantHeight,
+    join,
+  });
+  const lineColor = {
+    flat: Color3.FromHexString("#57d9f4"),
+    changed: Color3.FromHexString("#f2a23a"),
+    blocked: Color3.FromHexString("#ef4b4b"),
+  } as const;
+  const createTileOutline = (tile: TileCoordinate): Vector3[] => {
+    const [x, z] = tile;
+    const points = meshes.tileOutline(x, z);
+    const height =
+      points === undefined
+        ? startAnchorHeight(tile)
+        : points.slice(0, -1).reduce((sum, point) => sum + point.y, 0) /
+          (points.length - 1);
+    const levelHeight = GAME_CONSTANTS.terrain.bridgeLevelMeters * startLevel;
+    if (points) {
+      return points.map(
+        (point) => new Vector3(point.x, height + levelHeight, point.z),
       );
-    });
-    const lines: Vector3[][] = [];
-    if (points.length > 1) lines.push(points);
-    if (points.length > 1) {
-      const end = points[points.length - 1];
-      const previous = points[points.length - 2];
-      const direction = end.subtract(previous).normalize();
-      const side = new Vector3(-direction.z, 0, direction.x);
-      const arrowLength =
-        GAME_CONSTANTS.grid.metersPerTile /
-        GAME_CONSTANTS.grid.propCellsPerTileEdge;
-      lines.push([
-        end.subtract(direction.scale(arrowLength)).add(side.scale(arrowLength)),
-        end,
-        end
-          .subtract(direction.scale(arrowLength))
-          .subtract(side.scale(arrowLength)),
-      ]);
     }
-    if (lines.length === 0) return;
-    previewMesh = MeshBuilder.CreateLineSystem(
-      "road-tool-preview",
-      { lines },
-      scene,
-    );
-    previewMesh.color = color;
-    previewMesh.isPickable = false;
+    const meters = GAME_CONSTANTS.grid.metersPerTile;
+    const [originX, originZ] = origin();
+    const left = x * meters - originX;
+    const near = z * meters - originZ;
+    return [
+      new Vector3(left, height + levelHeight, near),
+      new Vector3(left + meters, height + levelHeight, near),
+      new Vector3(left + meters, height + levelHeight, near + meters),
+      new Vector3(left, height + levelHeight, near + meters),
+      new Vector3(left, height + levelHeight, near),
+    ];
   };
-  const previewColor = (result: RoadPreviewResult) =>
-    result.status === "green"
-      ? Color3.FromHexString("#46d17a")
-      : result.status === "yellow"
-        ? Color3.FromHexString("#f1c84b")
-        : Color3.FromHexString("#ef5454");
-
-  const run = (command: SimWorkerCommand) => {
-    try {
-      send(command);
-      return true;
-    } catch (error) {
-      const normalized =
-        error instanceof Error ? error : new Error(String(error));
-      status.textContent = normalized.message;
-      status.dataset.state = "red";
-      onError(normalized);
-      return false;
-    }
-  };
-
-  const processPreviewQueue = async () => {
-    if (previewRunning || !queuedPreview) return;
-    previewRunning = true;
-    const next = queuedPreview;
-    queuedPreview = undefined;
-    try {
-      const result = await requestPreview(next.command);
-      if (next.revision === previewRevision && currentPath) {
-        drawPath(currentPath, previewColor(result));
-        status.dataset.state = result.status;
-        status.textContent = formatRoadReason(strings, result);
+  const renderRulers = (result: RoadRulersResultMessage) => {
+    clearRuler();
+    for (const direction of result.directions) {
+      for (const entry of direction.tiles) {
+        const tile = entry.tile as TileCoordinate;
+        rulerTiles.set(tileKey(tile), {
+          tile,
+          class: entry.class,
+          reason: entry.reason,
+        });
       }
-    } catch (error) {
-      if (next.revision === previewRevision) {
-        const normalized =
-          error instanceof Error ? error : new Error(String(error));
-        status.textContent = normalized.message;
-        status.dataset.state = "red";
-        lastPreviewKey = "";
-        clearPreviewMesh();
-        onError(normalized);
-      }
-    } finally {
-      previewRunning = false;
-      if (queuedPreview) void processPreviewQueue();
+    }
+    for (const className of ["flat", "changed", "blocked"] as const) {
+      const lines = [...rulerTiles.values()]
+        .filter((entry) => entry.class === className)
+        .map((entry) => createTileOutline(entry.tile));
+      if (lines.length === 0) continue;
+      const mesh = MeshBuilder.CreateLineSystem(
+        `road-ruler-${className}`,
+        { lines },
+        scene,
+      );
+      mesh.color = lineColor[className];
+      mesh.isPickable = false;
+      lineMeshes.push(mesh);
     }
   };
-
-  const queuePathPreview = (path: TileCoordinate[]) => {
-    const heightModeValue = heightMode.value as RoadHeightMode;
-    const levelValue = heightModeValue === "fixed" ? Number(level.value) : 0;
-    const key = JSON.stringify([
-      path,
-      selectedProfile,
-      heightModeValue,
-      levelValue,
-    ]);
-    if (key === lastPreviewKey) return;
-    lastPreviewKey = key;
-    currentPath = path;
-    const revision = ++previewRevision;
-    const command: Extract<SimWorkerCommand, { t: "road.preview" }> = {
-      t: "road.preview",
-      path,
-      profile: selectedProfile,
-      heightMode: heightModeValue,
-      level: levelValue,
-    };
-    queuedPreview = { command, revision };
-    drawPath(path, Color3.FromHexString("#d9c46c"));
-    status.dataset.state = "pending";
-    status.textContent = strings.roadPreviewChecking;
-    void processPreviewQueue();
+  const refreshRulers = async () => {
+    if (!active || locked || !startTile || pending) return;
+    const revision = ++rulerRevision;
+    try {
+      const result = await requestRulers(
+        makeRulerCommand(startTile, startLevel),
+      );
+      if (revision !== rulerRevision || !startTile) return;
+      if (!result.startOk) {
+        clearRuler();
+        onNotice(roadReason(strings, result.reason));
+        clearPreview();
+        return;
+      }
+      renderRulers(result);
+    } catch (error) {
+      if (revision !== rulerRevision) return;
+      clearRuler();
+      onError(error instanceof Error ? error : new Error(String(error)));
+    }
   };
-
+  const findRoadLevel = async (tile: TileCoordinate, revision: number) => {
+    for (let level = 0; level <= ROAD_MAX_LEVEL; level++) {
+      if (level === startLevel) continue;
+      const result = await requestRulers(makeRulerCommand(tile, level));
+      if (revision !== rulerRevision) return;
+      if (result.startOk) {
+        onNotice(
+          strings.roadStartLevelMismatch.replace("{level}", String(level)),
+        );
+        return;
+      }
+      if (result.reason !== "start_level_mismatch") {
+        onNotice(roadReason(strings, result.reason));
+        return;
+      }
+    }
+    if (revision === rulerRevision)
+      onNotice(roadReason(strings, "start_level_mismatch"));
+  };
+  const startAt = async (tile: TileCoordinate) => {
+    if (pending) return;
+    pending = true;
+    const revision = ++rulerRevision;
+    try {
+      const command = makeRulerCommand(tile, startLevel);
+      const result = await requestRulers(command);
+      if (revision !== rulerRevision || !active) return;
+      if (!result.startOk) {
+        pending = false;
+        if (result.reason === "start_level_mismatch") {
+          await findRoadLevel(tile, revision);
+        } else {
+          onNotice(roadReason(strings, result.reason));
+        }
+        return;
+      }
+      startTile = tile;
+      endLevel = startLevel;
+      pending = false;
+      renderRulers(result);
+      emitSubmenu();
+    } catch (error) {
+      if (revision === rulerRevision) {
+        pending = false;
+        onError(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+  };
+  const buildAt = async (tile: TileCoordinate) => {
+    if (pending) return;
+    if (!startTile) {
+      await startAt(tile);
+      return;
+    }
+    const candidate = rulerTiles.get(tileKey(tile));
+    if (!candidate) {
+      await startAt(tile);
+      return;
+    }
+    if (candidate.class === "blocked") {
+      onNotice(roadReason(strings, candidate.reason));
+      return;
+    }
+    const path = roadPathFromTiles(startTile, tile, bounds);
+    if (!path) {
+      onNotice(strings.roadUnavailable);
+      return;
+    }
+    const builtFrom = startTile;
+    const nextLevel = constantHeight ? startLevel : endLevel;
+    pending = true;
+    try {
+      await buildRoad({
+        t: "road.build",
+        path,
+        profile: selectedProfile,
+        startLevel,
+        endLevel: nextLevel,
+        constantHeight,
+        join,
+      });
+      startTile = tile;
+      startLevel = nextLevel;
+      endLevel = nextLevel;
+      pending = false;
+      onLevelChange(startLevel);
+      emitSubmenu();
+      await refreshRulers();
+    } catch (error) {
+      pending = false;
+      onError(error instanceof Error ? error : new Error(String(error)));
+      if (startTile === builtFrom) await refreshRulers();
+    }
+  };
   const pickTile = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
     const pick = scene.pick(clientX - rect.left, clientY - rect.top, (mesh) =>
@@ -397,328 +350,238 @@ export function createRoadTools(
       Math.floor((pick.pickedPoint.x + originX) / meters),
       Math.floor((pick.pickedPoint.z + originZ) / meters),
     ];
-    if (!isWithinBounds(tile, bounds)) return undefined;
-    return tile;
+    return isWithinBounds(tile, bounds) ? tile : undefined;
   };
-
-  const buildAt = (tile: TileCoordinate) => {
-    if (!startTile) {
-      startTile = tile;
-      currentPath = undefined;
-      lastPreviewKey = "";
-      clearPreviewMesh();
-      const outline = meshes.tileOutline(tile[0], tile[1]);
-      anchorHeight = outline
-        ? outline.slice(0, -1).reduce((sum, point) => sum + point.y, 0) /
-          (outline.length - 1)
-        : GAME_CONSTANTS.water.surfaceOffsetMeters;
-      makeRuler();
-      status.dataset.state = "pending";
-      status.textContent = strings.roadChooseEnd;
-      return;
-    }
-    const path = roadPathFromTiles(startTile, tile, bounds);
-    if (!path) {
-      status.textContent =
-        tile[0] === startTile[0] && tile[1] === startTile[1]
-          ? strings.roadChooseFarther
-          : strings.roadUnavailable;
-      return;
-    }
-    queuePathPreview(path);
-    const sent = run({
-      t: "road.build",
-      path,
-      profile: selectedProfile,
-      heightMode: heightMode.value as RoadHeightMode,
-      level: heightMode.value === "fixed" ? Number(level.value) : 0,
-    });
-    if (!sent) {
-      clearPreview();
-      return;
-    }
-    startTile = undefined;
-    clearRuler();
-    status.textContent = strings.roadBuildSent;
-  };
-
-  const makeRuler = () => {
-    clearRuler();
-    if (!startTile) return;
-    const viewWidth =
-      (camera.orthoRight ?? GAME_CONSTANTS.grid.metersPerChunkEdge) -
-      (camera.orthoLeft ?? -GAME_CONSTANTS.grid.metersPerChunkEdge);
-    const viewHeight =
-      (camera.orthoTop ?? GAME_CONSTANTS.grid.metersPerChunkEdge) -
-      (camera.orthoBottom ?? -GAME_CONSTANTS.grid.metersPerChunkEdge);
-    const maxSteps = Math.ceil(
-      Math.max(viewWidth, viewHeight) /
-        Math.sin((GAME_CONSTANTS.camera.pitchDegrees * Math.PI) / 180) /
-        GAME_CONSTANTS.grid.metersPerTile,
-    );
-    for (const [stepX, stepZ] of directions) {
-      let step = 1;
-      while (step <= maxSteps) {
-        const tile: TileCoordinate = [
-          startTile[0] + stepX * step,
-          startTile[1] + stepZ * step,
-        ];
-        if (!isWithinBounds(tile, bounds)) break;
-        const marker = document.createElement("span");
-        marker.className = "road-ruler__mark";
-        marker.textContent = String(step);
-        ruler.append(marker);
-        rulerMarkers.push({ tile, element: marker });
-        step++;
-      }
-    }
-  };
-
-  const updateRuler = () => {
-    if (rulerMarkers.length === 0) return;
-    const now = performance.now();
-    if (now - lastRulerUpdate < GAME_CONSTANTS.debug.overlayRefreshIntervalMs)
-      return;
-    lastRulerUpdate = now;
-    const engine = scene.getEngine();
-    const viewport = camera.viewport.toGlobal(
-      engine.getRenderWidth(),
-      engine.getRenderHeight(),
-    );
-    const transform = scene.getTransformMatrix();
-    const renderWidth = engine.getRenderWidth();
-    const renderHeight = engine.getRenderHeight();
-    const rect = canvas.getBoundingClientRect();
-    const parentRect = container.getBoundingClientRect();
-    const scaleX = canvas.clientWidth / renderWidth;
-    const scaleY = canvas.clientHeight / renderHeight;
-    for (const { tile, element } of rulerMarkers) {
-      const meters = GAME_CONSTANTS.grid.metersPerTile;
-      const [originX, originZ] = origin();
-      const projected = Vector3.Project(
-        new Vector3(
-          (tile[0] + 0.5) * meters - originX,
-          anchorHeight,
-          (tile[1] + 0.5) * meters - originZ,
-        ),
-        Matrix.Identity(),
-        transform,
-        viewport,
-      );
-      const x = projected.x * scaleX + rect.left - parentRect.left;
-      const y = projected.y * scaleY + rect.top - parentRect.top;
-      const visible =
-        projected.z >= 0 &&
-        projected.z <= 1 &&
-        x >= rect.left - parentRect.left &&
-        x <= rect.right - parentRect.left &&
-        y >= rect.top - parentRect.top &&
-        y <= rect.bottom - parentRect.top;
-      element.hidden = !visible;
-      if (visible) {
-        element.style.left = `${x}px`;
-        element.style.top = `${y}px`;
-      }
-    }
-  };
-  const rulerObserver = scene.onAfterRenderObservable.add(updateRuler);
-
-  const updateFromPointer = (event: PointerEvent) => {
-    if (!details.open || !startTile || canvas.inert) return;
-    const tile = pickTile(event.clientX, event.clientY);
-    if (!tile) {
-      status.textContent = strings.roadUnavailable;
-      return;
-    }
-    const path = roadPathFromTiles(startTile, tile, bounds);
-    if (path) queuePathPreview(path);
-  };
-  const refreshCandidate = () => {
-    if (!startTile || !currentPath) return;
-    queuePathPreview(currentPath);
-  };
-
-  const selectProfile = (profile: RoadProfileId) => {
-    if (selectedProfile !== profile) clearPreview();
-    selectedProfile = profile;
-    for (const element of palette.querySelectorAll("button")) {
-      element.setAttribute(
-        "aria-pressed",
-        String(element.dataset.profile === selectedProfile),
+  const startAnchorHeight = (tile: TileCoordinate): number => {
+    const outline = meshes.tileOutline(tile[0], tile[1]);
+    if (outline) {
+      return (
+        outline.slice(0, -1).reduce((sum, point) => sum + point.y, 0) /
+        (outline.length - 1)
       );
     }
-    refreshCandidate();
+    return GAME_CONSTANTS.water.surfaceOffsetMeters;
   };
-  for (const profile of Object.keys(ROAD_PROFILES) as RoadProfileId[]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "road-tools__profile";
-    button.dataset.profile = profile;
-    button.setAttribute("aria-pressed", String(profile === selectedProfile));
-    button.setAttribute("aria-label", strings.roadProfiles[profile]);
-    button.title = strings.roadProfiles[profile];
-    const icon = document.createElement("span");
-    icon.className = "road-tools__icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = profileIcons[profile];
-    const label = document.createElement("span");
-    label.textContent = strings.roadProfiles[profile];
-    button.append(icon, label);
-    button.addEventListener("click", () => {
-      selectProfile(profile);
-      onSelectionChange(profile);
-    });
-    palette.append(button);
-  }
-
-  const undo = createButton(strings.undo, () => run({ t: "undo" }));
-  const redo = createButton(strings.redo, () => run({ t: "redo" }));
-  options.append(undo, redo);
-  heightMode.addEventListener("change", refreshCandidate);
-  level.addEventListener("change", refreshCandidate);
-  underBridge.addEventListener("change", refreshCandidate);
-
-  const closeContextMenu = () => {
-    menu.hidden = true;
-    menu.replaceChildren();
-  };
+  const blockedEdit = () => onNotice(strings.roadEditLevelUnavailable);
   const openContextMenu = (tile: TileCoordinate) => {
-    contextTile = tile;
-    closeContextMenu();
-    menu.append(
-      createButton(strings.roadDelete, () => {
-        if (!contextTile) return;
-        run({
-          t: "road.remove",
-          tiles: [contextTile],
-          underBridge: underBridge.checked,
-        });
-        closeContextMenu();
-      }),
-    );
-    const profile = ROAD_PROFILES[selectedProfile];
-    if (profile.backwardLanes === 0) {
-      menu.append(
-        createButton(strings.roadDirectionForward, () => {
-          if (!contextTile) return;
-          run({
-            t: "road.setOneway",
-            tiles: [contextTile],
-            reversed: false,
-            underBridge: underBridge.checked,
-          });
-          closeContextMenu();
-        }),
-        createButton(strings.roadDirectionReverse, () => {
-          if (!contextTile) return;
-          run({
-            t: "road.setOneway",
-            tiles: [contextTile],
-            reversed: true,
-            underBridge: underBridge.checked,
-          });
-          closeContextMenu();
-        }),
+    ruler.replaceChildren();
+    const menu = document.createElement("div");
+    menu.className = "road-context-menu";
+    menu.setAttribute("role", "group");
+    menu.setAttribute("aria-label", strings.roadContextMenu);
+    for (const [label, icon] of [
+      [strings.roadDelete, "close"],
+      [strings.roadDirectionForward, "plus"],
+      [strings.roadDirectionReverse, "minus"],
+    ] as const) {
+      const button = createButton(
+        label,
+        blockedEdit,
+        "road-context-menu__button",
       );
+      button.setAttribute("aria-disabled", "true");
+      button.title = strings.roadEditLevelUnavailable;
+      button.prepend(createIcon(icon));
+      menu.append(button);
     }
-    menu.append(
-      createButton(strings.roadChangeType, () => {
-        if (!contextTile) return;
-        startTile = contextTile;
-        currentPath = undefined;
-        lastPreviewKey = "";
-        clearPreviewMesh();
-        const outline = meshes.tileOutline(contextTile[0], contextTile[1]);
-        anchorHeight = outline
-          ? outline.reduce((sum, point) => sum + point.y, 0) / outline.length
-          : GAME_CONSTANTS.water.surfaceOffsetMeters;
-        makeRuler();
-        status.textContent = strings.roadChooseEnd;
-        closeContextMenu();
-      }),
-    );
-    menu.hidden = false;
+    menu.dataset.tile = tileKey(tile);
+    ruler.append(menu);
   };
-
+  const cancelLongPress = () => {
+    if (longPressTimer !== undefined) window.clearTimeout(longPressTimer);
+    longPressTimer = undefined;
+  };
   const down = (event: PointerEvent) => {
-    pointers.add(event.pointerId);
-    if (pointers.size > 1) {
-      multiPointer = true;
-      activePointer = undefined;
-      pointerStart = undefined;
-      return;
-    }
-    if (
-      !details.open ||
-      canvas.inert ||
-      multiPointer ||
-      (event.pointerType === "mouse" && event.button !== 0)
-    )
-      return;
-    activePointer = event.pointerId;
+    if (!active || locked || pending || event.button > 0) return;
+    pointerId = event.pointerId;
     pointerStart = { x: event.clientX, y: event.clientY };
+    longPressHandled = false;
+    cancelLongPress();
+    longPressTimer = window.setTimeout(() => {
+      if (pointerId !== event.pointerId || !pointerStart) return;
+      const tile = pickTile(event.clientX, event.clientY);
+      if (tile) {
+        longPressHandled = true;
+        openContextMenu(tile);
+      }
+    }, GAME_CONSTANTS.camera.touchTapMaxDurationMs);
     canvas.setPointerCapture(event.pointerId);
-    updateFromPointer(event);
   };
   const move = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId || !pointerStart) return;
     if (
-      event.pointerId === activePointer &&
-      pointerStart &&
       Math.hypot(
         event.clientX - pointerStart.x,
         event.clientY - pointerStart.y,
       ) > GAME_CONSTANTS.camera.touchTapMaxMovementPixels
     ) {
-      activePointer = undefined;
+      cancelLongPress();
+      pointerId = undefined;
       pointerStart = undefined;
-      return;
     }
-    if (
-      event.pointerId === activePointer ||
-      (activePointer === undefined &&
-        event.pointerType === "mouse" &&
-        event.buttons === 0)
-    )
-      updateFromPointer(event);
   };
   const finish = (event: PointerEvent) => {
-    pointers.delete(event.pointerId);
-    if (pointers.size === 0) multiPointer = false;
-    if (event.pointerId !== activePointer) return;
-    activePointer = undefined;
+    if (event.pointerId !== pointerId) return;
+    cancelLongPress();
     const start = pointerStart;
+    pointerId = undefined;
     pointerStart = undefined;
     if (canvas.hasPointerCapture(event.pointerId))
       canvas.releasePointerCapture(event.pointerId);
     if (
       event.type === "pointercancel" ||
-      canvas.inert ||
-      !details.open ||
+      locked ||
+      !active ||
       !start ||
+      longPressHandled ||
       Math.hypot(event.clientX - start.x, event.clientY - start.y) >
         GAME_CONSTANTS.camera.touchTapMaxMovementPixels
     )
       return;
     const tile = pickTile(event.clientX, event.clientY);
-    if (tile) buildAt(tile);
-    else status.textContent = strings.roadUnavailable;
+    if (tile) void buildAt(tile);
+    else onNotice(strings.roadUnavailable);
   };
   const contextMenu = (event: MouseEvent) => {
-    if (!details.open || canvas.inert) return;
+    if (!active || locked) return;
     const tile = pickTile(event.clientX, event.clientY);
     if (!tile) return;
     event.preventDefault();
-    activePointer = undefined;
+    cancelLongPress();
+    pointerId = undefined;
     pointerStart = undefined;
     openContextMenu(tile);
   };
-  details.addEventListener("toggle", () => {
-    if (!details.open) {
-      clearPreview();
-      status.textContent = "";
+
+  const getSubmenuRows = (): ToolSubmenuRow[] => {
+    if (!active) return [];
+    if (startTile) {
+      const stepEndLevel = (direction: -1 | 1) => {
+        const next = endLevel + direction;
+        if (next < 0 || next > ROAD_MAX_LEVEL) return;
+        endLevel = next;
+        emitSubmenu();
+        void refreshRulers();
+      };
+      return [
+        {
+          id: "road-end-level",
+          label: strings.roadEndLevel,
+          value: endLevel,
+          buttons: [
+            {
+              id: "road-end-level-decrease",
+              label: strings.roadLevelDecrease,
+              icon: "minus",
+              unavailableReason: constantHeight
+                ? strings.roadConstantHeightReason
+                : endLevel <= 0
+                  ? strings.roadLevelMinimum
+                  : undefined,
+              onPress: () => stepEndLevel(-1),
+            },
+            {
+              id: "road-end-level-increase",
+              label: strings.roadLevelIncrease,
+              icon: "plus",
+              unavailableReason: constantHeight
+                ? strings.roadConstantHeightReason
+                : endLevel >= ROAD_MAX_LEVEL
+                  ? strings.roadLevelMaximum
+                  : undefined,
+              onPress: () => stepEndLevel(1),
+            },
+          ],
+        },
+        {
+          id: "road-cancel-segment",
+          label: strings.roadCancelSegment,
+          buttons: [
+            {
+              id: "road-cancel-segment-button",
+              label: strings.roadCancelSegment,
+              icon: "close",
+              onPress: clearPreview,
+            },
+          ],
+        },
+      ];
     }
-    onSelectionChange(details.open ? selectedProfile : null);
-  });
+
+    const stepStartLevel = (direction: -1 | 1) => {
+      if (direction < 0 && startLevel === 0) {
+        onNotice(strings.roadTunnelsLater);
+        return;
+      }
+      const next = startLevel + direction;
+      if (next < 0 || next > ROAD_MAX_LEVEL) return;
+      startLevel = next;
+      endLevel = next;
+      onLevelChange(startLevel);
+      emitSubmenu();
+    };
+    return [
+      {
+        id: "road-join",
+        label: strings.roadJoin,
+        buttons: [
+          {
+            id: "road-join-toggle",
+            label: join ? strings.roadJoinDisable : strings.roadJoinEnable,
+            icon: join ? "close" : "plus",
+            active: join,
+            onPress: () => {
+              join = !join;
+              emitSubmenu();
+            },
+          },
+        ],
+      },
+      {
+        id: "road-constant-height",
+        label: strings.roadConstantHeight,
+        buttons: [
+          {
+            id: "road-constant-height-toggle",
+            label: constantHeight
+              ? strings.roadConstantHeightDisable
+              : strings.roadConstantHeightEnable,
+            icon: constantHeight ? "close" : "plus",
+            active: constantHeight,
+            onPress: () => {
+              constantHeight = !constantHeight;
+              if (constantHeight) endLevel = startLevel;
+              emitSubmenu();
+            },
+          },
+        ],
+      },
+      {
+        id: "road-start-level",
+        label: strings.roadLevel,
+        value: startLevel,
+        buttons: [
+          {
+            id: "road-start-level-decrease",
+            label: strings.roadLevelDecrease,
+            icon: "minus",
+            onPress: () => stepStartLevel(-1),
+          },
+          {
+            id: "road-start-level-increase",
+            label: strings.roadLevelIncrease,
+            icon: "plus",
+            unavailableReason:
+              startLevel >= ROAD_MAX_LEVEL
+                ? strings.roadLevelMaximum
+                : undefined,
+            onPress: () => stepStartLevel(1),
+          },
+        ],
+      },
+    ];
+  };
+
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", finish);
@@ -726,38 +589,39 @@ export function createRoadTools(
   canvas.addEventListener("contextmenu", contextMenu);
 
   return {
-    root,
-    isActive: () => details.open,
-    allowSinglePointerPan: () => !details.open,
+    isActive: () => active,
+    isLocked: () => locked,
+    allowSinglePointerPan: () => true,
     activate(profile) {
-      selectProfile(profile);
-      details.open = true;
+      if (!Object.hasOwn(ROAD_PROFILES, profile))
+        throw new Error(`Unknown road profile: ${profile}`);
+      selectedProfile = profile;
+      active = true;
+      clearPreview();
+      emitSubmenu();
     },
     deactivate() {
-      details.open = false;
-      if (
-        activePointer !== undefined &&
-        canvas.hasPointerCapture(activePointer)
-      )
-        canvas.releasePointerCapture(activePointer);
-      activePointer = undefined;
+      active = false;
+      cancelLongPress();
+      pointerId = undefined;
       pointerStart = undefined;
       clearPreview();
-      status.textContent = "";
+      rulerRevision++;
     },
     clearPreview,
-    setGraphVisible: (visible) => {
-      graphCheckbox.checked = visible;
+    setLocked(value) {
+      locked = value;
+      if (locked) clearPreview();
     },
+    getSubmenuRows,
     dispose() {
-      clearPreview();
-      scene.onAfterRenderObservable.remove(rulerObserver);
+      cancelLongPress();
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", finish);
       canvas.removeEventListener("pointercancel", finish);
       canvas.removeEventListener("contextmenu", contextMenu);
-      root.remove();
+      clearPreview();
       ruler.remove();
     },
   };

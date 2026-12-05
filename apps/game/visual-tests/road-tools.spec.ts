@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type {
   RoadProfileId,
   SimWorkerCommand,
@@ -21,8 +21,11 @@ declare global {
   interface Window {
     recoveryTestState: RecoveryTestState;
     roadSendTestState: { attempts: number; forwarded: number };
-    roadPreviewTestState: { attempts: number; forwarded: number };
-    roadToolTestState: { commands: SimWorkerCommand[] };
+    roadRulersTestState: { attempts: number; forwarded: number };
+    roadToolTestState: {
+      commands: SimWorkerCommand[];
+      rulerResponses: number[];
+    };
   }
 }
 
@@ -33,6 +36,13 @@ test.use({
   locale: "en-US",
 });
 test.setTimeout(120000);
+
+async function activateRoadProfile(page: Page, profile: string) {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Tools" });
+  await panel.getByRole("button", { name: "Roads", exact: true }).click();
+  await panel.getByRole("button", { name: profile, exact: true }).click();
+}
 
 test("rejected road edits leave the game and undo history intact", async ({
   page,
@@ -294,9 +304,7 @@ test("rejected road edits leave the game and undo history intact", async ({
   );
 });
 
-test("a synchronous send failure does not claim that a road was sent", async ({
-  page,
-}) => {
+test("a synchronous road build failure can be retried", async ({ page }) => {
   await page.addInitScript(() => {
     const state = { attempts: 0, forwarded: 0 };
     window.roadSendTestState = state;
@@ -319,21 +327,17 @@ test("a synchronous send failure does not claim that a road was sent", async ({
       },
     });
   });
-  await page.goto("/?test=chunk_streaming&legacyTools=1");
+  await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
     { timeout: 60000 },
   );
-  const tools = page.getByRole("region", { name: "Roads" });
-  await tools.locator("summary").click();
-  await tools.getByLabel("Highway", { exact: true }).click();
+  await activateRoadProfile(page, "Street");
+  const submenu = page.locator(".tool-submenu");
   await page.touchscreen.tap(195, 600);
+  await expect(submenu.locator('[data-row="road-end-level"]')).toBeVisible();
   await page.touchscreen.tap(195, 550);
-  await expect(tools.getByRole("status")).toContainText(
-    "Cannot send road command.",
-  );
-  await expect(tools.getByRole("status")).toHaveAttribute("data-state", "red");
   await expect(page.locator(".game-error").getByRole("alert")).toContainText(
     "Cannot send road command.",
   );
@@ -341,18 +345,18 @@ test("a synchronous send failure does not claim that a road was sent", async ({
     .locator(".game-error")
     .getByRole("button", { name: "Dismiss" })
     .click();
-  await page.touchscreen.tap(195, 600);
-  await expect(tools.getByRole("status")).toContainText("Choose a direction");
   await page.touchscreen.tap(195, 550);
   await expect
     .poll(() => page.evaluate(() => window.roadSendTestState.forwarded))
     .toBe(1);
 });
 
-test("a failed preview can be retried for the same path", async ({ page }) => {
+test("a failed ruler request can be retried at the same start", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const state = { attempts: 0, forwarded: 0 };
-    window.roadPreviewTestState = state;
+    window.roadRulersTestState = state;
     Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
       apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
         const message = args[0] as {
@@ -361,50 +365,66 @@ test("a failed preview can be retried for the same path", async ({ page }) => {
         };
         if (
           message.t === "world.command" &&
-          message.command?.t === "road.preview"
+          message.command?.t === "road.rulers"
         ) {
           state.attempts++;
-          if (state.attempts === 1)
-            throw new Error("Cannot send road preview.");
+          if (state.attempts === 1) throw new Error("Cannot send road rulers.");
           state.forwarded++;
         }
         return Reflect.apply(target, worker, args);
       },
     });
   });
-  await page.goto("/?test=chunk_streaming&legacyTools=1");
+  await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
     { timeout: 60000 },
   );
-  const tools = page.getByRole("region", { name: "Roads" });
-  await tools.locator("summary").click();
-  await tools.getByLabel("Highway", { exact: true }).click();
+  await activateRoadProfile(page, "Street");
   await page.touchscreen.tap(195, 600);
-  await page.mouse.move(195, 550);
-  await expect(tools.getByRole("status")).toContainText(
-    "Cannot send road preview.",
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "Cannot send road rulers.",
   );
   await page
     .locator(".game-error")
     .getByRole("button", { name: "Dismiss" })
     .click();
-  await page.mouse.move(196, 550);
+  await page.touchscreen.tap(195, 600);
   await expect
-    .poll(() => page.evaluate(() => window.roadPreviewTestState.forwarded))
+    .poll(() => page.evaluate(() => window.roadRulersTestState.forwarded))
     .toBe(1);
 });
 
-test("road tools expose the palette and build with two taps", async ({
-  page,
-  context,
-}) => {
+test("road tools switch phases and build levelled roads", async ({ page }) => {
   await page.addInitScript(() => {
-    const state: { commands: SimWorkerCommand[] } = {
-      commands: [],
-    };
+    const state: {
+      commands: SimWorkerCommand[];
+      rulerResponses: number[];
+    } = { commands: [], rulerResponses: [] };
     window.roadToolTestState = state;
+    Worker.prototype.addEventListener = new Proxy(
+      Worker.prototype.addEventListener,
+      {
+        apply(target, worker: Worker, args: unknown[]) {
+          const [type, listener, ...options] = args;
+          if (type === "message" && typeof listener === "function") {
+            const wrapped = function (this: Worker, event: MessageEvent) {
+              const message = event.data as { t?: string; requestId?: number };
+              if (
+                message.t === "road.rulers.result" &&
+                typeof message.requestId === "number"
+              ) {
+                state.rulerResponses.push(message.requestId);
+              }
+              return listener.call(this, event);
+            };
+            return Reflect.apply(target, worker, [type, wrapped, ...options]);
+          }
+          return Reflect.apply(target, worker, args);
+        },
+      },
+    );
     Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
       apply(target, worker: Worker, args: [unknown, ...unknown[]]) {
         const message = args[0] as {
@@ -417,152 +437,126 @@ test("road tools expose the palette and build with two taps", async ({
       },
     });
   });
-  await page.goto("/?test=chunk_streaming&legacyTools=1");
+  await page.goto("/?test=chunk_streaming&preset=river-valley&seed=0");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
     { timeout: 60000 },
   );
-  const tools = page.getByRole("region", { name: "Roads" });
-  await tools.locator("summary").click();
-  await expect(tools.locator(".road-tools__profile")).toHaveCount(8);
-  await tools.getByLabel("Highway", { exact: true }).click();
-  await expect(tools.getByLabel("Highway", { exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(tools.getByLabel("Height")).toHaveValue("follow");
-  await expect(tools.getByLabel("Under bridge")).not.toBeChecked();
-  await expect(tools.getByLabel("Show road graph")).not.toBeChecked();
-  await expect(tools.getByLabel("Template", { exact: true })).toHaveCount(0);
+  await activateRoadProfile(page, "Street");
+  const submenu = page.locator(".tool-submenu");
+  await expect(submenu.locator('[data-row="road-join"]')).toBeVisible();
   await expect(
-    tools.getByRole("button", { name: "Place template" }),
-  ).toHaveCount(0);
-  await tools.getByLabel("Height").selectOption("fixed");
-  const levelSelect = tools.locator(".road-tools__options select").nth(1);
-  await expect(levelSelect).toBeVisible();
-  await expect(levelSelect.locator("option")).toHaveCount(2);
-  await tools.getByLabel("Height").selectOption("follow");
-
+    submenu.locator('[data-row="road-constant-height"]'),
+  ).toBeVisible();
+  await expect(submenu.locator('[data-row="road-start-level"]')).toBeVisible();
   const canvas = page.locator("canvas");
-  await page.touchscreen.tap(195, 600);
-  await expect(tools.getByRole("status")).toContainText("Choose a direction");
-  await expect(page.locator(".road-ruler__mark").first()).toBeVisible();
-  await page.touchscreen.tap(195, 550);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (
-          window as unknown as {
-            roadToolTestState: {
-              commands: { t: string; profile?: string; path?: unknown[] }[];
-            };
-          }
-        ).roadToolTestState.commands.some(
-          (command) =>
-            command.t === "road.build" &&
-            command.profile === "highway" &&
-            (command.path?.length ?? 0) > 1,
-        ),
-      ),
-    )
-    .toBe(true);
-  await expect(tools.getByRole("status")).toHaveAttribute(
-    "data-state",
-    /green|yellow|red/,
-    { timeout: 15000 },
-  );
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (
-          window as unknown as {
-            roadToolTestState: {
-              commands: {
-                t: string;
-                profile?: string;
-                path?: unknown[];
-              }[];
-            };
-          }
-        ).roadToolTestState.commands.some(
-          (command) =>
-            command.t === "road.preview" &&
-            command.profile === "highway" &&
-            (command.path?.length ?? 0) > 1,
-        ),
-      ),
-    )
-    .toBe(true);
-  await tools.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (
-          window as unknown as {
-            roadToolTestState: { commands: { t: string }[] };
-          }
-        ).roadToolTestState.commands.some((command) => command.t === "undo"),
-      ),
-    )
-    .toBe(true);
-
   const box = await canvas.boundingBox();
   if (!box) throw new Error("Game canvas is unavailable.");
-  await tools.getByLabel("Show road graph").check();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.roadToolTestState.commands.some(
-          (command) => command.t === "debug.lanes" && command.enabled,
-        ),
-      ),
-    )
-    .toBe(true);
-  await tools.getByLabel("Show road graph").uncheck();
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.roadToolTestState.commands.some(
-          (command) => command.t === "debug.lanes" && !command.enabled,
-        ),
-      ),
-    )
-    .toBe(true);
-  await expect(tools.getByLabel("Show road graph")).not.toBeChecked();
-
-  const session = await context.newCDPSession(page);
+  const tapScreen = (x: number, y: number) =>
+    page.mouse.click(box.x + x, box.y + y);
+  await submenu.locator('[data-action="road-constant-height-toggle"]').click();
+  await expect(
+    submenu.locator('[data-action="road-constant-height-toggle"]'),
+  ).toHaveAttribute("aria-pressed", "true");
+  await tapScreen(20, 422);
+  await expect(submenu.locator('[data-row="road-end-level"]')).toBeVisible();
+  await expect(
+    submenu.locator('[data-action="road-end-level-increase"]'),
+  ).toHaveAttribute("aria-disabled", "true");
   const buildCount = await page.evaluate(
     () =>
       (
         window as unknown as {
-          roadToolTestState: { commands: { t: string }[] };
+          roadToolTestState: { commands: SimWorkerCommand[] };
         }
       ).roadToolTestState.commands.filter(
         (command) => command.t === "road.build",
       ).length,
   );
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [
-      { x: box.x + box.width / 3, y: box.y + box.height / 2 },
-      { x: box.x + (box.width * 2) / 3, y: box.y + box.height / 2 },
-    ],
-  });
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
+  await submenu
+    .locator('[data-action="road-end-level-increase"]')
+    .dispatchEvent("click");
+  await expect(page.locator(".game-error").getByRole("alert")).toContainText(
+    "End level is fixed by constant height.",
+  );
   expect(
     await page.evaluate(
       () =>
         (
           window as unknown as {
-            roadToolTestState: { commands: { t: string }[] };
+            roadToolTestState: { commands: SimWorkerCommand[] };
           }
         ).roadToolTestState.commands.filter(
           (command) => command.t === "road.build",
         ).length,
     ),
   ).toBe(buildCount);
+  await page
+    .locator(".game-error")
+    .getByRole("button", { name: "Dismiss" })
+    .click();
+  await submenu.locator('[data-action="road-cancel-segment-button"]').click();
+  await submenu.locator('[data-action="road-constant-height-toggle"]').click();
+  await expect(
+    submenu.locator('[data-action="road-constant-height-toggle"]'),
+  ).toHaveAttribute("aria-pressed", "false");
+
+  await tapScreen(20, 422);
+  await expect(submenu.locator('[data-row="road-end-level"]')).toBeVisible();
+  await expect(submenu.locator('[data-row="road-join"]')).toHaveCount(0);
+  await expect(submenu.locator('[data-row="road-start-level"]')).toHaveCount(0);
+  await expect(
+    submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
+  ).toHaveText("0");
+  await submenu.locator('[data-action="road-end-level-increase"]').click();
+  await submenu.locator('[data-action="road-end-level-increase"]').click();
+  await expect(
+    submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
+  ).toHaveText("2");
+  await tapScreen(171, 333);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            roadToolTestState: { commands: SimWorkerCommand[] };
+          }
+        ).roadToolTestState.commands.some(
+          (command) =>
+            command.t === "road.build" &&
+            command.profile === "street" &&
+            command.startLevel === 0 &&
+            command.endLevel === 2,
+        ),
+      ),
+    )
+    .toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            roadToolTestState: { commands: SimWorkerCommand[] };
+          }
+        ).roadToolTestState.commands.some(
+          (command) =>
+            command.t === "road.rulers" &&
+            command.start[0] === -3 &&
+            command.start[1] === 2 &&
+            command.startLevel === 2 &&
+            command.endLevel === 2 &&
+            (
+              window as unknown as {
+                roadToolTestState: { rulerResponses: number[] };
+              }
+            ).roadToolTestState.rulerResponses.includes(command.requestId),
+        ),
+      ),
+    )
+    .toBe(true);
+  await expect(
+    submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
+  ).toHaveText("2");
+  await expect(canvas).toBeVisible();
 });

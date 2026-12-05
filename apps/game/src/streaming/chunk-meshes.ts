@@ -8,6 +8,8 @@ import {
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial.js";
+import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
@@ -28,14 +30,19 @@ import { createTreeTemplate, generateTreePlacements } from "./vegetation";
 import type { WaterGeometry } from "./water-geometry";
 import type { WallGeometry } from "./wall-geometry";
 import type { ShadowCasters } from "../render/terrain-shadows";
-import { createRoadMaterial } from "../render/road-material";
-import type { RoadGeometry } from "./road-geometry";
+import {
+  createRoadMaterial,
+  setRoadLevelMaterialIndices,
+} from "../render/road-material";
+import type { RoadGeometry, RoadLevelGroup } from "./road-geometry";
 
 interface RenderedRoads {
   mesh: Mesh;
-  material: StandardMaterial;
-  texture: RawTexture;
+  material: MultiMaterial;
+  materials: readonly [StandardMaterial, StandardMaterial];
+  textures: readonly [RawTexture, RawTexture];
   textureIndices: Uint8Array;
+  levelGroups: readonly RoadLevelGroup[];
 }
 
 interface RenderedChunk {
@@ -68,6 +75,7 @@ export class ChunkMeshSet {
   private readonly treeTemplate: Mesh;
   private readonly treeLodTemplate: Mesh;
   private treeLodEnabled = false;
+  private selectedRoadLevel = 0;
   private treeDensityPercent: number;
 
   constructor(
@@ -202,6 +210,23 @@ export class ChunkMeshSet {
     }
   }
 
+  setSelectedRoadLevel(level: number): void {
+    if (
+      !Number.isInteger(level) ||
+      level < 0 ||
+      level > GAME_CONSTANTS.roads.roadMaxLevel
+    ) {
+      throw new RangeError(`Unsupported selected road level: ${level}.`);
+    }
+    this.selectedRoadLevel = level;
+    for (const chunk of this.chunks.values()) {
+      for (const roads of [chunk.roads, chunk.bridgeSurface]) {
+        if (!roads) continue;
+        this.setRoadLevelMaterials(roads, level);
+      }
+    }
+  }
+
   setBordersVisible(visible: boolean): void {
     this.bordersVisible = visible;
     for (const chunk of this.chunks.values()) {
@@ -224,15 +249,17 @@ export class ChunkMeshSet {
     for (const chunk of this.chunks.values()) {
       for (const roads of [chunk.roads, chunk.bridgeSurface]) {
         if (!roads) continue;
-        roads.texture.updateSamplingMode(
-          filter === "pixel"
-            ? Texture.NEAREST_LINEAR_MIPLINEAR
-            : Texture.TRILINEAR_SAMPLINGMODE,
-        );
-        roads.texture.anisotropicFilteringLevel =
-          filter === "smooth"
-            ? anisotropy
-            : GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
+        for (const texture of roads.textures) {
+          texture.updateSamplingMode(
+            filter === "pixel"
+              ? Texture.NEAREST_LINEAR_MIPLINEAR
+              : Texture.TRILINEAR_SAMPLINGMODE,
+          );
+          texture.anisotropicFilteringLevel =
+            filter === "smooth"
+              ? anisotropy
+              : GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
+        }
       }
       chunk.texture.updateSamplingMode(
         filter === "pixel"
@@ -457,7 +484,12 @@ export class ChunkMeshSet {
     this.shadows?.remove(roads.mesh);
     roads.mesh.dispose();
     roads.material.dispose();
-    roads.texture.dispose();
+    for (const material of roads.materials) material.dispose();
+    for (const texture of roads.textures) texture.dispose();
+  }
+
+  private setRoadLevelMaterials(roads: RenderedRoads, level: number): void {
+    setRoadLevelMaterialIndices(roads.mesh.subMeshes, roads.levelGroups, level);
   }
 
   private applyRoads(
@@ -484,9 +516,34 @@ export class ChunkMeshSet {
       this.textureFilter,
       this.anisotropy,
     );
-    mesh.material = art.material;
+    const material = new MultiMaterial(name, this.scene);
+    material.subMaterials = [art.material, art.mutedMaterial];
+    mesh.material = material;
+    mesh.subMeshes.length = 0;
+    for (const group of geometry.levelGroups) {
+      new SubMesh(
+        0,
+        group.verticesStart,
+        group.verticesCount,
+        group.indexStart,
+        group.indexCount,
+        mesh,
+      );
+    }
+    setRoadLevelMaterialIndices(
+      mesh.subMeshes,
+      geometry.levelGroups,
+      this.selectedRoadLevel,
+    );
     mesh.isPickable = false;
-    chunk[layer] = { mesh, ...art, textureIndices: geometry.textureIndices };
+    chunk[layer] = {
+      mesh,
+      material,
+      materials: [art.material, art.mutedMaterial],
+      textures: [art.texture, art.mutedTexture],
+      textureIndices: geometry.textureIndices,
+      levelGroups: geometry.levelGroups,
+    };
     this.shadows?.add(mesh);
     this.position(chunk);
   }
