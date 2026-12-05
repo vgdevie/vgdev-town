@@ -449,6 +449,9 @@ export const GAME_CONSTANTS = {
   autosave: {
     debounceMs: 500,
   },
+  ui: {
+    toastDurationMs: 3000,
+  },
   pwa: {
     immutableMaxAgeSeconds: 31536000,
     updateCheckIntervalMs: 30000,

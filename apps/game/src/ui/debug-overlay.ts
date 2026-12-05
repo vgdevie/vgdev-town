@@ -1,3 +1,4 @@
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { Renderer } from "../render/engine";
 import { UI_STRINGS } from "./strings";
 
@@ -59,10 +60,14 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
   const dismiss = document.createElement("button");
   dismiss.type = "button";
   dismiss.textContent = strings.dismissError;
-  dismiss.addEventListener("click", () => {
+  let noticeTimeout: number | undefined;
+  const dismissNotice = () => {
+    if (noticeTimeout !== undefined) window.clearTimeout(noticeTimeout);
+    noticeTimeout = undefined;
     notice.hidden = true;
     noticeMessage.textContent = "";
-  });
+  };
+  notice.addEventListener("click", dismissNotice);
   notice.append(noticeMessage, dismiss);
   container.append(root, notice);
 
@@ -87,8 +92,13 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
       this.root.classList.add("debug-overlay--error");
     },
     showNotice(message) {
+      if (noticeTimeout !== undefined) window.clearTimeout(noticeTimeout);
       notice.hidden = false;
       noticeMessage.textContent = message;
+      noticeTimeout = window.setTimeout(
+        dismissNotice,
+        GAME_CONSTANTS.ui.toastDurationMs,
+      );
     },
     update(fps, frameTimeMs) {
       this.fpsValue.textContent = String(Math.round(fps));

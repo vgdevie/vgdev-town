@@ -60,14 +60,19 @@ body {
   position: absolute;
   z-index: 115;
   inset-block-start: 1rem;
-  inset-inline-end: 1rem;
+  inset-inline-start: 50%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   max-width: min(24rem, calc(100vw - 2rem));
   max-height: 45vh;
   overflow: auto;
   padding: 0.75rem;
+  transform: translateX(-50%);
   color: #fff;
   background: #8f2828;
   font: 0.875rem sans-serif;
+  cursor: pointer;
 }
 
 .game-error[hidden] {
@@ -75,7 +80,7 @@ body {
 }
 
 .game-error p {
-  margin: 0 0 0.5rem;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
@@ -431,7 +436,12 @@ body {
   pointer-events: none;
 }
 
-.build-tools__toggle {
+.build-tools--legacy:not(.build-tools--open) {
+  z-index: 10;
+}
+
+.build-tools__toggle,
+.build-tools__current {
   position: absolute;
   z-index: 1;
   inset-block-start: 1rem;
@@ -447,6 +457,15 @@ body {
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
+}
+
+.build-tools__current {
+  inset-inline-end: 4rem;
+}
+
+.build-tools__current svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .build-tools__shield {
@@ -471,7 +490,9 @@ body {
 
 .build-tools__panel[hidden],
 .build-tools__shield[hidden],
-.build-tools__back[hidden] {
+.build-tools__back[hidden],
+.build-tools__current[hidden],
+.tool-submenu[hidden] {
   display: none;
 }
 
@@ -532,6 +553,64 @@ body {
 .build-tools__item[aria-pressed="true"] {
   border-color: #b7d7a0;
   background: #35784d;
+}
+
+.tool-submenu {
+  position: absolute;
+  inset-block-start: 4.5rem;
+  inset-inline-end: 1rem;
+  display: grid;
+  max-width: calc(100vw - 2rem);
+  gap: 0.25rem;
+  pointer-events: auto;
+}
+
+.tool-submenu__row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.tool-submenu__label {
+  color: #fff;
+  text-align: end;
+  text-shadow:
+    -1px -1px #18201f,
+    1px -1px #18201f,
+    -1px 1px #18201f,
+    1px 1px #18201f;
+}
+
+.tool-submenu__value {
+  min-width: 1.5rem;
+  padding: 0.35rem;
+  border-radius: 0.25rem;
+  background: #263634;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-submenu__button {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 0.35rem;
+  color: inherit;
+  background: #263634;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tool-submenu__button[aria-pressed="true"] {
+  background: #35784d;
+}
+
+.tool-submenu__button[aria-disabled="true"] {
+  opacity: 0.4;
 }
 
 .build-tools button:focus-visible {

@@ -4,6 +4,11 @@ export type IconName =
   | "terrain"
   | "menu"
   | "hammer"
+  | "close"
+  | "undo"
+  | "redo"
+  | "plus"
+  | "minus"
   | "road"
   | "dirt-road"
   | "street-road"
@@ -34,6 +39,11 @@ const paths: Record<IconName, string> = {
   terrain: "m3 19 6-10 4 6 3-4 5 8H3Zm6-10 3-5 3 5",
   menu: "M4 6h16M4 12h16M4 18h16",
   hammer: "m14 4 2-2 5 5-2 2-1-1-8 8-2 4-4 1 1-4 8-8-1-1 2-2Z",
+  close: "M5 5l14 14M19 5 5 19",
+  undo: "M9 7 4 12l5 5M4 12h10a5 5 0 0 1 5 5",
+  redo: "m15 7 5 5-5 5m5-5H10a5 5 0 0 0-5 5",
+  plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
   road: "M6 3 3 21m15-18 3 18M12 4v3m0 4v3m0 4v3",
   "dirt-road": "M6 3 3 21m15-18 3 18M11 5h2m-3 5h2m1 5h2m-4 4h2",
   "street-road": "M6 3 3 21m15-18 3 18M12 4v3m0 4v3m0 4v3",

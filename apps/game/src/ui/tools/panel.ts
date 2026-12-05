@@ -1,4 +1,4 @@
-import { createIcon } from "../icons";
+import { createIcon, type IconName } from "../icons";
 import { UI_STRINGS } from "../strings";
 import {
   TOOL_REGISTRY,
@@ -7,6 +7,7 @@ import {
   type ToggleId,
   type ToolLabelKey,
 } from "./registry";
+import { createToolSubmenu, type ToolSubmenuRow } from "./submenu";
 
 export const TOOL_CHANGE_EVENT = "toolchange";
 
@@ -18,6 +19,8 @@ export interface BuildToolsPanel {
   root: HTMLElement;
   readonly currentTool: ActiveToolId | null;
   setCurrentTool(tool: ActiveToolId | null): void;
+  setSubmenuRows(rows: readonly ToolSubmenuRow[]): void;
+  setHistoryRow(row: ToolSubmenuRow): void;
   setToggle(id: ToggleId, enabled: boolean): void;
   close(): void;
   dispose(): void;
@@ -31,6 +34,7 @@ export function createBuildToolsPanel(
     graphVisible: boolean;
     onToolChange(tool: ActiveToolId | null): void;
     onToggle(id: ToggleId, enabled: boolean): void;
+    onUnavailable(reason: string): void;
     onError(error: Error): void;
   },
 ): BuildToolsPanel {
@@ -76,6 +80,12 @@ export function createBuildToolsPanel(
   toggle.setAttribute("aria-expanded", "false");
   toggle.title = strings.buildToolsTitle;
   toggle.append(createIcon("hammer"));
+  const currentToolButton = document.createElement("button");
+  currentToolButton.type = "button";
+  currentToolButton.className = "build-tools__current";
+  currentToolButton.hidden = true;
+  currentToolButton.setAttribute("aria-controls", panel.id);
+  currentToolButton.setAttribute("aria-expanded", "false");
   const header = document.createElement("header");
   header.className = "build-tools__header";
   const back = document.createElement("button");
@@ -89,11 +99,14 @@ export function createBuildToolsPanel(
   const grid = document.createElement("div");
   grid.className = "build-tools__grid";
   panel.append(header, grid);
-  root.append(shield, panel, toggle);
+  const submenu = createToolSubmenu(options.onUnavailable);
+  root.append(shield, panel, submenu.root, currentToolButton, toggle);
   container.append(root);
 
   let currentCategory = lastCategory;
   let currentTool: ActiveToolId | null = null;
+  let toolRows: readonly ToolSubmenuRow[] = [];
+  let historyRow: ToolSubmenuRow | undefined;
   const toggleValues: Record<ToggleId, boolean> = {
     "road-graph": options.graphVisible,
   };
@@ -114,10 +127,66 @@ export function createBuildToolsPanel(
     toggleValues[id] = enabled;
     toggleButtons.get(id)?.setAttribute("aria-pressed", String(enabled));
   };
+  const renderSubmenuRows = () => {
+    submenu.setRows(historyRow ? [...toolRows, historyRow] : toolRows);
+  };
+  const toolDetails = (
+    tool: ActiveToolId,
+  ): { icon: IconName; label: string; parent: CategoryId | null } => {
+    if (tool === "flatten") {
+      return { icon: "terrain", label: strings.toolFlatten, parent: "terrain" };
+    }
+    if (tool === "erase") {
+      return {
+        icon: "water",
+        label: strings.toolEraseWater,
+        parent: "terrain",
+      };
+    }
+    const entry = TOOL_REGISTRY.find(
+      (item) => item.kind === "tool" && item.id === tool,
+    );
+    if (!entry || entry.kind !== "tool") {
+      throw new Error(`Unknown tool: ${tool}`);
+    }
+    return {
+      icon: entry.icon,
+      label: labels[entry.labelKey],
+      parent: entry.parent,
+    };
+  };
+  const updateControls = () => {
+    submenu.root.hidden = currentTool === null || !panel.hidden;
+    toggle.replaceChildren(
+      createIcon(currentTool === null ? "hammer" : "close"),
+    );
+    if (currentTool === null) {
+      toggle.setAttribute("aria-label", strings.buildToolsTitle);
+      toggle.setAttribute("aria-controls", panel.id);
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      toggle.title = strings.buildToolsTitle;
+      currentToolButton.hidden = true;
+      return;
+    }
+    const details = toolDetails(currentTool);
+    toggle.setAttribute("aria-label", strings.buildToolReset);
+    toggle.removeAttribute("aria-controls");
+    toggle.removeAttribute("aria-expanded");
+    toggle.title = strings.buildToolReset;
+    const label = `${strings.buildToolChange}: ${details.label}`;
+    currentToolButton.setAttribute("aria-label", label);
+    currentToolButton.setAttribute("aria-expanded", String(!panel.hidden));
+    currentToolButton.title = label;
+    currentToolButton.replaceChildren(createIcon(details.icon));
+    currentToolButton.hidden = false;
+  };
   const setCurrentTool = (tool: ActiveToolId | null) => {
     if (currentTool === tool) return;
     currentTool = tool;
+    toolRows = [];
+    renderSubmenuRows();
     root.dataset.currentTool = tool ?? "";
+    updateControls();
     options.onToolChange(tool);
     root.dispatchEvent(
       new CustomEvent<ToolChangeDetail>(TOOL_CHANGE_EVENT, {
@@ -129,9 +198,12 @@ export function createBuildToolsPanel(
   const hide = () => {
     panel.hidden = true;
     shield.hidden = true;
+    root.classList.remove("build-tools--open");
     pendingClose = false;
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.focus({ preventScroll: true });
+    updateControls();
+    (currentTool === null ? toggle : currentToolButton).focus({
+      preventScroll: true,
+    });
   };
   const close = () => {
     if (panel.hidden) return;
@@ -199,11 +271,25 @@ export function createBuildToolsPanel(
     render();
     shield.hidden = false;
     panel.hidden = false;
-    toggle.setAttribute("aria-expanded", "true");
+    root.classList.add("build-tools--open");
+    updateControls();
   };
   toggle.addEventListener("click", () => {
-    if (panel.hidden) open();
+    if (currentTool !== null) {
+      setCurrentTool(null);
+      close();
+    } else if (panel.hidden) open();
     else close();
+  });
+  currentToolButton.addEventListener("click", () => {
+    if (!panel.hidden) {
+      close();
+      return;
+    }
+    if (currentTool === null) return;
+    currentCategory = toolDetails(currentTool).parent;
+    lastCategory = currentCategory;
+    open();
   });
   back.addEventListener("click", () => {
     if (currentCategory === null) return;
@@ -240,6 +326,14 @@ export function createBuildToolsPanel(
       return currentTool;
     },
     setCurrentTool,
+    setSubmenuRows(rows) {
+      toolRows = rows;
+      renderSubmenuRows();
+    },
+    setHistoryRow(row) {
+      historyRow = row;
+      renderSubmenuRows();
+    },
     setToggle,
     close,
     dispose() {

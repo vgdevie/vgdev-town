@@ -35,6 +35,7 @@ import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
 import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
 import type { ActiveToolId } from "./ui/tools/registry";
+import { workerErrorReason } from "./ui/worker-error";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
 import {
@@ -398,7 +399,9 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     if (error.fatal) {
       reportWorkerFailure(error);
     } else {
-      overlay.showNotice(`${uiStrings.errorNotice}: ${error.message}`);
+      overlay.showNotice(
+        `${uiStrings.errorNotice}: ${workerErrorReason(error, uiStrings)}`,
+      );
     }
   });
 
@@ -765,6 +768,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       ? createBuildToolsPanel(applicationRoot, {
           graphVisible: laneGraphVisible,
           onToolChange: (tool) => {
+            tools?.cancel();
             if (isRoadTool(tool)) {
               tools?.setTool("navigate");
               roadTools?.activate(tool);
@@ -778,10 +782,33 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             }
           },
           onToggle: (_id, enabled) => setLaneGraphVisible(enabled),
+          onUnavailable: (reason) => overlay.showNotice(reason),
           onError: reportActionError,
         })
       : undefined;
-  if (buildTools) buildTools.root.inert = toolsLocked;
+  if (buildTools) {
+    buildTools.root.inert = toolsLocked;
+    buildTools.root.classList.toggle("build-tools--legacy", legacyToolsEnabled);
+    buildTools.setHistoryRow({
+      id: "history",
+      label: uiStrings.buildToolUndoRedo,
+      buttons: (["undo", "redo"] as const).map((command) => ({
+        id: command,
+        label: uiStrings[command],
+        icon: command,
+        unavailableReason: uiStrings.buildToolHistoryUnavailable,
+        onPress: () => {
+          try {
+            client.sendCommand({ t: command });
+          } catch (error) {
+            reportActionError(
+              error instanceof Error ? error : new Error(String(error)),
+            );
+          }
+        },
+      })),
+    });
+  }
 
   const detachCamera = attachCameraControls(
     camera,

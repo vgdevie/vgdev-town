@@ -453,6 +453,10 @@ pub mod autosave {
     pub const DEBOUNCE_MS: i32 = 500;
 }
 
+pub mod ui {
+    pub const TOAST_DURATION_MS: i32 = 3000;
+}
+
 pub mod pwa {
     pub const IMMUTABLE_MAX_AGE_SECONDS: i32 = 31536000;
     pub const UPDATE_CHECK_INTERVAL_MS: i32 = 30000;

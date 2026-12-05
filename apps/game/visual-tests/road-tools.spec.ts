@@ -224,9 +224,11 @@ test("rejected road edits leave the game and undo history intact", async ({
   );
   const notice = page.locator(".game-error");
   await expect(notice.getByRole("alert")).toContainText(
-    "highway_crossing_not_allowed",
+    "Highways can only cross on bridges",
     { timeout: 15000 },
   );
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toBeHidden();
   await expect(page.locator(".mini-map")).toBeVisible();
   await expect(page.locator(".debug-overlay")).not.toContainText(
     "Renderer initialization failed",
@@ -240,8 +242,6 @@ test("rejected road edits leave the game and undo history intact", async ({
     })
     .toBeGreaterThan(updatesAtError);
   expect(await snapshot()).toEqual(firstRoad);
-  await notice.getByRole("button", { name: "Dismiss" }).click();
-  await expect(notice).toBeHidden();
 
   await previewRoad([
     [3, 1],

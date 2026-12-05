@@ -735,6 +735,13 @@ export function createRoadTools(
     },
     deactivate() {
       details.open = false;
+      if (
+        activePointer !== undefined &&
+        canvas.hasPointerCapture(activePointer)
+      )
+        canvas.releasePointerCapture(activePointer);
+      activePointer = undefined;
+      pointerStart = undefined;
       clearPreview();
       status.textContent = "";
     },

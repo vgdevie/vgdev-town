@@ -1,0 +1,55 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SimulationError } from "../bridge/simulation-client";
+import { createDebugOverlay } from "./debug-overlay";
+import { UI_STRINGS } from "./strings";
+import { workerErrorReason } from "./worker-error";
+
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
+
+describe("tool notices", () => {
+  it("expires after three seconds, restarts its timer and dismisses on tap", () => {
+    vi.useFakeTimers();
+    const overlay = createDebugOverlay(document.body);
+    const notice = document.querySelector<HTMLElement>(".game-error");
+    const message = notice?.querySelector<HTMLElement>('[role="alert"]');
+
+    overlay.showNotice("first");
+    vi.advanceTimersByTime(2000);
+    overlay.showNotice("second");
+    vi.advanceTimersByTime(2999);
+    expect(notice?.hidden).toBe(false);
+    expect(message?.textContent).toBe("second");
+    vi.advanceTimersByTime(1);
+    expect(notice?.hidden).toBe(true);
+
+    overlay.showNotice("tap to dismiss");
+    message?.click();
+    expect(notice?.hidden).toBe(true);
+  });
+
+  it("localizes known rejection reasons and preserves unknown details", () => {
+    const rejected = new SimulationError(
+      "WORKER_COMMAND_FAILED",
+      "invalid edit: road build rejected: highway_crossing_not_allowed at [(1, 2)]",
+    );
+    expect(workerErrorReason(rejected, UI_STRINGS.ru)).toBe(
+      "Шоссе пересекаются только мостом",
+    );
+    expect(
+      workerErrorReason(
+        new SimulationError("water_on_footprint", "water_on_footprint"),
+        UI_STRINGS.ru,
+      ),
+    ).toBe("На этом месте находится вода");
+    expect(
+      workerErrorReason(
+        new SimulationError("WORKER_COMMAND_FAILED", "unknown detail"),
+        UI_STRINGS.ru,
+      ),
+    ).toBe("unknown detail");
+  });
+});

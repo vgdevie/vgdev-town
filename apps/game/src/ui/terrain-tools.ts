@@ -334,6 +334,11 @@ export function createTerrainTools(
     setTool,
     clearPreview,
     cancel() {
+      if (
+        activePointer !== undefined &&
+        canvas.hasPointerCapture(activePointer)
+      )
+        canvas.releasePointerCapture(activePointer);
       activePointer = undefined;
       pointerStart = undefined;
       pointers.clear();

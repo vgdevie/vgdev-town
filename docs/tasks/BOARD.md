@@ -88,7 +88,7 @@
 | [M4-20](A-engine/M4-20.md) | Перекрёсток диагонали с прямой (T и X под 45°) | A | agent | M4-17, M4-19 | heavy | done |
 | [M4-21](A-engine/M4-21.md) | Отбойник между встречными шоссе | A | agent | M4-18 | standard | todo |
 | [M4-22](A-engine/M4-22.md) | Панель инструментов и реестр | A | agent | M4-13 | standard | review |
-| [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | todo |
+| [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | review |
 | [M4-24](A-engine/M4-24.md) | Инструменты рельефа в новой панели | A | agent | M4-23 | standard | todo |
 | [M4-25](A-engine/M4-25.md) | Ядро: уровни, постоянная высота, конечный уровень, линейки, стыковка | A | agent | M4-06, M4-11, M4-17 | heavy | todo |
 | [M4-26](A-engine/M4-26.md) | UI дорог: фазы подменю, линейки, цепочка | A | agent | M4-23, M4-25 | standard | todo |
@@ -96,6 +96,8 @@
 | [M4-28](A-engine/M4-28.md) | Снос областью | A | agent | M4-23, M1-12 | heavy | todo |
 | [M4-29](A-engine/M4-29.md) | Раздел «Отладка»: метки поездок и отладочные инструменты | A | agent | M4-23 | heavy | todo |
 | [M4-30](A-engine/M4-30.md) | Приёмка интерфейса инструментов на телефоне | A | agent+human | M4-24, M4-26, M4-27, M4-28, M4-29, M3-01 | standard | todo |
+| [M4-31](A-engine/M4-31.md) | Worker-контракт состояния истории | A | agent | M4-23 | heavy | todo |
+| [M4-32](A-engine/M4-32.md) | Структурированные причины отказов Worker | A | agent | M4-23 | heavy | todo |
 | [B-19](B-maps/B-19.md) | Магистрали на конечной карте | B | agent | B-06, M4-06, M4-17, M4-18, M4-21 | heavy | todo |
 | [M5-01](A-engine/M5-01.md) | Ядро агентов: SoA, IDM, движение по графу | A | agent | M4-09 | heavy | todo |
 | [M5-02](A-engine/M5-02.md) | Перекрёстки: конфликтные зоны, приоритет, кластеры | A | agent | M5-01 | heavy | todo |

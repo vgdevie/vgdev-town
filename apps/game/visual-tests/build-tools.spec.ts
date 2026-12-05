@@ -140,13 +140,16 @@ test("tree navigation selects a street and the graph is an independent toggle", 
     )
     .toBe(true);
 
-  await hammer.click();
+  const currentTool = page.getByRole("button", {
+    name: "Change tool: Street",
+  });
+  await currentTool.click();
   await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
     "Tools › Roads",
   );
-  await hammer.click();
+  await currentTool.click();
   await expect(panel).toBeHidden();
-  await hammer.click();
+  await currentTool.click();
   await panel.getByRole("button", { name: "‹ Back" }).click();
   await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
     "Tools",
@@ -280,7 +283,25 @@ test("portrait panel takes half the screen and closing gestures never reach the 
   await page.setViewportSize({ width: 390, height: 844 });
   await panel.getByRole("button", { name: "Terrain", exact: true }).click();
   await panel.getByRole("button", { name: "Raise", exact: true }).click();
-  await hammer.click();
+  const currentTool = page.getByRole("button", {
+    name: "Change tool: Raise",
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const name of ["Change tool: Raise", "Cancel tool", "Undo", "Redo"]) {
+    const control = page.getByRole("button", { name, exact: true });
+    const controlBox = await control.boundingBox();
+    if (!controlBox) throw new Error(`Missing ${name} control.`);
+    expect(controlBox.width).toBeGreaterThanOrEqual(44);
+    expect(controlBox.height).toBeGreaterThanOrEqual(44);
+    expect(controlBox.x).toBeGreaterThanOrEqual(0);
+    expect(controlBox.x + controlBox.width).toBeLessThanOrEqual(320);
+  }
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCSS(
+    "opacity",
+    "0.4",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await currentTool.click();
   await page.touchscreen.tap(70, 400);
   await expect(panel).toBeHidden();
   let state = await page.evaluate(() => window.buildToolTestState);
@@ -289,7 +310,7 @@ test("portrait panel takes half the screen and closing gestures never reach the 
     false,
   );
 
-  await hammer.click();
+  await currentTool.click();
   const session = await context.newCDPSession(page);
   await session.send("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -317,6 +338,66 @@ test("portrait panel takes half the screen and closing gestures never reach the 
   );
 });
 
+test("reset cancels an unfinished road and unavailable history explains why", async ({
+  page,
+}) => {
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 60000 },
+  );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Tools" });
+  await panel.getByRole("button", { name: "Roads", exact: true }).click();
+  await panel.getByRole("button", { name: "Street", exact: true }).click();
+
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  const undoBox = await undo.boundingBox();
+  if (!undoBox) throw new Error("Undo button is unavailable.");
+  expect(undoBox.width).toBeGreaterThanOrEqual(44);
+  expect(undoBox.height).toBeGreaterThanOrEqual(44);
+  await page.touchscreen.tap(
+    undoBox.x + undoBox.width / 2,
+    undoBox.y + undoBox.height / 2,
+  );
+  const notice = page.locator(".game-error");
+  await expect(notice.getByRole("alert")).toHaveText(
+    "Undo and redo are unavailable until history state is supported.",
+  );
+  const noticeBox = await notice.boundingBox();
+  if (!noticeBox) throw new Error("Toast is unavailable.");
+  expect(Math.abs(noticeBox.x + noticeBox.width / 2 - 400)).toBeLessThan(1);
+  await notice.getByRole("alert").click();
+  await expect(notice).toBeHidden();
+
+  await page.touchscreen.tap(400, 400);
+  await expect(page.locator(".road-ruler__mark").first()).toBeVisible();
+  await page.getByRole("button", { name: "Cancel tool" }).click();
+  await expect(
+    page.getByRole("button", { name: "Tools", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "",
+  );
+  await expect(page.locator(".road-ruler__mark")).toHaveCount(0);
+  await page.touchscreen.tap(400, 350);
+  const state = await page.evaluate(() => window.buildToolTestState);
+  expect(state.changes).toEqual(["street", null]);
+  expect(
+    state.commands.some(
+      (command) =>
+        command.t === "road.build" ||
+        command.t === "undo" ||
+        command.t === "redo",
+    ),
+  ).toBe(false);
+});
+
 test("legacy controls share one selection and cancel the previous tool", async ({
   page,
 }) => {
@@ -337,6 +418,10 @@ test("legacy controls share one selection and cancel the previous tool", async (
     "raise",
   );
   await terrain.locator("summary").click();
+  const changeTool = page.getByRole("button", { name: "Change tool: Raise" });
+  await changeTool.click();
+  await expect(page.getByRole("dialog", { name: "Tools" })).toBeVisible();
+  await changeTool.click();
   await roads.locator("summary").click();
   await expect(page.locator(".build-tools")).toHaveAttribute(
     "data-current-tool",
