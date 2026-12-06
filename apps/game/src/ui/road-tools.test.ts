@@ -51,7 +51,6 @@ function setupRoadTools() {
     }),
   );
   const buildRoad = vi.fn(async () => {});
-  const onLevelChange = vi.fn();
   const onError = vi.fn();
   const tools = createRoadTools(
     document.body,
@@ -64,7 +63,6 @@ function setupRoadTools() {
     buildRoad,
     onError,
     vi.fn(),
-    onLevelChange,
     vi.fn(),
   );
   const press = (id: string) => {
@@ -101,7 +99,6 @@ function setupRoadTools() {
     scene,
     requestRulers,
     buildRoad,
-    onLevelChange,
     onError,
     press,
     tap,
@@ -197,7 +194,6 @@ describe("road tool segments", () => {
     await fixture.tap(2, 2);
     await fixture.tap(5, 2);
     fixture.tools.deactivate();
-    expect(fixture.onLevelChange).toHaveBeenLastCalledWith(0);
     finishBuild?.();
     await Promise.resolve();
     fixture.tools.activate("highway");

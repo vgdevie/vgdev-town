@@ -739,7 +739,6 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           (command) => requestRoadBuild(client, command),
           reportActionError,
           (notice) => overlay.showNotice(notice),
-          (level) => meshes?.setSelectedRoadLevel(level),
           (rows) => buildTools?.setSubmenuRows(rows),
         )
       : undefined;
