@@ -2025,6 +2025,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
                         break;
                     };
                     let tile = (x, z);
+                    if !self.bounds().contains_tile(x, z) {
+                        break;
+                    }
                     let preview = self.preview_road_levels(&[start, tile], profile, options)?;
                     if preview.status == "red" {
                         let reason = preview.reasons.first().map(|reason| reason.code);
@@ -2039,9 +2042,6 @@ impl<S: ChunkSource> ChunkWorld<S> {
                             class: "blocked",
                             reason,
                         });
-                        if reason != Some("ramp_too_short") {
-                            break;
-                        }
                         continue;
                     }
                     let changed = preview.status == "yellow"
@@ -3003,6 +3003,107 @@ mod tests {
     }
 
     #[test]
+    fn bridge_rulers_continue_when_a_ramp_endpoint_cannot_cross_the_lower_road() {
+        let mut world = make_world();
+        let ground = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        world
+            .build_road_path_levels(&[(-5, 3), (5, 3)], "highway", ground)
+            .unwrap();
+        let bridge = RoadLevelOptions {
+            start_level: 1,
+            ..ground
+        };
+        let blocked = world
+            .preview_road_levels(&[(0, 0), (0, 3)], "street", bridge)
+            .unwrap();
+        assert_eq!(blocked.status, "red");
+        let target = (0, 7);
+        let preview = world
+            .preview_road_levels(&[(0, 0), target], "street", bridge)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        let rulers = world.road_rulers((0, 0), "street", bridge).unwrap();
+        let north = rulers
+            .directions
+            .iter()
+            .find(|entry| entry.dx == 0 && entry.dz == 1)
+            .unwrap();
+        assert!(north
+            .tiles
+            .iter()
+            .any(|entry| entry.tile == (0, 3) && entry.class == "blocked"));
+        assert!(north
+            .tiles
+            .iter()
+            .any(|entry| entry.tile == target && entry.class != "blocked"));
+        world
+            .build_road_path_levels(&[(0, 0), target], "street", bridge)
+            .unwrap();
+    }
+
+    #[test]
+    fn bridge_rulers_match_each_endpoint_past_lower_roads() {
+        for profile in ["street", "highway"] {
+            for distance in 1..=8 {
+                let mut world = make_world();
+                let ground = RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: false,
+                    join: true,
+                };
+                for offset in 0..3 {
+                    world
+                        .build_road_path_levels(
+                            &[(-5, distance + offset), (5, distance + offset)],
+                            profile,
+                            ground,
+                        )
+                        .unwrap();
+                }
+                let bridge = RoadLevelOptions {
+                    start_level: 1,
+                    end_level: 1,
+                    ..ground
+                };
+                let rulers = world.road_rulers((0, 0), "street", bridge).unwrap();
+                let north = rulers
+                    .directions
+                    .iter()
+                    .find(|entry| entry.dx == 0 && entry.dz == 1)
+                    .unwrap();
+                for end in distance..=distance + 4 {
+                    let target = (0, end);
+                    let preview = world
+                        .preview_road_levels(&[(0, 0), target], "street", bridge)
+                        .unwrap();
+                    let entry = north
+                        .tiles
+                        .iter()
+                        .find(|entry| entry.tile == target)
+                        .unwrap_or_else(|| panic!("{profile}, {distance}: missing {target:?}"));
+                    assert_eq!(entry.class == "blocked", preview.status == "red");
+                    assert_eq!(
+                        entry.reason,
+                        preview.reasons.first().map(|reason| reason.code)
+                    );
+                    if preview.status != "red" {
+                        world
+                            .build_road_path_levels(&[(0, 0), target], "street", bridge)
+                            .unwrap();
+                        world.undo().unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bridges_cross_all_road_profiles_at_other_levels_in_either_build_order() {
         for profile in [
             "dirt",
@@ -3148,9 +3249,10 @@ mod tests {
             assert!(
                 direction.tiles.len() <= crate::constants::roads::ROAD_RULER_MAX_TILES as usize
             );
-            let mut blocked = false;
             for ruler_tile in &direction.tiles {
-                assert!(!blocked, "tiles continued after a blocked tile");
+                assert!(world
+                    .bounds()
+                    .contains_tile(ruler_tile.tile.0, ruler_tile.tile.1));
                 let preview = world
                     .preview_road_levels(&[start, ruler_tile.tile], "street", flat_level)
                     .unwrap();
@@ -3161,7 +3263,6 @@ mod tests {
                         preview.reasons.first().map(|reason| reason.code)
                     );
                     saw_blocked = true;
-                    blocked = true;
                 } else {
                     let changed = preview.status == "yellow"
                         || !preview.terrain_changes.is_empty()
