@@ -45,7 +45,9 @@ interface RenderedChunk {
   water: Mesh | undefined;
   walls: Mesh | undefined;
   roads: RenderedRoads | undefined;
+  roadBarriers: Mesh | undefined;
   bridgeSurface: RenderedRoads | undefined;
+  bridgeBarriers: Mesh | undefined;
   bridgeStructure: Mesh | undefined;
   trees: Mesh | undefined;
   treesLod: Mesh | undefined;
@@ -111,7 +113,13 @@ export class ChunkMeshSet {
       this.applyWater(existing, water);
       this.applyWalls(existing, geometry.walls);
       this.applyRoads(existing, geometry.roads);
+      this.applyWalls(existing, geometry.roads?.medianBarrier, "roadBarriers");
       this.applyRoads(existing, geometry.bridges?.surface, "bridgeSurface");
+      this.applyWalls(
+        existing,
+        geometry.bridges?.surface.medianBarrier,
+        "bridgeBarriers",
+      );
       this.applyWalls(existing, geometry.bridges?.structure, "bridgeStructure");
       existing.surfaceHalo = geometry.surfaceHalo;
       existing.waterMask = water.waterMask;
@@ -157,7 +165,9 @@ export class ChunkMeshSet {
       water: undefined,
       walls: undefined,
       roads: undefined,
+      roadBarriers: undefined,
       bridgeSurface: undefined,
+      bridgeBarriers: undefined,
       bridgeStructure: undefined,
       trees: undefined,
       treesLod: undefined,
@@ -173,7 +183,13 @@ export class ChunkMeshSet {
     this.applyWater(chunk, water);
     this.applyWalls(chunk, geometry.walls);
     this.applyRoads(chunk, geometry.roads);
+    this.applyWalls(chunk, geometry.roads?.medianBarrier, "roadBarriers");
     this.applyRoads(chunk, geometry.bridges?.surface, "bridgeSurface");
+    this.applyWalls(
+      chunk,
+      geometry.bridges?.surface.medianBarrier,
+      "bridgeBarriers",
+    );
     this.applyWalls(chunk, geometry.bridges?.structure, "bridgeStructure");
     this.applyTrees(chunk, geometry, water.waterMask);
     this.position(chunk);
@@ -187,12 +203,16 @@ export class ChunkMeshSet {
     }
     chunk.border.dispose();
     if (chunk.walls) this.shadows?.remove(chunk.walls);
+    if (chunk.roadBarriers) this.shadows?.remove(chunk.roadBarriers);
+    if (chunk.bridgeBarriers) this.shadows?.remove(chunk.bridgeBarriers);
     if (chunk.bridgeStructure) this.shadows?.remove(chunk.bridgeStructure);
     chunk.trees?.dispose();
     chunk.treesLod?.dispose();
     chunk.ground.dispose();
     chunk.water?.dispose();
     chunk.walls?.dispose();
+    chunk.roadBarriers?.dispose();
+    chunk.bridgeBarriers?.dispose();
     chunk.bridgeStructure?.dispose();
     this.disposeRoads(chunk.roads);
     this.disposeRoads(chunk.bridgeSurface);
@@ -364,8 +384,10 @@ export class ChunkMeshSet {
     chunk.ground.position.set(x, 0, z);
     chunk.water?.position.set(x, 0, z);
     chunk.walls?.position.set(x, 0, z);
+    chunk.roadBarriers?.position.set(x, 0, z);
     chunk.roads?.mesh.position.set(x, 0, z);
     chunk.bridgeSurface?.mesh.position.set(x, 0, z);
+    chunk.bridgeBarriers?.position.set(x, 0, z);
     chunk.bridgeStructure?.position.set(x, 0, z);
     chunk.trees?.position.set(x, 0, z);
     chunk.treesLod?.position.set(x, 0, z);
@@ -547,7 +569,8 @@ export class ChunkMeshSet {
   private applyWalls(
     chunk: RenderedChunk,
     geometry: WallGeometry | undefined,
-    layer: "walls" | "bridgeStructure" = "walls",
+    layer:
+      "walls" | "roadBarriers" | "bridgeBarriers" | "bridgeStructure" = "walls",
   ): void {
     if (!geometry || geometry.indices.length === 0) {
       if (chunk[layer]) this.shadows?.remove(chunk[layer]);

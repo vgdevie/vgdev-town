@@ -3625,10 +3625,10 @@ mod tests {
                         let merges = compute_road_merges(&roads).unwrap();
                         assert_eq!(
                             merges.seams.len(),
-                            if opposing {
-                                0
-                            } else if profile == "highway" {
+                            if profile == "highway" {
                                 7
+                            } else if opposing {
+                                0
                             } else {
                                 5
                             },
@@ -3668,12 +3668,27 @@ mod tests {
         let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
         let merges = compute_road_merges(&roads).unwrap();
         assert_eq!(roads.len(), 28);
-        assert_eq!(merges.seams.len(), 14);
-        assert!(merges
+        assert_eq!(merges.seams.len(), 21);
+        let barriers = merges
             .seams
             .iter()
-            .all(|seam| [seam.first.z, seam.second.z] != [1, 2]
-                && [seam.first.z, seam.second.z] != [2, 1]));
+            .filter(|seam| seam.seam_type == super::super::road_merge::RoadSeamType::MedianBarrier)
+            .collect::<Vec<_>>();
+        assert_eq!(barriers.len(), 7);
+        assert!(barriers
+            .iter()
+            .all(|seam| [seam.first.z, seam.second.z] == [1, 2]
+                || [seam.first.z, seam.second.z] == [2, 1]));
+        assert_eq!(
+            merges
+                .seams
+                .iter()
+                .filter(|seam| {
+                    seam.seam_type == super::super::road_merge::RoadSeamType::LaneDivider
+                })
+                .count(),
+            14
+        );
     }
 
     #[test]
@@ -5364,7 +5379,9 @@ mod tests {
                 .seams
                 .iter()
                 .filter(|seam| {
-                    between(&seam.first, &seam.second) && !seam.first.id.ends_with("/straight")
+                    seam.seam_type == super::super::road_merge::RoadSeamType::LaneDivider
+                        && between(&seam.first, &seam.second)
+                        && !seam.first.id.ends_with("/straight")
                 })
                 .count();
             let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();

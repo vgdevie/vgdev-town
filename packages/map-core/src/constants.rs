@@ -109,6 +109,8 @@ pub mod roads {
     pub const MESH_SURFACE_OFFSET_METERS: f64 = 0.03125;
     pub const MESH_MARKING_WIDTH_PIXELS: i32 = 1;
     pub const MESH_MARKING_DASH_PIXELS: i32 = 4;
+    pub const MEDIAN_BARRIER_WIDTH_PIXELS: i32 = 2;
+    pub const MEDIAN_BARRIER_HEIGHT_PIXELS: i32 = 4;
     pub const MESH_ASPHALT_PALETTE_INDEX: i32 = 68;
     pub const MESH_SHOULDER_PALETTE_INDEX: i32 = 71;
     pub const MESH_SIDEWALK_PALETTE_INDEX: i32 = 74;

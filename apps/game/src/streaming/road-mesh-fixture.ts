@@ -29,6 +29,17 @@ export async function roadMeshFixture(
       ] as const) {
         world.buildRoadPath(Int32Array.from(path), profile, "follow", 0);
       }
+      world.setRoadOnewayAtTiles(
+        Int32Array.from(
+          Array.from({ length: halfLength * 2 + 1 }, (_, index) => [
+            highwayX + padding,
+            index - halfLength,
+          ]).flat(),
+        ),
+        true,
+        false,
+        "",
+      );
     } else {
       if (bridges) {
         world.paintWater(

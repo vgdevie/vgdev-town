@@ -8,6 +8,7 @@ use crate::road_catalog::{RoadCurveSegment, RoadLaneDirection};
 pub enum RoadSeamType {
     LaneDivider,
     AuxLane,
+    MedianBarrier,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -152,6 +153,31 @@ fn merge_geometry(
 
 fn separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> {
     if first.direction != second.direction || first.height != second.height {
+        return None;
+    }
+    let delta_x = second.center.0 - first.center.0;
+    let delta_z = second.center.1 - first.center.1;
+    let tolerance = crate::constants::debug::ROAD_CURVE_CONTINUITY_TOLERANCE_METERS
+        * crate::constants::grid::PIXELS_PER_METER;
+    let along = delta_x * f64::from(first.direction.x) + delta_z * f64::from(first.direction.z);
+    if along.abs() > tolerance {
+        return None;
+    }
+    let right = first.direction.right();
+    let across = delta_x * f64::from(right.x) + delta_z * f64::from(right.z);
+    let distance = across.abs() / first.direction.length();
+    let expected = (first.width_pixels + second.width_pixels) / 2.0;
+    if (distance - expected).abs() > tolerance {
+        return None;
+    }
+    Some(sign(across))
+}
+
+fn opposing_separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> {
+    if first.height != second.height
+        || first.direction.x != -second.direction.x
+        || first.direction.z != -second.direction.z
+    {
         return None;
     }
     let delta_x = second.center.0 - first.center.0;
@@ -413,6 +439,28 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
         let second_profile = road_profile(&second_shape.profile).ok_or_else(|| {
             WorldError::InvalidEdit(format!("unknown road profile {}", second_shape.profile))
         })?;
+        if first_profile.id == "highway"
+            && second_profile.id == "highway"
+            && (first.flags & crate::constants::roads::BRIDGE_FLAG as u8)
+                == (second.flags & crate::constants::roads::BRIDGE_FLAG as u8)
+        {
+            if let (Some(first_geometry), Some(second_geometry)) =
+                (&geometries[first_index], &geometries[second_index])
+            {
+                if let Some(side) = opposing_separation_side(first_geometry, second_geometry) {
+                    seams.push(RoadMergeSeam {
+                        first: first.clone(),
+                        second: second.clone(),
+                        seam_type: RoadSeamType::MedianBarrier,
+                        normal: seam_normal(first_geometry.direction, side),
+                        aux_start: false,
+                        aux_end: false,
+                        gore: false,
+                    });
+                    continue;
+                }
+            }
+        }
         if !same_height_and_direction(&geometries[first_index], &geometries[second_index]) {
             continue;
         }
@@ -537,20 +585,27 @@ mod tests {
     }
 
     #[test]
-    fn opposing_or_different_one_way_roads_do_not_merge() {
+    fn opposing_highways_have_a_barrier_but_other_opposing_roads_do_not_merge() {
         let same_profile = [
             placed("core:highway/straight", 0, 0, 0, 0),
             placed("core:highway/straight", 1, 0, 0, ONEWAY_REVERSE),
         ];
-        assert!(compute_road_merges(&same_profile).unwrap().seams.is_empty());
-        let opposing_streets = [
-            placed("core:street_oneway/straight", 0, 0, 0, 0),
-            placed("core:street_oneway/straight", 1, 0, 0, ONEWAY_REVERSE),
-        ];
-        assert!(compute_road_merges(&opposing_streets)
-            .unwrap()
-            .seams
-            .is_empty());
+        let highway_merges = compute_road_merges(&same_profile).unwrap();
+        assert_eq!(highway_merges.seams.len(), 1);
+        assert_eq!(
+            highway_merges.seams[0].seam_type,
+            RoadSeamType::MedianBarrier
+        );
+        for profile in ["street_oneway", "transit_oneway"] {
+            let opposing_roads = [
+                placed(&format!("core:{profile}/straight"), 0, 0, 0, 0),
+                placed(&format!("core:{profile}/straight"), 1, 0, 0, ONEWAY_REVERSE),
+            ];
+            assert!(compute_road_merges(&opposing_roads)
+                .unwrap()
+                .seams
+                .is_empty());
+        }
 
         let different_profiles = [
             placed("core:highway/straight", 0, 0, 0, 0),
@@ -560,6 +615,42 @@ mod tests {
             .unwrap()
             .seams
             .is_empty());
+    }
+
+    #[test]
+    fn opposing_highways_get_barriers_across_directions_chunks_and_bridges() {
+        for (rotation, offset) in [(0, (1, 0)), (1, (0, -1)), (2, (-1, 0)), (3, (0, 1))] {
+            let first = placed("core:highway/straight", 0, 0, rotation, 0);
+            let second = placed(
+                "core:highway/straight",
+                offset.0,
+                offset.1,
+                rotation,
+                ONEWAY_REVERSE,
+            );
+            let merges = compute_road_merges(&[first, second]).unwrap();
+            assert_eq!(merges.seams.len(), 1, "rotation {rotation}");
+            assert_eq!(merges.seams[0].seam_type, RoadSeamType::MedianBarrier);
+            assert!(merges.parallel_groups.is_empty());
+        }
+
+        let mut west = placed("core:highway/straight", 15, 0, 0, 0);
+        west.flags |= crate::constants::roads::BRIDGE_FLAG as u8;
+        west.regional_id = 1;
+        let mut east = placed(
+            "core:highway/straight",
+            16,
+            0,
+            0,
+            ONEWAY_REVERSE | crate::constants::roads::BRIDGE_FLAG as u8,
+        );
+        east.regional_id = 1;
+        let bridges = compute_road_merges(&[west.clone(), east.clone()]).unwrap();
+        assert_eq!(bridges.seams.len(), 1);
+        assert_eq!(bridges.seams[0].seam_type, RoadSeamType::MedianBarrier);
+
+        east.base_height += 1;
+        assert!(compute_road_merges(&[west, east]).unwrap().seams.is_empty());
     }
 
     #[test]

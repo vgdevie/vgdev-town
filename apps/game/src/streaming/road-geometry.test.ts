@@ -4,7 +4,9 @@ import {
   buildRoadGeometry,
   parseRoadRenderLaneLayouts,
   parseRoadRenderPlacements,
+  parseRoadRenderSeams,
   type RoadRenderPlacement,
+  type RoadRenderSeam,
 } from "./road-geometry";
 
 function road(
@@ -123,6 +125,79 @@ describe("chunk road geometry", () => {
         () => undefined,
       ),
     ).toThrow("Road level is missing terrain height");
+  });
+
+  it("renders and clips the median barrier for opposing highways across chunks", () => {
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const first = road("core:highway/straight", { x: side - 1 });
+    const second = road("core:highway/straight", {
+      x: side,
+    });
+    const seam: RoadRenderSeam = {
+      first,
+      second,
+      normal: [1, 0],
+      seamType: "median_barrier",
+      auxStart: false,
+      auxEnd: false,
+      gore: false,
+    };
+    const seams = parseRoadRenderSeams(JSON.stringify([seam]));
+    const unchangedSurface = buildRoadGeometry([first, second], 0, 0);
+    const west = buildRoadGeometry([first, second], 0, 0, seams).medianBarrier;
+    expect(
+      buildRoadGeometry([first, second], 0, 0, seams).textureIndices,
+    ).toEqual(unchangedSurface.textureIndices);
+    const east = buildRoadGeometry([first, second], 1, 0, seams).medianBarrier;
+    const chunkSize = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    expect(west.indices.length).toBeGreaterThan(0);
+    expect(east.indices.length).toBeGreaterThan(0);
+    expect(
+      Math.max(...west.positions.filter((_, index) => index % 3 === 0)),
+    ).toBeCloseTo(chunkSize);
+    expect(
+      Math.min(...east.positions.filter((_, index) => index % 3 === 0)),
+    ).toBe(0);
+    for (const geometry of [west, east]) {
+      const heights = geometry.positions.filter((_, index) => index % 3 === 1);
+      expect(Math.min(...heights)).toBeCloseTo(
+        GAME_CONSTANTS.roads.meshSurfaceOffsetMeters,
+      );
+      expect(Math.max(...heights)).toBeCloseTo(
+        GAME_CONSTANTS.roads.meshSurfaceOffsetMeters +
+          GAME_CONSTANTS.roads.medianBarrierHeightPixels *
+            GAME_CONSTANTS.grid.metersPerPixel,
+      );
+      expect(geometry.normals.every(Number.isFinite)).toBe(true);
+    }
+
+    const bridgeSeam: RoadRenderSeam = {
+      ...seam,
+      first: {
+        ...first,
+        baseHeight: GAME_CONSTANTS.terrain.bridgeLevelSteps,
+        flags: GAME_CONSTANTS.roads.bridgeFlag,
+      },
+      second: {
+        ...second,
+        baseHeight: GAME_CONSTANTS.terrain.bridgeLevelSteps,
+        flags: GAME_CONSTANTS.roads.bridgeFlag,
+      },
+    };
+    const bridgeBarrier = buildRoadGeometry(
+      [bridgeSeam.first, bridgeSeam.second],
+      0,
+      0,
+      [bridgeSeam],
+      "bridge",
+    ).medianBarrier;
+    const bridgeHeights = bridgeBarrier.positions.filter(
+      (_, index) => index % 3 === 1,
+    );
+    expect(Math.min(...bridgeHeights)).toBeCloseTo(
+      GAME_CONSTANTS.terrain.bridgeLevelMeters +
+        GAME_CONSTANTS.roads.meshSurfaceOffsetMeters,
+    );
   });
 
   it("aligns both pixel columns of straight dashed markings in every rotation", () => {

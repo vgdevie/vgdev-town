@@ -9,6 +9,7 @@ import {
   rotateRoadPiece,
 } from "@vgdev/shared";
 import type { RoadPiece, RoadPoint, RoadTriangle } from "@vgdev/shared";
+import type { WallGeometry } from "./wall-geometry";
 
 export interface RoadRenderPlacement {
   id: string;
@@ -26,6 +27,7 @@ export interface RoadGeometry {
   textureIndices: Uint8Array;
   indices: Uint16Array;
   levelGroups: readonly RoadLevelGroup[];
+  medianBarrier: WallGeometry;
 }
 
 export interface RoadLevelGroup {
@@ -40,7 +42,7 @@ export interface RoadRenderSeam {
   first: RoadRenderPlacement;
   second: RoadRenderPlacement;
   normal: readonly [number, number];
-  seamType: "lane_divider" | "aux_lane";
+  seamType: "lane_divider" | "aux_lane" | "median_barrier";
   auxStart: boolean;
   auxEnd: boolean;
   gore: boolean;
@@ -146,7 +148,9 @@ export function parseRoadRenderSeams(serialized: string): RoadRenderSeam[] {
           typeof coordinate === "number" && Number.isFinite(coordinate),
       ) ||
       !("seamType" in value) ||
-      (value.seamType !== "lane_divider" && value.seamType !== "aux_lane") ||
+      (value.seamType !== "lane_divider" &&
+        value.seamType !== "aux_lane" &&
+        value.seamType !== "median_barrier") ||
       !("auxStart" in value) ||
       typeof value.auxStart !== "boolean" ||
       !("auxEnd" in value) ||
@@ -751,6 +755,269 @@ function roadCenter(road: RoadRenderPlacement): RoadPoint {
   };
 }
 
+function emptyWallGeometry(): WallGeometry {
+  return {
+    positions: new Float32Array(),
+    normals: new Float32Array(),
+    uvs: new Float32Array(),
+    colors: new Float32Array(),
+    indices: new Uint16Array(),
+  };
+}
+
+function buildMedianBarrierGeometry(
+  seams: readonly RoadRenderSeam[],
+  cx: number,
+  cz: number,
+  layer: "ground" | "bridge",
+): WallGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const { grid, terrain, roads } = GAME_CONSTANTS;
+  const tilePixels = grid.texturePixelsPerTile;
+  const chunkMeters = grid.metersPerChunkEdge;
+  const pixelMeters = grid.metersPerPixel;
+  const color = terrain.wallRetainingTint;
+  const capColor = terrain.wallCapTint;
+
+  type FaceVertex = {
+    point: readonly [number, number, number];
+    uv: readonly [number, number];
+  };
+  const clip = (
+    polygon: FaceVertex[],
+    axis: 0 | 2,
+    bound: number,
+    keepGreater: boolean,
+  ): FaceVertex[] => {
+    const clipped: FaceVertex[] = [];
+    for (let index = 0; index < polygon.length; index++) {
+      const current = polygon[index];
+      const next = polygon[(index + 1) % polygon.length];
+      if (!current || !next) continue;
+      const currentDistance = current.point[axis] - bound;
+      const nextDistance = next.point[axis] - bound;
+      const currentInside = keepGreater
+        ? currentDistance >= 0
+        : currentDistance <= 0;
+      const nextInside = keepGreater ? nextDistance >= 0 : nextDistance <= 0;
+      if (currentInside) clipped.push(current);
+      if (currentInside === nextInside) continue;
+      const fraction = currentDistance / (currentDistance - nextDistance);
+      clipped.push({
+        point: [
+          current.point[0] + (next.point[0] - current.point[0]) * fraction,
+          current.point[1] + (next.point[1] - current.point[1]) * fraction,
+          current.point[2] + (next.point[2] - current.point[2]) * fraction,
+        ],
+        uv: [
+          current.uv[0] + (next.uv[0] - current.uv[0]) * fraction,
+          current.uv[1] + (next.uv[1] - current.uv[1]) * fraction,
+        ],
+      });
+    }
+    return clipped;
+  };
+  const addQuad = (
+    points: readonly (readonly [number, number, number])[],
+    normal: readonly [number, number, number],
+    tint: readonly number[],
+    uv: readonly (readonly [number, number])[],
+  ) => {
+    let polygon = points.map((point, index) => {
+      const texCoord = uv[index];
+      if (!texCoord) throw new Error("Invalid median barrier face.");
+      return { point, uv: texCoord };
+    });
+    polygon = clip(polygon, 0, 0, true);
+    polygon = clip(polygon, 0, chunkMeters, false);
+    polygon = clip(polygon, 2, 0, true);
+    polygon = clip(polygon, 2, chunkMeters, false);
+    if (polygon.length < 3) return;
+    const base = positions.length / 3;
+    for (const vertex of polygon) {
+      positions.push(...vertex.point);
+      normals.push(...normal);
+      colors.push(tint[0] ?? 1, tint[1] ?? 1, tint[2] ?? 1, 1);
+      uvs.push(...vertex.uv);
+    }
+    for (let vertex = 1; vertex < polygon.length - 1; vertex++)
+      indices.push(base, base + vertex, base + vertex + 1);
+  };
+
+  for (const seam of seams) {
+    if (
+      seam.seamType !== "median_barrier" ||
+      Boolean(seam.first.flags & roads.bridgeFlag) !== (layer === "bridge")
+    )
+      continue;
+
+    const first = seam.first;
+    const second = seam.second;
+    const piece = templateFor(first).piece;
+    const lane = piece.lanes.find(
+      (lane) => lane.type === "drive" && lane.segments.length > 0,
+    );
+    if (!lane) throw new Error(`Missing highway lane in ${first.id}.`);
+    const toWorld = (placement: RoadRenderPlacement, point: RoadPoint) => ({
+      x: placement.x * tilePixels + point.x,
+      z: (placement.z + 1) * tilePixels - point.z,
+    });
+    const worldSegments = lane.segments.map((segment) => ({
+      start: toWorld(first, segment.start),
+      end: toWorld(first, segment.end),
+    }));
+    const segmentCenter = worldSegments.reduce(
+      (center, segment) => ({
+        x: center.x + (segment.start.x + segment.end.x) / 2,
+        z: center.z + (segment.start.z + segment.end.z) / 2,
+      }),
+      { x: 0, z: 0 },
+    );
+    segmentCenter.x /= worldSegments.length;
+    segmentCenter.z /= worldSegments.length;
+    const firstCenter = roadCenter(first);
+    const secondCenter = roadCenter(second);
+    const correctionX = firstCenter.x - segmentCenter.x;
+    const correctionZ = firstCenter.z - segmentCenter.z;
+    const offsetX = (secondCenter.x - firstCenter.x) / 2;
+    const offsetZ = (secondCenter.z - firstCenter.z) / 2;
+    const toLocalMeters = (point: RoadPoint): readonly [number, number] => [
+      point.x * pixelMeters - cx * chunkMeters,
+      point.z * pixelMeters - cz * chunkMeters,
+    ];
+    for (const { start: segmentStart, end: segmentEnd } of worldSegments) {
+      const start = toLocalMeters({
+        x: segmentStart.x + correctionX + offsetX,
+        z: segmentStart.z + correctionZ + offsetZ,
+      });
+      const end = toLocalMeters({
+        x: segmentEnd.x + correctionX + offsetX,
+        z: segmentEnd.z + correctionZ + offsetZ,
+      });
+      const dx = end[0] - start[0];
+      const dz = end[1] - start[1];
+      const length = Math.hypot(dx, dz);
+      const normalLength = Math.hypot(...seam.normal);
+      if (length === 0 || normalLength === 0)
+        throw new Error("Median barrier has invalid dimensions.");
+      const tangentX = dx / length;
+      const tangentZ = dz / length;
+      const normalX = seam.normal[0] / normalLength;
+      const normalZ = seam.normal[1] / normalLength;
+      const halfWidth = (roads.medianBarrierWidthPixels * pixelMeters) / 2;
+      const bottom =
+        first.baseHeight * terrain.heightStepMeters +
+        roads.meshSurfaceOffsetMeters;
+      const top = bottom + roads.medianBarrierHeightPixels * pixelMeters;
+      const startNegative: readonly [number, number, number] = [
+        start[0] - normalX * halfWidth,
+        bottom,
+        start[1] - normalZ * halfWidth,
+      ];
+      const startPositive: readonly [number, number, number] = [
+        start[0] + normalX * halfWidth,
+        bottom,
+        start[1] + normalZ * halfWidth,
+      ];
+      const endNegative: readonly [number, number, number] = [
+        end[0] - normalX * halfWidth,
+        bottom,
+        end[1] - normalZ * halfWidth,
+      ];
+      const endPositive: readonly [number, number, number] = [
+        end[0] + normalX * halfWidth,
+        bottom,
+        end[1] + normalZ * halfWidth,
+      ];
+      const startNegativeTop: readonly [number, number, number] = [
+        startNegative[0],
+        top,
+        startNegative[2],
+      ];
+      const startPositiveTop: readonly [number, number, number] = [
+        startPositive[0],
+        top,
+        startPositive[2],
+      ];
+      const endNegativeTop: readonly [number, number, number] = [
+        endNegative[0],
+        top,
+        endNegative[2],
+      ];
+      const endPositiveTop: readonly [number, number, number] = [
+        endPositive[0],
+        top,
+        endPositive[2],
+      ];
+      const sideUvs = [
+        [0, 0],
+        [length, 0],
+        [length, top - bottom],
+        [0, top - bottom],
+      ] as const;
+      addQuad(
+        [startNegative, endNegative, endNegativeTop, startNegativeTop],
+        [-normalX, 0, -normalZ],
+        color,
+        sideUvs,
+      );
+      addQuad(
+        [startPositive, startPositiveTop, endPositiveTop, endPositive],
+        [normalX, 0, normalZ],
+        color,
+        [
+          [0, 0],
+          [0, top - bottom],
+          [length, top - bottom],
+          [length, 0],
+        ],
+      );
+      addQuad(
+        [startNegative, startNegativeTop, startPositiveTop, startPositive],
+        [-tangentX, 0, -tangentZ],
+        color,
+        [
+          [0, 0],
+          [0, top - bottom],
+          [halfWidth * 2, top - bottom],
+          [halfWidth * 2, 0],
+        ],
+      );
+      addQuad(
+        [endNegative, endPositive, endPositiveTop, endNegativeTop],
+        [tangentX, 0, tangentZ],
+        color,
+        sideUvs,
+      );
+      addQuad(
+        [startNegativeTop, endNegativeTop, endPositiveTop, startPositiveTop],
+        [0, 1, 0],
+        capColor,
+        [
+          [0, 0],
+          [0, length],
+          [halfWidth * 2, length],
+          [halfWidth * 2, 0],
+        ],
+      );
+    }
+  }
+
+  return positions.length === 0
+    ? emptyWallGeometry()
+    : {
+        positions: Float32Array.from(positions),
+        normals: Float32Array.from(normals),
+        uvs: Float32Array.from(uvs),
+        colors: Float32Array.from(colors),
+        indices: Uint16Array.from(indices),
+      };
+}
+
 export function buildRoadGeometry(
   placements: readonly RoadRenderPlacement[],
   cx: number,
@@ -787,6 +1054,7 @@ export function buildRoadGeometry(
         (seam) =>
           (placementKey(seam.first) === ownKey ||
             placementKey(seam.second) === ownKey) &&
+          seam.seamType !== "median_barrier" &&
           !(layout && seam.seamType === "lane_divider"),
       )
       .map((seam) => {
@@ -962,6 +1230,7 @@ export function buildRoadGeometry(
     textureIndices,
     indices: Uint16Array.from(indices),
     levelGroups,
+    medianBarrier: buildMedianBarrierGeometry(seams, cx, cz, layer),
   };
 }
 

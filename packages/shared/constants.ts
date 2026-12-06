@@ -106,6 +106,8 @@ export const GAME_CONSTANTS = {
     meshSurfaceOffsetMeters: 0.03125,
     meshMarkingWidthPixels: 1,
     meshMarkingDashPixels: 4,
+    medianBarrierWidthPixels: 2,
+    medianBarrierHeightPixels: 4,
     meshAsphaltPaletteIndex: 68,
     meshShoulderPaletteIndex: 71,
     meshSidewalkPaletteIndex: 74,

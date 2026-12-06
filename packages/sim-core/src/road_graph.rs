@@ -1329,6 +1329,21 @@ mod tests {
     }
 
     #[test]
+    fn opposing_highways_keep_traffic_separate() {
+        let first = road("core:highway/straight", 0, 0, 0);
+        let mut second = road("core:highway/straight", 1, 0, 0);
+        second.flags = ONEWAY_REVERSE;
+        let graph = build_lane_graph(&[first, second]).unwrap();
+        let first_id = "@0,0,0,0,0:";
+        let second_id = "@1,0,0,0,0:";
+        assert!(graph.connections.iter().all(|connection| {
+            !((connection.from_lane.contains(first_id) && connection.to_lane.contains(second_id))
+                || (connection.from_lane.contains(second_id)
+                    && connection.to_lane.contains(first_id)))
+        }));
+    }
+
+    #[test]
     fn glued_highway_lanes_are_evenly_spaced_in_the_graph() {
         let roads = [
             road("core:highway/straight", 0, 0, 0),
