@@ -101,6 +101,8 @@ pub enum EditRejection {
     IntersectionRequiresFlat,
     DebugAreaTooLarge,
     UnsupportedPropsVersion,
+    InvalidMarker,
+    TooManyMarkers,
 }
 
 impl EditRejection {
@@ -123,6 +125,8 @@ impl EditRejection {
             Self::IntersectionRequiresFlat => "intersection_requires_flat",
             Self::DebugAreaTooLarge => "debug_area_too_large",
             Self::UnsupportedPropsVersion => "unsupported_props_version",
+            Self::InvalidMarker => "invalid_marker",
+            Self::TooManyMarkers => "too_many_markers",
         }
     }
 
@@ -145,6 +149,8 @@ impl EditRejection {
             Self::IntersectionRequiresFlat => "intersection requires flat terrain",
             Self::DebugAreaTooLarge => "lane graph area must fit in one simulation region",
             Self::UnsupportedPropsVersion => "cannot edit unknown prop data",
+            Self::InvalidMarker => "invalid trip marker",
+            Self::TooManyMarkers => "too many trip markers",
         }
     }
 }
@@ -271,8 +277,22 @@ pub struct ChunkWorld<S: ChunkSource> {
     pub(crate) resident: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
-    undo: Vec<Vec<ChunkEdit>>,
-    redo: Vec<Vec<ChunkEdit>>,
+    pub(crate) markers: Vec<world_format::TripMarker>,
+    undo: Vec<HistoryEdit>,
+    redo: Vec<HistoryEdit>,
+}
+
+#[derive(Clone)]
+pub(crate) struct MarkerEdit {
+    pub(crate) index: usize,
+    pub(crate) marker: world_format::TripMarker,
+    pub(crate) added: bool,
+}
+
+#[derive(Clone)]
+struct HistoryEdit {
+    chunks: Vec<ChunkEdit>,
+    markers: Vec<MarkerEdit>,
 }
 
 #[derive(Default)]
@@ -281,6 +301,7 @@ pub(crate) struct HistoryDelta {
     pub(crate) roads: BTreeSet<(i32, i32)>,
     pub(crate) buildings: BTreeSet<(i32, i32)>,
     pub(crate) props: BTreeSet<(i32, i32)>,
+    pub(crate) markers: BTreeSet<(i32, i32)>,
 }
 
 impl HistoryDelta {
@@ -290,6 +311,7 @@ impl HistoryDelta {
             .copied()
             .chain(self.buildings)
             .chain(self.props)
+            .chain(self.markers)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
@@ -307,6 +329,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             resident: HashMap::new(),
             modified: HashMap::new(),
             lane_graph_cache: crate::roads::LaneGraphCache::default(),
+            markers: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
         })
@@ -317,7 +340,15 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 
     pub(crate) fn push_history(&mut self, edits: Vec<ChunkEdit>) {
-        self.undo.push(edits);
+        self.push_combined_history(edits, Vec::new());
+    }
+
+    pub(crate) fn push_combined_history(
+        &mut self,
+        chunks: Vec<ChunkEdit>,
+        markers: Vec<MarkerEdit>,
+    ) {
+        self.undo.push(HistoryEdit { chunks, markers });
         self.redo.clear();
     }
 
@@ -352,16 +383,18 @@ impl<S: ChunkSource> ChunkWorld<S> {
         } else {
             self.redo.last()
         };
-        let Some(edits) = edits.cloned() else {
+        let Some(edit) = edits.cloned() else {
             return Ok(HistoryDelta::default());
         };
+        let edits = &edit.chunks;
         let mut changed = HistoryDelta {
-            terrain: prepare_changes(self, &edits, !undo)?.into_iter().collect(),
+            terrain: prepare_changes(self, edits, !undo)?.into_iter().collect(),
             roads: BTreeSet::new(),
             buildings: BTreeSet::new(),
             props: BTreeSet::new(),
+            markers: BTreeSet::new(),
         };
-        for edit in &edits {
+        for edit in edits {
             let before = decode_chunk(&edit.before)
                 .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
             let after = decode_chunk(&edit.after)
@@ -389,7 +422,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                     &after,
                 )?);
         }
-        for edit in &edits {
+        for edit in edits {
             let data = if undo { &edit.before } else { &edit.after };
             let was_resident = self.is_resident(edit.cx, edit.cz);
             self.put(edit.cx, edit.cz, data.clone())?;
@@ -397,12 +430,28 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 self.release(edit.cx, edit.cz);
             }
         }
+        let marker_edits: Box<dyn Iterator<Item = &MarkerEdit>> = if undo {
+            Box::new(edit.markers.iter().rev())
+        } else {
+            Box::new(edit.markers.iter())
+        };
+        for marker in marker_edits {
+            if marker.added != undo {
+                self.markers.insert(marker.index, marker.marker.clone());
+            } else {
+                self.markers.remove(marker.index);
+            }
+            changed.markers.insert((
+                marker.marker.x.div_euclid(CHUNK_SIDE as i32),
+                marker.marker.z.div_euclid(CHUNK_SIDE as i32),
+            ));
+        }
         if undo {
             self.undo.pop();
-            self.redo.push(edits);
+            self.redo.push(edit);
         } else {
             self.redo.pop();
-            self.undo.push(edits);
+            self.undo.push(edit);
         }
         Ok(changed)
     }

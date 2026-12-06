@@ -4,6 +4,7 @@ use wasm_bindgen::prelude::*;
 
 pub mod buildings;
 pub mod constants;
+pub mod markers;
 pub mod props;
 pub mod road_catalog;
 pub mod road_profiles;
@@ -116,6 +117,9 @@ fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
     }
     for chunk in delta.props {
         *chunks.entry(chunk).or_insert(0) |= 8;
+    }
+    for chunk in delta.markers {
+        *chunks.entry(chunk).or_insert(0) |= 16;
     }
     chunks
         .into_iter()
