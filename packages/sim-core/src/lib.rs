@@ -10,6 +10,7 @@ pub mod roads;
 pub use world_format;
 pub mod terrain;
 pub mod terrain_edit;
+pub mod vegetation;
 pub mod water;
 pub mod world;
 
@@ -1155,6 +1156,13 @@ pub fn decode_terrain_heights(encoded: Vec<u8>) -> Result<Vec<i16>, JsValue> {
 pub fn decode_terrain_surfaces(encoded: Vec<u8>) -> Result<Vec<u8>, JsValue> {
     let chunk = decode_terrain_chunk(encoded)?;
     Ok(chunk.data().surface.to_vec())
+}
+
+#[wasm_bindgen(js_name = decodeVegetationSuppression)]
+pub fn decode_vegetation_suppression(encoded: Vec<u8>) -> Result<Vec<u8>, JsValue> {
+    let chunk = world_format::decode_chunk(&encoded)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    Ok(chunk.vegetation_suppression.to_vec())
 }
 
 #[wasm_bindgen(js_name = decodeTerrainWallMetadata)]

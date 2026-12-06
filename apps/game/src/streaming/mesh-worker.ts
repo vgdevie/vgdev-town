@@ -2,6 +2,7 @@ import init, {
   decodeTerrainHeights,
   decodeTerrainWallMetadata,
   decodeTerrainSurfaces,
+  decodeVegetationSuppression,
   decodeRoadRenderTiles,
   decodeRoadRenderPieces,
   roadRenderMergeSeams,
@@ -37,6 +38,7 @@ interface MeshChunk {
   surfaces: Uint8Array;
   edges: Uint8Array;
   waterMask: Uint8Array;
+  vegetationSuppression: Uint8Array;
   buildingMask: Uint8Array;
   edgeOverrides: Map<number, number>;
   roadTiles: string[];
@@ -114,6 +116,7 @@ async function handle(message: MeshRequest): Promise<void> {
         waterMask: Uint8Array.from(
           metadata.slice(tileCount, tileCount + maskBytes),
         ),
+        vegetationSuppression: decodeVegetationSuppression(encoded),
         buildingMask: new Uint8Array(message.buildingMask),
         edgeOverrides,
         roadTiles,
@@ -266,6 +269,7 @@ async function handle(message: MeshRequest): Promise<void> {
       undefined,
       neighborTerrain,
     );
+    geometry.vegetationSuppression = chunk.vegetationSuppression.slice();
     const roads: RoadRenderPlacement[] = [];
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
@@ -330,6 +334,7 @@ async function handle(message: MeshRequest): Promise<void> {
         geometry.indices.buffer,
         geometry.surfaceHalo.buffer,
         geometry.lightingBands.buffer,
+        geometry.vegetationSuppression.buffer,
         geometry.walls.positions.buffer,
         geometry.walls.normals.buffer,
         geometry.walls.uvs.buffer,

@@ -4,6 +4,7 @@ export interface FixtureTile {
   corners: readonly [number, number, number, number];
   surface: number;
   water: boolean;
+  vegetationSuppressed?: boolean;
 }
 
 export async function encodeChunkFixture(
@@ -29,8 +30,14 @@ export async function encodeChunkFixture(
     [worldFormat.sectionBuildings, new Uint8Array()],
     [worldFormat.sectionProps, new Uint8Array()],
   ];
-  if (version === worldFormat.chunkVersion) {
+  if (version >= worldFormat.edgeOverridesChunkVersion) {
     sections.push([worldFormat.sectionEdgeOverrides, new Uint8Array()]);
+  }
+  if (version === worldFormat.chunkVersion) {
+    sections.push([
+      worldFormat.sectionVegetationSuppression,
+      new Uint8Array(Math.ceil(tileCount / 8)),
+    ]);
   }
   const heights = new DataView(sections[0][1].buffer);
   for (let z = 0; z < side; z++) {
@@ -70,6 +77,8 @@ export async function encodeChunkFixture(
       });
       if (fixture.water)
         sections[3][1][Math.floor(tile / 8)] |= 1 << (tile % 8);
+      if (fixture.vegetationSuppressed && version === worldFormat.chunkVersion)
+        sections[8][1][Math.floor(tile / 8)] |= 1 << (tile % 8);
     }
   }
   const sectionHeaderBytes = 1 + Uint32Array.BYTES_PER_ELEMENT;

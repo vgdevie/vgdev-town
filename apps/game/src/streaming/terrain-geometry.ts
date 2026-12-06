@@ -17,6 +17,7 @@ export interface TerrainGeometry {
   indices: Uint16Array;
   surfaceHalo: Uint8Array;
   lightingBands: Uint8Array;
+  vegetationSuppression: Uint8Array;
   walls: WallGeometry;
   roads?: RoadGeometry;
   bridges?: BridgeGeometry;
@@ -263,6 +264,7 @@ export function buildTerrainGeometry(
     indices,
     surfaceHalo,
     lightingBands,
+    vegetationSuppression: new Uint8Array(Math.ceil(tileCount / 8)),
     walls: buildWallGeometry(getTile, wallContext),
   };
 }

@@ -1,6 +1,82 @@
 import { expect, test } from "@playwright/test";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 
+test("mesh worker transfers persistent vegetation suppression", async ({
+  page,
+}) => {
+  await page.goto("/?test=grid_basic");
+  const masks = await page.evaluate(
+    async ({ side, maskBytes, v2 }) => {
+      const url = "/src/streaming/chunk-fixture.ts";
+      const { encodeChunkFixture } = await import(url);
+      const worker = new Worker("/src/streaming/mesh-worker.ts", {
+        type: "module",
+      });
+      const bounds = { minX: 0, minZ: 0, maxX: side - 1, maxZ: side - 1 };
+      worker.postMessage({ t: "configure", bounds });
+      let requestId = 0;
+      const build = async (suppressed: boolean, version?: number) => {
+        const buffer = await encodeChunkFixture(
+          0,
+          0,
+          (x: number, z: number) => ({
+            corners: [0, 0, 0, 0],
+            surface: 0,
+            water: false,
+            vegetationSuppressed: suppressed && x === 0 && z === 0,
+          }),
+          version,
+        );
+        const buildingMask = new ArrayBuffer(maskBytes);
+        worker.postMessage({ t: "store", cx: 0, cz: 0, buffer, buildingMask }, [
+          buffer,
+          buildingMask,
+        ]);
+        const id = requestId++;
+        const result = new Promise<number[]>((resolve, reject) => {
+          worker.onerror = (event) => reject(new Error(event.message));
+          worker.onmessage = (
+            event: MessageEvent<
+              | {
+                  t: "mesh";
+                  requestId: number;
+                  geometry: { vegetationSuppression: Uint8Array };
+                }
+              | { t: "error"; message: string }
+            >,
+          ) => {
+            if (event.data.t === "error") reject(new Error(event.data.message));
+            else if (event.data.requestId === id)
+              resolve([...event.data.geometry.vegetationSuppression]);
+          };
+        });
+        worker.postMessage({ t: "build", cx: 0, cz: 0, requestId: id });
+        return result;
+      };
+      try {
+        return [
+          await build(false),
+          await build(true),
+          await build(false),
+          await build(false, v2),
+        ];
+      } finally {
+        worker.terminate();
+      }
+    },
+    {
+      side: GAME_CONSTANTS.grid.tilesPerChunkEdge,
+      maskBytes: Math.ceil(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8),
+      v2: GAME_CONSTANTS.worldFormat.edgeOverridesChunkVersion,
+    },
+  );
+  expect(masks[0].every((value) => value === 0)).toBe(true);
+  expect(masks[1][0]).toBe(1);
+  expect(masks[1].slice(1).every((value) => value === 0)).toBe(true);
+  expect(masks[2].every((value) => value === 0)).toBe(true);
+  expect(masks[3].every((value) => value === 0)).toBe(true);
+});
+
 test("road changes rebuild wall context across a chunk seam", async ({
   page,
 }) => {

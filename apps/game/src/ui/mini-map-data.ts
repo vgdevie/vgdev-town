@@ -52,6 +52,7 @@ export async function decodeMiniMapChunk(
   if (
     magic !== chunkMagic ||
     (version !== GAME_CONSTANTS.worldFormat.chunkVersion &&
+      version !== GAME_CONSTANTS.worldFormat.edgeOverridesChunkVersion &&
       version !== GAME_CONSTANTS.worldFormat.legacyChunkVersion)
   ) {
     throw new Error("Unsupported encoded chunk format for the mini-map.");
@@ -90,8 +91,13 @@ export async function decodeMiniMapChunk(
     GAME_CONSTANTS.worldFormat.sectionBuildings,
     GAME_CONSTANTS.worldFormat.sectionProps,
   ];
-  if (version === GAME_CONSTANTS.worldFormat.chunkVersion) {
+  if (version >= GAME_CONSTANTS.worldFormat.edgeOverridesChunkVersion) {
     requiredSections.push(GAME_CONSTANTS.worldFormat.sectionEdgeOverrides);
+  }
+  if (version === GAME_CONSTANTS.worldFormat.chunkVersion) {
+    requiredSections.push(
+      GAME_CONSTANTS.worldFormat.sectionVegetationSuppression,
+    );
   }
   const seenSections = new Set<number>();
   let offset = 0;
@@ -120,6 +126,11 @@ export async function decodeMiniMapChunk(
           true,
         );
       }
+    } else if (
+      section === GAME_CONSTANTS.worldFormat.sectionVegetationSuppression &&
+      length !== waterMaskBytes
+    ) {
+      throw new Error("Invalid vegetation suppression in mini-map chunk.");
     } else if (section === GAME_CONSTANTS.worldFormat.sectionWater) {
       if (waterMask || length < waterMaskBytes) {
         throw new Error("Invalid water mask in mini-map chunk.");

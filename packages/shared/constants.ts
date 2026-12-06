@@ -400,7 +400,8 @@ export const GAME_CONSTANTS = {
   },
   worldFormat: {
     manifestVersion: 1,
-    chunkVersion: 2,
+    chunkVersion: 3,
+    edgeOverridesChunkVersion: 2,
     legacyChunkVersion: 1,
     maxManifestBytes: 1048576,
     maxChunkDataBytes: 16777216,
@@ -420,6 +421,7 @@ export const GAME_CONSTANTS = {
     sectionBuildings: 6,
     sectionProps: 7,
     sectionEdgeOverrides: 8,
+    sectionVegetationSuppression: 9,
   },
   edge: {
     sidesPerTile: 4,

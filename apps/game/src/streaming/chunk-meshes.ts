@@ -61,6 +61,7 @@ interface RenderedChunk {
   texture: RawTexture;
   surfaceHalo: Uint8Array;
   waterMask: Uint8Array;
+  vegetationSuppression: Uint8Array;
 }
 
 export class ChunkMeshSet {
@@ -106,6 +107,10 @@ export class ChunkMeshSet {
     geometry: TerrainGeometry,
     water: WaterGeometry,
   ): void {
+    const maskBytes = Math.ceil(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
+    if (geometry.vegetationSuppression.length !== maskBytes) {
+      throw new Error("Invalid vegetation suppression mask.");
+    }
     const id = `${cx},${cz}`;
     const existing = this.chunks.get(id);
     if (existing) {
@@ -118,6 +123,7 @@ export class ChunkMeshSet {
       this.applyWalls(existing, geometry.bridges?.structure, "bridgeStructure");
       existing.surfaceHalo = geometry.surfaceHalo;
       existing.waterMask = water.waterMask;
+      existing.vegetationSuppression = geometry.vegetationSuppression;
       this.applyTrees(existing, geometry, water.waterMask);
       return;
     }
@@ -168,6 +174,7 @@ export class ChunkMeshSet {
       texture,
       surfaceHalo: geometry.surfaceHalo,
       waterMask: water.waterMask,
+      vegetationSuppression: geometry.vegetationSuppression,
     };
     this.chunks.set(id, chunk);
     ground.receiveShadows = true;
@@ -408,6 +415,15 @@ export class ChunkMeshSet {
       geometry.surfaceHalo,
       this.treeDensityPercent,
     ).filter((tree) => {
+      const tileX = Math.floor(tree.x / GAME_CONSTANTS.grid.metersPerTile);
+      const tileZ = Math.floor(tree.z / GAME_CONSTANTS.grid.metersPerTile);
+      const tile = tileZ * GAME_CONSTANTS.grid.tilesPerChunkEdge + tileX;
+      if (
+        (chunk.vegetationSuppression[Math.floor(tile / 8)] &
+          (1 << (tile % 8))) !==
+        0
+      )
+        return false;
       if (!chunk.roads) return true;
       const pixelsPerMeter = GAME_CONSTANTS.grid.pixelsPerMeter;
       const width =

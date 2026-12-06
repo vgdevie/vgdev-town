@@ -48,6 +48,7 @@ function geometry(): TerrainGeometry {
     lightingBands: new Uint8Array(side * side).fill(
       GAME_CONSTANTS.terrain.paletteShadeOffset,
     ),
+    vegetationSuppression: new Uint8Array(Math.ceil((side * side) / 8)),
   };
 }
 

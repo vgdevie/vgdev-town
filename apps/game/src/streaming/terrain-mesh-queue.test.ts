@@ -47,6 +47,7 @@ const geometry = {
   indices: new Uint16Array(),
   surfaceHalo: new Uint8Array(),
   lightingBands: new Uint8Array(),
+  vegetationSuppression: new Uint8Array(),
   walls: {
     positions: new Float32Array(),
     normals: new Float32Array(),

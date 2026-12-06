@@ -54,6 +54,81 @@ it("preserves projected positions when camera and meshes are rebased together", 
   engine.dispose();
 });
 
+it("keeps cleared vegetation hidden across rebuilds, density changes and reload", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const art = {
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4).fill(
+      255,
+    ),
+    textureIndices: Array.from(
+      { length: GAME_CONSTANTS.terrain.displaySurfaceSnow + 1 },
+      () => new Uint8Array(pixels * pixels),
+    ),
+  };
+  const meshes = new ChunkMeshSet(scene, new Mesh("template", scene), art);
+  const terrain = buildTerrainGeometry(
+    new Int16Array(side * side * GAME_CONSTANTS.terrain.cornersPerTile),
+    new Uint8Array(side * side),
+    0,
+    0,
+    () => undefined,
+    () => undefined,
+  );
+  const water = buildWaterGeometry(terrain, new Int32Array(), 0, 0, {
+    minX: 0,
+    minZ: 0,
+    maxX: side - 1,
+    maxZ: side - 1,
+  });
+  try {
+    meshes.set(0, 0, terrain, water);
+    const original = scene.getMeshByName("trees-0,0");
+    if (!(original instanceof Mesh)) throw new Error("Missing trees.");
+    expect(original.thinInstanceCount).toBeGreaterThan(0);
+    const first = original.thinInstanceGetWorldMatrices()[0].getTranslation();
+    const tileX = Math.floor(first.x / GAME_CONSTANTS.grid.metersPerTile);
+    const tileZ = Math.floor(first.z / GAME_CONSTANTS.grid.metersPerTile);
+    const tileIndex = tileZ * side + tileX;
+    const originalCount = original.thinInstanceCount;
+    terrain.vegetationSuppression[Math.floor(tileIndex / 8)] |=
+      1 << (tileIndex % 8);
+    meshes.set(0, 0, terrain, water);
+    const remaining = scene.getMeshByName("trees-0,0");
+    if (!(remaining instanceof Mesh))
+      throw new Error("Missing remaining trees.");
+    expect(remaining.thinInstanceCount).toBeLessThan(originalCount);
+    expect(
+      remaining.thinInstanceGetWorldMatrices().some((matrix) => {
+        const point = matrix.getTranslation();
+        return (
+          Math.floor(point.x / GAME_CONSTANTS.grid.metersPerTile) === tileX &&
+          Math.floor(point.z / GAME_CONSTANTS.grid.metersPerTile) === tileZ
+        );
+      }),
+    ).toBe(false);
+    terrain.vegetationSuppression.fill(255);
+    meshes.set(0, 0, terrain, water);
+    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    expect(scene.getMeshByName("trees-lod-0,0")).toBeNull();
+    meshes.setTreeDensityPercent(GAME_CONSTANTS.vegetation.densityMinPercent);
+    meshes.setTreeDensityPercent(GAME_CONSTANTS.vegetation.densityMaxPercent);
+    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    meshes.remove(0, 0);
+    meshes.set(0, 0, terrain, water);
+    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    terrain.vegetationSuppression.fill(0);
+    meshes.set(0, 0, terrain, water);
+    expect(scene.getMeshByName("trees-0,0")).not.toBeNull();
+  } finally {
+    meshes.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
 it("rebases road meshes, removes road-covered trees and disposes road resources", () => {
   const engine = new NullEngine();
   const scene = new Scene(engine);

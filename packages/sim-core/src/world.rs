@@ -360,6 +360,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
             let after = decode_chunk(&edit.after)
                 .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            if before.vegetation_suppression != after.vegetation_suppression {
+                changed.terrain.insert((edit.cx, edit.cz));
+            }
             changed.roads.extend(crate::roads::changed_road_chunks(
                 self.bounds,
                 edit.cx,

@@ -399,7 +399,8 @@ pub mod vegetation {
 
 pub mod world_format {
     pub const MANIFEST_VERSION: i32 = 1;
-    pub const CHUNK_VERSION: i32 = 2;
+    pub const CHUNK_VERSION: i32 = 3;
+    pub const EDGE_OVERRIDES_CHUNK_VERSION: i32 = 2;
     pub const LEGACY_CHUNK_VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;
     pub const MAX_CHUNK_DATA_BYTES: i32 = 16777216;
@@ -419,6 +420,7 @@ pub mod world_format {
     pub const SECTION_BUILDINGS: i32 = 6;
     pub const SECTION_PROPS: i32 = 7;
     pub const SECTION_EDGE_OVERRIDES: i32 = 8;
+    pub const SECTION_VEGETATION_SUPPRESSION: i32 = 9;
 }
 
 pub mod edge {

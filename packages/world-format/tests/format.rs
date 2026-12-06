@@ -535,6 +535,10 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
             limits::SECTION_EDGE_OVERRIDES,
             original.edge_overrides.len() * limits::EDGE_OVERRIDE_ENTRY_BYTES as usize,
         ),
+        (
+            limits::SECTION_VEGETATION_SUPPRESSION,
+            world_format::WATER_MASK_BYTES,
+        ),
     ];
     let mut position = 0;
     for (id, expected_length) in sections {
@@ -559,6 +563,9 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
             limits::SECTION_ROADS => assert_eq!(body, original.roads),
             limits::SECTION_BUILDINGS => assert_eq!(body, original.buildings),
             limits::SECTION_PROPS => assert_eq!(body, original.props),
+            limits::SECTION_VEGETATION_SUPPRESSION => {
+                assert_eq!(body, original.vegetation_suppression);
+            }
             limits::SECTION_EDGE_OVERRIDES => assert_eq!(
                 body,
                 [
@@ -574,6 +581,47 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
         position += 5 + expected_length;
     }
     assert_eq!(position, payload.len());
+}
+
+#[test]
+fn vegetation_suppression_roundtrips_and_v2_migrates_without_losing_opaque_data() {
+    let mut original = populated_chunk();
+    original.vegetation_suppression[0] = 0x81;
+    original.vegetation_suppression[world_format::WATER_MASK_BYTES - 1] = 0x80;
+    let encoded = encode_chunk(&original).unwrap();
+    assert_eq!(decode_chunk(&encoded).unwrap(), original);
+
+    let payload = payload_of(&encoded);
+    let mask_section_len = 5 + world_format::WATER_MASK_BYTES;
+    let v2 = file_with_payload_version(
+        &payload[..payload.len() - mask_section_len],
+        limits::EDGE_OVERRIDES_CHUNK_VERSION as u16,
+    );
+    original.vegetation_suppression.fill(0);
+    assert_eq!(decode_chunk(&v2).unwrap(), original);
+    assert_eq!(
+        decode_chunk(&encode_chunk(&original).unwrap()).unwrap(),
+        original
+    );
+
+    let truncated = file_with_payload(&payload[..payload.len() - 1]);
+    assert!(decode_chunk(&truncated).is_err());
+    let mut invalid_length = payload.clone();
+    let offset = payload.len() - mask_section_len;
+    invalid_length[offset + 1..offset + 5]
+        .copy_from_slice(&((world_format::WATER_MASK_BYTES - 1) as u32).to_le_bytes());
+    invalid_length.pop();
+    assert!(matches!(
+        decode_chunk(&file_with_payload(&invalid_length)),
+        Err(FormatError::InvalidChunk(
+            "invalid vegetation suppression length"
+        ))
+    ));
+    assert!(decode_chunk(&file_with_payload_version(
+        &payload,
+        limits::EDGE_OVERRIDES_CHUNK_VERSION as u16,
+    ))
+    .is_err());
 }
 
 #[test]
@@ -651,6 +699,13 @@ fn persistence_policy_omits_only_untouched_generated_chunks() {
         encode_chunk_for_storage(&generated, &unchanged, ChunkStorage::GeneratedUnchanged)
             .unwrap()
             .is_none()
+    );
+    let mut cleared = unchanged.clone();
+    cleared.vegetation_suppression[0] = 1;
+    assert!(
+        encode_chunk_for_storage(&generated, &cleared, ChunkStorage::GeneratedUnchanged)
+            .unwrap()
+            .is_some()
     );
     assert!(
         encode_chunk_for_storage(&generated, &chunk, ChunkStorage::GeneratedUnchanged)
