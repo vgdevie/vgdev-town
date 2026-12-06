@@ -34,6 +34,12 @@ pub(super) fn select_bridge_pier<S: ChunkSource>(
     }
     candidates.push((tile, false));
     candidates.extend(adjacent.into_iter().map(|candidate| (candidate, false)));
+    let mut longitudinal = [(-dx, -dz), (dx, dz)]
+        .into_iter()
+        .filter_map(|(x, z)| Some((tile.0.checked_add(x)?, tile.1.checked_add(z)?)))
+        .collect::<Vec<_>>();
+    longitudinal.sort_unstable();
+    candidates.extend(longitudinal.into_iter().map(|candidate| (candidate, false)));
     let mut seen = BTreeSet::new();
     for (candidate, shared) in candidates {
         if !seen.insert(candidate) || !world.bounds().contains_tile(candidate.0, candidate.1) {
@@ -301,6 +307,62 @@ mod tests {
             FlatSource::new().unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn crossing_support_moves_off_the_lower_road_and_survives_reload() {
+        let mut world = world();
+        let ground = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: true,
+            join: true,
+        };
+        world
+            .build_road_path_levels(&[(-5, 0), (5, 0)], "highway", ground)
+            .unwrap();
+        let bridge = RoadLevelOptions {
+            start_level: 1,
+            end_level: 1,
+            ..ground
+        };
+        let path = [(0, -5), (0, 5)];
+        let preview = world.preview_road_levels(&path, "street", bridge).unwrap();
+        world
+            .build_road_path_levels(&path, "street", bridge)
+            .unwrap();
+        let parts = world.bridge_render_parts(0, -1).unwrap();
+        let mut piers = parts.piers.iter().collect::<Vec<_>>();
+        let positive = world.bridge_render_parts(0, 0).unwrap();
+        piers.extend(positive.piers.iter());
+        assert!(piers.iter().all(|pier| pier.z != 0));
+        assert!(piers.iter().any(|pier| pier.deck_z == 0 && pier.z == -1));
+        let actual = piers
+            .iter()
+            .map(|pier| (pier.x, pier.z))
+            .collect::<BTreeSet<_>>();
+        let expected = preview.bridges[0]["piers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tile| {
+                (
+                    tile[0].as_i64().unwrap() as i32,
+                    tile[1].as_i64().unwrap() as i32,
+                )
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected);
+        for cz in [-1, 0] {
+            let before = serde_json::to_value(world.bridge_render_parts(0, cz).unwrap()).unwrap();
+            let encoded = world.get(0, cz).unwrap().to_vec();
+            world.release(0, cz);
+            world.put(0, cz, encoded).unwrap();
+            assert_eq!(
+                before,
+                serde_json::to_value(world.bridge_render_parts(0, cz).unwrap()).unwrap()
+            );
+        }
     }
 
     #[test]

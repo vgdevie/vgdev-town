@@ -40,7 +40,8 @@ test.setTimeout(120000);
 async function activateRoadProfile(page: Page, profile: string) {
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Tools" });
-  await panel.getByRole("button", { name: "Roads", exact: true }).click();
+  const roads = panel.getByRole("button", { name: "Roads", exact: true });
+  if (await roads.count()) await roads.click();
   await panel.getByRole("button", { name: profile, exact: true }).click();
 }
 
@@ -496,13 +497,11 @@ test("road tools switch phases and build levelled roads", async ({ page }) => {
     .locator(".game-error")
     .getByRole("button", { name: "Dismiss" })
     .click();
-  await submenu.locator('[data-action="road-cancel-segment-button"]').click();
   await submenu.locator('[data-action="road-constant-height-toggle"]').click();
   await expect(
     submenu.locator('[data-action="road-constant-height-toggle"]'),
   ).toHaveAttribute("aria-pressed", "false");
 
-  await tapScreen(20, 422);
   await expect(submenu.locator('[data-row="road-end-level"]')).toBeVisible();
   await expect(submenu.locator('[data-row="road-join"]')).toHaveCount(0);
   await expect(submenu.locator('[data-row="road-start-level"]')).toHaveCount(0);
@@ -532,31 +531,42 @@ test("road tools switch phases and build levelled roads", async ({ page }) => {
       ),
     )
     .toBe(true);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        (
-          window as unknown as {
-            roadToolTestState: { commands: SimWorkerCommand[] };
-          }
-        ).roadToolTestState.commands.some(
-          (command) =>
-            command.t === "road.rulers" &&
-            command.start[0] === -3 &&
-            command.start[1] === 2 &&
-            command.startLevel === 2 &&
-            command.endLevel === 2 &&
-            (
-              window as unknown as {
-                roadToolTestState: { rulerResponses: number[] };
-              }
-            ).roadToolTestState.rulerResponses.includes(command.requestId),
-        ),
-      ),
-    )
-    .toBe(true);
   await expect(
-    submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
+    submenu.locator('[data-row="road-start-level"] .tool-submenu__value'),
   ).toHaveText("2");
+  await expect(submenu.locator('[data-row="road-end-level"]')).toHaveCount(0);
+  await expect(page.locator(".road-ruler__distance")).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel tool", exact: true }).click();
+  await activateRoadProfile(page, "Street");
+  await expect(
+    submenu.locator('[data-row="road-start-level"] .tool-submenu__value'),
+  ).toHaveText("0");
+  await submenu.locator('[data-action="road-start-level-increase"]').click();
+  await tapScreen(20, 422);
+  await expect(submenu.locator('[data-row="road-end-level"]')).toBeVisible();
+  const distance = page
+    .locator(
+      ".road-ruler__distance:not(.road-ruler__distance--blocked):visible",
+    )
+    .filter({ hasText: /^10$/ })
+    .first();
+  await expect(distance).toBeVisible();
+  const targetTile = await distance.getAttribute("data-tile");
+  const distanceBox = await distance.boundingBox();
+  if (!targetTile || !distanceBox)
+    throw new Error("Distance marker is unavailable.");
+  await page.mouse.click(
+    distanceBox.x + distanceBox.width / 2,
+    distanceBox.y + distanceBox.height / 2,
+  );
+  await expect(submenu.locator('[data-row="road-start-level"]')).toBeVisible();
+  const lastBuild = await page.evaluate(() =>
+    window.roadToolTestState.commands
+      .filter((command) => command.t === "road.build")
+      .at(-1),
+  );
+  expect(lastBuild?.startLevel).toBe(1);
+  expect(lastBuild?.path.at(-1)?.join(",")).toBe(targetTile);
+  expect(lastBuild?.path).toHaveLength(11);
   await expect(canvas).toBeVisible();
 });

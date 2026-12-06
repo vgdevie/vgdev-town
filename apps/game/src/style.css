@@ -249,6 +249,26 @@ body {
   pointer-events: none;
 }
 
+.road-ruler__distance {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #57d9f4;
+  font: bold 0.75rem sans-serif;
+  text-shadow:
+    -1px -1px #182623,
+    1px -1px #182623,
+    -1px 1px #182623,
+    1px 1px #182623;
+}
+
+.road-ruler__distance--changed {
+  color: #f2a23a;
+}
+
+.road-ruler__distance--blocked {
+  color: #ef4b4b;
+}
+
 .road-context-menu {
   position: absolute;
   inset-block-start: 5rem;

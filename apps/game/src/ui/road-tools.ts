@@ -1,5 +1,5 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
@@ -89,7 +89,7 @@ export function createRoadTools(
   container: HTMLElement,
   canvas: HTMLCanvasElement,
   scene: Scene,
-  meshes: ChunkMeshSet,
+  meshes: Pick<ChunkMeshSet, "isGround" | "tileOutline">,
   bounds: WorldBounds,
   origin: () => readonly [number, number],
   requestRulers: (command: RulerCommand) => Promise<RoadRulersResultMessage>,
@@ -130,6 +130,7 @@ export function createRoadTools(
   let rulerRevision = 0;
   let rulerTiles = new Map<string, RulerTile>();
   let lineMeshes: LinesMesh[] = [];
+  let rulerLabels: { element: HTMLElement; position: Vector3 }[] = [];
   let pointerId: number | undefined;
   let pointerStart: { x: number; y: number } | undefined;
   let longPressTimer: number | undefined;
@@ -145,6 +146,7 @@ export function createRoadTools(
   const clearRuler = () => {
     clearRulerMeshes();
     ruler.replaceChildren();
+    rulerLabels = [];
     rulerTiles = new Map();
   };
   const clearPreview = () => {
@@ -175,27 +177,18 @@ export function createRoadTools(
   const createTileOutline = (tile: TileCoordinate): Vector3[] => {
     const [x, z] = tile;
     const points = meshes.tileOutline(x, z);
-    const height =
-      points === undefined
-        ? startAnchorHeight(tile)
-        : points.slice(0, -1).reduce((sum, point) => sum + point.y, 0) /
-          (points.length - 1);
-    const levelHeight = GAME_CONSTANTS.terrain.bridgeLevelMeters * startLevel;
-    if (points) {
-      return points.map(
-        (point) => new Vector3(point.x, height + levelHeight, point.z),
-      );
-    }
+    if (points) return points;
+    const height = startAnchorHeight(tile);
     const meters = GAME_CONSTANTS.grid.metersPerTile;
     const [originX, originZ] = origin();
     const left = x * meters - originX;
     const near = z * meters - originZ;
     return [
-      new Vector3(left, height + levelHeight, near),
-      new Vector3(left + meters, height + levelHeight, near),
-      new Vector3(left + meters, height + levelHeight, near + meters),
-      new Vector3(left, height + levelHeight, near + meters),
-      new Vector3(left, height + levelHeight, near),
+      new Vector3(left, height, near),
+      new Vector3(left + meters, height, near),
+      new Vector3(left + meters, height, near + meters),
+      new Vector3(left, height, near + meters),
+      new Vector3(left, height, near),
     ];
   };
   const renderRulers = (result: RoadRulersResultMessage) => {
@@ -224,7 +217,50 @@ export function createRoadTools(
       mesh.isPickable = false;
       lineMeshes.push(mesh);
     }
+    if (!startTile) return;
+    for (const entry of rulerTiles.values()) {
+      const outline = createTileOutline(entry.tile);
+      const position = Vector3.Center(outline[0], outline[2]);
+      const element = document.createElement("span");
+      element.className = `road-ruler__distance road-ruler__distance--${entry.class}`;
+      element.dataset.tile = tileKey(entry.tile);
+      element.textContent = String(
+        Math.max(
+          Math.abs(entry.tile[0] - startTile[0]),
+          Math.abs(entry.tile[1] - startTile[1]),
+        ),
+      );
+      ruler.append(element);
+      rulerLabels.push({ element, position });
+    }
   };
+  const labelObserver = scene.onBeforeRenderObservable.add(() => {
+    const camera = scene.activeCamera;
+    if (!camera || rulerLabels.length === 0) return;
+    const engine = scene.getEngine();
+    const width = engine.getRenderWidth();
+    const height = engine.getRenderHeight();
+    const viewport = camera.viewport.toGlobal(width, height);
+    const rect = canvas.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    for (const { element, position } of rulerLabels) {
+      const point = Vector3.Project(
+        position,
+        Matrix.IdentityReadOnly,
+        scene.getTransformMatrix(),
+        viewport,
+      );
+      element.hidden =
+        point.z < 0 ||
+        point.z > 1 ||
+        point.x < 0 ||
+        point.x > width ||
+        point.y < 0 ||
+        point.y > height;
+      element.style.left = `${rect.left - containerRect.left + (point.x * rect.width) / width}px`;
+      element.style.top = `${rect.top - containerRect.top + (point.y * rect.height) / height}px`;
+    }
+  });
   const refreshRulers = async () => {
     if (!active || locked || !startTile || pending) return;
     const revision = ++rulerRevision;
@@ -316,6 +352,7 @@ export function createRoadTools(
     }
     const builtFrom = startTile;
     const nextLevel = constantHeight ? startLevel : endLevel;
+    const revision = rulerRevision;
     pending = true;
     try {
       await buildRoad({
@@ -327,13 +364,11 @@ export function createRoadTools(
         constantHeight,
         join,
       });
-      startTile = tile;
+      if (revision !== rulerRevision || !active) return;
       startLevel = nextLevel;
       endLevel = nextLevel;
-      pending = false;
       onLevelChange(startLevel);
-      emitSubmenu();
-      await refreshRulers();
+      clearPreview();
     } catch (error) {
       pending = false;
       onError(error instanceof Error ? error : new Error(String(error)));
@@ -457,6 +492,26 @@ export function createRoadTools(
 
   const getSubmenuRows = (): ToolSubmenuRow[] => {
     if (!active) return [];
+    const constantHeightRow: ToolSubmenuRow = {
+      id: "road-constant-height",
+      label: strings.roadConstantHeight,
+      buttons: [
+        {
+          id: "road-constant-height-toggle",
+          label: constantHeight
+            ? strings.roadConstantHeightDisable
+            : strings.roadConstantHeightEnable,
+          icon: constantHeight ? "close" : "plus",
+          active: constantHeight,
+          onPress: () => {
+            constantHeight = !constantHeight;
+            if (constantHeight) endLevel = startLevel;
+            emitSubmenu();
+            void refreshRulers();
+          },
+        },
+      ],
+    };
     if (startTile) {
       const stepEndLevel = (direction: -1 | 1) => {
         const next = endLevel + direction;
@@ -466,6 +521,7 @@ export function createRoadTools(
         void refreshRulers();
       };
       return [
+        constantHeightRow,
         {
           id: "road-end-level",
           label: strings.roadEndLevel,
@@ -539,25 +595,7 @@ export function createRoadTools(
           },
         ],
       },
-      {
-        id: "road-constant-height",
-        label: strings.roadConstantHeight,
-        buttons: [
-          {
-            id: "road-constant-height-toggle",
-            label: constantHeight
-              ? strings.roadConstantHeightDisable
-              : strings.roadConstantHeightEnable,
-            icon: constantHeight ? "close" : "plus",
-            active: constantHeight,
-            onPress: () => {
-              constantHeight = !constantHeight;
-              if (constantHeight) endLevel = startLevel;
-              emitSubmenu();
-            },
-          },
-        ],
-      },
+      constantHeightRow,
       {
         id: "road-start-level",
         label: strings.roadLevel,
@@ -604,6 +642,9 @@ export function createRoadTools(
     },
     deactivate() {
       active = false;
+      startLevel = 0;
+      endLevel = 0;
+      onLevelChange(0);
       cancelLongPress();
       pointerId = undefined;
       pointerStart = undefined;
@@ -617,6 +658,7 @@ export function createRoadTools(
     },
     getSubmenuRows,
     dispose() {
+      scene.onBeforeRenderObservable.remove(labelObserver);
       cancelLongPress();
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
