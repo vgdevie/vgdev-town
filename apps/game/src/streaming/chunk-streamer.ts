@@ -142,7 +142,10 @@ export class ChunkStreamer {
       message.kinds.length === 0 ||
       message.kinds.some(
         (kind) =>
-          kind !== "terrain" && kind !== "roads" && kind !== "buildings",
+          kind !== "terrain" &&
+          kind !== "roads" &&
+          kind !== "buildings" &&
+          kind !== "props",
       ) ||
       new Set(message.kinds).size !== message.kinds.length ||
       message.buffers.length !== 2 ||

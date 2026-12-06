@@ -105,7 +105,8 @@ describe("chunk streaming", () => {
     streamer.receive({ ...message, kinds: ["roads"] });
     streamer.receive({ ...message, kinds: ["terrain", "roads"] });
     streamer.receive({ ...message, kinds: ["buildings"] });
-    expect(setChunk).toHaveBeenCalledTimes(5);
+    streamer.receive({ ...message, kinds: ["props"] });
+    expect(setChunk).toHaveBeenCalledTimes(6);
     expect(() =>
       streamer.receive({ ...message, kinds: ["roads", "roads"] }),
     ).toThrow("Invalid terrain chunk data.");

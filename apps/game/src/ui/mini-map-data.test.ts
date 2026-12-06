@@ -56,6 +56,16 @@ describe("decodeMiniMapChunk", () => {
     expect((await decodeMiniMapChunk(encoded)).waterMask[0] & 1).toBe(1);
   });
 
+  it("reads v3 chunks without the manual props section", async () => {
+    const encoded = await encodeChunkFixture(
+      0,
+      0,
+      () => ({ corners: [0, 0, 0, 0], surface: 0, water: true }),
+      GAME_CONSTANTS.worldFormat.vegetationChunkVersion,
+    );
+    expect((await decodeMiniMapChunk(encoded)).waterMask[0] & 1).toBe(1);
+  });
+
   it("rejects a chunk with an unsupported header", async () => {
     const encoded = await encodeChunkFixture(0, 0, () => ({
       corners: [0, 0, 0, 0],

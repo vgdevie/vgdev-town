@@ -33,11 +33,14 @@ export async function encodeChunkFixture(
   if (version >= worldFormat.edgeOverridesChunkVersion) {
     sections.push([worldFormat.sectionEdgeOverrides, new Uint8Array()]);
   }
-  if (version === worldFormat.chunkVersion) {
+  if (version >= worldFormat.vegetationChunkVersion) {
     sections.push([
       worldFormat.sectionVegetationSuppression,
       new Uint8Array(Math.ceil(tileCount / 8)),
     ]);
+  }
+  if (version === worldFormat.chunkVersion) {
+    sections.push([worldFormat.sectionManualProps, new Uint8Array()]);
   }
   const heights = new DataView(sections[0][1].buffer);
   for (let z = 0; z < side; z++) {
@@ -77,7 +80,10 @@ export async function encodeChunkFixture(
       });
       if (fixture.water)
         sections[3][1][Math.floor(tile / 8)] |= 1 << (tile % 8);
-      if (fixture.vegetationSuppressed && version === worldFormat.chunkVersion)
+      if (
+        fixture.vegetationSuppressed &&
+        version >= worldFormat.vegetationChunkVersion
+      )
         sections[8][1][Math.floor(tile / 8)] |= 1 << (tile % 8);
     }
   }

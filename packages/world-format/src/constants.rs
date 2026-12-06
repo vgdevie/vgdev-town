@@ -398,13 +398,17 @@ pub mod vegetation {
 
 pub mod world_format {
     pub const MANIFEST_VERSION: i32 = 1;
-    pub const CHUNK_VERSION: i32 = 3;
+    pub const CHUNK_VERSION: i32 = 4;
+    pub const VEGETATION_CHUNK_VERSION: i32 = 3;
     pub const EDGE_OVERRIDES_CHUNK_VERSION: i32 = 2;
     pub const LEGACY_CHUNK_VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;
     pub const MAX_TRIP_MARKERS: i32 = 4096;
     pub const MIN_TRIP_MARKER_SIZE: i32 = 1;
     pub const MAX_TRIP_MARKER_SIZE: i32 = 4;
+    pub const MANUAL_PROPS_SECTION_VERSION: i32 = 1;
+    pub const MAX_MANUAL_PROPS_PER_CHUNK: i32 = 4096;
+    pub const MAX_MANUAL_PROP_ID_BYTES: i32 = 96;
     pub const MAX_CHUNK_DATA_BYTES: i32 = 16777216;
     pub const MAX_ENCODED_CHUNK_BYTES: i32 = 16842752;
     pub const MAX_EDGE_OVERRIDES_PER_CHUNK: i32 = 1024;
@@ -423,6 +427,7 @@ pub mod world_format {
     pub const SECTION_PROPS: i32 = 7;
     pub const SECTION_EDGE_OVERRIDES: i32 = 8;
     pub const SECTION_VEGETATION_SUPPRESSION: i32 = 9;
+    pub const SECTION_MANUAL_PROPS: i32 = 10;
 }
 
 pub mod edge {

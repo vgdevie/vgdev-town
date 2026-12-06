@@ -4,6 +4,7 @@ mod buildings;
 mod chunk;
 pub mod constants;
 mod manifest;
+mod props;
 mod roads;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,6 +25,7 @@ pub use manifest::{
     decode_manifest, encode_manifest, ChunkBounds, MapBounds, MapSize, SourceKind, TripMarker,
     TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource,
 };
+pub use props::{decode_manual_props, encode_manual_props, ManualProp, ManualProps};
 pub use roads::{decode_roads_section, encode_roads_section, RoadPieceInstance, RoadSection};
 
 #[derive(Debug)]
@@ -36,6 +38,7 @@ pub enum FormatError {
     InvalidChunk(&'static str),
     InvalidRoads(&'static str),
     InvalidBuildings(&'static str),
+    InvalidProps(&'static str),
     DataTooLarge(&'static str),
     InvalidCoordinates { cx: i32, cz: i32 },
     MissingImportedChunk { cx: i32, cz: i32 },
@@ -52,6 +55,7 @@ impl fmt::Display for FormatError {
             Self::InvalidChunk(reason) => write!(f, "invalid chunk: {reason}"),
             Self::InvalidRoads(reason) => write!(f, "invalid roads section: {reason}"),
             Self::InvalidBuildings(reason) => write!(f, "invalid buildings section: {reason}"),
+            Self::InvalidProps(reason) => write!(f, "invalid manual props section: {reason}"),
             Self::DataTooLarge(what) => write!(f, "{what} exceeds the world-format size limit"),
             Self::InvalidCoordinates { cx, cz } => {
                 write!(f, "chunk ({cx}, {cz}) is outside the world")

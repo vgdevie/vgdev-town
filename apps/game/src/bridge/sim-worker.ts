@@ -143,7 +143,7 @@ function postChunkData(
   currentWorld: SimulationWorld,
   cx: number,
   cz: number,
-  kinds: ("terrain" | "roads" | "buildings")[],
+  kinds: ("terrain" | "roads" | "buildings" | "props")[],
 ): void {
   if (activeWorldId === undefined) throw new Error("World is not initialized.");
   const buffer = new Uint8Array(getChunk(currentWorld, cx, cz));
@@ -214,7 +214,7 @@ function postHistoryIfChanged(
 
 /** Sends data for changed chunks the client holds and a delta for all of them. */
 function postChunkDeltas(
-  chunks: [number, number, ("terrain" | "roads" | "buildings")[]][],
+  chunks: [number, number, ("terrain" | "roads" | "buildings" | "props")[]][],
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
@@ -234,10 +234,14 @@ function postChunkDeltas(
 
 function postChangedChunks(
   changed: Int32Array,
-  kinds: ("terrain" | "roads" | "buildings")[] = ["terrain"],
+  kinds: ("terrain" | "roads" | "buildings" | "props")[] = ["terrain"],
 ): void {
   if (changed.length % 2 !== 0) throw new Error("Invalid chunk change list.");
-  const chunks: [number, number, ("terrain" | "roads" | "buildings")[]][] = [];
+  const chunks: [
+    number,
+    number,
+    ("terrain" | "roads" | "buildings" | "props")[],
+  ][] = [];
   for (let index = 0; index < changed.length; index += 2) {
     chunks.push([changed[index], changed[index + 1], kinds]);
   }
@@ -246,14 +250,19 @@ function postChangedChunks(
 
 function postHistoryChanges(changed: Int32Array): void {
   if (changed.length % 3 !== 0) throw new Error("Invalid history change list.");
-  const chunks: [number, number, ("terrain" | "roads" | "buildings")[]][] = [];
+  const chunks: [
+    number,
+    number,
+    ("terrain" | "roads" | "buildings" | "props")[],
+  ][] = [];
   for (let index = 0; index < changed.length; index += 3) {
     const mask = changed[index + 2];
-    if (mask < 1 || mask > 7) throw new Error("Invalid history change kind.");
-    const kinds: ("terrain" | "roads" | "buildings")[] = [];
+    if (mask < 1 || mask > 15) throw new Error("Invalid history change kind.");
+    const kinds: ("terrain" | "roads" | "buildings" | "props")[] = [];
     if ((mask & 1) !== 0) kinds.push("terrain");
     if ((mask & 2) !== 0) kinds.push("roads");
     if ((mask & 4) !== 0) kinds.push("buildings");
+    if ((mask & 8) !== 0) kinds.push("props");
     chunks.push([changed[index], changed[index + 1], kinds]);
   }
   postChunkDeltas(chunks);

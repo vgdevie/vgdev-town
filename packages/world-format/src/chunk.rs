@@ -5,7 +5,7 @@ use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
 
 use crate::constants::{edge, grid, terrain, world_format};
-use crate::{decode_buildings_section, decode_roads_section};
+use crate::{decode_buildings_section, decode_manual_props, decode_roads_section};
 use crate::{FormatError, SourceKind, WorldManifest};
 
 pub const CHUNK_SIDE: usize = grid::TILES_PER_CHUNK_EDGE as usize;
@@ -16,7 +16,7 @@ pub const WATER_MASK_BYTES: usize = TILE_COUNT.div_ceil(u8::BITS as usize);
 const MAGIC: &[u8; 4] = b"VGCH";
 const FILE_HEADER_BYTES: usize = MAGIC.len() + size_of::<u16>() + size_of::<u32>();
 const SECTION_HEADER_BYTES: usize = size_of::<u8>() + size_of::<u32>();
-const SECTION_COUNT: usize = world_format::SECTION_VEGETATION_SUPPRESSION as usize;
+const SECTION_COUNT: usize = world_format::SECTION_MANUAL_PROPS as usize;
 const HEIGHT_BYTES: usize = HEIGHT_COUNT * size_of::<i16>();
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -83,6 +83,7 @@ pub struct ChunkData {
     pub roads: Vec<u8>,
     pub buildings: Vec<u8>,
     pub props: Vec<u8>,
+    pub manual_props: Vec<u8>,
     /// One bit per tile suppresses all procedural trees on that tile.
     pub vegetation_suppression: [u8; WATER_MASK_BYTES],
 }
@@ -99,6 +100,7 @@ impl Default for ChunkData {
             roads: Vec::new(),
             buildings: Vec::new(),
             props: Vec::new(),
+            manual_props: Vec::new(),
             vegetation_suppression: [0; WATER_MASK_BYTES],
         }
     }
@@ -126,6 +128,7 @@ pub fn encode_chunk_for_storage(
     if storage == ChunkStorage::GeneratedUnchanged
         && chunk.edge_overrides.is_empty()
         && chunk.vegetation_suppression.iter().all(|byte| *byte == 0)
+        && chunk.manual_props.is_empty()
     {
         return Ok(None);
     }
@@ -148,6 +151,7 @@ pub fn encode_chunk(chunk: &ChunkData) -> Result<Vec<u8>, FormatError> {
         chunk.props.len(),
         edge_overrides.len(),
         WATER_MASK_BYTES,
+        chunk.manual_props.len(),
     ];
     let payload_len = lengths.iter().try_fold(0usize, |total, length| {
         total
@@ -162,6 +166,7 @@ pub fn encode_chunk(chunk: &ChunkData) -> Result<Vec<u8>, FormatError> {
         decode_roads_section(&chunk.roads)?;
     }
     decode_buildings_section(&chunk.buildings)?;
+    decode_manual_props(&chunk.manual_props)?;
 
     let mut payload = Vec::with_capacity(payload_len);
     write_header(&mut payload, world_format::SECTION_HEIGHTS, HEIGHT_BYTES)?;
@@ -190,6 +195,11 @@ pub fn encode_chunk(chunk: &ChunkData) -> Result<Vec<u8>, FormatError> {
         world_format::SECTION_VEGETATION_SUPPRESSION,
         &chunk.vegetation_suppression,
     )?;
+    write_section(
+        &mut payload,
+        world_format::SECTION_MANUAL_PROPS,
+        &chunk.manual_props,
+    )?;
 
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(&payload)?;
@@ -214,6 +224,7 @@ pub fn decode_chunk(input: &[u8]) -> Result<ChunkData, FormatError> {
     }
     let version = u16::from_le_bytes([input[MAGIC.len()], input[MAGIC.len() + 1]]);
     if version != world_format::CHUNK_VERSION as u16
+        && version != world_format::VEGETATION_CHUNK_VERSION as u16
         && version != world_format::EDGE_OVERRIDES_CHUNK_VERSION as u16
         && version != world_format::LEGACY_CHUNK_VERSION as u16
     {
@@ -288,9 +299,12 @@ fn decode_sections(payload: &[u8], version: u16) -> Result<ChunkData, FormatErro
                 ))
             }
             world_format::SECTION_VEGETATION_SUPPRESSION
-                if version == world_format::CHUNK_VERSION as u16 =>
+                if version >= world_format::VEGETATION_CHUNK_VERSION as u16 =>
             {
                 8
+            }
+            world_format::SECTION_MANUAL_PROPS if version == world_format::CHUNK_VERSION as u16 => {
+                9
             }
             _ => return Err(FormatError::InvalidChunk("unknown section")),
         };
@@ -302,6 +316,8 @@ fn decode_sections(payload: &[u8], version: u16) -> Result<ChunkData, FormatErro
         world_format::SECTION_PROPS as usize
     } else if version == world_format::EDGE_OVERRIDES_CHUNK_VERSION as u16 {
         world_format::SECTION_EDGE_OVERRIDES as usize
+    } else if version == world_format::VEGETATION_CHUNK_VERSION as u16 {
+        world_format::SECTION_VEGETATION_SUPPRESSION as usize
     } else {
         SECTION_COUNT
     };
@@ -344,7 +360,7 @@ fn decode_sections(payload: &[u8], version: u16) -> Result<ChunkData, FormatErro
         chunk.edge_overrides = decode_edge_overrides(get(7)?)?;
         validate_edge_override_edges(&chunk)?;
     }
-    if version == world_format::CHUNK_VERSION as u16 {
+    if version >= world_format::VEGETATION_CHUNK_VERSION as u16 {
         let suppression = get(8)?;
         if suppression.len() != WATER_MASK_BYTES {
             return Err(FormatError::InvalidChunk(
@@ -352,6 +368,10 @@ fn decode_sections(payload: &[u8], version: u16) -> Result<ChunkData, FormatErro
             ));
         }
         chunk.vegetation_suppression.copy_from_slice(suppression);
+    }
+    if version == world_format::CHUNK_VERSION as u16 {
+        chunk.manual_props = get(9)?.to_vec();
+        decode_manual_props(&chunk.manual_props)?;
     }
     Ok(chunk)
 }

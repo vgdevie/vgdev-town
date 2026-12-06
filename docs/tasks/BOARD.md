@@ -99,7 +99,7 @@
 | [M4-31](A-engine/M4-31.md) | Worker-контракт состояния истории | A | agent | M4-23 | heavy | done |
 | [M4-32](A-engine/M4-32.md) | Структурированные причины отказов Worker | A | agent | M4-23 | heavy | done |
 | [M4-33](A-engine/M4-33.md) | Хранение снесённой процедурной растительности | A | agent | B-02, B-12, M1-11 | heavy | review |
-| [M4-34](A-engine/M4-34.md) | Контракт сохранения ручных пропсов | A | agent | B-02 | heavy | todo |
+| [M4-34](A-engine/M4-34.md) | Контракт сохранения ручных пропсов | A | agent | B-02 | heavy | done |
 | [B-19](B-maps/B-19.md) | Магистрали на конечной карте | B | agent | B-06, M4-06, M4-17, M4-18, M4-21 | heavy | todo |
 | [M5-01](A-engine/M5-01.md) | Ядро агентов: SoA, IDM, движение по графу | A | agent | M4-09 | heavy | todo |
 | [M5-02](A-engine/M5-02.md) | Перекрёстки: конфликтные зоны, приоритет, кластеры | A | agent | M5-01 | heavy | todo |

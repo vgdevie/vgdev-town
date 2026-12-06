@@ -69,6 +69,7 @@ export const COMMAND_REJECTION_CODES = [
   "unsupported_terrace",
   "chunk_not_loaded",
   "unsupported_buildings_version",
+  "unsupported_props_version",
   "invalid_building",
   "too_many_buildings",
   "too_many_building_types",

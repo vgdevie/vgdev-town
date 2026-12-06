@@ -5,6 +5,7 @@ const source = vi.hoisted(() => ({
   fail: false,
   failMask: false,
   emptyHistoryDelta: false,
+  historyKindOverride: undefined as number | undefined,
   roadRejected: false,
   edgeRejected: false,
   technicalFailure: false,
@@ -249,7 +250,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const changed = this.shift(edit.changed, -1);
       return source.emptyHistoryDelta
         ? new Int32Array()
-        : this.tag(changed, edit.kind);
+        : this.tag(changed, source.historyKindOverride ?? edit.kind);
     }
     redoWithKinds() {
       const edit = this.redoStack.pop();
@@ -258,7 +259,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const changed = this.shift(edit.changed, 1);
       return source.emptyHistoryDelta
         ? new Int32Array()
-        : this.tag(changed, edit.kind);
+        : this.tag(changed, source.historyKindOverride ?? edit.kind);
     }
     private tag(changed: Int32Array, kind: number) {
       const result: number[] = [];
@@ -341,6 +342,7 @@ afterEach(() => {
   source.fail = false;
   source.failMask = false;
   source.emptyHistoryDelta = false;
+  source.historyKindOverride = undefined;
   source.roadRejected = false;
   source.edgeRejected = false;
   source.technicalFailure = false;
@@ -453,7 +455,10 @@ it("accepts building quarter-turn indices and rejects degree values", async () =
   ).toMatchObject([{ chunks: [[0, 0, ["buildings"]]] }]);
 });
 
-it("reports road-only undo and redo as road deltas", async () => {
+it.each([
+  [2, "roads"],
+  [8, "props"],
+])("reports history kind %i through worker deltas", async (mask, kind) => {
   const messages: WorkerToMainMessage[] = [];
   let listener: ((event: MessageEvent<unknown>) => void) | undefined;
   vi.stubGlobal(
@@ -494,6 +499,7 @@ it("reports road-only undo and redo as road deltas", async () => {
     constantHeight: true,
     join: true,
   });
+  source.historyKindOverride = mask;
   command({ t: "undo" });
   command({ t: "redo" });
   command({ t: "road.setOneway", tiles: [[0, 0]], reversed: true });
@@ -505,8 +511,8 @@ it("reports road-only undo and redo as road deltas", async () => {
   const deltas = messages.filter((message) => message.t === "world.delta");
   expect(deltas.map((message) => message.chunks)).toEqual([
     [[0, 0, ["roads", "terrain"]]],
-    [[0, 0, ["roads"]]],
-    [[0, 0, ["roads"]]],
+    [[0, 0, [kind]]],
+    [[0, 0, [kind]]],
     [[0, 0, ["roads"]]],
   ]);
   expect(
@@ -514,7 +520,7 @@ it("reports road-only undo and redo as road deltas", async () => {
       .filter((message) => message.t === "chunk.data")
       .slice(1)
       .map((message) => message.kinds),
-  ).toEqual([["roads", "terrain"], ["roads"], ["roads"], ["roads"]]);
+  ).toEqual([["roads", "terrain"], [kind], [kind], ["roads"]]);
   expect(source.onewayCalls).toEqual([
     { tiles: [0, 0], reversed: true, underBridge: false, triangle: "" },
   ]);

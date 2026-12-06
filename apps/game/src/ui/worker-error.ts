@@ -16,6 +16,7 @@ export function workerErrorReason(
     unsupported_terrace: strings.workerErrors.unsupportedTerrace,
     chunk_not_loaded: strings.workerErrors.chunkNotLoaded,
     unsupported_buildings_version: strings.workerErrors.buildingsVersion,
+    unsupported_props_version: strings.workerErrors.propsVersion,
     invalid_building: strings.workerErrors.invalidBuilding,
     too_many_buildings: strings.workerErrors.tooManyBuildings,
     too_many_building_types: strings.workerErrors.tooManyBuildingTypes,

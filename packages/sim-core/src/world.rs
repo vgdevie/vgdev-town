@@ -100,6 +100,7 @@ pub enum EditRejection {
     IntersectionHeight,
     IntersectionRequiresFlat,
     DebugAreaTooLarge,
+    UnsupportedPropsVersion,
 }
 
 impl EditRejection {
@@ -121,6 +122,7 @@ impl EditRejection {
             Self::IntersectionHeight => "height_mismatch",
             Self::IntersectionRequiresFlat => "intersection_requires_flat",
             Self::DebugAreaTooLarge => "debug_area_too_large",
+            Self::UnsupportedPropsVersion => "unsupported_props_version",
         }
     }
 
@@ -142,6 +144,7 @@ impl EditRejection {
             Self::IntersectionHeight => "intersection connectors must be at one height",
             Self::IntersectionRequiresFlat => "intersection requires flat terrain",
             Self::DebugAreaTooLarge => "lane graph area must fit in one simulation region",
+            Self::UnsupportedPropsVersion => "cannot edit unknown prop data",
         }
     }
 }
@@ -277,6 +280,7 @@ pub(crate) struct HistoryDelta {
     pub(crate) terrain: BTreeSet<(i32, i32)>,
     pub(crate) roads: BTreeSet<(i32, i32)>,
     pub(crate) buildings: BTreeSet<(i32, i32)>,
+    pub(crate) props: BTreeSet<(i32, i32)>,
 }
 
 impl HistoryDelta {
@@ -285,6 +289,7 @@ impl HistoryDelta {
             .union(&self.roads)
             .copied()
             .chain(self.buildings)
+            .chain(self.props)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
@@ -354,6 +359,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             terrain: prepare_changes(self, &edits, !undo)?.into_iter().collect(),
             roads: BTreeSet::new(),
             buildings: BTreeSet::new(),
+            props: BTreeSet::new(),
         };
         for edit in &edits {
             let before = decode_chunk(&edit.before)
@@ -362,6 +368,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
             if before.vegetation_suppression != after.vegetation_suppression {
                 changed.terrain.insert((edit.cx, edit.cz));
+            }
+            if before.manual_props != after.manual_props {
+                changed.props.insert((edit.cx, edit.cz));
             }
             changed.roads.extend(crate::roads::changed_road_chunks(
                 self.bounds,

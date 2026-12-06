@@ -7,11 +7,12 @@ use flate2::Compression;
 use world_format::constants::{edge, world_format as limits};
 use world_format::directory::{SaveOutcome, WorldDirectory};
 use world_format::{
-    decode_buildings_section, decode_chunk, decode_manifest, decode_roads_section,
-    encode_buildings_section, encode_chunk, encode_chunk_for_storage, encode_manifest,
-    encode_roads_section, BuildingInstance, BuildingSection, ChunkData, ChunkStorage, EdgeOverride,
-    EdgeSide, EdgeWallType, FormatError, MapBounds, MapSize, RoadPieceInstance, RoadSection,
-    SourceKind, TripMarker, TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource,
+    decode_buildings_section, decode_chunk, decode_manifest, decode_manual_props,
+    decode_roads_section, encode_buildings_section, encode_chunk, encode_chunk_for_storage,
+    encode_manifest, encode_manual_props, encode_roads_section, BuildingInstance, BuildingSection,
+    ChunkData, ChunkStorage, EdgeOverride, EdgeSide, EdgeWallType, FormatError, ManualProp,
+    ManualProps, MapBounds, MapSize, RoadPieceInstance, RoadSection, SourceKind, TripMarker,
+    TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource,
 };
 
 fn manifest(kind: SourceKind) -> WorldManifest {
@@ -34,6 +35,56 @@ fn manifest(kind: SourceKind) -> WorldManifest {
         attribution: Some("Example data, CC BY 4.0".to_owned()),
         debug: None,
     }
+}
+
+#[test]
+fn manual_props_roundtrip_and_validate_without_interpreting_unknown_versions() {
+    let prop = ManualProp {
+        asset_id: "core:prop/tree".into(),
+        x: 15,
+        z: 0,
+        cell_x: 3,
+        cell_z: 0,
+        rotation: 3,
+    };
+    let value = ManualProps::V1(vec![prop.clone()]);
+    let bytes = encode_manual_props(&value).unwrap();
+    assert_eq!(decode_manual_props(&bytes).unwrap(), value);
+    let mut chunk = populated_chunk();
+    chunk.manual_props = bytes.clone();
+    assert_eq!(decode_chunk(&encode_chunk(&chunk).unwrap()).unwrap(), chunk);
+    let unchanged = ChunkData {
+        manual_props: bytes.clone(),
+        ..ChunkData::default()
+    };
+    assert!(encode_chunk_for_storage(
+        &manifest(SourceKind::Generated),
+        &unchanged,
+        ChunkStorage::GeneratedUnchanged
+    )
+    .unwrap()
+    .is_some());
+    for len in 1..bytes.len() {
+        assert!(decode_manual_props(&bytes[..len]).is_err());
+    }
+    let unknown = ManualProps::Unknown(vec![99, 1, 2]);
+    assert_eq!(
+        decode_manual_props(&encode_manual_props(&unknown).unwrap()).unwrap(),
+        unknown
+    );
+    let mut invalid = prop.clone();
+    invalid.cell_x = 4;
+    assert!(encode_manual_props(&ManualProps::V1(vec![invalid])).is_err());
+    let mut invalid = prop.clone();
+    invalid.rotation = 4;
+    assert!(encode_manual_props(&ManualProps::V1(vec![invalid])).is_err());
+    assert!(encode_manual_props(&ManualProps::V1(vec![
+        prop;
+        limits::MAX_MANUAL_PROPS_PER_CHUNK
+            as usize
+            + 1
+    ]))
+    .is_err());
 }
 
 #[test]
@@ -610,6 +661,7 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
             limits::SECTION_VEGETATION_SUPPRESSION,
             world_format::WATER_MASK_BYTES,
         ),
+        (limits::SECTION_MANUAL_PROPS, original.manual_props.len()),
     ];
     let mut position = 0;
     for (id, expected_length) in sections {
@@ -637,6 +689,7 @@ fn chunk_wire_sections_have_the_contract_sizes_and_order() {
             limits::SECTION_VEGETATION_SUPPRESSION => {
                 assert_eq!(body, original.vegetation_suppression);
             }
+            limits::SECTION_MANUAL_PROPS => assert_eq!(body, original.manual_props),
             limits::SECTION_EDGE_OVERRIDES => assert_eq!(
                 body,
                 [
@@ -662,7 +715,10 @@ fn vegetation_suppression_roundtrips_and_v2_migrates_without_losing_opaque_data(
     let encoded = encode_chunk(&original).unwrap();
     assert_eq!(decode_chunk(&encoded).unwrap(), original);
 
-    let payload = payload_of(&encoded);
+    let payload_v4 = payload_of(&encoded);
+    let payload = &payload_v4[..payload_v4.len() - 5];
+    let v3 = file_with_payload_version(payload, limits::VEGETATION_CHUNK_VERSION as u16);
+    assert_eq!(decode_chunk(&v3).unwrap(), original);
     let mask_section_len = 5 + world_format::WATER_MASK_BYTES;
     let v2 = file_with_payload_version(
         &payload[..payload.len() - mask_section_len],
@@ -675,13 +731,13 @@ fn vegetation_suppression_roundtrips_and_v2_migrates_without_losing_opaque_data(
         original
     );
 
-    let truncated = file_with_payload(&payload[..payload.len() - 1]);
+    let truncated = file_with_payload(&payload_v4[..payload_v4.len() - 1]);
     assert!(decode_chunk(&truncated).is_err());
-    let mut invalid_length = payload.clone();
+    let mut invalid_length = payload_v4.clone();
     let offset = payload.len() - mask_section_len;
     invalid_length[offset + 1..offset + 5]
         .copy_from_slice(&((world_format::WATER_MASK_BYTES - 1) as u32).to_le_bytes());
-    invalid_length.pop();
+    invalid_length.remove(payload.len() - 1);
     assert!(matches!(
         decode_chunk(&file_with_payload(&invalid_length)),
         Err(FormatError::InvalidChunk(
@@ -689,7 +745,7 @@ fn vegetation_suppression_roundtrips_and_v2_migrates_without_losing_opaque_data(
         ))
     ));
     assert!(decode_chunk(&file_with_payload_version(
-        &payload,
+        payload,
         limits::EDGE_OVERRIDES_CHUNK_VERSION as u16,
     ))
     .is_err());

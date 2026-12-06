@@ -52,6 +52,7 @@ export async function decodeMiniMapChunk(
   if (
     magic !== chunkMagic ||
     (version !== GAME_CONSTANTS.worldFormat.chunkVersion &&
+      version !== GAME_CONSTANTS.worldFormat.vegetationChunkVersion &&
       version !== GAME_CONSTANTS.worldFormat.edgeOverridesChunkVersion &&
       version !== GAME_CONSTANTS.worldFormat.legacyChunkVersion)
   ) {
@@ -94,10 +95,13 @@ export async function decodeMiniMapChunk(
   if (version >= GAME_CONSTANTS.worldFormat.edgeOverridesChunkVersion) {
     requiredSections.push(GAME_CONSTANTS.worldFormat.sectionEdgeOverrides);
   }
-  if (version === GAME_CONSTANTS.worldFormat.chunkVersion) {
+  if (version >= GAME_CONSTANTS.worldFormat.vegetationChunkVersion) {
     requiredSections.push(
       GAME_CONSTANTS.worldFormat.sectionVegetationSuppression,
     );
+  }
+  if (version === GAME_CONSTANTS.worldFormat.chunkVersion) {
+    requiredSections.push(GAME_CONSTANTS.worldFormat.sectionManualProps);
   }
   const seenSections = new Set<number>();
   let offset = 0;
