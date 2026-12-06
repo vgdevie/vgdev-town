@@ -48,6 +48,30 @@ describe("tool notices", () => {
         UI_STRINGS.ru,
       ),
     ).toBe("На этом месте находится вода");
+    expect(
+      workerErrorReason(
+        new SimulationError("COMMAND_REJECTED", "opaque", {
+          code: "demolish_regional_gate",
+        }),
+        UI_STRINGS.ru,
+      ),
+    ).toBe("Ворота магистрали нельзя удалить");
+    expect(
+      workerErrorReason(
+        new SimulationError("COMMAND_REJECTED", "opaque", {
+          code: "demolish_area_too_large",
+        }),
+        UI_STRINGS.ru,
+      ),
+    ).toBe("Область сноса слишком велика");
+    expect(
+      workerErrorReason(
+        new SimulationError("COMMAND_REJECTED", "opaque", {
+          code: "demolish_last_connection",
+        }),
+        UI_STRINGS.ru,
+      ),
+    ).toBe("Нельзя удалить последнюю связь с внешней магистралью");
     expect(workerErrorReason(rejected, UI_STRINGS.en)).toBe(
       "Highways can only cross on bridges",
     );

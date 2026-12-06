@@ -23,6 +23,10 @@ pub mod coordinates {
     pub const TILE_COORDINATE_BITS: i32 = 32;
 }
 
+pub mod build_tools {
+    pub const DEMOLISH_MAX_TILES: i32 = 4096;
+}
+
 pub mod terrain {
     pub const HEIGHT_STEP_METERS: f64 = 3.125;
     pub const HEIGHT_STEP_PIXELS: i32 = 10;
@@ -343,6 +347,21 @@ pub mod map_generator {
     pub const HYDROLOGY_EROSION_BANK_WIDTH_TILES: i32 = 8;
     pub const HYDROLOGY_BANK_RISE_STEPS_PER_TILE: i32 = 1;
     pub const HYDROLOGY_MAX_EROSION_STRENGTH_STEPS: i32 = 3;
+    pub const REGIONAL_HIGHWAYS_GRID_TILES: i32 = 4;
+    pub const REGIONAL_HIGHWAYS_EDGE_POINT_SEPARATION_DIVISOR: i32 = 8;
+    pub const REGIONAL_HIGHWAYS_MIN_MAP_SIDE_TILES: i32 = 128;
+    pub const REGIONAL_HIGHWAYS_STARTER_ZONE_HALF_TILES: i32 = 16;
+    pub const REGIONAL_HIGHWAYS_TERRAIN_CACHE_CHUNKS: i32 = 16;
+    pub const REGIONAL_HIGHWAYS_CARDINAL_COST: i32 = 10;
+    pub const REGIONAL_HIGHWAYS_DIAGONAL_COST: i32 = 14;
+    pub const REGIONAL_HIGHWAYS_WATER_COST: i32 = 80;
+    pub const REGIONAL_HIGHWAYS_HEIGHT_COST: i32 = 12;
+    pub const REGIONAL_HIGHWAYS_SLOPE_COST: i32 = 8;
+    pub const REGIONAL_HIGHWAYS_TURN45_COST: i32 = 80;
+    pub const REGIONAL_HIGHWAYS_TURN90_COST: i32 = 1000;
+    pub const REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES: i32 = 1;
+    pub const REGIONAL_HIGHWAYS_MIN_COUNT: i32 = 1;
+    pub const REGIONAL_HIGHWAYS_MAX_COUNT: i32 = 2;
     pub const NOISE_OCTAVES: i32 = 4;
     pub const NOISE_PERSISTENCE: f64 = 0.5;
     pub const NOISE_LACUNARITY: f64 = 1.91;
@@ -416,6 +435,8 @@ pub mod world_format {
     pub const MAX_EDGE_OVERRIDES_PER_CHUNK: i32 = 1024;
     pub const EDGE_OVERRIDE_ENTRY_BYTES: i32 = 4;
     pub const ROADS_SECTION_VERSION: i32 = 1;
+    pub const ROAD_REGIONAL_FLAG: i32 = 2;
+    pub const ROAD_ONEWAY_REVERSED_FLAG: i32 = 4;
     pub const MAX_ROAD_PIECES_PER_CHUNK: i32 = 4096;
     pub const MAX_ROAD_ID_BYTES: i32 = 255;
     pub const MAX_ROAD_OVERRIDES_BYTES: i32 = 1048576;

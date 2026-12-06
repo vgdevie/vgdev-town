@@ -1,8 +1,9 @@
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, isDemolishResultMessage } from "@vgdev/shared";
 import type {
   BufferTransferResultMessage,
   ChunkDataMessage,
   CommandRejection,
+  DemolishResultMessage,
   DebugLanesDataMessage,
   ErrorMessage,
   HistoryState,
@@ -108,6 +109,9 @@ export class SimulationClient {
   private readonly worldDeltaListeners = new Set<
     (message: WorldDeltaMessage) => void
   >();
+  private readonly demolishResultListeners = new Set<
+    (message: DemolishResultMessage) => void
+  >();
   private readonly historyListeners = new Set<
     (history: HistoryState | undefined) => void
   >();
@@ -196,6 +200,13 @@ export class SimulationClient {
   onWorldDelta(listener: (message: WorldDeltaMessage) => void): () => void {
     this.worldDeltaListeners.add(listener);
     return () => this.worldDeltaListeners.delete(listener);
+  }
+
+  onDemolishResult(
+    listener: (message: DemolishResultMessage) => void,
+  ): () => void {
+    this.demolishResultListeners.add(listener);
+    return () => this.demolishResultListeners.delete(listener);
   }
 
   onHistoryState(
@@ -453,6 +464,18 @@ export class SimulationClient {
       return;
     }
 
+    if (message.t === "demolish.result") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      if (!isDemolishResultMessage(message)) {
+        this.handleWorkerFailure(new Error("Invalid demolition result."));
+        return;
+      }
+      for (const listener of this.demolishResultListeners) {
+        listener(message);
+      }
+      return;
+    }
+
     if (message.t === "preview") {
       if (!this.worldReady) return;
       for (const listener of this.roadPreviewListeners) {
@@ -477,7 +500,8 @@ export class SimulationClient {
       if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       if (
         !Array.isArray(message.tripMarkers) ||
-        message.tripMarkers.length > GAME_CONSTANTS.worldFormat.maxTripMarkers ||
+        message.tripMarkers.length >
+          GAME_CONSTANTS.worldFormat.maxTripMarkers ||
         message.tripMarkers.some(
           (marker) =>
             !Number.isSafeInteger(marker.x) ||
@@ -492,7 +516,8 @@ export class SimulationClient {
         return;
       }
       this.tripMarkers = message.tripMarkers;
-      for (const listener of this.markerListeners) listener(message.tripMarkers);
+      for (const listener of this.markerListeners)
+        listener(message.tripMarkers);
       return;
     }
 

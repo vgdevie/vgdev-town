@@ -284,6 +284,7 @@ fn import_png(args: PngArgs) -> Result<(), Box<dyn Error>> {
             name: Some(input_name.clone()),
             url: None,
         },
+        regional_locked: false,
         attribution: Some(
             args.attribution
                 .unwrap_or_else(|| format!("User-provided PNG height map: {input_name}")),

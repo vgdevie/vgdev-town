@@ -1,0 +1,1048 @@
+use std::cmp::{Ordering, Reverse};
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+
+use world_format::{
+    decode_chunk, decode_roads_section, encode_chunk, encode_roads_section, ChunkData, CHUNK_SIDE,
+};
+
+use crate::constants::{map_generator, world_format as format_constants};
+use crate::roads::RoadHeightMode;
+use crate::world::{ChunkSource, ChunkWorld, WorldBounds, WorldError};
+
+type HighwayTrackPair = (Vec<(i32, i32)>, Vec<(i32, i32)>);
+
+#[derive(Clone, Copy)]
+struct TileSample {
+    height: i32,
+    slope: i32,
+    water: bool,
+}
+
+struct TerrainCache {
+    chunks: HashMap<(i32, i32), ChunkData>,
+    order: VecDeque<(i32, i32)>,
+}
+
+impl TerrainCache {
+    fn new() -> Self {
+        Self {
+            chunks: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn tile<S: ChunkSource>(
+        &mut self,
+        world: &mut ChunkWorld<S>,
+        x: i32,
+        z: i32,
+    ) -> Result<TileSample, WorldError> {
+        let chunk_key = (
+            x.div_euclid(CHUNK_SIDE as i32),
+            z.div_euclid(CHUNK_SIDE as i32),
+        );
+        if !self.chunks.contains_key(&chunk_key) {
+            let was_resident = world.is_resident(chunk_key.0, chunk_key.1);
+            let encoded = world.get(chunk_key.0, chunk_key.1)?.to_vec();
+            let chunk = decode_chunk(&encoded)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            if !was_resident {
+                world.release(chunk_key.0, chunk_key.1);
+            }
+            if self.chunks.len() >= map_generator::REGIONAL_HIGHWAYS_TERRAIN_CACHE_CHUNKS as usize {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.chunks.remove(&oldest);
+                }
+            }
+            self.order.push_back(chunk_key);
+            self.chunks.insert(chunk_key, chunk);
+        }
+
+        let chunk = &self.chunks[&chunk_key];
+        let local_x = x.rem_euclid(CHUNK_SIDE as i32) as usize;
+        let local_z = z.rem_euclid(CHUNK_SIDE as i32) as usize;
+        let tile = local_z * CHUNK_SIDE + local_x;
+        let corners = &chunk.heights[tile * 4..tile * 4 + 4];
+        let min_height = i32::from(*corners.iter().min().expect("tile has four corners"));
+        let max_height = i32::from(*corners.iter().max().expect("tile has four corners"));
+        let sum = corners.iter().map(|&height| i32::from(height)).sum::<i32>();
+        Ok(TileSample {
+            height: sum / i32::try_from(corners.len()).expect("four tile corners"),
+            slope: max_height - min_height,
+            water: chunk.water_mask[tile / 8] & (1 << (tile % 8)) != 0,
+        })
+    }
+}
+
+pub(crate) fn generate<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    seed: u64,
+    count: u8,
+) -> Result<(), WorldError> {
+    let bounds = world.bounds();
+    let width = i64::from(bounds.max_x) - i64::from(bounds.min_x) + 1;
+    let height = i64::from(bounds.max_z) - i64::from(bounds.min_z) + 1;
+    if width.min(height) < map_generator::REGIONAL_HIGHWAYS_MIN_MAP_SIDE_TILES as i64 {
+        return Ok(());
+    }
+
+    let mut terrain = TerrainCache::new();
+    let mut occupied = Vec::new();
+    for route_index in 0..count {
+        let path = find_route(world, &mut terrain, bounds, seed, route_index, &occupied)?;
+        let start = path[0];
+        let end = *path.last().expect("route contains endpoints");
+        let horizontal = (end.0 - start.0).abs() >= (end.1 - start.1).abs();
+        let side = if (seed + u64::from(route_index)) & 1 == 0 {
+            1
+        } else {
+            -1
+        };
+        let offset = if horizontal {
+            (
+                0,
+                side * map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES,
+            )
+        } else {
+            (
+                side * map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES,
+                0,
+            )
+        };
+        let id = u16::from(route_index) + 1;
+        let straight_candidates = straight_route_candidates(bounds, horizontal, start, offset);
+        let mut candidates = Vec::new();
+        if path
+            .windows(2)
+            .any(|pair| pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1)
+        {
+            candidates.push((path.clone(), offset_path(&path, offset)?));
+        }
+        candidates.extend(flat_diagonal_gate_routes(
+            world,
+            &mut terrain,
+            bounds,
+            &occupied,
+        )?);
+        candidates.extend(
+            straight_candidates
+                .into_iter()
+                .map(|first| {
+                    let second = offset_path(&first, offset)?;
+                    Ok((first, second))
+                })
+                .collect::<Result<Vec<_>, WorldError>>()?,
+        );
+        let mut built = None;
+        for (candidate, second) in candidates {
+            if !tracks_are_previewable(world, &candidate, &second, true, true)? {
+                continue;
+            }
+            if try_build_track_pair(world, &candidate, &second, id, true, true)? {
+                built = Some((candidate, second));
+                break;
+            }
+        }
+        let (path, second) = built.ok_or_else(|| {
+            WorldError::InvalidEdit("no buildable regional highway route found".into())
+        })?;
+        occupied.extend(path);
+        occupied.extend(second);
+    }
+    world.clear_history();
+    Ok(())
+}
+
+fn flat_diagonal_gate_routes<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
+    bounds: WorldBounds,
+    occupied: &[(i32, i32)],
+) -> Result<Vec<HighwayTrackPair>, WorldError> {
+    let step = map_generator::REGIONAL_HIGHWAYS_GRID_TILES;
+    let lane_offset = map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES;
+    let half = i64::from(map_generator::REGIONAL_HIGHWAYS_STARTER_ZONE_HALF_TILES)
+        + i64::from(lane_offset);
+    let center_x = (i64::from(bounds.min_x) + i64::from(bounds.max_x)) / 2;
+    let center_z = (i64::from(bounds.min_z) + i64::from(bounds.max_z)) / 2;
+    let min_turn_x = i32::try_from(center_x + half + 1)
+        .map_err(|_| WorldError::InvalidEdit("regional route coordinate exceeds int32".into()))?;
+    let min_start_z = i32::try_from(center_z + half + i64::from(step) + 1)
+        .map_err(|_| WorldError::InvalidEdit("regional route coordinate exceeds int32".into()))?;
+    let max_turn_x = i32::try_from(i64::from(bounds.max_x) - i64::from(step + lane_offset))
+        .map_err(|_| WorldError::InvalidEdit("regional route coordinate exceeds int32".into()))?;
+    let max_start_z = i32::try_from(i64::from(bounds.max_z) - i64::from(lane_offset))
+        .map_err(|_| WorldError::InvalidEdit("regional route coordinate exceeds int32".into()))?;
+    let mut routes = Vec::new();
+    for turn_x in axis(min_turn_x, max_turn_x) {
+        for start_z in axis(min_start_z, max_start_z) {
+            let first = vec![
+                (bounds.min_x, start_z),
+                (turn_x, start_z),
+                (turn_x + step, start_z - step),
+                (turn_x + step, bounds.min_z),
+            ];
+            let second = vec![
+                (bounds.min_x, start_z + lane_offset),
+                (turn_x, start_z + lane_offset),
+                (turn_x + step + lane_offset, start_z - step),
+                (turn_x + step + lane_offset, bounds.min_z),
+            ];
+            for mirrored in [false, true] {
+                let mut pair = (first.clone(), second.clone());
+                if mirrored {
+                    let x_sum = i64::from(bounds.min_x) + i64::from(bounds.max_x);
+                    pair.0 = reflect_route(&pair.0, x_sum);
+                    pair.1 = reflect_route(&pair.1, x_sum);
+                }
+                for _ in 0..4 {
+                    if pair.0.iter().chain(&pair.1).all(|&(x, z)| {
+                        bounds.contains_tile(x, z) && !inside_starter_zone(bounds, (x, z))
+                    }) && !pair
+                        .0
+                        .iter()
+                        .chain(&pair.1)
+                        .any(|point| occupied.contains(point))
+                        && pair_crosses_straight_water(world, terrain, &pair.0, &pair.1)?
+                        && diagonal_pair_is_flat(world, terrain, &pair.0, &pair.1)?
+                        && !routes.contains(&pair)
+                    {
+                        routes.push(pair.clone());
+                        return Ok(routes);
+                    }
+                    pair.0 = rotate_route(&pair.0, bounds)?;
+                    pair.1 = rotate_route(&pair.1, bounds)?;
+                }
+            }
+        }
+    }
+    Ok(routes)
+}
+
+fn pair_crosses_straight_water<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
+    first: &[(i32, i32)],
+    second: &[(i32, i32)],
+) -> Result<bool, WorldError> {
+    for path in [first, second] {
+        for segment in path.windows(2) {
+            let (start, end) = (segment[0], segment[1]);
+            if start.0 != end.0 && start.1 != end.1 {
+                continue;
+            }
+            let steps = (i64::from(end.0) - i64::from(start.0))
+                .unsigned_abs()
+                .max((i64::from(end.1) - i64::from(start.1)).unsigned_abs());
+            for step in 1..steps {
+                let x = i64::from(start.0)
+                    + (i64::from(end.0) - i64::from(start.0)).signum() * step as i64;
+                let z = i64::from(start.1)
+                    + (i64::from(end.1) - i64::from(start.1)).signum() * step as i64;
+                let sample = terrain.tile(
+                    world,
+                    i32::try_from(x).map_err(|_| {
+                        WorldError::InvalidEdit("regional route coordinate exceeds int32".into())
+                    })?,
+                    i32::try_from(z).map_err(|_| {
+                        WorldError::InvalidEdit("regional route coordinate exceeds int32".into())
+                    })?,
+                )?;
+                if sample.water {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn diagonal_pair_is_flat<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
+    first: &[(i32, i32)],
+    second: &[(i32, i32)],
+) -> Result<bool, WorldError> {
+    let mut diagonal_bounds: Option<(i32, i32, i32, i32)> = None;
+    for path in [first, second] {
+        for segment in path.windows(2) {
+            let (start, end) = (segment[0], segment[1]);
+            if start.0 == end.0 || start.1 == end.1 {
+                continue;
+            }
+            if (i64::from(end.0) - i64::from(start.0)).unsigned_abs()
+                != (i64::from(end.1) - i64::from(start.1)).unsigned_abs()
+            {
+                return Ok(false);
+            }
+            let segment_bounds = (
+                start.0.min(end.0),
+                start.1.min(end.1),
+                start.0.max(end.0),
+                start.1.max(end.1),
+            );
+            diagonal_bounds = Some(match diagonal_bounds {
+                Some((min_x, min_z, max_x, max_z)) => (
+                    min_x.min(segment_bounds.0),
+                    min_z.min(segment_bounds.1),
+                    max_x.max(segment_bounds.2),
+                    max_z.max(segment_bounds.3),
+                ),
+                None => segment_bounds,
+            });
+        }
+    }
+    let Some((min_x, min_z, max_x, max_z)) = diagonal_bounds else {
+        return Ok(false);
+    };
+    let margin = map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES;
+    let (Some(min_x), Some(min_z), Some(max_x), Some(max_z)) = (
+        min_x.checked_sub(margin),
+        min_z.checked_sub(margin),
+        max_x.checked_add(margin),
+        max_z.checked_add(margin),
+    ) else {
+        return Ok(false);
+    };
+    if !bounds_contains_rectangle(world.bounds(), min_x, min_z, max_x, max_z) {
+        return Ok(false);
+    }
+    let mut height = None;
+    for x in min_x..=max_x {
+        for z in min_z..=max_z {
+            let sample = terrain.tile(world, x, z)?;
+            if sample.water || sample.slope != 0 {
+                return Ok(false);
+            }
+            if height.is_some_and(|expected| expected != sample.height) {
+                return Ok(false);
+            }
+            height = Some(sample.height);
+        }
+    }
+    Ok(height.is_some())
+}
+
+fn bounds_contains_rectangle(
+    bounds: WorldBounds,
+    min_x: i32,
+    min_z: i32,
+    max_x: i32,
+    max_z: i32,
+) -> bool {
+    min_x >= bounds.min_x && min_z >= bounds.min_z && max_x <= bounds.max_x && max_z <= bounds.max_z
+}
+
+fn reflect_route(path: &[(i32, i32)], x_sum: i64) -> Vec<(i32, i32)> {
+    path.iter()
+        .map(|&(x, z)| {
+            (
+                i32::try_from(x_sum - i64::from(x)).expect("reflection stays in i32 bounds"),
+                z,
+            )
+        })
+        .collect()
+}
+
+fn rotate_route(path: &[(i32, i32)], bounds: WorldBounds) -> Result<Vec<(i32, i32)>, WorldError> {
+    let x_sum = i64::from(bounds.min_x) + i64::from(bounds.max_x);
+    let z_sum = i64::from(bounds.min_z) + i64::from(bounds.max_z);
+    path.iter()
+        .map(|&(x, z)| {
+            Ok((
+                i32::try_from(x_sum - i64::from(z)).map_err(|_| WorldError::OutsideWorld(x, z))?,
+                i32::try_from(i64::from(x) + z_sum - x_sum)
+                    .map_err(|_| WorldError::OutsideWorld(x, z))?,
+            ))
+        })
+        .collect()
+}
+
+fn offset_path(path: &[(i32, i32)], offset: (i32, i32)) -> Result<Vec<(i32, i32)>, WorldError> {
+    path.iter()
+        .map(|&(x, z)| {
+            Ok((
+                x.checked_add(offset.0)
+                    .ok_or(WorldError::OutsideWorld(x, z))?,
+                z.checked_add(offset.1)
+                    .ok_or(WorldError::OutsideWorld(x, z))?,
+            ))
+        })
+        .collect()
+}
+
+fn straight_route_candidates(
+    bounds: WorldBounds,
+    horizontal: bool,
+    preferred_start: (i32, i32),
+    offset: (i32, i32),
+) -> Vec<Vec<(i32, i32)>> {
+    let (min, max, preferred, min_cross, max_cross) = if horizontal {
+        (
+            bounds.min_z,
+            bounds.max_z,
+            preferred_start.1,
+            bounds.min_x,
+            bounds.max_x,
+        )
+    } else {
+        (
+            bounds.min_x,
+            bounds.max_x,
+            preferred_start.0,
+            bounds.min_z,
+            bounds.max_z,
+        )
+    };
+    let center_axis = (i64::from(min) + i64::from(max)) / 2;
+    let half = i64::from(map_generator::REGIONAL_HIGHWAYS_STARTER_ZONE_HALF_TILES)
+        + i64::from(map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES);
+    let mut coordinates = (i64::from(min)..=i64::from(max))
+        .filter_map(|value| i32::try_from(value).ok())
+        .filter(|&value| {
+            let shifted = if horizontal {
+                value.checked_add(offset.1)
+            } else {
+                value.checked_add(offset.0)
+            };
+            shifted.is_some_and(|shifted| {
+                shifted >= min
+                    && shifted <= max
+                    && (i64::from(value) - center_axis).abs() > half
+                    && (i64::from(shifted) - center_axis).abs() > half
+            })
+        })
+        .collect::<Vec<_>>();
+    coordinates.sort_by_key(|&value| ((i64::from(value) - i64::from(preferred)).abs(), value));
+    coordinates
+        .into_iter()
+        .map(|value| {
+            if horizontal {
+                vec![(min_cross, value), (max_cross, value)]
+            } else {
+                vec![(value, min_cross), (value, max_cross)]
+            }
+        })
+        .collect()
+}
+
+fn tracks_are_previewable<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    first: &[(i32, i32)],
+    second: &[(i32, i32)],
+    require_diagonal: bool,
+    require_bridge: bool,
+) -> Result<bool, WorldError> {
+    let mut reversed_second = second.to_vec();
+    reversed_second.reverse();
+    let Some(first_features) = track_preview_features(world, first)? else {
+        return Ok(false);
+    };
+    let Some(second_features) = track_preview_features(world, &reversed_second)? else {
+        return Ok(false);
+    };
+    Ok(
+        (!require_diagonal || (first_features.0 && second_features.0))
+            && (!require_bridge || first_features.1 || second_features.1),
+    )
+}
+
+fn track_is_previewable<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    path: &[(i32, i32)],
+    require_diagonal: bool,
+) -> Result<bool, WorldError> {
+    match track_preview_features(world, path) {
+        Ok(Some((has_diagonal, _))) => Ok(!require_diagonal || has_diagonal),
+        Ok(None) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn track_preview_features<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    path: &[(i32, i32)],
+) -> Result<Option<(bool, bool)>, WorldError> {
+    match world.preview_road(path, "highway", RoadHeightMode::Follow, 0.0) {
+        Ok(preview) if preview.status != "red" => Ok(Some((
+            preview.pieces.iter().any(|road| road.id.contains("/diag")),
+            preview
+                .pieces
+                .iter()
+                .any(|road| road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0),
+        ))),
+        Ok(_) => Ok(None),
+        Err(WorldError::InvalidEdit(message))
+            if message == "highway intersections are not allowed" =>
+        {
+            Ok(None)
+        }
+        Err(WorldError::EditRejected(crate::world::EditRejection::HighwayIntersection)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn try_build_track_pair<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    first: &[(i32, i32)],
+    second: &[(i32, i32)],
+    regional_id: u16,
+    require_diagonal: bool,
+    require_bridge: bool,
+) -> Result<bool, WorldError> {
+    let first_changed = world
+        .build_road_path(first, "highway", RoadHeightMode::Follow, 0.0)
+        .map_err(|error| {
+            WorldError::InvalidEdit(format!("first regional highway track {first:?}: {error}"))
+        })?;
+    tag_track(world, &first_changed, regional_id, false)?;
+    let mut reversed_second = second.to_vec();
+    reversed_second.reverse();
+    match track_is_previewable(world, &reversed_second, require_diagonal) {
+        Ok(true) => {}
+        Ok(false) => {
+            world.undo()?;
+            return Ok(false);
+        }
+        Err(error) => {
+            world.undo()?;
+            return Err(error);
+        }
+    }
+    let second_changed =
+        match world.build_road_path(&reversed_second, "highway", RoadHeightMode::Follow, 0.0) {
+            Ok(changed) => changed,
+            Err(error) => {
+                world.undo()?;
+                return Err(WorldError::InvalidEdit(format!(
+                    "second regional highway track {reversed_second:?}: {error}"
+                )));
+            }
+        };
+    tag_track(world, &second_changed, regional_id, true)?;
+    let features = match regional_track_features(
+        world,
+        first_changed.iter().chain(&second_changed).copied(),
+        regional_id,
+    ) {
+        Ok(features) => features,
+        Err(error) => {
+            world.undo()?;
+            world.undo()?;
+            return Err(error);
+        }
+    };
+    if (require_diagonal && !features.0) || (require_bridge && !features.1) {
+        world.undo()?;
+        world.undo()?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn regional_track_features<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    chunks: impl Iterator<Item = (i32, i32)>,
+    regional_id: u16,
+) -> Result<(bool, bool), WorldError> {
+    let chunks = chunks.collect::<std::collections::BTreeSet<_>>();
+    let mut features = (false, false);
+    for (cx, cz) in chunks {
+        let was_resident = world.is_resident(cx, cz);
+        let encoded = world.get(cx, cz)?.to_vec();
+        let chunk =
+            decode_chunk(&encoded).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let roads = decode_roads_section(&chunk.roads)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        for road in roads
+            .pieces
+            .iter()
+            .filter(|road| road.regional_id == regional_id)
+        {
+            features.0 |= roads.ids[usize::from(road.id_index)].contains("/diag");
+            features.1 |= road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0;
+        }
+        if !was_resident {
+            world.release(cx, cz);
+        }
+    }
+    Ok(features)
+}
+
+fn find_route<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
+    bounds: WorldBounds,
+    seed: u64,
+    route_index: u8,
+    occupied: &[(i32, i32)],
+) -> Result<Vec<(i32, i32)>, WorldError> {
+    let xs = axis(bounds.min_x, bounds.max_x);
+    let zs = axis(bounds.min_z, bounds.max_z);
+    let width = xs.len();
+    let height = zs.len();
+    let horizontal = (seed + u64::from(route_index)) & 1 == 0;
+    let center = if horizontal {
+        (i64::from(bounds.min_z) + i64::from(bounds.max_z)) / 2
+    } else {
+        (i64::from(bounds.min_x) + i64::from(bounds.max_x)) / 2
+    };
+    let side = if horizontal { height } else { width };
+    let start_coordinate = center
+        + i64::from(map_generator::REGIONAL_HIGHWAYS_STARTER_ZONE_HALF_TILES)
+        + i64::from(map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES)
+        + i64::from(map_generator::REGIONAL_HIGHWAYS_GRID_TILES);
+    let separation = i64::try_from(side).expect("grid side fits int64")
+        / i64::from(map_generator::REGIONAL_HIGHWAYS_EDGE_POINT_SEPARATION_DIVISOR);
+    let axis = if horizontal { &zs } else { &xs };
+    let start_along = nearest_index(axis, start_coordinate);
+    let goal_along = nearest_index(axis, start_coordinate + separation);
+    let (start_x, start_z, goal_x, goal_z) = if horizontal {
+        (0, start_along, width - 1, goal_along)
+    } else {
+        (start_along, 0, goal_along, height - 1)
+    };
+    let start_node = start_z * width + start_x;
+    let goal_node = goal_z * width + goal_x;
+    let edge_direction = if horizontal { 0 } else { 2 };
+    let state_count = width
+        .checked_mul(height)
+        .and_then(|nodes| nodes.checked_mul(9))
+        .ok_or_else(|| WorldError::InvalidEdit("regional route grid is too large".into()))?;
+    let start_state = start_node * 9 + 8;
+    let mut distances = vec![u32::MAX; state_count];
+    let mut parents = vec![usize::MAX; state_count];
+    let mut open = BinaryHeap::new();
+    distances[start_state] = 0;
+    open.push(Reverse((
+        heuristic(start_x, start_z, goal_x, goal_z),
+        0u32,
+        start_state,
+    )));
+
+    while let Some(Reverse((_estimate, cost, state))) = open.pop() {
+        if distances[state] != cost {
+            continue;
+        }
+        let node = state / 9;
+        let previous_direction = state % 9;
+        let x_index = node % width;
+        let z_index = node / width;
+        if node == goal_node && previous_direction == edge_direction {
+            let route = reconstruct(state, start_state, &parents, width, &xs, &zs)?;
+            return smooth_route(route, bounds, &xs, &zs, occupied);
+        }
+        let current = terrain.tile(world, xs[x_index], zs[z_index])?;
+        for (direction, &(dx, dz)) in DIRECTIONS.iter().enumerate() {
+            if node == start_node && direction != edge_direction {
+                continue;
+            }
+            let next_x = x_index as isize + dx;
+            let next_z = z_index as isize + dz;
+            if next_x < 0 || next_z < 0 || next_x >= width as isize || next_z >= height as isize {
+                continue;
+            }
+            let next_x = next_x as usize;
+            let next_z = next_z as usize;
+            let next_position = (xs[next_x], zs[next_z]);
+            if inside_starter_zone(bounds, next_position) || occupied.contains(&next_position) {
+                continue;
+            }
+            let next_sample = terrain.tile(world, next_position.0, next_position.1)?;
+            let next_node = next_z * width + next_x;
+            let next_state = next_node * 9 + direction;
+            let step_cost = if dx == 0 || dz == 0 {
+                map_generator::REGIONAL_HIGHWAYS_CARDINAL_COST
+            } else {
+                map_generator::REGIONAL_HIGHWAYS_DIAGONAL_COST
+            };
+            let mut next_cost = cost
+                .saturating_add(step_cost as u32)
+                .saturating_add(
+                    current
+                        .height
+                        .abs_diff(next_sample.height)
+                        .saturating_mul(map_generator::REGIONAL_HIGHWAYS_HEIGHT_COST as u32),
+                )
+                .saturating_add(
+                    (next_sample.slope as u32)
+                        .saturating_mul(map_generator::REGIONAL_HIGHWAYS_SLOPE_COST as u32),
+                );
+            if next_sample.water {
+                next_cost =
+                    next_cost.saturating_add(map_generator::REGIONAL_HIGHWAYS_WATER_COST as u32);
+            }
+            if previous_direction < DIRECTIONS.len() {
+                let difference = direction.abs_diff(previous_direction);
+                let turn = difference.min(DIRECTIONS.len() - difference);
+                match turn.cmp(&1) {
+                    Ordering::Less => {}
+                    Ordering::Equal => {
+                        next_cost = next_cost
+                            .saturating_add(map_generator::REGIONAL_HIGHWAYS_TURN45_COST as u32);
+                    }
+                    Ordering::Greater => {
+                        next_cost = next_cost
+                            .saturating_add(map_generator::REGIONAL_HIGHWAYS_TURN90_COST as u32);
+                    }
+                }
+            }
+            if next_cost >= distances[next_state] {
+                continue;
+            }
+            distances[next_state] = next_cost;
+            parents[next_state] = state;
+            let estimate = next_cost.saturating_add(heuristic(next_x, next_z, goal_x, goal_z));
+            open.push(Reverse((estimate, next_cost, next_state)));
+        }
+    }
+    Err(WorldError::InvalidEdit(
+        "could not find a regional highway route".into(),
+    ))
+}
+
+fn nearest_index(axis: &[i32], coordinate: i64) -> usize {
+    axis.iter()
+        .enumerate()
+        .min_by_key(|(_, value)| (i64::from(**value) - coordinate).abs())
+        .map(|(index, _)| index)
+        .expect("finite route axis is non-empty")
+}
+
+fn smooth_route(
+    route: Vec<(i32, i32)>,
+    bounds: WorldBounds,
+    xs: &[i32],
+    zs: &[i32],
+    occupied: &[(i32, i32)],
+) -> Result<Vec<(i32, i32)>, WorldError> {
+    let mut result = vec![*route
+        .first()
+        .ok_or_else(|| WorldError::InvalidEdit("regional route is empty".into()))?];
+    let mut current = 0;
+    while current + 1 < route.len() {
+        let (x, z) = route[current];
+        let x_index = xs
+            .binary_search(&x)
+            .map_err(|_| WorldError::InvalidEdit("regional route x is not on grid".into()))?;
+        let z_index = zs
+            .binary_search(&z)
+            .map_err(|_| WorldError::InvalidEdit("regional route z is not on grid".into()))?;
+        let mut selected = current + 1;
+        for candidate in (current + 2..route.len()).rev() {
+            let (candidate_x, candidate_z) = route[candidate];
+            let candidate_x_index = xs
+                .binary_search(&candidate_x)
+                .map_err(|_| WorldError::InvalidEdit("regional route x is not on grid".into()))?;
+            let candidate_z_index = zs
+                .binary_search(&candidate_z)
+                .map_err(|_| WorldError::InvalidEdit("regional route z is not on grid".into()))?;
+            let dx = candidate_x_index.abs_diff(x_index);
+            let dz = candidate_z_index.abs_diff(z_index);
+            if dx != 0 && dz != 0 && dx != dz {
+                continue;
+            }
+            let steps = dx.max(dz);
+            let step_x = (candidate_x_index as isize - x_index as isize).signum();
+            let step_z = (candidate_z_index as isize - z_index as isize).signum();
+            let mut clear = true;
+            for step in 1..=steps {
+                let point = (
+                    xs[(x_index as isize + step_x * step as isize) as usize],
+                    zs[(z_index as isize + step_z * step as isize) as usize],
+                );
+                if inside_starter_zone(bounds, point) || occupied.contains(&point) {
+                    clear = false;
+                    break;
+                }
+            }
+            if clear {
+                selected = candidate;
+                break;
+            }
+        }
+        result.push(route[selected]);
+        current = selected;
+    }
+    Ok(result)
+}
+
+const DIRECTIONS: [(isize, isize); 8] = [
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+];
+
+fn axis(min: i32, max: i32) -> Vec<i32> {
+    let step = i64::from(map_generator::REGIONAL_HIGHWAYS_GRID_TILES);
+    let mut values = vec![min];
+    let mut next = i64::from(min) + step;
+    while next < i64::from(max) {
+        values.push(next as i32);
+        next += step;
+    }
+    if values.last().copied() != Some(max) {
+        values.push(max);
+    }
+    values
+}
+
+fn inside_starter_zone(bounds: WorldBounds, (x, z): (i32, i32)) -> bool {
+    let center_x = (i64::from(bounds.min_x) + i64::from(bounds.max_x)) / 2;
+    let center_z = (i64::from(bounds.min_z) + i64::from(bounds.max_z)) / 2;
+    let half = i64::from(map_generator::REGIONAL_HIGHWAYS_STARTER_ZONE_HALF_TILES)
+        + i64::from(map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES);
+    (i64::from(x) - center_x).abs() <= half && (i64::from(z) - center_z).abs() <= half
+}
+
+fn heuristic(x: usize, z: usize, goal_x: usize, goal_z: usize) -> u32 {
+    let dx = x.abs_diff(goal_x) as u32;
+    let dz = z.abs_diff(goal_z) as u32;
+    let diagonal = dx.min(dz);
+    let straight = dx.max(dz) - diagonal;
+    diagonal * map_generator::REGIONAL_HIGHWAYS_DIAGONAL_COST as u32
+        + straight * map_generator::REGIONAL_HIGHWAYS_CARDINAL_COST as u32
+}
+
+fn reconstruct(
+    mut state: usize,
+    start_state: usize,
+    parents: &[usize],
+    width: usize,
+    xs: &[i32],
+    zs: &[i32],
+) -> Result<Vec<(i32, i32)>, WorldError> {
+    let mut nodes = Vec::new();
+    loop {
+        let node = state / 9;
+        nodes.push((xs[node % width], zs[node / width]));
+        if state == start_state {
+            break;
+        }
+        state = parents[state];
+        if state == usize::MAX {
+            return Err(WorldError::InvalidEdit(
+                "regional route predecessor is missing".into(),
+            ));
+        }
+    }
+    nodes.reverse();
+    Ok(nodes)
+}
+
+fn tag_track<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    chunks: &[(i32, i32)],
+    regional_id: u16,
+    reversed: bool,
+) -> Result<(), WorldError> {
+    for &(cx, cz) in chunks {
+        let was_resident = world.is_resident(cx, cz);
+        let encoded = world.get(cx, cz)?.to_vec();
+        let mut data =
+            decode_chunk(&encoded).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let mut section = decode_roads_section(&data.roads)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let mut changed = false;
+        for piece in &mut section.pieces {
+            if piece.regional_id != 0 {
+                continue;
+            }
+            piece.flags |= format_constants::ROAD_REGIONAL_FLAG as u8;
+            if reversed {
+                piece.flags |= format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8;
+            } else {
+                piece.flags &= !(format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8);
+            }
+            piece.regional_id = regional_id;
+            changed = true;
+        }
+        if changed {
+            data.roads = encode_roads_section(&section)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let encoded =
+                encode_chunk(&data).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            world.put(cx, cz, encoded)?;
+        }
+        if !was_resident {
+            world.release(cx, cz);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{FlatSource, GeneratedSource, WorldBounds};
+
+    #[test]
+    fn coarse_grid_includes_both_finite_edges() {
+        assert_eq!(
+            axis(-64, 63),
+            vec![
+                -64, -60, -56, -52, -48, -44, -40, -36, -32, -28, -24, -20, -16, -12, -8, -4, 0, 4,
+                8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 63
+            ]
+        );
+    }
+
+    #[test]
+    fn starter_zone_is_excluded_but_its_surrounding_area_remains_routable() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        assert!(inside_starter_zone(bounds, (0, 0)));
+        assert!(!inside_starter_zone(bounds, (0, 18)));
+    }
+
+    #[test]
+    fn octile_heuristic_is_zero_at_goal_and_symmetric() {
+        assert_eq!(heuristic(4, 7, 4, 7), 0);
+        assert_eq!(heuristic(1, 9, 8, 3), heuristic(8, 3, 1, 9));
+    }
+
+    #[test]
+    fn generated_highway_has_two_regional_one_way_tracks_and_is_repeatable() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let make_world = || {
+            let source = GeneratedSource::new(42, bounds, "plain", 0).unwrap();
+            ChunkWorld::new(bounds, source).unwrap()
+        };
+        let mut first = make_world();
+        generate(&mut first, 42, 1).unwrap();
+        let generated = first.modified_chunks();
+        assert!(!first.can_undo());
+
+        let mut regional_count = 0;
+        let mut forward_count = 0;
+        let mut reverse_count = 0;
+        for (_, _, encoded) in &generated {
+            let chunk = decode_chunk(encoded).unwrap();
+            let roads = decode_roads_section(&chunk.roads).unwrap();
+            for road in &roads.pieces {
+                if road.regional_id != 1
+                    || road.flags & format_constants::ROAD_REGIONAL_FLAG as u8 == 0
+                {
+                    continue;
+                }
+                regional_count += 1;
+                if road.flags & format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8 == 0 {
+                    forward_count += 1;
+                } else {
+                    reverse_count += 1;
+                }
+            }
+        }
+        assert!(regional_count > 0);
+        assert!(forward_count > 0);
+        assert!(reverse_count > 0);
+
+        let mut second = make_world();
+        generate(&mut second, 42, 1).unwrap();
+        assert_eq!(generated, second.modified_chunks());
+    }
+
+    #[test]
+    fn highway_planner_accepts_a_boundary_route_with_a_right_angle() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let preview = world
+            .preview_road(
+                &[(-64, 20), (36, 20), (40, 24), (63, 24)],
+                "highway",
+                RoadHeightMode::Follow,
+                0.0,
+            )
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+    }
+
+    #[test]
+    fn generated_highway_supports_a_flat_diagonal_detour() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let first = [(-64, 20), (-2, 20), (2, 24), (6, 20), (63, 20)];
+        let second = offset_path(&first, (0, 1)).unwrap();
+        assert!(try_build_track_pair(&mut world, &first, &second, 1, true, false).unwrap());
+        let diagonal_count = world
+            .modified_chunks()
+            .into_iter()
+            .map(|(_, _, encoded)| {
+                let chunk = decode_chunk(&encoded).unwrap();
+                let roads = decode_roads_section(&chunk.roads).unwrap();
+                roads
+                    .pieces
+                    .iter()
+                    .filter(|road| {
+                        road.regional_id == 1
+                            && roads.ids[usize::from(road.id_index)].contains("/diag")
+                    })
+                    .count()
+            })
+            .sum::<usize>();
+        assert!(diagonal_count > 0);
+    }
+
+    #[test]
+    fn regional_highways_build_for_all_presets_and_seed_samples() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        for preset in ["plain", "river-valley", "mountains", "islands", "coast"] {
+            for seed in [42, 1337, 2025] {
+                let source = GeneratedSource::new(seed, bounds, preset, 0).unwrap();
+                let mut world = ChunkWorld::new(bounds, source).unwrap();
+                generate(&mut world, seed, 1)
+                    .unwrap_or_else(|error| panic!("{preset}, seed {seed}: {error}"));
+                let mut regional_pieces = 0;
+                let mut has_diagonal = false;
+                let mut has_bridge = false;
+                for (_, _, encoded) in world.modified_chunks() {
+                    let chunk = decode_chunk(&encoded).unwrap();
+                    let roads = decode_roads_section(&chunk.roads).unwrap();
+                    for road in &roads.pieces {
+                        if road.regional_id != 1
+                            || road.flags & format_constants::ROAD_REGIONAL_FLAG as u8 == 0
+                        {
+                            continue;
+                        }
+                        regional_pieces += 1;
+                        let id = &roads.ids[usize::from(road.id_index)];
+                        has_diagonal |= id.contains("/diag");
+                        has_bridge |= road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0;
+                    }
+                }
+                assert!(regional_pieces > 0, "{preset}, seed {seed}");
+                assert!(has_diagonal, "{preset}, seed {seed}: no diagonal pieces");
+                assert!(has_bridge, "{preset}, seed {seed}: no bridge pieces");
+            }
+        }
+    }
+}

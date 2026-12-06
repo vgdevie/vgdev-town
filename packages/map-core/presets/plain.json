@@ -1,6 +1,7 @@
 {
   "id": "plain",
   "profile": "plain",
+  "regional_highways": 1,
   "erosion_enabled": false,
   "erosion_strength_steps": 0,
   "river_threshold": 0,

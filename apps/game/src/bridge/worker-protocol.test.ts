@@ -4,6 +4,8 @@ import {
   isEdgeOverrideCommand,
   isBuildingCommand,
   isCommandRejection,
+  isDemolishAreaCommand,
+  isDemolishResultMessage,
   isDebugMarkerCommand,
   isRoadCommand,
   isRoadCommandType,
@@ -18,10 +20,43 @@ it("validates structured command rejections and their tile coordinates", () => {
     isCommandRejection({ code: "unsupported_piece", tiles: [[-1, 2]] }),
   ).toBe(true);
   expect(isCommandRejection({ code: "edge_without_wall" })).toBe(true);
+  expect(isCommandRejection({ code: "demolish_regional_gate" })).toBe(true);
+  expect(isCommandRejection({ code: "demolish_area_too_large" })).toBe(true);
+  expect(isCommandRejection({ code: "demolish_last_connection" })).toBe(true);
   expect(isCommandRejection({ code: "unknown_reason" })).toBe(false);
   expect(isCommandRejection({ code: "outside_world", tiles: [[1.5, 0]] })).toBe(
     false,
   );
+});
+
+it("validates bounded area demolition commands and results", () => {
+  const command = {
+    t: "demolish.area",
+    min: [-1, 2],
+    max: [3, 5],
+  } as const;
+  expect(isDemolishAreaCommand(command)).toBe(true);
+  expect(structuredClone(command)).toEqual(command);
+  expect(
+    isDemolishAreaCommand({
+      t: "demolish.area",
+      min: [3, 2],
+      max: [-1, 5],
+    }),
+  ).toBe(false);
+  expect(
+    isDemolishResultMessage({
+      t: "demolish.result",
+      worldId: 1,
+      removed: {
+        roadPieces: 1,
+        buildings: 2,
+        props: 3,
+        markers: 4,
+        edgeOverrides: 5,
+      },
+    }),
+  ).toBe(true);
 });
 
 it("validates manual wall overrides, including the automatic reset type", () => {
@@ -298,4 +333,17 @@ it("structured-clones every new worker response", () => {
       },
     }),
   ).toBe(false);
+  const demolitionResult: WorkerToMainMessage = {
+    t: "demolish.result",
+    worldId: 0,
+    removed: {
+      roadPieces: 1,
+      buildings: 0,
+      props: 2,
+      markers: 0,
+      edgeOverrides: 1,
+    },
+  };
+  expect(isDemolishResultMessage(demolitionResult)).toBe(true);
+  expect(structuredClone(demolitionResult)).toEqual(demolitionResult);
 });

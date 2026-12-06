@@ -36,6 +36,7 @@ enum Profile {
 struct Preset {
     id: String,
     profile: Profile,
+    regional_highways: u8,
     erosion_enabled: bool,
     erosion_strength_steps: f64,
     river_threshold: f64,
@@ -128,6 +129,9 @@ impl Generator {
         let preset: Preset = serde_json::from_str(json)
             .map_err(|error| GenerateError::InvalidPreset(error.to_string()))?;
         if preset.id != preset_id
+            || !(map_generator::REGIONAL_HIGHWAYS_MIN_COUNT
+                ..=map_generator::REGIONAL_HIGHWAYS_MAX_COUNT)
+                .contains(&i32::from(preset.regional_highways))
             || !(0.0..=1.0).contains(&preset.water_width)
             || !(0.0..=1.0).contains(&preset.water_variation)
             || !preset.erosion_strength_steps.is_finite()
@@ -320,6 +324,10 @@ impl Generator {
             }
         }
         Ok(chunk)
+    }
+
+    pub fn regional_highway_count(&self) -> u8 {
+        self.preset.regional_highways
     }
 
     pub fn set_erosion_enabled(&mut self, enabled: bool) {

@@ -17,6 +17,7 @@ export interface SavedWorldMetadata {
       seed: string;
       preset: string;
     };
+    regional_locked?: boolean;
     debug?: {
       trip_markers: readonly TripMarker[];
     };
@@ -81,6 +82,8 @@ function validateSlot(record: unknown): record is SavedSlotRecord {
     world.source?.kind !== "generated" ||
     typeof world.source.seed !== "string" ||
     typeof world.source.preset !== "string" ||
+    (world.regional_locked !== undefined &&
+      typeof world.regional_locked !== "boolean") ||
     !world.bounds ||
     typeof world.sea_level !== "number" ||
     !Array.isArray(metadata.chunks)

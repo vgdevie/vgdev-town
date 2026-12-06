@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use map_core::generator::Generator;
@@ -100,9 +100,13 @@ pub enum EditRejection {
     IntersectionHeight,
     IntersectionRequiresFlat,
     DebugAreaTooLarge,
+    DemolishAreaTooLarge,
+    DemolishLastConnection,
     UnsupportedPropsVersion,
     InvalidMarker,
     TooManyMarkers,
+    RegionalLocked,
+    RegionalGate,
 }
 
 impl EditRejection {
@@ -124,9 +128,13 @@ impl EditRejection {
             Self::IntersectionHeight => "height_mismatch",
             Self::IntersectionRequiresFlat => "intersection_requires_flat",
             Self::DebugAreaTooLarge => "debug_area_too_large",
+            Self::DemolishAreaTooLarge => "demolish_area_too_large",
+            Self::DemolishLastConnection => "demolish_last_connection",
             Self::UnsupportedPropsVersion => "unsupported_props_version",
             Self::InvalidMarker => "invalid_marker",
             Self::TooManyMarkers => "too_many_markers",
+            Self::RegionalLocked => "regional_locked",
+            Self::RegionalGate => "demolish_regional_gate",
         }
     }
 
@@ -148,9 +156,13 @@ impl EditRejection {
             Self::IntersectionHeight => "intersection connectors must be at one height",
             Self::IntersectionRequiresFlat => "intersection requires flat terrain",
             Self::DebugAreaTooLarge => "lane graph area must fit in one simulation region",
+            Self::DemolishAreaTooLarge => "demolition area exceeds the maximum size",
+            Self::DemolishLastConnection => "demolition would remove the last external connection",
             Self::UnsupportedPropsVersion => "cannot edit unknown prop data",
             Self::InvalidMarker => "invalid trip marker",
             Self::TooManyMarkers => "too many trip markers",
+            Self::RegionalLocked => "regional highway is locked",
+            Self::RegionalGate => "regional highway gate cannot be removed",
         }
     }
 }
@@ -254,6 +266,10 @@ impl GeneratedSource {
             .map_err(|error| WorldError::Source(error.to_string()))?;
         Ok(Self { generator })
     }
+
+    pub fn regional_highway_count(&self) -> u8 {
+        self.generator.regional_highway_count()
+    }
 }
 
 impl ChunkSource for GeneratedSource {
@@ -274,6 +290,7 @@ impl ChunkSource for GeneratedSource {
 pub struct ChunkWorld<S: ChunkSource> {
     bounds: WorldBounds,
     source: S,
+    regional_locked: bool,
     pub(crate) resident: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
@@ -326,6 +343,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(Self {
             bounds,
             source,
+            regional_locked: false,
             resident: HashMap::new(),
             modified: HashMap::new(),
             lane_graph_cache: crate::roads::LaneGraphCache::default(),
@@ -350,6 +368,53 @@ impl<S: ChunkSource> ChunkWorld<S> {
     ) {
         self.undo.push(HistoryEdit { chunks, markers });
         self.redo.clear();
+    }
+
+    pub(crate) fn apply_atomic_edit<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> Result<T, WorldError>,
+    ) -> Result<T, WorldError> {
+        let undo_len = self.undo.len();
+        let snapshot = (
+            self.resident.clone(),
+            self.modified.clone(),
+            self.markers.clone(),
+            self.undo.clone(),
+            self.redo.clone(),
+        );
+        match operation(self) {
+            Ok(result) => {
+                let new_history = self.undo.split_off(undo_len);
+                let mut chunks = BTreeMap::<(i32, i32), ChunkEdit>::new();
+                let mut markers = Vec::new();
+                for step in new_history {
+                    for edit in step.chunks {
+                        chunks
+                            .entry((edit.cx, edit.cz))
+                            .and_modify(|previous| previous.after = edit.after.clone())
+                            .or_insert(edit);
+                    }
+                    markers.extend(step.markers);
+                }
+                let chunks = chunks
+                    .into_values()
+                    .filter(|edit| edit.before != edit.after)
+                    .collect::<Vec<_>>();
+                if !chunks.is_empty() || !markers.is_empty() {
+                    self.push_combined_history(chunks, markers);
+                }
+                Ok(result)
+            }
+            Err(error) => {
+                self.resident = snapshot.0;
+                self.modified = snapshot.1;
+                self.markers = snapshot.2;
+                self.undo = snapshot.3;
+                self.redo = snapshot.4;
+                self.lane_graph_cache = crate::roads::LaneGraphCache::default();
+                Err(error)
+            }
+        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -400,6 +465,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
             let after = decode_chunk(&edit.after)
                 .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
             if before.vegetation_suppression != after.vegetation_suppression {
+                changed.terrain.insert((edit.cx, edit.cz));
+            }
+            if before.edge_overrides != after.edge_overrides {
                 changed.terrain.insert((edit.cx, edit.cz));
             }
             if before.manual_props != after.manual_props {
@@ -458,6 +526,19 @@ impl<S: ChunkSource> ChunkWorld<S> {
 
     pub fn bounds(&self) -> WorldBounds {
         self.bounds
+    }
+
+    pub fn regional_locked(&self) -> bool {
+        self.regional_locked
+    }
+
+    pub fn set_regional_locked(&mut self, locked: bool) {
+        self.regional_locked = locked;
+    }
+
+    pub(crate) fn clear_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
     }
 
     pub(crate) fn require_road_catalog(&self) -> Result<(), WorldError> {

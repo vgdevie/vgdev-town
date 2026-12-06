@@ -24,19 +24,17 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));
         }
         let bounds = self.bounds();
-        if markers.iter().any(|marker| {
-            !bounds.contains_tile(marker.x, marker.z) || !valid_size(marker)
-        }) {
+        if markers
+            .iter()
+            .any(|marker| !bounds.contains_tile(marker.x, marker.z) || !valid_size(marker))
+        {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));
         }
         self.markers = markers;
         Ok(())
     }
 
-    pub fn place_trip_marker(
-        &mut self,
-        marker: TripMarker,
-    ) -> Result<Vec<(i32, i32)>, WorldError> {
+    pub fn place_trip_marker(&mut self, marker: TripMarker) -> Result<Vec<(i32, i32)>, WorldError> {
         let tile = (marker.x, marker.z);
         if !self.bounds().contains_tile(tile.0, tile.1) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
@@ -63,16 +61,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }],
         );
         Ok(vec![(
-            tile.0.div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
-            tile.1.div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
+            tile.0
+                .div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
+            tile.1
+                .div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
         )])
     }
 
-    pub fn remove_trip_marker(
-        &mut self,
-        x: i32,
-        z: i32,
-    ) -> Result<Vec<(i32, i32)>, WorldError> {
+    pub fn remove_trip_marker(&mut self, x: i32, z: i32) -> Result<Vec<(i32, i32)>, WorldError> {
         if !self.bounds().contains_tile(x, z) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
         }

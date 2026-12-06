@@ -92,6 +92,8 @@ pub struct WorldManifest {
     pub preset: Option<String>,
     pub sea_level: i16,
     pub source: WorldSource,
+    #[serde(default)]
+    pub regional_locked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attribution: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

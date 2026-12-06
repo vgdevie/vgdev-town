@@ -14,6 +14,12 @@ const source = vi.hoisted(() => ({
   edgeRejected: false,
   technicalFailure: false,
   wasmPanic: false,
+  demolitionCalls: [] as {
+    minX: number;
+    minZ: number;
+    maxX: number;
+    maxZ: number;
+  }[],
   onewayCalls: [] as {
     tiles: number[];
     reversed: boolean;
@@ -276,6 +282,22 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.removeCalls.push({ tiles: [...tiles], underBridge, triangle });
       return new Int32Array();
     }
+    demolishArea(minX: number, minZ: number, maxX: number, maxZ: number) {
+      source.demolitionCalls.push({ minX, minZ, maxX, maxZ });
+      return JSON.stringify({
+        changedChunks: [
+          [0, 0],
+          [1, 0],
+        ],
+        removed: {
+          roadPieces: 2,
+          buildings: 1,
+          props: 3,
+          markers: 1,
+          edgeOverrides: 1,
+        },
+      });
+    }
     setRoadOnewayAtTiles(
       tiles: Int32Array,
       reversed: boolean,
@@ -336,6 +358,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     free() {}
   },
   GeneratedWorld: class {
+    setRegionalLocked() {}
     constructor(
       private readonly seed: string,
       private readonly preset: string,
@@ -392,6 +415,19 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     releaseChunk(cx: number, cz: number) {
       this.chunks.delete(`${cx},${cz}`);
     }
+    demolishArea(minX: number, minZ: number, maxX: number, maxZ: number) {
+      source.demolitionCalls.push({ minX, minZ, maxX, maxZ });
+      return JSON.stringify({
+        changedChunks: [[0, 0]],
+        removed: {
+          roadPieces: 0,
+          buildings: 0,
+          props: 0,
+          markers: 0,
+          edgeOverrides: 0,
+        },
+      });
+    }
     laneGraph() {
       if (source.fail) throw sourceFailure();
       return JSON.stringify({ lanes: [] });
@@ -432,6 +468,7 @@ afterEach(() => {
   source.edgeRejected = false;
   source.technicalFailure = false;
   source.wasmPanic = false;
+  source.demolitionCalls.length = 0;
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
@@ -440,6 +477,81 @@ afterEach(() => {
   source.templateCalls.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it("routes area demolition through WASM and publishes result and chunk delta", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: 0, minZ: 0, maxX: 31, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({
+    t: "chunks.want",
+    list: [
+      [0, 0, 0],
+      [1, 0, 0],
+    ],
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "chunk.data"),
+    ).toHaveLength(2),
+  );
+
+  command({
+    t: "demolish.area",
+    min: [15, 2],
+    max: [18, 5],
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "demolish.result")).toBe(
+      true,
+    ),
+  );
+  expect(source.demolitionCalls).toEqual([
+    { minX: 15, minZ: 2, maxX: 18, maxZ: 5 },
+  ]);
+  expect(messages).toContainEqual({
+    t: "demolish.result",
+    worldId: 0,
+    removed: {
+      roadPieces: 2,
+      buildings: 1,
+      props: 3,
+      markers: 1,
+      edgeOverrides: 1,
+    },
+  });
+  expect(messages).toContainEqual({
+    t: "world.delta",
+    worldId: 0,
+    chunks: [
+      [0, 0, ["terrain", "roads", "buildings", "props"]],
+      [1, 0, ["terrain", "roads", "buildings", "props"]],
+    ],
+  });
 });
 
 it("loads and reports chunks whose building occupancy is unsupported", async () => {

@@ -1,6 +1,7 @@
 {
   "id": "coast",
   "profile": "coast",
+  "regional_highways": 1,
   "erosion_enabled": true,
   "erosion_strength_steps": 1,
   "river_threshold": 1,

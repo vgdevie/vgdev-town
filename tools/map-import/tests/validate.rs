@@ -25,6 +25,7 @@ fn manifest(source: SourceKind) -> WorldManifest {
             name: None,
             url: None,
         },
+        regional_locked: false,
         attribution: None,
         debug: None,
     }

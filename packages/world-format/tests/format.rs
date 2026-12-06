@@ -33,8 +33,27 @@ fn manifest(kind: SourceKind) -> WorldManifest {
             url: Some("https://example.test/source".to_owned()),
         },
         attribution: Some("Example data, CC BY 4.0".to_owned()),
+        regional_locked: false,
         debug: None,
     }
+}
+
+#[test]
+fn legacy_manifest_defaults_regional_lock_to_unlocked() {
+    let json = br#"{
+        "version": 1,
+        "type": "finite",
+        "size": { "width": 32, "height": 16 },
+        "seed": 123456789,
+        "preset": "hills",
+        "sea_level": -2,
+        "source": { "kind": "generated" }
+    }"#;
+    let manifest = decode_manifest(json).unwrap();
+    assert!(!manifest.regional_locked);
+    assert!(String::from_utf8(encode_manifest(&manifest).unwrap())
+        .unwrap()
+        .contains("\"regional_locked\": false"));
 }
 
 #[test]

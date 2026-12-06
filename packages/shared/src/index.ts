@@ -1,5 +1,6 @@
 export {
   BRIDGE_LEVEL_STEPS,
+  DEMOLISH_MAX_TILES,
   GAME_CONSTANTS,
   ROAD_MAX_LEVEL,
   ROAD_RULER_MAX_TILES,
@@ -73,10 +74,13 @@ export type {
   TripMarkerKind,
   DebugMarkersDataMessage,
   DebugMarkerCommand,
+  DemolishResultMessage,
 } from "./worker-protocol.js";
 export {
   isBuildingCommand,
   isCommandRejection,
+  isDemolishAreaCommand,
+  isDemolishResultMessage,
   isDebugMarkerCommand,
   isEdgeOverrideCommand,
   isRoadCommand,

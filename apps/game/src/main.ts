@@ -7,6 +7,7 @@ import { createDebugOverlay } from "./ui/debug-overlay";
 import { UI_STRINGS } from "./ui/strings";
 import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
 import type {
+  DemolishResultMessage,
   RoadPreviewResult,
   RoadProfileId,
   RoadRulersResultMessage,
@@ -34,6 +35,7 @@ import {
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
+import { createDemolitionTool } from "./ui/demolition-tool";
 import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
 import type { ActiveToolId } from "./ui/tools/registry";
 import { workerErrorReason } from "./ui/worker-error";
@@ -104,6 +106,7 @@ function generatedWorldParameters(options?: NewWorldOptions): {
   mapTiles: number;
   seaLevelSteps: number;
   treeDensityPercent: number;
+  regionalLocked: boolean;
 } {
   const seed = options?.seed ?? parameters.get("seed") ?? "0";
   if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
@@ -176,6 +179,7 @@ function generatedWorldParameters(options?: NewWorldOptions): {
     mapTiles,
     seaLevelSteps,
     treeDensityPercent,
+    regionalLocked: options?.regionalLocked ?? false,
   };
 }
 const waterScenes: readonly WaterFixture[] = [
@@ -193,6 +197,7 @@ const previewScene = isTestMode
 const waterPreview = previewScene !== undefined;
 let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
+let demolitionTool: ReturnType<typeof createDemolitionTool> | undefined;
 let debugTools: ReturnType<typeof createDebugTools> | undefined;
 let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
@@ -207,6 +212,7 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
       roadTools.setLocked(locked);
       if (locked) roadTools.clearPreview();
     }
+    demolitionTool?.setLocked(locked);
     if (buildTools) {
       if (locked) buildTools.close();
       buildTools.root.inert = locked;
@@ -255,6 +261,7 @@ let activeWorldParameters:
       preset: (typeof mapPresets)[number];
       mapTiles: number;
       seaLevelSteps: number;
+      regionalLocked: boolean;
     }
   | undefined;
 
@@ -293,7 +300,7 @@ function flushAutosave(): Promise<void> {
     })
     .then(async () => {
       const { chunks, tripMarkers } = await client.exportWorld();
-      const { seed, preset, mapTiles, seaLevelSteps } = world;
+      const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
       const halfMap = mapTiles / 2;
       const slot: SavedWorldMetadata = {
         generatorFingerprint: AUTOSAVE_GENERATOR_FINGERPRINT,
@@ -307,6 +314,7 @@ function flushAutosave(): Promise<void> {
             max_z: halfMap - 1,
           },
           sea_level: seaLevelSteps,
+          regional_locked: regionalLocked,
           source: { kind: "generated", seed, preset },
           debug: { trip_markers: tripMarkers },
         },
@@ -358,9 +366,21 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     throw new Error(`Unknown test scene: ${testScene}`);
   }
   const worldParameters = generatedWorldParameters(options);
-  const { seed, preset, mapTiles, seaLevelSteps, treeDensityPercent } =
-    worldParameters;
-  activeWorldParameters = { seed, preset, mapTiles, seaLevelSteps };
+  const {
+    seed,
+    preset,
+    mapTiles,
+    seaLevelSteps,
+    treeDensityPercent,
+    regionalLocked,
+  } = worldParameters;
+  activeWorldParameters = {
+    seed,
+    preset,
+    mapTiles,
+    seaLevelSteps,
+    regionalLocked,
+  };
   graphicsSettings.decorationDensityPercent = treeDensityPercent;
   graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
@@ -387,6 +407,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       seed,
       preset,
       seaLevelSteps,
+      regionalLocked,
       savedChunks: options?.savedChunks,
       tripMarkers: options?.tripMarkers,
     },
@@ -620,6 +641,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     unsubscribeClientError();
     tools?.dispose();
     roadTools?.dispose();
+    demolitionTool?.dispose();
     debugTools?.dispose();
     buildTools?.dispose();
     miniMap?.dispose();
@@ -759,6 +781,23 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         )
       : undefined;
   roadTools?.setLocked(toolsLocked);
+  demolitionTool =
+    meshes &&
+    isStreaming &&
+    (testScene === null || testScene === "chunk_streaming")
+      ? createDemolitionTool(
+          applicationRoot,
+          canvas,
+          scene,
+          meshes,
+          worldBounds,
+          () => [originX, originZ],
+          (command) => requestDemolishArea(client, command),
+          reportActionError,
+          (notice) => overlay.showNotice(notice),
+        )
+      : undefined;
+  demolitionTool?.setLocked(toolsLocked);
   debugTools =
     meshes &&
     isStreaming &&
@@ -780,6 +819,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           graphVisible: laneGraphVisible,
           onToolChange: (tool) => {
             tools?.cancel();
+            demolitionTool?.setActive(tool === "demolish");
             debugTools?.setTool(tool);
             const terrainTool = terrainToolFor(tool);
             if (
@@ -791,8 +831,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
               const { minTripMarkerSize, maxTripMarkerSize } =
                 GAME_CONSTANTS.worldFormat;
               const updateMarkerSubmenu = () => {
-                const size =
-                  debugTools?.getMarkerSize() ?? minTripMarkerSize;
+                const size = debugTools?.getMarkerSize() ?? minTripMarkerSize;
                 buildTools?.setSubmenuRows([
                   {
                     id: "marker-size",
@@ -842,6 +881,12 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
               tools?.setTool("navigate");
               return;
             }
+            if (tool === "demolish") {
+              buildTools?.setSubmenuRows([]);
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
             if (tool === "wall") {
               const wallLabels = {
                 auto: uiStrings.debugWallAuto,
@@ -850,8 +895,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
                 quay: uiStrings.debugWallQuay,
               } as const;
               const updateWallSubmenu = () => {
-                const wallType =
-                  debugTools?.getWallType() ?? "retaining_wall";
+                const wallType = debugTools?.getWallType() ?? "retaining_wall";
                 buildTools?.setSubmenuRows([
                   {
                     id: "wall-type",
@@ -1012,6 +1056,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       canvas.inert = true;
       tools?.cancel();
       roadTools?.setLocked(true);
+      demolitionTool?.setLocked(true);
       if (buildTools) {
         buildTools.close();
         buildTools.root.inert = true;
@@ -1029,6 +1074,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           reportSaveError(error);
           canvas.inert = false;
           roadTools?.setLocked(toolsLocked);
+          demolitionTool?.setLocked(toolsLocked);
           if (buildTools) buildTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });
@@ -1209,6 +1255,34 @@ function requestRoadRulers(
     };
     unsubscribeRulers = client.onRoadRulers((result) => {
       if (result.requestId !== command.requestId) return;
+      cleanup();
+      resolve(result);
+    });
+    unsubscribeError = client.onError((error) => {
+      cleanup();
+      reject(error);
+    });
+    try {
+      client.sendCommand(command);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+}
+
+function requestDemolishArea(
+  client: SimulationClient,
+  command: Extract<SimWorkerCommand, { t: "demolish.area" }>,
+): Promise<DemolishResultMessage> {
+  return new Promise((resolve, reject) => {
+    let unsubscribeResult = () => {};
+    let unsubscribeError = () => {};
+    const cleanup = () => {
+      unsubscribeResult();
+      unsubscribeError();
+    };
+    unsubscribeResult = client.onDemolishResult((result) => {
       cleanup();
       resolve(result);
     });
@@ -1552,6 +1626,7 @@ if (isTestMode || waterPreview) {
         savedChunks: savedSlot.chunks,
         tripMarkers: world.debug?.trip_markers,
         seaLevelSteps: world.sea_level,
+        regionalLocked: world.regional_locked ?? false,
       };
       stopCurrentGame();
       newGameMenu?.hide();

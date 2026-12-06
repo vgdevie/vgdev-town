@@ -30,6 +30,10 @@ export function workerErrorReason(
     debug_area_too_large: strings.workerErrors.debugAreaTooLarge,
     invalid_marker: strings.workerErrors.invalidMarker,
     too_many_markers: strings.workerErrors.tooManyMarkers,
+    regional_locked: strings.workerErrors.regionalLocked,
+    demolish_regional_gate: strings.workerErrors.regionalGate,
+    demolish_area_too_large: strings.workerErrors.demolishAreaTooLarge,
+    demolish_last_connection: strings.workerErrors.demolishLastConnection,
     not_implemented: strings.toolComingSoon,
   };
   if (isCommandRejection(error.reason)) return reasons[error.reason.code];

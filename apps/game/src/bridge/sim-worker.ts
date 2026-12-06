@@ -19,6 +19,8 @@ import {
   GAME_CONSTANTS,
   isBuildingCommand,
   isCommandRejection,
+  isDemolishAreaCommand,
+  isDemolishResultMessage,
   isDebugMarkerCommand,
   isEdgeOverrideCommand,
   isRoadCommand,
@@ -83,6 +85,12 @@ function isTileCoordinate(value: unknown): value is [number, number] {
         coordinate < limit,
     )
   );
+}
+
+function isChunkCoordinateList(
+  value: unknown,
+): value is [number, number][] {
+  return Array.isArray(value) && value.every(isTileCoordinate);
 }
 
 function roadLevelOptions(
@@ -455,7 +463,9 @@ async function handleMessage(input: unknown): Promise<void> {
       typeof source.seaLevelSteps === "number" &&
       Number.isInteger(source.seaLevelSteps) &&
       source.seaLevelSteps >= -seaLevelLimit &&
-      source.seaLevelSteps < seaLevelLimit;
+      source.seaLevelSteps < seaLevelLimit &&
+      (source.regionalLocked === undefined ||
+        typeof source.regionalLocked === "boolean");
     const validFlatSource = isRecord(source) && source.kind === "flat";
     if (
       typeof input.worldId !== "number" ||
@@ -500,6 +510,9 @@ async function handleMessage(input: unknown): Promise<void> {
               source.seaLevelSteps,
             )
           : new FlatWorld(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
+      if (source?.kind === "generated") {
+        nextWorld.setRegionalLocked(source.regionalLocked ?? false);
+      }
       if (source?.kind === "generated" && Array.isArray(source.savedChunks)) {
         for (const saved of source.savedChunks) {
           if (
@@ -708,6 +721,62 @@ async function handleMessage(input: unknown): Promise<void> {
         worldId: activeWorldId,
       });
     }
+    return;
+  }
+
+  if (input.t === "demolish.area") {
+    if (!isDemolishAreaCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid area demolition command.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const bounds = worldBounds;
+    if (
+      input.min[0] < bounds.minX ||
+      input.min[1] < bounds.minZ ||
+      input.max[0] > bounds.maxX ||
+      input.max[1] > bounds.maxZ
+    ) {
+      postError({
+        t: "error",
+        code: "CHUNK_OUTSIDE_WORLD",
+        message: "Demolition area is outside the world.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const currentWorld = world;
+    const result = JSON.parse(
+      changeWorld(() =>
+        currentWorld.demolishArea(
+          input.min[0],
+          input.min[1],
+          input.max[0],
+          input.max[1],
+        ),
+      ),
+    ) as unknown;
+    if (!isRecord(result) || !isChunkCoordinateList(result.changedChunks)) {
+      throw new Error("WASM returned invalid demolition results.");
+    }
+    const response = {
+      t: "demolish.result" as const,
+      worldId: activeWorldId,
+      removed: result.removed,
+    };
+    if (!isDemolishResultMessage(response)) {
+      throw new Error("WASM returned invalid demolition results.");
+    }
+    postChangedChunks(
+      Int32Array.from(result.changedChunks.flat()),
+      ["terrain", "roads", "buildings", "props"],
+    );
+    if (response.removed.markers > 0) postDebugMarkers();
+    workerScope.postMessage(response);
     return;
   }
 

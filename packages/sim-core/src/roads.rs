@@ -937,7 +937,23 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_removal_patch(self, tiles, under_bridge, triangle)
+        apply_removal_patch(
+            self,
+            tiles,
+            RoadSelection::from_under_bridge(under_bridge),
+            triangle,
+        )
+    }
+
+    pub(crate) fn remove_all_roads(
+        &mut self,
+        tiles: &[(i32, i32)],
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        if tiles.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.require_road_catalog()?;
+        apply_removal_patch(self, tiles, RoadSelection::All, None)
     }
 
     pub fn set_road_oneway(
@@ -1159,6 +1175,9 @@ fn select_road_pieces(
             None => tile_occupancy.triangles.iter().flatten().copied().collect(),
         };
         match selection {
+            RoadSelection::All => {
+                selected.extend(candidates.into_iter().map(|piece| pieces[piece].placed()));
+            }
             RoadSelection::Height(height) => {
                 selected.extend(candidates.into_iter().filter_map(|piece| {
                     let road = pieces[piece].placed();
@@ -1182,7 +1201,7 @@ fn select_road_pieces(
                         .iter()
                         .min_by_key(|(range, _)| range.0)
                         .map(|(range, _)| *range),
-                    RoadSelection::Height(_) => unreachable!(),
+                    RoadSelection::All | RoadSelection::Height(_) => unreachable!(),
                 };
                 if let Some(target_level) = target_level {
                     selected.extend(
@@ -1202,6 +1221,7 @@ fn select_road_pieces(
 enum RoadSelection {
     Upper,
     Lower,
+    All,
     Height(i16),
 }
 
@@ -1976,7 +1996,7 @@ fn apply_road_patch<S: ChunkSource>(
 fn apply_removal_patch<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     tiles: &[(i32, i32)],
-    under_bridge: bool,
+    selection: RoadSelection,
     triangle: Option<RoadTriangle>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
@@ -1989,13 +2009,25 @@ fn apply_removal_patch<S: ChunkSource>(
     let targets: BTreeSet<_> = tiles.iter().copied().collect();
     let initial_keys = candidate_anchor_chunks(index, bounds, &targets);
     let (_, initial) = existing_global_pieces(world, &initial_keys)?;
-    let selected = select_road_pieces(
-        index,
-        &initial,
-        &targets,
-        RoadSelection::from_under_bridge(under_bridge),
-        triangle,
-    )?;
+    let selected = select_road_pieces(index, &initial, &targets, selection, triangle)?;
+    let selected_regional = initial
+        .iter()
+        .filter_map(|global| {
+            let road = global.placed();
+            selected.contains(&road).then_some(road)
+        })
+        .filter(|road| road.regional_id != 0)
+        .collect::<Vec<_>>();
+    for road in &selected_regional {
+        if footprint_tiles(index, road)?.into_iter().any(|(x, z)| {
+            x == bounds.min_x || x == bounds.max_x || z == bounds.min_z || z == bounds.max_z
+        }) {
+            return Err(WorldError::EditRejected(EditRejection::RegionalGate));
+        }
+    }
+    if world.regional_locked() && !selected_regional.is_empty() {
+        return Err(WorldError::EditRejected(EditRejection::RegionalLocked));
+    }
     let mut removed_tiles = BTreeSet::new();
     for global in &initial {
         if selected.contains(&global.placed()) {
@@ -2921,6 +2953,40 @@ mod tests {
         assert_eq!(world.road_pieces_at(16, -1).unwrap(), vec![upper.clone()]);
         world.remove_roads_selected(&[(15, 0)], true).unwrap();
         assert!(world.road_pieces_at(15, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn regional_highways_protect_gates_and_respect_the_world_lock() {
+        let mut locked = road_world();
+        let mut regional = placed("core:regional/dead_end", 0, 0);
+        regional.flags |= crate::constants::world_format::ROAD_REGIONAL_FLAG as u8;
+        regional.regional_id = 37;
+        locked.place_road_pieces(&[regional.clone()]).unwrap();
+        locked.set_regional_locked(true);
+        let before = locked.modified_chunks();
+        assert_eq!(
+            locked.remove_roads(&[(0, 0)]),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        );
+        assert_eq!(locked.modified_chunks(), before);
+
+        let mut gate = road_world();
+        regional.x = -64;
+        gate.place_road_pieces(&[regional]).unwrap();
+        gate.set_regional_locked(true);
+        let before = gate.modified_chunks();
+        assert_eq!(
+            gate.remove_roads(&[(-64, 0)]),
+            Err(WorldError::EditRejected(EditRejection::RegionalGate))
+        );
+        assert_eq!(gate.modified_chunks(), before);
+
+        let mut unlocked = road_world();
+        let mut regional = placed("core:regional/dead_end", 0, 0);
+        regional.flags |= crate::constants::world_format::ROAD_REGIONAL_FLAG as u8;
+        regional.regional_id = 37;
+        unlocked.place_road_pieces(&[regional]).unwrap();
+        assert!(!unlocked.remove_roads(&[(0, 0)]).unwrap().is_empty());
     }
 
     #[test]

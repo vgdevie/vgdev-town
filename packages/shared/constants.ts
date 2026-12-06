@@ -20,6 +20,9 @@ export const GAME_CONSTANTS = {
   coordinates: {
     tileCoordinateBits: 32,
   },
+  buildTools: {
+    demolishMaxTiles: 4096,
+  },
   terrain: {
     heightStepMeters: 3.125,
     heightStepPixels: 10,
@@ -346,6 +349,21 @@ export const GAME_CONSTANTS = {
     hydrologyErosionBankWidthTiles: 8,
     hydrologyBankRiseStepsPerTile: 1,
     hydrologyMaxErosionStrengthSteps: 3,
+    regionalHighwaysGridTiles: 4,
+    regionalHighwaysEdgePointSeparationDivisor: 8,
+    regionalHighwaysMinMapSideTiles: 128,
+    regionalHighwaysStarterZoneHalfTiles: 16,
+    regionalHighwaysTerrainCacheChunks: 16,
+    regionalHighwaysCardinalCost: 10,
+    regionalHighwaysDiagonalCost: 14,
+    regionalHighwaysWaterCost: 80,
+    regionalHighwaysHeightCost: 12,
+    regionalHighwaysSlopeCost: 8,
+    regionalHighwaysTurn45Cost: 80,
+    regionalHighwaysTurn90Cost: 1000,
+    regionalHighwaysTrackOffsetTiles: 1,
+    regionalHighwaysMinCount: 1,
+    regionalHighwaysMaxCount: 2,
     noiseOctaves: 4,
     noisePersistence: 0.5,
     noiseLacunarity: 1.91,
@@ -417,6 +435,8 @@ export const GAME_CONSTANTS = {
     maxEdgeOverridesPerChunk: 1024,
     edgeOverrideEntryBytes: 4,
     roadsSectionVersion: 1,
+    roadRegionalFlag: 2,
+    roadOnewayReversedFlag: 4,
     maxRoadPiecesPerChunk: 4096,
     maxRoadIdBytes: 255,
     maxRoadOverridesBytes: 1048576,
@@ -548,4 +568,5 @@ export const GAME_CONSTANTS = {
 
 export const ROAD_MAX_LEVEL = GAME_CONSTANTS.roads.roadMaxLevel;
 export const ROAD_RULER_MAX_TILES = GAME_CONSTANTS.roads.roadRulerMaxTiles;
+export const DEMOLISH_MAX_TILES = GAME_CONSTANTS.buildTools.demolishMaxTiles;
 export const BRIDGE_LEVEL_STEPS = GAME_CONSTANTS.terrain.bridgeLevelSteps;

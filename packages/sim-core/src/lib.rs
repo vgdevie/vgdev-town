@@ -4,8 +4,10 @@ use wasm_bindgen::prelude::*;
 
 pub mod buildings;
 pub mod constants;
+mod demolition;
 pub mod markers;
 pub mod props;
+mod regional_highways;
 pub mod road_catalog;
 pub mod road_profiles;
 pub mod roads;
@@ -147,6 +149,19 @@ fn set_edge_override<S: ChunkSource>(
         .set_edge_override(x, z, side, wall_type)
         .map(flatten_chunks)
         .map_err(wasm_world_error)
+}
+
+fn demolish_area<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    min_x: i32,
+    min_z: i32,
+    max_x: i32,
+    max_z: i32,
+) -> Result<String, JsValue> {
+    let result = world
+        .demolish_area((min_x, min_z), (max_x, max_z))
+        .map_err(wasm_world_error)?;
+    serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
@@ -432,6 +447,11 @@ impl FlatWorld {
         Ok(Self { world })
     }
 
+    #[wasm_bindgen(js_name = setRegionalLocked)]
+    pub fn set_regional_locked(&mut self, locked: bool) {
+        self.world.set_regional_locked(locked);
+    }
+
     #[wasm_bindgen(js_name = getChunk)]
     pub fn get_chunk(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
         self.world
@@ -498,6 +518,17 @@ impl FlatWorld {
             .remove_building(x, z)
             .map(flatten_chunks)
             .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = demolishArea)]
+    pub fn demolish_area(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<String, JsValue> {
+        demolish_area(&mut self.world, min_x, min_z, max_x, max_z)
     }
 
     #[wasm_bindgen(js_name = buildingOccupancyMask)]
@@ -810,9 +841,17 @@ impl GeneratedWorld {
         };
         let source = GeneratedSource::new(seed, bounds, preset, sea_level_steps)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        let world = ChunkWorld::new(bounds, source)
+        let highway_count = source.regional_highway_count();
+        let mut world = ChunkWorld::new(bounds, source)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        crate::regional_highways::generate(&mut world, seed, highway_count)
+            .map_err(wasm_world_error)?;
         Ok(Self { world })
+    }
+
+    #[wasm_bindgen(js_name = setRegionalLocked)]
+    pub fn set_regional_locked(&mut self, locked: bool) {
+        self.world.set_regional_locked(locked);
     }
 
     #[wasm_bindgen(js_name = getChunk)]
@@ -883,6 +922,17 @@ impl GeneratedWorld {
             .remove_building(x, z)
             .map(flatten_chunks)
             .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = demolishArea)]
+    pub fn demolish_area(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<String, JsValue> {
+        demolish_area(&mut self.world, min_x, min_z, max_x, max_z)
     }
 
     #[wasm_bindgen(js_name = buildingOccupancyMask)]

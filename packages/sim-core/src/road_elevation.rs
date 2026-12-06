@@ -122,7 +122,17 @@ fn tile_height_profile(
                     );
                 }
             }
-            if heights.first() != Some(&first.height) || heights.last() != Some(&last.height) {
+            let first_is_bridged_endpoint = first.water
+                && heights.first().is_some_and(|&height| {
+                    height >= first.height + crate::constants::roads::BRIDGE_CLEARANCE_STEPS
+                });
+            let last_is_bridged_endpoint = last.water
+                && heights.last().is_some_and(|&height| {
+                    height >= last.height + crate::constants::roads::BRIDGE_CLEARANCE_STEPS
+                });
+            if (heights.first() != Some(&first.height) && !first_is_bridged_endpoint)
+                || (heights.last() != Some(&last.height) && !last_is_bridged_endpoint)
+            {
                 return Err("grade_too_steep");
             }
             if heights.windows(2).any(|pair| {
@@ -271,7 +281,7 @@ pub(super) fn apply(
         Some(options) => tile_height_profile_levels(&samples, path, options),
         None => tile_height_profile(&samples, mode, level),
     };
-    let levels = match levels {
+    let mut levels = match levels {
         Ok(levels) => levels,
         Err(code) => {
             return Ok(Err(RoadPreviewReason {
@@ -290,6 +300,25 @@ pub(super) fn apply(
     let straight = directions
         .first()
         .is_none_or(|first| directions.iter().all(|direction| direction == first));
+    if !straight
+        && level_options.is_none()
+        && mode == RoadHeightMode::Follow
+        && samples.iter().all(|sample| !sample.water)
+    {
+        let min_height = samples
+            .iter()
+            .map(|sample| sample.height)
+            .min()
+            .unwrap_or(0);
+        let max_height = samples
+            .iter()
+            .map(|sample| sample.height)
+            .max()
+            .unwrap_or(0);
+        if max_height - min_height <= crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE {
+            levels.fill(max_height);
+        }
+    }
     let mut bridge_indices = BTreeSet::new();
     for position in 0..planned.len() {
         let previous = position.checked_sub(1).map(|p| levels[p]);
@@ -307,8 +336,14 @@ pub(super) fn apply(
             bridge_indices.insert(position);
         }
     }
-    if !straight && (!bridge_indices.is_empty() || levels.windows(2).any(|pair| pair[0] != pair[1]))
-    {
+    let has_unsupported_bridge = bridge_indices
+        .iter()
+        .any(|&position| !is_straight_piece(path, position));
+    let has_unsupported_slope = levels
+        .windows(2)
+        .enumerate()
+        .any(|(position, pair)| pair[0] != pair[1] && !is_straight_piece(path, position + 1));
+    if has_unsupported_bridge || has_unsupported_slope {
         return Ok(Err(RoadPreviewReason {
             code: "unsupported_piece",
             tiles: path.tiles.clone(),
@@ -435,6 +470,25 @@ pub(super) fn apply(
     }))
 }
 
+fn is_straight_piece(path: &ExpandedPath, position: usize) -> bool {
+    let before_diagonal = position > 0 && path.diagonal_edges[position - 1];
+    let after_diagonal = path.diagonal_edges.get(position).copied().unwrap_or(false);
+    if before_diagonal || after_diagonal {
+        return false;
+    }
+    let incoming = position
+        .checked_sub(1)
+        .and_then(|previous| Direction::between(path.tiles[previous], path.tiles[position]));
+    let outgoing = path
+        .tiles
+        .get(position + 1)
+        .and_then(|&next| Direction::between(path.tiles[position], next));
+    match (incoming, outgoing) {
+        (Some(incoming), Some(outgoing)) => incoming == outgoing,
+        _ => true,
+    }
+}
+
 fn bridge_runs(bridge_indices: &BTreeSet<usize>, tiles: &[(i32, i32)]) -> Vec<BridgeRun> {
     let mut runs = Vec::new();
     let mut start = None;
@@ -532,6 +586,18 @@ mod tests {
                 },
             ),
             Ok(vec![4, 4, 4, 4]),
+        );
+    }
+
+    #[test]
+    fn follow_mode_allows_bridges_to_reach_water_boundaries() {
+        let mut terrain = samples(&[0, 0, 0]);
+        terrain[0].water = true;
+        terrain[2].water = true;
+        let heights = tile_height_profile(&terrain, RoadHeightMode::Follow, 0).unwrap();
+        assert_eq!(
+            heights,
+            vec![crate::constants::roads::BRIDGE_CLEARANCE_STEPS; 3]
         );
     }
 

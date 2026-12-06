@@ -104,6 +104,36 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("forwards demolition results only for the current initialized world", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+
+    const received = vi.fn();
+    const unsubscribe = client.onDemolishResult(received);
+    const result = {
+      t: "demolish.result",
+      worldId: 0,
+      removed: {
+        roadPieces: 1,
+        buildings: 0,
+        props: 2,
+        markers: 0,
+        edgeOverrides: 1,
+      },
+    } as const;
+    worker.send({ ...result, worldId: 1 });
+    expect(received).not.toHaveBeenCalled();
+    worker.send(result);
+    expect(received).toHaveBeenCalledWith(result);
+    unsubscribe();
+    worker.send(result);
+    expect(received).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
   it("resolves ping with the version and worker timestamp", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);

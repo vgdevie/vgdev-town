@@ -18,6 +18,7 @@ export interface NewWorldOptions {
   savedChunks?: readonly import("@vgdev/shared").SavedChunk[];
   tripMarkers?: readonly import("@vgdev/shared").TripMarker[];
   seaLevelSteps?: number;
+  regionalLocked?: boolean;
 }
 
 export interface NewGameMenu {
@@ -194,6 +195,16 @@ export function createNewGameMenu(
   }
   sizeLabel.append(sizeSelect);
 
+  const regionalLockLabel = document.createElement("label");
+  const regionalLockInput = document.createElement("input");
+  regionalLockInput.id = "regional-highways-locked";
+  regionalLockInput.name = "regional-highways-locked";
+  regionalLockInput.type = "checkbox";
+  regionalLockLabel.append(
+    regionalLockInput,
+    document.createTextNode(strings.regionalHighwaysLocked),
+  );
+
   const actions = document.createElement("div");
   actions.className = "new-game-menu__actions";
   const createButton = document.createElement("button");
@@ -201,7 +212,14 @@ export function createNewGameMenu(
   createButton.type = "submit";
   createButton.textContent = strings.newGameCreate;
   actions.append(createButton);
-  form.append(presetFieldset, seedLabel, seedError, sizeLabel, actions);
+  form.append(
+    presetFieldset,
+    seedLabel,
+    seedError,
+    sizeLabel,
+    regionalLockLabel,
+    actions,
+  );
   panel.append(title, home, form, settings, back);
   root.append(panel);
   container.append(root);
@@ -224,6 +242,7 @@ export function createNewGameMenu(
       seed: seedInput.value,
       preset,
       mapTiles: Number(sizeSelect.value),
+      regionalLocked: regionalLockInput.checked,
     };
     if (hasSave) {
       if (!window.confirm(strings.confirmReplaceWorld)) return;

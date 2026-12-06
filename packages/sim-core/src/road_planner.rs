@@ -652,6 +652,38 @@ fn terrain_height(
     }
 }
 
+struct DiagonalRoadGround {
+    id: String,
+    x: i32,
+    z: i32,
+    rotation: u8,
+    height: i16,
+    tiles: BTreeSet<(i32, i32)>,
+}
+
+fn diagonal_road_ground(
+    index: &CatalogIndex,
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+    planned: &[PlacedRoad],
+) -> Result<Option<Vec<DiagonalRoadGround>>, WorldError> {
+    let mut ground = Vec::new();
+    for road in planned.iter().filter(|road| is_diagonal_road(&road.id)) {
+        let tiles = footprint(index, road)?.into_iter().collect::<BTreeSet<_>>();
+        let Ok(height) = terrain_height(chunks, &tiles)? else {
+            return Ok(None);
+        };
+        ground.push(DiagonalRoadGround {
+            id: road.id.clone(),
+            x: road.x,
+            z: road.z,
+            rotation: road.rot_mirror,
+            height,
+            tiles,
+        });
+    }
+    Ok((!ground.is_empty()).then_some(ground))
+}
+
 fn path_conflict(
     index: &CatalogIndex,
     planned: &[PlacedRoad],
@@ -2495,13 +2527,13 @@ fn prepare_path<S: ChunkSource>(
             );
         }
     }
-    let diagonal_ground_height = if path.has_diagonal() {
-        terrain_height(&chunks, &tiles)?.ok()
+    let diagonal_ground = if path.has_diagonal() {
+        diagonal_road_ground(index, &chunks, &planned)?
     } else {
         None
     };
     let mut diagonal_fallback = false;
-    if path.has_diagonal() && diagonal_ground_height.is_none() {
+    if path.has_diagonal() && diagonal_ground.is_none() {
         path = match expand_path(world.bounds(), waypoints, false, z_first_start, flip_turns) {
             Ok(path) => path,
             Err(reason) => {
@@ -2590,12 +2622,30 @@ fn prepare_path<S: ChunkSource>(
             )));
         }
     };
-    if path.has_diagonal()
-        && (planned.iter().any(|road| {
-            road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
-                || diagonal_ground_height != Some(road.base_height)
-        }) || !elevation.terrain_targets.is_empty())
-    {
+    let invalid_diagonal_ground = diagonal_ground.as_ref().is_some_and(|ground| {
+        planned
+            .iter()
+            .filter(|road| is_diagonal_road(&road.id))
+            .any(|road| {
+                ground
+                    .iter()
+                    .find(|expected| {
+                        expected.id == road.id
+                            && expected.x == road.x
+                            && expected.z == road.z
+                            && expected.rotation == road.rot_mirror
+                    })
+                    .is_none_or(|expected| {
+                        expected.height != road.base_height
+                            || road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                            || elevation
+                                .terrain_targets
+                                .iter()
+                                .any(|(tile, _)| expected.tiles.contains(tile))
+                    })
+            })
+    });
+    if path.has_diagonal() && invalid_diagonal_ground {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
             "diagonal_requires_flat",
             path.tiles,
@@ -4464,6 +4514,25 @@ mod tests {
             stored_roads(&world),
             preview.pieces.iter().cloned().collect()
         );
+    }
+
+    #[test]
+    fn diagonal_route_can_cross_a_bridge_on_its_straight_section() {
+        let mut world = make_world();
+        for tile in [(-8, 0), (-7, 0), (-6, 0)] {
+            set_tile_terrain(&mut world, tile, 0, true);
+        }
+
+        let path = [(-12, 0), (-2, 0), (2, 4), (2, 8)];
+        let preview = world
+            .preview_road(&path, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        assert!(preview.pieces.iter().any(|road| road.id.contains("/diag")));
+        assert!(preview
+            .pieces
+            .iter()
+            .any(|road| road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0));
     }
 
     #[test]

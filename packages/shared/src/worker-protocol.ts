@@ -83,6 +83,10 @@ export const COMMAND_REJECTION_CODES = [
   "debug_area_too_large",
   "invalid_marker",
   "too_many_markers",
+  "regional_locked",
+  "demolish_regional_gate",
+  "demolish_area_too_large",
+  "demolish_last_connection",
   "start_level_mismatch",
   "ramp_too_short",
   "ramp_not_straight",
@@ -112,6 +116,11 @@ export type TerrainEditArea =
     };
 
 export type SimWorkerCommand =
+  | {
+      t: "demolish.area";
+      min: TileCoordinate;
+      max: TileCoordinate;
+    }
   | {
       t: "terrain.edit";
       op: TerrainEditOperation;
@@ -239,6 +248,7 @@ export interface WorldInitMessage {
         seed: string;
         preset: string;
         seaLevelSteps: number;
+        regionalLocked?: boolean;
         savedChunks?: readonly SavedChunk[];
         tripMarkers?: readonly TripMarker[];
       };
@@ -285,6 +295,18 @@ export interface DebugMarkersDataMessage {
   t: "debug.markers.data";
   worldId: number;
   tripMarkers: readonly TripMarker[];
+}
+
+export interface DemolishResultMessage {
+  t: "demolish.result";
+  worldId: number;
+  removed: {
+    roadPieces: number;
+    buildings: number;
+    props: number;
+    markers: number;
+    edgeOverrides: number;
+  };
 }
 
 export interface WorkerReadyMessage {
@@ -421,6 +443,7 @@ export type WorkerToMainMessage =
   | BlueprintSavedMessage
   | DebugLanesDataMessage
   | DebugMarkersDataMessage
+  | DemolishResultMessage
   | DebugTrafficDataMessage
   | VehicleFrameMessage
   | WorldExportMessage
@@ -505,6 +528,43 @@ export function isDebugMarkerCommand(
     Number.isSafeInteger(value.size) &&
     value.size >= GAME_CONSTANTS.worldFormat.minTripMarkerSize &&
     value.size <= GAME_CONSTANTS.worldFormat.maxTripMarkerSize
+  );
+}
+
+export function isDemolishAreaCommand(
+  value: unknown,
+): value is Extract<SimWorkerCommand, { t: "demolish.area" }> {
+  return (
+    isRecord(value) &&
+    value.t === "demolish.area" &&
+    isTileCoordinate(value.min) &&
+    isTileCoordinate(value.max) &&
+    value.min[0] <= value.max[0] &&
+    value.min[1] <= value.max[1]
+  );
+}
+
+export function isDemolishResultMessage(
+  value: unknown,
+): value is DemolishResultMessage {
+  const removed = isRecord(value) ? value.removed : undefined;
+  if (
+    !isRecord(value) ||
+    value.t !== "demolish.result" ||
+    typeof value.worldId !== "number" ||
+    !Number.isSafeInteger(value.worldId) ||
+    value.worldId < 0 ||
+    !isRecord(removed)
+  ) {
+    return false;
+  }
+  return ["roadPieces", "buildings", "props", "markers", "edgeOverrides"].every(
+    (key) => {
+      const count = removed[key];
+      return (
+        typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+      );
+    },
   );
 }
 
