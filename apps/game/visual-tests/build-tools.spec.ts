@@ -773,9 +773,12 @@ test("build tools switch between terrain and road inputs without stale selection
   await expect(
     page.locator('.tool-submenu [data-row="road-end-level"]'),
   ).toHaveCount(0);
-  await expect(
-    page.locator('.tool-submenu [data-row="road-end-level"]'),
-  ).toHaveCount(0);
+  const brush = page.locator('.tool-submenu [data-row="brush"]');
+  await expect(brush.locator(".tool-submenu__value")).toHaveText("3");
+  await brush.getByRole("button", { name: "Increase brush size" }).click();
+  await expect(brush.locator(".tool-submenu__value")).toHaveText("5");
+  await brush.getByRole("button", { name: "Decrease brush size" }).click();
+  await expect(brush.locator(".tool-submenu__value")).toHaveText("3");
   await page.touchscreen.tap(400, 400);
   expect(
     await page.evaluate(() =>

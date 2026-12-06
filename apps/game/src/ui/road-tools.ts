@@ -135,7 +135,9 @@ export function createRoadTools(
   let longPressTimer: number | undefined;
   let longPressHandled = false;
 
-  const emitSubmenu = () => onSubmenuChange(getSubmenuRows());
+  const emitSubmenu = () => {
+    if (active) onSubmenuChange(getSubmenuRows());
+  };
   const clearRulerMeshes = () => {
     for (const mesh of lineMeshes) mesh.dispose();
     lineMeshes = [];
