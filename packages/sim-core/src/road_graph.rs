@@ -203,6 +203,10 @@ fn lane_id(road: &PlacedRoad, lane_id: &str) -> String {
     )
 }
 
+pub(crate) fn lane_id_prefix(road: &PlacedRoad) -> String {
+    lane_id(road, "")
+}
+
 fn world_point(road: &PlacedRoad, point: crate::road_catalog::RoadPoint) -> GraphPoint {
     let pixels = f64::from(crate::constants::grid::TEXTURE_PIXELS_PER_TILE);
     GraphPoint {

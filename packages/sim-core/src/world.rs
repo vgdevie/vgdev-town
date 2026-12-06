@@ -291,6 +291,7 @@ pub struct ChunkWorld<S: ChunkSource> {
     bounds: WorldBounds,
     source: S,
     regional_locked: bool,
+    pub(crate) regional_gate_roads: Option<Vec<crate::roads::PlacedRoad>>,
     pub(crate) resident: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
@@ -344,6 +345,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             bounds,
             source,
             regional_locked: false,
+            regional_gate_roads: None,
             resident: HashMap::new(),
             modified: HashMap::new(),
             lane_graph_cache: crate::roads::LaneGraphCache::default(),
@@ -412,6 +414,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 self.undo = snapshot.3;
                 self.redo = snapshot.4;
                 self.lane_graph_cache = crate::roads::LaneGraphCache::default();
+                self.regional_gate_roads = None;
                 Err(error)
             }
         }
@@ -528,6 +531,16 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.bounds
     }
 
+    fn invalidate_regional_gate_roads(&mut self, cx: i32, cz: i32) {
+        let min_cx = self.bounds.min_x.div_euclid(CHUNK_SIDE as i32);
+        let max_cx = self.bounds.max_x.div_euclid(CHUNK_SIDE as i32);
+        let min_cz = self.bounds.min_z.div_euclid(CHUNK_SIDE as i32);
+        let max_cz = self.bounds.max_z.div_euclid(CHUNK_SIDE as i32);
+        if cx == min_cx || cx == max_cx || cz == min_cz || cz == max_cz {
+            self.regional_gate_roads = None;
+        }
+    }
+
     pub fn regional_locked(&self) -> bool {
         self.regional_locked
     }
@@ -596,6 +609,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
         self.lane_graph_cache.invalidate_chunk(cx, cz);
+        self.invalidate_regional_gate_roads(cx, cz);
         self.modified.insert((cx, cz), encoded.clone());
         self.resident.insert((cx, cz), encoded);
         Ok(())
@@ -628,6 +642,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             self.modified.insert((cx, cz), encoded.clone());
         }
         self.lane_graph_cache.invalidate_chunk(cx, cz);
+        self.invalidate_regional_gate_roads(cx, cz);
         self.resident.insert((cx, cz), encoded);
         Ok(())
     }

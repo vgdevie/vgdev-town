@@ -327,7 +327,7 @@ impl Generator {
     }
 
     pub fn regional_highway_count(&self) -> u8 {
-        self.preset.regional_highways
+        regional_highway_count_for_bounds(self.preset.regional_highways, self.bounds)
     }
 
     pub fn set_erosion_enabled(&mut self, enabled: bool) {
@@ -576,6 +576,21 @@ impl Generator {
     }
 }
 
+fn regional_highway_count_for_bounds(preset_count: u8, bounds: MapBounds) -> u8 {
+    let width = i64::from(bounds.max_x) - i64::from(bounds.min_x) + 1;
+    let height = i64::from(bounds.max_z) - i64::from(bounds.min_z) + 1;
+    if width.min(height)
+        >= i64::from(map_generator::REGIONAL_HIGHWAYS_SECOND_COUNT_MIN_MAP_SIDE_TILES)
+    {
+        preset_count.max(
+            u8::try_from(map_generator::REGIONAL_HIGHWAYS_MAX_COUNT)
+                .expect("highway count constant fits u8"),
+        )
+    } else {
+        preset_count
+    }
+}
+
 pub(crate) fn smoothstep(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
@@ -651,6 +666,30 @@ mod tests {
             max_x: side - 1,
             max_z: side - 1,
         }
+    }
+
+    #[test]
+    fn regional_highway_count_scales_with_the_smallest_map_side() {
+        assert_eq!(
+            regional_highway_count_for_bounds(1, bounds(512)),
+            map_generator::REGIONAL_HIGHWAYS_MIN_COUNT as u8
+        );
+        assert_eq!(
+            regional_highway_count_for_bounds(1, bounds(1024)),
+            map_generator::REGIONAL_HIGHWAYS_MAX_COUNT as u8
+        );
+        assert_eq!(
+            regional_highway_count_for_bounds(
+                1,
+                MapBounds {
+                    min_x: 0,
+                    min_z: 0,
+                    max_x: 1023,
+                    max_z: 511,
+                }
+            ),
+            map_generator::REGIONAL_HIGHWAYS_MIN_COUNT as u8
+        );
     }
 
     #[test]

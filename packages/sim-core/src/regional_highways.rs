@@ -1,12 +1,12 @@
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
 
 use world_format::{
     decode_chunk, decode_roads_section, encode_chunk, encode_roads_section, ChunkData, CHUNK_SIDE,
 };
 
 use crate::constants::{map_generator, world_format as format_constants};
-use crate::roads::RoadHeightMode;
+use crate::roads::{lane_id_prefix, RoadHeightMode};
 use crate::world::{ChunkSource, ChunkWorld, WorldBounds, WorldError};
 
 type HighwayTrackPair = (Vec<(i32, i32)>, Vec<(i32, i32)>);
@@ -151,6 +151,123 @@ pub(crate) fn generate<S: ChunkSource>(
     }
     world.clear_history();
     Ok(())
+}
+
+pub(crate) fn has_player_connection_to_gate<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+) -> Result<bool, WorldError> {
+    let gates = world.regional_gate_roads()?;
+    if gates.is_empty() {
+        return Ok(false);
+    }
+
+    let edge = crate::constants::grid::TILES_PER_SIMULATION_REGION_EDGE;
+    let mut gate_prefixes = BTreeSet::new();
+    let mut gate_regions = BTreeSet::new();
+    for gate in gates {
+        gate_prefixes.insert(lane_id_prefix(&gate));
+        gate_regions.insert((gate.x.div_euclid(edge), gate.z.div_euclid(edge)));
+    }
+
+    let mut queue = VecDeque::new();
+    for (rx, rz) in gate_regions {
+        let graph = world.lane_graph_region(rx, rz)?;
+        queue.extend(
+            graph
+                .lanes
+                .iter()
+                .filter(|lane| {
+                    gate_prefixes
+                        .iter()
+                        .any(|prefix| lane.id.starts_with(prefix))
+                })
+                .map(|lane| ([rx, rz], lane.id.clone())),
+        );
+    }
+    if queue.is_empty() {
+        return Err(WorldError::InvalidEdit(
+            "regional gate road has no lane graph entry".into(),
+        ));
+    }
+
+    let mut visited = HashSet::new();
+    while let Some((region, start_lane)) = queue.pop_front() {
+        if visited.contains(&start_lane) {
+            continue;
+        }
+        let graph = world.lane_graph_region(region[0], region[1])?;
+        let lanes = graph
+            .lanes
+            .iter()
+            .map(|lane| (lane.id.as_str(), lane))
+            .collect::<HashMap<_, _>>();
+        let mut adjacency = HashMap::<&str, Vec<&str>>::new();
+        for connection in &graph.connections {
+            adjacency
+                .entry(connection.from_lane.as_str())
+                .or_default()
+                .push(connection.to_lane.as_str());
+            adjacency
+                .entry(connection.to_lane.as_str())
+                .or_default()
+                .push(connection.from_lane.as_str());
+        }
+        let portal_regions = graph
+            .portals
+            .iter()
+            .flat_map(|portal| {
+                [
+                    (portal.from_lane.as_str(), portal.from_region),
+                    (portal.to_lane.as_str(), portal.to_region),
+                ]
+            })
+            .collect::<HashMap<_, _>>();
+
+        let mut local_queue = VecDeque::from([start_lane]);
+        while let Some(lane_id) = local_queue.pop_front() {
+            if !visited.insert(lane_id.clone()) {
+                continue;
+            }
+            if !lanes.contains_key(lane_id.as_str()) {
+                return Err(WorldError::InvalidEdit(
+                    "lane graph region is missing a reachable lane".into(),
+                ));
+            }
+            if lane_regional_id(&lane_id)? == 0 {
+                return Ok(true);
+            }
+            for &neighbor in adjacency.get(lane_id.as_str()).into_iter().flatten() {
+                if lane_regional_id(neighbor)? == 0 {
+                    return Ok(true);
+                }
+                if lanes.contains_key(neighbor) {
+                    local_queue.push_back(neighbor.to_owned());
+                } else if let Some(&neighbor_region) = portal_regions.get(neighbor) {
+                    queue.push_back((neighbor_region, neighbor.to_owned()));
+                } else {
+                    return Err(WorldError::InvalidEdit(
+                        "cross-region lane connection has no portal".into(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn lane_regional_id(lane_id: &str) -> Result<u16, WorldError> {
+    let (_, metadata) = lane_id
+        .split_once('@')
+        .ok_or_else(|| WorldError::InvalidEdit("lane graph ID has no road placement".into()))?;
+    let (metadata, _) = metadata
+        .split_once(':')
+        .ok_or_else(|| WorldError::InvalidEdit("lane graph ID has no lane identifier".into()))?;
+    let regional_id = metadata.rsplit(',').next().ok_or_else(|| {
+        WorldError::InvalidEdit("lane graph ID has no regional identifier".into())
+    })?;
+    regional_id.parse().map_err(|_| {
+        WorldError::InvalidEdit("lane graph ID has an invalid regional identifier".into())
+    })
 }
 
 fn flat_diagonal_gate_routes<S: ChunkSource>(
@@ -879,7 +996,7 @@ fn tag_track<S: ChunkSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{FlatSource, GeneratedSource, WorldBounds};
+    use crate::world::{EditRejection, FlatSource, GeneratedSource, WorldBounds, WorldError};
 
     #[test]
     fn coarse_grid_includes_both_finite_edges() {
@@ -957,6 +1074,49 @@ mod tests {
     }
 
     #[test]
+    fn demolition_cannot_remove_the_last_connection_to_a_gate() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let first = [(-64, 20), (0, 20)];
+        let second = offset_path(&first, (0, 1)).unwrap();
+        assert!(try_build_track_pair(&mut world, &first, &second, 1, false, false).unwrap());
+        world
+            .build_road_path(&[(0, 20), (4, 20)], "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world.get(0, 1).unwrap();
+        assert!(has_player_connection_to_gate(&mut world).unwrap());
+
+        let before = world.modified_chunks();
+        let can_undo = world.can_undo();
+        assert!(matches!(
+            world.remove_roads(&[(0, 20)]),
+            Err(WorldError::EditRejected(
+                EditRejection::DemolishLastConnection
+            ))
+        ));
+        assert_eq!(world.modified_chunks(), before);
+        assert_eq!(world.can_undo(), can_undo);
+        let result = world.demolish_area((0, 20), (0, 20));
+        assert!(
+            matches!(
+                &result,
+                Err(WorldError::EditRejected(
+                    EditRejection::DemolishLastConnection
+                ))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(world.modified_chunks(), before);
+        assert_eq!(world.can_undo(), can_undo);
+        assert!(has_player_connection_to_gate(&mut world).unwrap());
+    }
+
+    #[test]
     fn highway_planner_accepts_a_boundary_route_with_a_right_angle() {
         let bounds = WorldBounds {
             min_x: -64,
@@ -1024,7 +1184,13 @@ mod tests {
                 let mut regional_pieces = 0;
                 let mut has_diagonal = false;
                 let mut has_bridge = false;
-                for (_, _, encoded) in world.modified_chunks() {
+                let center_x = (i64::from(bounds.min_x) + i64::from(bounds.max_x)) / 2;
+                let center_z = (i64::from(bounds.min_z) + i64::from(bounds.max_z)) / 2;
+                let starter_half =
+                    i64::from(map_generator::REGIONAL_HIGHWAYS_STARTER_ZONE_HALF_TILES)
+                        + i64::from(map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES)
+                        + 1;
+                for (cx, cz, encoded) in world.modified_chunks() {
                     let chunk = decode_chunk(&encoded).unwrap();
                     let roads = decode_roads_section(&chunk.roads).unwrap();
                     for road in &roads.pieces {
@@ -1035,13 +1201,31 @@ mod tests {
                         }
                         regional_pieces += 1;
                         let id = &roads.ids[usize::from(road.id_index)];
+                        let x = i64::from(cx * CHUNK_SIDE as i32 + i32::from(road.x));
+                        let z = i64::from(cz * CHUNK_SIDE as i32 + i32::from(road.z));
+                        assert!(
+                            (x - center_x).abs() > starter_half
+                                || (z - center_z).abs() > starter_half,
+                            "{preset}, seed {seed}: highway intersects starter zone at ({x}, {z})"
+                        );
                         has_diagonal |= id.contains("/diag");
-                        has_bridge |= road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0;
+                        let is_bridge =
+                            road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0;
+                        assert!(
+                            !is_bridge || !id.contains("/diag"),
+                            "{preset}, seed {seed}: bridge on diagonal piece {id}"
+                        );
+                        has_bridge |= is_bridge;
                     }
                 }
                 assert!(regional_pieces > 0, "{preset}, seed {seed}");
                 assert!(has_diagonal, "{preset}, seed {seed}: no diagonal pieces");
                 assert!(has_bridge, "{preset}, seed {seed}: no bridge pieces");
+                assert_eq!(
+                    world.regional_gate_roads().unwrap().len(),
+                    4,
+                    "{preset}, seed {seed}: expected two gates for each opposing track"
+                );
             }
         }
     }

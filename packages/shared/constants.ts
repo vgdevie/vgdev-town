@@ -352,6 +352,7 @@ export const GAME_CONSTANTS = {
     regionalHighwaysGridTiles: 4,
     regionalHighwaysEdgePointSeparationDivisor: 8,
     regionalHighwaysMinMapSideTiles: 128,
+    regionalHighwaysSecondCountMinMapSideTiles: 1024,
     regionalHighwaysStarterZoneHalfTiles: 16,
     regionalHighwaysTerrainCacheChunks: 16,
     regionalHighwaysCardinalCost: 10,

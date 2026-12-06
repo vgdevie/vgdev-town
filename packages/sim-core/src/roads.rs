@@ -22,6 +22,7 @@ mod bridge;
 
 #[path = "road_graph.rs"]
 mod road_graph;
+pub(crate) use road_graph::lane_id_prefix;
 pub use road_graph::{
     build_lane_graph, build_lane_graph_with_controls, ConflictZone, GraphConnection,
     GraphConnectionKind, GraphLane, GraphPoint, IntersectionControl, IntersectionNode, LaneGraph,
@@ -727,6 +728,45 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.road_pieces_on_triangle(x, z, None)
     }
 
+    pub(crate) fn regional_gate_roads(&mut self) -> Result<Vec<PlacedRoad>, WorldError> {
+        if let Some(roads) = &self.regional_gate_roads {
+            return Ok(roads.clone());
+        }
+
+        let bounds = self.bounds();
+        let mut border_tiles = BTreeSet::new();
+        for x in bounds.min_x..=bounds.max_x {
+            border_tiles.insert((x, bounds.min_z));
+            border_tiles.insert((x, bounds.max_z));
+        }
+        for z in bounds.min_z..=bounds.max_z {
+            border_tiles.insert((bounds.min_x, z));
+            border_tiles.insert((bounds.max_x, z));
+        }
+
+        let index = catalog()?;
+        let keys = candidate_anchor_chunks(index, bounds, &border_tiles);
+        let (_, pieces) = existing_global_pieces(self, &keys)?;
+        let mut roads = Vec::new();
+        for piece in pieces {
+            let road = piece.placed();
+            if road.regional_id == 0
+                || road.flags & crate::constants::world_format::ROAD_REGIONAL_FLAG as u8 == 0
+            {
+                continue;
+            }
+            if footprint_tiles(index, &road)?.iter().any(|&(x, z)| {
+                x == bounds.min_x || x == bounds.max_x || z == bounds.min_z || z == bounds.max_z
+            }) {
+                roads.push(road);
+            }
+        }
+        roads.sort();
+        roads.dedup();
+        self.regional_gate_roads = Some(roads.clone());
+        Ok(roads)
+    }
+
     pub fn road_pieces_at_triangle(
         &mut self,
         x: i32,
@@ -937,7 +977,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_removal_patch(
+        remove_roads_with_connection_guard(
             self,
             tiles,
             RoadSelection::from_under_bridge(under_bridge),
@@ -953,7 +993,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(Vec::new());
         }
         self.require_road_catalog()?;
-        apply_removal_patch(self, tiles, RoadSelection::All, None)
+        remove_roads_with_connection_guard(self, tiles, RoadSelection::All, None)
     }
 
     pub fn set_road_oneway(
@@ -1991,6 +2031,27 @@ fn apply_road_patch<S: ChunkSource>(
     validate_local_intersections(index, &original_chunks, &pieces, &affected)?;
 
     commit_road_changes(world, &original_chunks, &pieces, &touched)
+}
+
+fn remove_roads_with_connection_guard<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tiles: &[(i32, i32)],
+    selection: RoadSelection,
+    triangle: Option<RoadTriangle>,
+) -> Result<Vec<(i32, i32)>, WorldError> {
+    if tiles.is_empty() {
+        return Ok(Vec::new());
+    }
+    let connected_before = crate::regional_highways::has_player_connection_to_gate(world)?;
+    world.apply_atomic_edit(|world| {
+        let changed = apply_removal_patch(world, tiles, selection, triangle)?;
+        if connected_before && !crate::regional_highways::has_player_connection_to_gate(world)? {
+            return Err(WorldError::EditRejected(
+                EditRejection::DemolishLastConnection,
+            ));
+        }
+        Ok(changed)
+    })
 }
 
 fn apply_removal_patch<S: ChunkSource>(
