@@ -52,6 +52,30 @@ pub struct ChunkBounds {
     pub max_cz: i32,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TripMarkerKind {
+    Home,
+    Work,
+    Shop,
+    Depot,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TripMarker {
+    pub x: i32,
+    pub z: i32,
+    pub kind: TripMarkerKind,
+    pub size: u8,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldDebug {
+    pub trip_markers: Vec<TripMarker>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorldManifest {
@@ -70,6 +94,8 @@ pub struct WorldManifest {
     pub source: WorldSource,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attribution: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debug: Option<WorldDebug>,
 }
 
 impl WorldManifest {
@@ -117,6 +143,17 @@ impl WorldManifest {
                 return Err(FormatError::InvalidManifest(
                     "imported worlds must be finite",
                 ))
+            }
+        }
+        if let Some(debug) = &self.debug {
+            if debug.trip_markers.len() > world_format::MAX_TRIP_MARKERS as usize {
+                return Err(FormatError::InvalidManifest("too many trip markers"));
+            }
+            if debug.trip_markers.iter().any(|marker| {
+                !(world_format::MIN_TRIP_MARKER_SIZE..=world_format::MAX_TRIP_MARKER_SIZE)
+                    .contains(&i32::from(marker.size))
+            }) {
+                return Err(FormatError::InvalidManifest("invalid trip marker size"));
             }
         }
         Ok(())

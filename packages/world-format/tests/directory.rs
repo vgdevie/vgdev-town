@@ -5,8 +5,8 @@ use world_format::directory::{
     chunk_file_name, parse_chunk_file_name, SaveOutcome, WorldDirectory,
 };
 use world_format::{
-    ChunkData, ChunkStorage, FormatError, MapBounds, MapSize, SourceKind, WorldKind, WorldManifest,
-    WorldSource,
+    ChunkData, ChunkStorage, FormatError, MapBounds, MapSize, SourceKind, TripMarker,
+    TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource,
 };
 
 fn manifest(source: SourceKind) -> WorldManifest {
@@ -27,7 +27,29 @@ fn manifest(source: SourceKind) -> WorldManifest {
             url: None,
         },
         attribution: None,
+        debug: None,
     }
+}
+
+#[test]
+fn manifest_markers_survive_saving_and_reopening() {
+    let temporary = tempfile::tempdir().unwrap();
+    let mut world =
+        WorldDirectory::create(temporary.path(), manifest(SourceKind::Generated)).unwrap();
+    let mut updated = world.manifest().clone();
+    updated.debug = Some(WorldDebug {
+        trip_markers: vec![TripMarker {
+            x: 4,
+            z: 7,
+            kind: TripMarkerKind::Depot,
+            size: 4,
+        }],
+    });
+    world.save_manifest(updated.clone()).unwrap();
+    assert_eq!(
+        WorldDirectory::open(temporary.path()).unwrap().manifest(),
+        &updated
+    );
 }
 
 #[test]

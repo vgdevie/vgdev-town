@@ -94,7 +94,7 @@
 | [M4-26](A-engine/M4-26.md) | UI дорог: фазы подменю, линейки, завершение сегмента | A | agent | M4-23, M4-25 | standard | review |
 | [M4-27](A-engine/M4-27.md) | Приглушение дорог других уровней | A | agent | M4-25, M4-07, M4-08 | standard | review |
 | [M4-28](A-engine/M4-28.md) | Снос областью | A | agent | M4-23, M1-12, M4-33 | heavy | todo |
-| [M4-29](A-engine/M4-29.md) | Раздел «Отладка»: метки поездок и отладочные инструменты | A | agent | M4-23 | heavy | todo |
+| [M4-29](A-engine/M4-29.md) | Раздел «Отладка»: метки поездок и отладочные инструменты | A | agent | M4-23 | heavy | review |
 | [M4-30](A-engine/M4-30.md) | Приёмка интерфейса инструментов на телефоне | A | agent+human | M4-24, M4-26, M4-27, M4-28, M4-29, M3-01 | standard | todo |
 | [M4-31](A-engine/M4-31.md) | Worker-контракт состояния истории | A | agent | M4-23 | heavy | done |
 | [M4-32](A-engine/M4-32.md) | Структурированные причины отказов Worker | A | agent | M4-23 | heavy | done |

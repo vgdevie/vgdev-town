@@ -11,7 +11,7 @@ use world_format::{
     encode_buildings_section, encode_chunk, encode_chunk_for_storage, encode_manifest,
     encode_roads_section, BuildingInstance, BuildingSection, ChunkData, ChunkStorage, EdgeOverride,
     EdgeSide, EdgeWallType, FormatError, MapBounds, MapSize, RoadPieceInstance, RoadSection,
-    SourceKind, WorldKind, WorldManifest, WorldSource,
+    SourceKind, TripMarker, TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource,
 };
 
 fn manifest(kind: SourceKind) -> WorldManifest {
@@ -32,7 +32,78 @@ fn manifest(kind: SourceKind) -> WorldManifest {
             url: Some("https://example.test/source".to_owned()),
         },
         attribution: Some("Example data, CC BY 4.0".to_owned()),
+        debug: None,
     }
+}
+
+#[test]
+fn trip_markers_roundtrip_and_old_manifests_remain_readable() {
+    let old = manifest(SourceKind::Generated);
+    let old_json = encode_manifest(&old).unwrap();
+    assert!(!String::from_utf8_lossy(&old_json).contains("\"debug\""));
+    assert_eq!(decode_manifest(&old_json).unwrap(), old);
+
+    let mut value = old;
+    value.debug = Some(WorldDebug {
+        trip_markers: [
+            TripMarkerKind::Home,
+            TripMarkerKind::Work,
+            TripMarkerKind::Shop,
+            TripMarkerKind::Depot,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, kind)| TripMarker {
+            x: -(index as i32),
+            z: index as i32,
+            kind,
+            size: index as u8 + 1,
+        })
+        .collect(),
+    });
+    let bytes = encode_manifest(&value).unwrap();
+    assert_eq!(decode_manifest(&bytes).unwrap(), value);
+}
+
+#[test]
+fn trip_markers_enforce_size_and_count_limits() {
+    let mut value = manifest(SourceKind::Generated);
+    let marker = TripMarker {
+        x: 0,
+        z: 0,
+        kind: TripMarkerKind::Home,
+        size: limits::MIN_TRIP_MARKER_SIZE as u8,
+    };
+    value.debug = Some(WorldDebug {
+        trip_markers: vec![marker; limits::MAX_TRIP_MARKERS as usize],
+    });
+    assert_eq!(
+        decode_manifest(&encode_manifest(&value).unwrap()).unwrap(),
+        value
+    );
+    let debug = value.debug.as_mut().unwrap();
+    debug.trip_markers.push(debug.trip_markers[0].clone());
+    assert!(matches!(
+        encode_manifest(&value),
+        Err(FormatError::InvalidManifest(_))
+    ));
+    let debug = value.debug.as_mut().unwrap();
+    debug.trip_markers.pop();
+    for size in [0, (limits::MAX_TRIP_MARKER_SIZE + 1) as u8] {
+        value.debug.as_mut().unwrap().trip_markers[0].size = size;
+        assert!(matches!(
+            encode_manifest(&value),
+            Err(FormatError::InvalidManifest(_))
+        ));
+    }
+
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&encode_manifest(&manifest(SourceKind::Generated)).unwrap())
+            .unwrap();
+    json["debug"] = serde_json::json!({
+        "trip_markers": [{ "x": 0, "z": 0, "kind": "unknown", "size": 1 }]
+    });
+    assert!(decode_manifest(&serde_json::to_vec(&json).unwrap()).is_err());
 }
 
 #[test]

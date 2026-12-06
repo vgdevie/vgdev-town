@@ -288,6 +288,7 @@ fn import_png(args: PngArgs) -> Result<(), Box<dyn Error>> {
             args.attribution
                 .unwrap_or_else(|| format!("User-provided PNG height map: {input_name}")),
         ),
+        debug: None,
     };
     let world = WorldDirectory::create(&args.output, manifest)?;
     let chunks_x = width.div_ceil(CHUNK_SIDE as u32);

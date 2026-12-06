@@ -21,8 +21,8 @@ pub use chunk::{
     EdgeSide, EdgeWallType, CHUNK_SIDE, HEIGHT_COUNT, TILE_COUNT, WATER_MASK_BYTES,
 };
 pub use manifest::{
-    decode_manifest, encode_manifest, ChunkBounds, MapBounds, MapSize, SourceKind, WorldKind,
-    WorldManifest, WorldSource,
+    decode_manifest, encode_manifest, ChunkBounds, MapBounds, MapSize, SourceKind, TripMarker,
+    TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource,
 };
 pub use roads::{decode_roads_section, encode_roads_section, RoadPieceInstance, RoadSection};
 

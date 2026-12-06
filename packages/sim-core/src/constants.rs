@@ -402,6 +402,9 @@ pub mod world_format {
     pub const EDGE_OVERRIDES_CHUNK_VERSION: i32 = 2;
     pub const LEGACY_CHUNK_VERSION: i32 = 1;
     pub const MAX_MANIFEST_BYTES: i32 = 1048576;
+    pub const MAX_TRIP_MARKERS: i32 = 4096;
+    pub const MIN_TRIP_MARKER_SIZE: i32 = 1;
+    pub const MAX_TRIP_MARKER_SIZE: i32 = 4;
     pub const MAX_CHUNK_DATA_BYTES: i32 = 16777216;
     pub const MAX_ENCODED_CHUNK_BYTES: i32 = 16842752;
     pub const MAX_EDGE_OVERRIDES_PER_CHUNK: i32 = 1024;
