@@ -1,3 +1,4 @@
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import type {
   BufferTransferResultMessage,
   ChunkDataMessage,
@@ -9,8 +10,9 @@ import type {
   PongMessage,
   RoadPreviewResult,
   RoadRulersResultMessage,
-  SavedChunk,
   SimWorkerCommand,
+  TripMarker,
+  WorldExportMessage,
   WorkerToMainMessage,
   WorldDeltaMessage,
   WorldInitMessage,
@@ -64,7 +66,7 @@ type PendingRequest =
     }
   | {
       kind: "export";
-      resolve: (chunks: readonly SavedChunk[]) => void;
+      resolve: (message: WorldExportMessage) => void;
       reject: (error: Error) => void;
     };
 
@@ -118,12 +120,16 @@ export class SimulationClient {
   private readonly laneListeners = new Set<
     (message: DebugLanesDataMessage) => void
   >();
+  private readonly markerListeners = new Set<
+    (markers: readonly TripMarker[]) => void
+  >();
   private readonly readyListeners = new Set<() => void>();
   private readonly errorListeners = new Set<(error: SimulationError) => void>();
   private currentWorldId: number | undefined;
   private nextWorldId = 0;
   private worldReady = false;
   private history: HistoryState | undefined;
+  private tripMarkers: readonly TripMarker[] | undefined;
   private pendingWorld:
     | { id: number; resolve: () => void; reject: (error: Error) => void }
     | undefined;
@@ -217,6 +223,14 @@ export class SimulationClient {
     return () => this.laneListeners.delete(listener);
   }
 
+  onDebugMarkers(
+    listener: (markers: readonly TripMarker[]) => void,
+  ): () => void {
+    this.markerListeners.add(listener);
+    if (this.tripMarkers) listener(this.tripMarkers);
+    return () => this.markerListeners.delete(listener);
+  }
+
   onReady(listener: () => void): () => void {
     this.readyListeners.add(listener);
     return () => this.readyListeners.delete(listener);
@@ -259,7 +273,7 @@ export class SimulationClient {
     );
   }
 
-  async exportWorld(): Promise<readonly SavedChunk[]> {
+  async exportWorld(): Promise<WorldExportMessage> {
     await this.waitUntilReady();
     if (!this.isReady()) {
       throw new Error("Simulation world is not ready.");
@@ -270,7 +284,7 @@ export class SimulationClient {
       throw new Error("Simulation world is not initialized.");
     }
     const worker = this.getWorker();
-    return new Promise<readonly SavedChunk[]>((resolve, reject) => {
+    return new Promise<WorldExportMessage>((resolve, reject) => {
       this.pending.set(requestId, { kind: "export", resolve, reject });
       this.postMessage(
         worker,
@@ -366,6 +380,7 @@ export class SimulationClient {
           return;
         }
         this.worldReady = true;
+        this.tripMarkers = undefined;
         this.setHistoryState(message.history);
         this.pendingWorld.resolve();
         this.pendingWorld = undefined;
@@ -406,7 +421,7 @@ export class SimulationClient {
       const pending = this.pending.get(message.requestId);
       if (pending?.kind === "export") {
         this.pending.delete(message.requestId);
-        pending.resolve(message.chunks);
+        pending.resolve(message);
       }
       return;
     }
@@ -455,6 +470,29 @@ export class SimulationClient {
     if (message.t === "debug.lanes.data") {
       if (!this.worldReady) return;
       for (const listener of this.laneListeners) listener(message);
+      return;
+    }
+
+    if (message.t === "debug.markers.data") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      if (
+        !Array.isArray(message.tripMarkers) ||
+        message.tripMarkers.length > GAME_CONSTANTS.worldFormat.maxTripMarkers ||
+        message.tripMarkers.some(
+          (marker) =>
+            !Number.isSafeInteger(marker.x) ||
+            !Number.isSafeInteger(marker.z) ||
+            !["home", "work", "shop", "depot"].includes(marker.kind) ||
+            !Number.isSafeInteger(marker.size) ||
+            marker.size < GAME_CONSTANTS.worldFormat.minTripMarkerSize ||
+            marker.size > GAME_CONSTANTS.worldFormat.maxTripMarkerSize,
+        )
+      ) {
+        this.handleWorkerFailure(new Error("Invalid trip marker data."));
+        return;
+      }
+      this.tripMarkers = message.tripMarkers;
+      for (const listener of this.markerListeners) listener(message.tripMarkers);
       return;
     }
 

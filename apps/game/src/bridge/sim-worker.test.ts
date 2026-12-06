@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { GAME_CONSTANTS, type WorkerToMainMessage } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  type TripMarker,
+  type WorkerToMainMessage,
+} from "@vgdev/shared";
 
 const source = vi.hoisted(() => ({
   fail: false,
@@ -63,8 +67,60 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   coreVersion: () => "test",
   FlatWorld: class {
     private readonly chunks = new Map<string, number>();
-    private readonly undoStack: { changed: number[]; kind: number }[] = [];
-    private readonly redoStack: { changed: number[]; kind: number }[] = [];
+    private readonly undoStack: {
+      changed: number[];
+      kind: number;
+      markersBefore?: TripMarker[];
+      markersAfter?: TripMarker[];
+    }[] = [];
+    private readonly redoStack: {
+      changed: number[];
+      kind: number;
+      markersBefore?: TripMarker[];
+      markersAfter?: TripMarker[];
+    }[] = [];
+    private markers: TripMarker[] = [];
+    tripMarkers() {
+      return JSON.stringify(this.markers);
+    }
+    restoreTripMarkers(markers: string) {
+      this.markers = JSON.parse(markers) as TripMarker[];
+    }
+    placeTripMarker(
+      x: number,
+      z: number,
+      kind: TripMarker["kind"],
+      size: number,
+    ) {
+      const markersBefore = [...this.markers];
+      this.markers.push({ x, z, kind, size });
+      const changed = [Math.floor(x / 16), Math.floor(z / 16)];
+      this.undoStack.push({
+        changed,
+        kind: 16,
+        markersBefore,
+        markersAfter: [...this.markers],
+      });
+      this.redoStack.length = 0;
+      return Int32Array.from(changed);
+    }
+    removeTripMarker(x: number, z: number) {
+      const index = this.markers.findIndex(
+        (marker) => marker.x === x && marker.z === z,
+      );
+      if (index < 0) return new Int32Array();
+      const markersBefore = [...this.markers];
+      this.markers.splice(index, 1);
+      const changed = [Math.floor(x / 16), Math.floor(z / 16)];
+      this.undoStack.push({
+        changed,
+        kind: 16,
+        markersBefore,
+        markersAfter: [...this.markers],
+      });
+      this.redoStack.length = 0;
+      return Int32Array.from(changed);
+    }
     getChunk(cx: number, cz: number) {
       if (source.fail) throw sourceFailure();
       if (source.technicalFailure)
@@ -247,6 +303,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const edit = this.undoStack.pop();
       if (!edit) return new Int32Array();
       this.redoStack.push(edit);
+      if (edit.markersBefore) this.markers = [...edit.markersBefore];
       const changed = this.shift(edit.changed, -1);
       return source.emptyHistoryDelta
         ? new Int32Array()
@@ -256,6 +313,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       const edit = this.redoStack.pop();
       if (!edit) return new Int32Array();
       this.undoStack.push(edit);
+      if (edit.markersAfter) this.markers = [...edit.markersAfter];
       const changed = this.shift(edit.changed, 1);
       return source.emptyHistoryDelta
         ? new Int32Array()
@@ -288,6 +346,33 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       private readonly seaLevelSteps: number,
     ) {}
     private readonly chunks = new Map<string, number>();
+    private markers: TripMarker[] = [];
+    tripMarkers() {
+      return JSON.stringify(this.markers);
+    }
+    restoreTripMarkers(markers: string) {
+      this.markers = JSON.parse(markers) as TripMarker[];
+    }
+    placeTripMarker(
+      x: number,
+      z: number,
+      kind: TripMarker["kind"],
+      size: number,
+    ) {
+      this.markers.push({ x, z, kind, size });
+      return new Int32Array([Math.floor(x / 16), Math.floor(z / 16)]);
+    }
+    removeTripMarker(x: number, z: number) {
+      const index = this.markers.findIndex(
+        (marker) => marker.x === x && marker.z === z,
+      );
+      if (index < 0) return new Int32Array();
+      this.markers.splice(index, 1);
+      return new Int32Array([Math.floor(x / 16), Math.floor(z / 16)]);
+    }
+    modifiedChunks() {
+      return new Int32Array();
+    }
     buildingOccupancyMask() {
       return new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
     }
@@ -655,6 +740,159 @@ it("returns lane graph bytes and clears the overlay when disabled", async () => 
   );
   if (responses[1]?.t !== "debug.lanes.data") throw new Error("Missing clear");
   expect(responses[1].buffers).toEqual([]);
+});
+
+it("places, removes, restores and exports trip markers through Worker history", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const marker = { x: 1, z: 2, kind: "home" as const, size: 3 };
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.markers.data"),
+    ).toHaveLength(1),
+  );
+  command({ t: "chunks.want", list: [[0, 0, 0]] });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "chunk.data")).toBe(true),
+  );
+  const beforeMarkerPlace = messages.length;
+  command({
+    t: "debug.marker.place",
+    tile: [marker.x, marker.z],
+    kind: marker.kind,
+    size: marker.size,
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.markers.data"),
+    ).toHaveLength(2),
+  );
+  expect(
+    messages
+      .slice(beforeMarkerPlace)
+      .some((message) => message.t === "chunk.data"),
+  ).toBe(false);
+  expect(messages.at(-1)).toMatchObject({
+    t: "world.delta",
+    chunks: [[0, 0, []]],
+  });
+  command({ t: "undo" });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.markers.data"),
+    ).toHaveLength(3),
+  );
+  expect(
+    messages.filter((message) => message.t === "debug.markers.data").at(-1),
+  ).toMatchObject({ tripMarkers: [] });
+  command({ t: "redo" });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.markers.data"),
+    ).toHaveLength(4),
+  );
+  expect(
+    messages.filter((message) => message.t === "debug.markers.data").at(-1),
+  ).toMatchObject({ tripMarkers: [marker] });
+  command({ t: "debug.marker.remove", tile: [marker.x, marker.z] });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.markers.data"),
+    ).toHaveLength(5),
+  );
+  command({
+    t: "world.export",
+    requestId: 0,
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.some(
+        (message) =>
+          message.t === "world.export-result" &&
+          message.tripMarkers.length === 0,
+      ),
+    ).toBe(true),
+  );
+});
+
+it("restores saved markers before exporting a generated world", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  const marker = { x: -3, z: 5, kind: "depot" as const, size: 4 };
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: {
+      kind: "generated",
+      seed: "0",
+      preset: "plain",
+      seaLevelSteps: 0,
+      savedChunks: [],
+      tripMarkers: [marker],
+    },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "debug.markers.data").at(-1),
+    ).toMatchObject({ tripMarkers: [marker] }),
+  );
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: { t: "world.export", requestId: 0 },
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.some(
+        (message) =>
+          message.t === "world.export-result" &&
+          message.tripMarkers[0]?.kind === "depot",
+      ),
+    ).toBe(true),
+  );
 });
 
 it("forwards the selected road level and rejects invalid flags", async () => {

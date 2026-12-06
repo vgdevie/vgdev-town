@@ -56,7 +56,18 @@ export function createBuildToolsPanel(
     debugShop: strings.debugShop,
     debugWarehouse: strings.debugWarehouse,
     debugRemoveMarker: strings.debugRemoveMarker,
+    debugMarkerSize: strings.debugMarkerSize,
+    debugMarkerSizeDecrease: strings.debugMarkerSizeDecrease,
+    debugMarkerSizeIncrease: strings.debugMarkerSizeIncrease,
+    debugMarkerSizeMinimum: strings.debugMarkerSizeMinimum,
+    debugMarkerSizeMaximum: strings.debugMarkerSizeMaximum,
     debugWallType: strings.debugWallType,
+    debugWallAuto: strings.debugWallAuto,
+    debugWallRetaining: strings.debugWallRetaining,
+    debugWallCliff: strings.debugWallCliff,
+    debugWallQuay: strings.debugWallQuay,
+    debugWallTypePrevious: strings.debugWallTypePrevious,
+    debugWallTypeNext: strings.debugWallTypeNext,
     buildToolRoadGraph: strings.buildToolRoadGraph,
   };
   const root = document.createElement("section");

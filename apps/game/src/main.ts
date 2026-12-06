@@ -54,6 +54,8 @@ import {
 } from "./ui/autosave";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { LaneOverlay } from "./render/lane-overlay";
+import { TripMarkerOverlay } from "./render/trip-marker-overlay";
+import { createDebugTools, nextWallType } from "./ui/debug-tools";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -191,6 +193,7 @@ const previewScene = isTestMode
 const waterPreview = previewScene !== undefined;
 let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
+let debugTools: ReturnType<typeof createDebugTools> | undefined;
 let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
@@ -289,7 +292,7 @@ function flushAutosave(): Promise<void> {
       console.error("Previous autosave failed; retrying.", error);
     })
     .then(async () => {
-      const chunks = await client.exportWorld();
+      const { chunks, tripMarkers } = await client.exportWorld();
       const { seed, preset, mapTiles, seaLevelSteps } = world;
       const halfMap = mapTiles / 2;
       const slot: SavedWorldMetadata = {
@@ -305,6 +308,7 @@ function flushAutosave(): Promise<void> {
           },
           sea_level: seaLevelSteps,
           source: { kind: "generated", seed, preset },
+          debug: { trip_markers: tripMarkers },
         },
         chunks,
       };
@@ -384,6 +388,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       preset,
       seaLevelSteps,
       savedChunks: options?.savedChunks,
+      tripMarkers: options?.tripMarkers,
     },
   });
   applicationRoot.dataset.worldStatus = "ready";
@@ -508,6 +513,12 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
       )
     : undefined;
   const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
+  const markerOverlay = meshes
+    ? new TripMarkerOverlay(scene, meshes)
+    : undefined;
+  const unsubscribeMarkers = markerOverlay
+    ? client.onDebugMarkers((markers) => markerOverlay.setMarkers(markers))
+    : undefined;
   let laneGraphVisible = parameters.get("lanes") === "1";
   const setLaneGraphVisible = (visible: boolean) => {
     if (visible === laneGraphVisible) return;
@@ -544,6 +555,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     scene.onDisposeObservable.addOnce(() => {
       unsubscribe();
       activeOverlay.dispose();
+      unsubscribeMarkers?.();
+      markerOverlay?.dispose();
     });
   }
   if (meshQueue) {
@@ -590,6 +603,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             if (nextOrigin) {
               [originX, originZ] = nextOrigin;
               meshes.setOrigin(originX, originZ);
+              markerOverlay?.setOrigin(originX, originZ);
               const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
               client.sendCommand({
                 t: "origin.set",
@@ -606,6 +620,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     unsubscribeClientError();
     tools?.dispose();
     roadTools?.dispose();
+    debugTools?.dispose();
     buildTools?.dispose();
     miniMap?.dispose();
     if (streamer) streamer.dispose();
@@ -659,6 +674,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           miniMap.receiveChunk(message, encoded.slice(0));
         }
         streamer.receive(message);
+        markerOverlay?.refresh();
       } catch (error) {
         meshQueue?.dispose();
         reportMeshError(
@@ -743,13 +759,132 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         )
       : undefined;
   roadTools?.setLocked(toolsLocked);
+  debugTools =
+    meshes &&
+    isStreaming &&
+    (testScene === null || testScene === "chunk_streaming")
+      ? createDebugTools(
+          canvas,
+          scene,
+          meshes,
+          worldBounds,
+          () => [originX, originZ],
+          (command) => client.sendCommand(command),
+          reportActionError,
+          () => overlay.showNotice(uiStrings.brushUnavailable),
+        )
+      : undefined;
   buildTools =
     tools && roadTools
       ? createBuildToolsPanel(applicationRoot, {
           graphVisible: laneGraphVisible,
           onToolChange: (tool) => {
             tools?.cancel();
+            debugTools?.setTool(tool);
             const terrainTool = terrainToolFor(tool);
+            if (
+              tool === "home" ||
+              tool === "work" ||
+              tool === "shop" ||
+              tool === "warehouse"
+            ) {
+              const { minTripMarkerSize, maxTripMarkerSize } =
+                GAME_CONSTANTS.worldFormat;
+              const updateMarkerSubmenu = () => {
+                const size =
+                  debugTools?.getMarkerSize() ?? minTripMarkerSize;
+                buildTools?.setSubmenuRows([
+                  {
+                    id: "marker-size",
+                    label: uiStrings.debugMarkerSize,
+                    value: size,
+                    buttons: [
+                      {
+                        id: "marker-size-decrease",
+                        label: uiStrings.debugMarkerSizeDecrease,
+                        icon: "minus",
+                        unavailableReason:
+                          size <= minTripMarkerSize
+                            ? uiStrings.debugMarkerSizeMinimum
+                            : undefined,
+                        onPress: () => {
+                          if (size > minTripMarkerSize)
+                            debugTools?.setMarkerSize(size - 1);
+                          updateMarkerSubmenu();
+                        },
+                      },
+                      {
+                        id: "marker-size-increase",
+                        label: uiStrings.debugMarkerSizeIncrease,
+                        icon: "plus",
+                        unavailableReason:
+                          size >= maxTripMarkerSize
+                            ? uiStrings.debugMarkerSizeMaximum
+                            : undefined,
+                        onPress: () => {
+                          if (size < maxTripMarkerSize)
+                            debugTools?.setMarkerSize(size + 1);
+                          updateMarkerSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                ]);
+              };
+              updateMarkerSubmenu();
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
+            if (tool === "remove-marker") {
+              buildTools?.setSubmenuRows([]);
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
+            if (tool === "wall") {
+              const wallLabels = {
+                auto: uiStrings.debugWallAuto,
+                retaining_wall: uiStrings.debugWallRetaining,
+                cliff: uiStrings.debugWallCliff,
+                quay: uiStrings.debugWallQuay,
+              } as const;
+              const updateWallSubmenu = () => {
+                const wallType =
+                  debugTools?.getWallType() ?? "retaining_wall";
+                buildTools?.setSubmenuRows([
+                  {
+                    id: "wall-type",
+                    label: uiStrings.debugWallType,
+                    value: wallLabels[wallType],
+                    buttons: [
+                      {
+                        id: "wall-type-previous",
+                        label: uiStrings.debugWallTypePrevious,
+                        icon: "minus",
+                        onPress: () => {
+                          debugTools?.setWallType(nextWallType(wallType, -1));
+                          updateWallSubmenu();
+                        },
+                      },
+                      {
+                        id: "wall-type-next",
+                        label: uiStrings.debugWallTypeNext,
+                        icon: "plus",
+                        onPress: () => {
+                          debugTools?.setWallType(nextWallType(wallType, 1));
+                          updateWallSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                ]);
+              };
+              updateWallSubmenu();
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
             if (
               terrainTool === "raise" ||
               terrainTool === "lower" ||
@@ -941,6 +1076,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
         [originX, originZ] = nextOrigin;
         meshes.setOrigin(originX, originZ);
         laneOverlay?.setOrigin(originX, originZ);
+        markerOverlay?.setOrigin(originX, originZ);
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
         client.sendCommand({
           t: "origin.set",
@@ -1414,6 +1550,7 @@ if (isTestMode || waterPreview) {
         preset: world.source.preset as NewWorldOptions["preset"],
         mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
         savedChunks: savedSlot.chunks,
+        tripMarkers: world.debug?.trip_markers,
         seaLevelSteps: world.sea_level,
       };
       stopCurrentGame();

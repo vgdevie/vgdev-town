@@ -23,7 +23,7 @@ use water::{DropKind, WaterSurface, WaterTile};
 use world::{
     ChunkSource, ChunkWorld, FlatSource, GeneratedSource, HistoryDelta, WorldBounds, WorldError,
 };
-use world_format::{EdgeSide, EdgeWallType};
+use world_format::{EdgeSide, EdgeWallType, TripMarker, TripMarkerKind};
 
 fn set_js_property(target: &JsValue, key: &str, value: &JsValue) {
     assert!(
@@ -61,6 +61,51 @@ fn wasm_world_error(error: WorldError) -> JsValue {
         set_js_property(&result, "reason", detail.as_ref());
     }
     result
+}
+
+fn trip_marker_kind(kind: &str) -> Result<TripMarkerKind, JsValue> {
+    match kind {
+        "home" => Ok(TripMarkerKind::Home),
+        "work" => Ok(TripMarkerKind::Work),
+        "shop" => Ok(TripMarkerKind::Shop),
+        "depot" => Ok(TripMarkerKind::Depot),
+        _ => Err(JsValue::from_str("unsupported trip marker kind")),
+    }
+}
+
+fn serialize_trip_markers<S: ChunkSource>(world: &ChunkWorld<S>) -> Result<String, JsValue> {
+    serde_json::to_string(&world.trip_markers())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+fn restore_trip_markers<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    markers: &str,
+) -> Result<(), JsValue> {
+    let markers: Vec<TripMarker> =
+        serde_json::from_str(markers).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    world
+        .restore_trip_markers(markers)
+        .map_err(wasm_world_error)
+}
+
+fn place_trip_marker<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    x: i32,
+    z: i32,
+    kind: &str,
+    size: u8,
+) -> Result<Vec<i32>, JsValue> {
+    let marker = TripMarker {
+        x,
+        z,
+        kind: trip_marker_kind(kind)?,
+        size,
+    };
+    world
+        .place_trip_marker(marker)
+        .map(flatten_chunks)
+        .map_err(wasm_world_error)
 }
 
 fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
@@ -403,6 +448,35 @@ impl FlatWorld {
     #[wasm_bindgen(js_name = releaseChunk)]
     pub fn release_chunk(&mut self, cx: i32, cz: i32) {
         self.world.release(cx, cz);
+    }
+
+    #[wasm_bindgen(js_name = tripMarkers)]
+    pub fn trip_markers(&self) -> Result<String, JsValue> {
+        serialize_trip_markers(&self.world)
+    }
+
+    #[wasm_bindgen(js_name = restoreTripMarkers)]
+    pub fn restore_trip_markers(&mut self, markers: &str) -> Result<(), JsValue> {
+        restore_trip_markers(&mut self.world, markers)
+    }
+
+    #[wasm_bindgen(js_name = placeTripMarker)]
+    pub fn place_trip_marker(
+        &mut self,
+        x: i32,
+        z: i32,
+        kind: &str,
+        size: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        place_trip_marker(&mut self.world, x, z, kind, size)
+    }
+
+    #[wasm_bindgen(js_name = removeTripMarker)]
+    pub fn remove_trip_marker(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .remove_trip_marker(x, z)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = placeBuilding)]
@@ -759,6 +833,35 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = releaseChunk)]
     pub fn release_chunk(&mut self, cx: i32, cz: i32) {
         self.world.release(cx, cz);
+    }
+
+    #[wasm_bindgen(js_name = tripMarkers)]
+    pub fn trip_markers(&self) -> Result<String, JsValue> {
+        serialize_trip_markers(&self.world)
+    }
+
+    #[wasm_bindgen(js_name = restoreTripMarkers)]
+    pub fn restore_trip_markers(&mut self, markers: &str) -> Result<(), JsValue> {
+        restore_trip_markers(&mut self.world, markers)
+    }
+
+    #[wasm_bindgen(js_name = placeTripMarker)]
+    pub fn place_trip_marker(
+        &mut self,
+        x: i32,
+        z: i32,
+        kind: &str,
+        size: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        place_trip_marker(&mut self.world, x, z, kind, size)
+    }
+
+    #[wasm_bindgen(js_name = removeTripMarker)]
+    pub fn remove_trip_marker(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .remove_trip_marker(x, z)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = placeBuilding)]

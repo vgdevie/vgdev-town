@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import type { SimWorkerCommand, WorkerToMainMessage } from "@vgdev/shared";
+import type {
+  SimWorkerCommand,
+  TripMarker,
+  WorkerToMainMessage,
+} from "@vgdev/shared";
 
 interface BuildToolTestState {
   changes: (string | null)[];
@@ -16,6 +20,7 @@ declare global {
       worldId: number;
       previews: Extract<WorkerToMainMessage, { t: "preview" }>[];
       errors: Extract<WorkerToMainMessage, { t: "error" }>[];
+      tripMarkers: readonly TripMarker[];
     };
     historyTestWorker: Worker;
   }
@@ -28,6 +33,7 @@ function observeHistoryWorker(): void {
     worldId: 0,
     previews: [],
     errors: [],
+    tripMarkers: [],
   };
   const observed = new WeakSet<Worker>();
   Worker.prototype.addEventListener = new Proxy(
@@ -49,6 +55,8 @@ function observeHistoryWorker(): void {
                 window.historyTestState.deltaCount++;
               } else if (response.t === "preview") {
                 window.historyTestState.previews.push(response);
+              } else if (response.t === "debug.markers.data") {
+                window.historyTestState.tripMarkers = response.tripMarkers;
               } else if (response.t === "error") {
                 window.historyTestState.errors.push(response);
               }
@@ -787,6 +795,102 @@ test("build tools switch between terrain and road inputs without stale selection
       ),
     ),
   ).toBe(false);
+});
+
+test("debug tools place, size and remove trip markers and toggle road graph", async ({
+  page,
+}) => {
+  await page.addInitScript(observeHistoryWorker);
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 60000 },
+  );
+  const toolPanel = page.getByRole("dialog", { name: "Tools" });
+  const openDebug = async () => {
+    const currentTool = page.locator(".build-tools__current");
+    if (await currentTool.isVisible()) await currentTool.click();
+    else await page.getByRole("button", { name: "Tools", exact: true }).click();
+    if (
+      await toolPanel
+        .getByRole("button", { name: "Debug", exact: true })
+        .count()
+    )
+      await toolPanel
+        .getByRole("button", { name: "Debug", exact: true })
+        .click();
+  };
+  await openDebug();
+
+  const markerTools = [
+    { label: "Home", kind: "home", point: [340, 300], size: 1 },
+    { label: "Work", kind: "work", point: [390, 300], size: 2 },
+    { label: "Shop", kind: "shop", point: [440, 300], size: 3 },
+    { label: "Warehouse", kind: "depot", point: [490, 300], size: 4 },
+  ] as const;
+  for (const [index, markerTool] of markerTools.entries()) {
+    if (index > 0) await openDebug();
+    await toolPanel
+      .getByRole("button", { name: markerTool.label, exact: true })
+      .click();
+    const sizeRow = page.locator('.tool-submenu [data-row="marker-size"]');
+    let size = Number(
+      await sizeRow.locator(".tool-submenu__value").innerText(),
+    );
+    while (size < markerTool.size) {
+      await sizeRow
+        .getByRole("button", { name: "Increase marker size" })
+        .click();
+      size++;
+    }
+    await expect(sizeRow.locator(".tool-submenu__value")).toHaveText(
+      String(markerTool.size),
+    );
+    await page.touchscreen.tap(...markerTool.point);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.historyTestState.tripMarkers.length),
+      )
+      .toBe(index + 1);
+  }
+  expect(
+    await page.evaluate(() =>
+      window.historyTestState.tripMarkers
+        .map(({ kind, size }) => [kind, size])
+        .sort(),
+    ),
+  ).toEqual([
+    ["depot", 4],
+    ["home", 1],
+    ["shop", 3],
+    ["work", 2],
+  ]);
+
+  await openDebug();
+  await toolPanel
+    .getByRole("button", { name: "Remove marker", exact: true })
+    .click();
+  await page.touchscreen.tap(...markerTools[0].point);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.tripMarkers.length))
+    .toBe(3);
+
+  await openDebug();
+  const graph = toolPanel.getByRole("button", {
+    name: "Road graph",
+    exact: true,
+  });
+  await graph.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.buildToolTestState.commands.some(
+          (command) => command.t === "debug.lanes" && command.enabled,
+        ),
+      ),
+    )
+    .toBe(true);
 });
 
 test.describe("Russian locale", () => {

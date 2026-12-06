@@ -23,14 +23,20 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if self.can_undo() || self.can_redo() || !self.markers.is_empty() {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));
         }
-        if markers.iter().any(|marker| !valid_size(marker)) {
+        let bounds = self.bounds();
+        if markers.iter().any(|marker| {
+            !bounds.contains_tile(marker.x, marker.z) || !valid_size(marker)
+        }) {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));
         }
         self.markers = markers;
         Ok(())
     }
 
-    pub fn place_trip_marker(&mut self, marker: TripMarker) -> Result<(), WorldError> {
+    pub fn place_trip_marker(
+        &mut self,
+        marker: TripMarker,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         let tile = (marker.x, marker.z);
         if !self.bounds().contains_tile(tile.0, tile.1) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
@@ -56,10 +62,17 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 added: true,
             }],
         );
-        Ok(())
+        Ok(vec![(
+            tile.0.div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
+            tile.1.div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
+        )])
     }
 
-    pub fn remove_trip_marker(&mut self, x: i32, z: i32) -> Result<bool, WorldError> {
+    pub fn remove_trip_marker(
+        &mut self,
+        x: i32,
+        z: i32,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
         if !self.bounds().contains_tile(x, z) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
         }
@@ -68,7 +81,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             .iter()
             .position(|marker| marker.x == x && marker.z == z)
         else {
-            return Ok(false);
+            return Ok(Vec::new());
         };
         let marker = self.markers.remove(index);
         self.push_combined_history(
@@ -79,7 +92,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 added: false,
             }],
         );
-        Ok(true)
+        Ok(vec![(
+            x.div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
+            z.div_euclid(crate::constants::grid::TILES_PER_CHUNK_EDGE),
+        )])
     }
 }
 
@@ -117,7 +133,7 @@ mod tests {
         world.place_trip_marker(marker(-1, 0)).unwrap();
         world.paint_water(&[(0, 0)], true).unwrap();
         world.place_trip_marker(marker(-1, 0)).unwrap();
-        assert!(world.remove_trip_marker(-1, 0).unwrap());
+        assert_eq!(world.remove_trip_marker(-1, 0).unwrap(), vec![(-1, 0)]);
         world.release(-1, 0);
 
         assert_eq!(world.trip_markers(), vec![marker(-1, 0)]);
@@ -133,7 +149,7 @@ mod tests {
             world.redo().unwrap();
         }
         assert_eq!(world.trip_markers(), vec![marker(-1, 0)]);
-        assert!(!world.remove_trip_marker(1, 1).unwrap());
+        assert!(world.remove_trip_marker(1, 1).unwrap().is_empty());
         assert!(!world.can_redo());
     }
 

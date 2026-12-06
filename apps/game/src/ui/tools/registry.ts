@@ -16,7 +16,18 @@ export type ToolLabelKey =
   | "debugShop"
   | "debugWarehouse"
   | "debugRemoveMarker"
+  | "debugMarkerSize"
+  | "debugMarkerSizeDecrease"
+  | "debugMarkerSizeIncrease"
+  | "debugMarkerSizeMinimum"
+  | "debugMarkerSizeMaximum"
   | "debugWallType"
+  | "debugWallAuto"
+  | "debugWallRetaining"
+  | "debugWallCliff"
+  | "debugWallQuay"
+  | "debugWallTypePrevious"
+  | "debugWallTypeNext"
   | "buildToolRoadGraph";
 
 type ToolCategoryId = "roads" | "terrain" | "debug";

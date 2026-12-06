@@ -81,6 +81,8 @@ export const COMMAND_REJECTION_CODES = [
   "template_on_water",
   "intersection_requires_flat",
   "debug_area_too_large",
+  "invalid_marker",
+  "too_many_markers",
   "start_level_mismatch",
   "ramp_too_short",
   "ramp_not_straight",
@@ -93,6 +95,13 @@ export interface CommandRejection {
   tiles?: readonly TileCoordinate[];
 }
 export type DebugTrafficLayer = "load" | "selected_vehicle_route" | "counters";
+export type TripMarkerKind = "home" | "work" | "shop" | "depot";
+export interface TripMarker {
+  x: number;
+  z: number;
+  kind: TripMarkerKind;
+  size: number;
+}
 export type TerrainEditOperation = "raise" | "lower" | "flatten" | "smooth";
 export type TerrainEditArea =
   | { kind: "tile"; tile: TileCoordinate }
@@ -156,6 +165,13 @@ export type SimWorkerCommand =
     }
   | { t: "blueprint.save"; area: TerrainEditArea; name: string }
   | { t: "debug.lanes"; enabled: boolean; area: TerrainEditArea }
+  | {
+      t: "debug.marker.place";
+      tile: TileCoordinate;
+      kind: TripMarkerKind;
+      size: number;
+    }
+  | { t: "debug.marker.remove"; tile: TileCoordinate }
   | { t: "debug.traffic"; layers: readonly DebugTrafficLayer[] }
   | {
       t: "template.place";
@@ -189,6 +205,11 @@ export type SimWorkerCommand =
   | { t: "redo" }
   | { t: "world.export"; requestId: number };
 
+export type DebugMarkerCommand = Extract<
+  SimWorkerCommand,
+  { t: "debug.marker.place" | "debug.marker.remove" }
+>;
+
 export interface PingMessage {
   t: "system.ping";
   requestId: number;
@@ -219,6 +240,7 @@ export interface WorldInitMessage {
         preset: string;
         seaLevelSteps: number;
         savedChunks?: readonly SavedChunk[];
+        tripMarkers?: readonly TripMarker[];
       };
 }
 
@@ -256,6 +278,13 @@ export interface WorldExportMessage {
   worldId: number;
   requestId: number;
   chunks: readonly SavedChunk[];
+  tripMarkers: readonly TripMarker[];
+}
+
+export interface DebugMarkersDataMessage {
+  t: "debug.markers.data";
+  worldId: number;
+  tripMarkers: readonly TripMarker[];
 }
 
 export interface WorkerReadyMessage {
@@ -391,6 +420,7 @@ export type WorkerToMainMessage =
   | RoadRulersResultMessage
   | BlueprintSavedMessage
   | DebugLanesDataMessage
+  | DebugMarkersDataMessage
   | DebugTrafficDataMessage
   | VehicleFrameMessage
   | WorldExportMessage
@@ -459,6 +489,25 @@ export function isEdgeOverrideCommand(
   );
 }
 
+export function isDebugMarkerCommand(
+  value: unknown,
+): value is DebugMarkerCommand {
+  if (!isRecord(value) || typeof value.t !== "string") return false;
+  if (value.t === "debug.marker.remove") return isTileCoordinate(value.tile);
+  return (
+    value.t === "debug.marker.place" &&
+    isTileCoordinate(value.tile) &&
+    (value.kind === "home" ||
+      value.kind === "work" ||
+      value.kind === "shop" ||
+      value.kind === "depot") &&
+    typeof value.size === "number" &&
+    Number.isSafeInteger(value.size) &&
+    value.size >= GAME_CONSTANTS.worldFormat.minTripMarkerSize &&
+    value.size <= GAME_CONSTANTS.worldFormat.maxTripMarkerSize
+  );
+}
+
 export function isRoadCommandType(value: string): boolean {
   return roadCommandTypes.has(value);
 }
@@ -513,6 +562,20 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
       return (
         typeof value.enabled === "boolean" && isTerrainEditArea(value.area)
       );
+    case "debug.marker.place":
+      return (
+        isTileCoordinate(value.tile) &&
+        (value.kind === "home" ||
+          value.kind === "work" ||
+          value.kind === "shop" ||
+          value.kind === "depot") &&
+        typeof value.size === "number" &&
+        Number.isSafeInteger(value.size) &&
+        value.size >= GAME_CONSTANTS.worldFormat.minTripMarkerSize &&
+        value.size <= GAME_CONSTANTS.worldFormat.maxTripMarkerSize
+      );
+    case "debug.marker.remove":
+      return isTileCoordinate(value.tile);
     case "debug.traffic":
       return (
         Array.isArray(value.layers) &&

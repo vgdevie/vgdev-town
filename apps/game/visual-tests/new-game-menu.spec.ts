@@ -152,6 +152,7 @@ test("autosaved city opens automatically and survives returning to menu", async 
         Object.assign(window, {
           restoredChunkCount: message.source.savedChunks?.length ?? 0,
           restoredSeed: message.source.seed,
+          restoredTripMarkers: message.source.tripMarkers ?? [],
         });
       }
       return original.call(this, message, ...args);
@@ -168,6 +169,11 @@ test("autosaved city opens automatically and survives returning to menu", async 
   await tools.getByRole("button", { name: "Terrain", exact: true }).click();
   await tools.getByRole("button", { name: "Raise", exact: true }).click();
   await page.locator(".game-canvas").click({ position: { x: 400, y: 300 } });
+  await page.locator(".build-tools__current").click();
+  await tools.locator(".build-tools__back").click();
+  await tools.getByRole("button", { name: "Debug", exact: true }).click();
+  await tools.getByRole("button", { name: "Home", exact: true }).click();
+  await page.locator(".game-canvas").click({ position: { x: 450, y: 300 } });
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
   await expect(page.locator("#continue-world")).toBeEnabled({
@@ -175,9 +181,18 @@ test("autosaved city opens automatically and survives returning to menu", async 
   });
   await page.locator("#continue-world").click();
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
+  expect(
+    await page.evaluate(() =>
+      (
+        window as unknown as {
+          restoredTripMarkers: { kind: string; size: number }[];
+        }
+      ).restoredTripMarkers.map(({ kind, size }) => ({ kind, size })),
+    ),
+  ).toEqual([{ kind: "home", size: 1 }]);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(
-    "Tools › Terrain",
+    "Tools › Debug",
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();
@@ -200,4 +215,13 @@ test("autosaved city opens automatically and survives returning to menu", async 
       () => (window as unknown as { restoredSeed: string }).restoredSeed,
     ),
   ).toBe("42");
+  expect(
+    await page.evaluate(() =>
+      (
+        window as unknown as {
+          restoredTripMarkers: { kind: string; size: number }[];
+        }
+      ).restoredTripMarkers.map(({ kind, size }) => ({ kind, size })),
+    ),
+  ).toEqual([{ kind: "home", size: 1 }]);
 });

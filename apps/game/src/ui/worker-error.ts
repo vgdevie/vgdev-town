@@ -28,6 +28,8 @@ export function workerErrorReason(
     template_on_water: strings.workerErrors.templateOnWater,
     intersection_requires_flat: strings.workerErrors.intersectionRequiresFlat,
     debug_area_too_large: strings.workerErrors.debugAreaTooLarge,
+    invalid_marker: strings.workerErrors.invalidMarker,
+    too_many_markers: strings.workerErrors.tooManyMarkers,
     not_implemented: strings.toolComingSoon,
   };
   if (isCommandRejection(error.reason)) return reasons[error.reason.code];

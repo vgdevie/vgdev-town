@@ -16,6 +16,7 @@ export interface NewWorldOptions {
   preset: MapPreset;
   mapTiles: number;
   savedChunks?: readonly import("@vgdev/shared").SavedChunk[];
+  tripMarkers?: readonly import("@vgdev/shared").TripMarker[];
   seaLevelSteps?: number;
 }
 

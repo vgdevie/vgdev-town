@@ -1,4 +1,4 @@
-import type { SavedChunk } from "@vgdev/shared";
+import { GAME_CONSTANTS, type SavedChunk, type TripMarker } from "@vgdev/shared";
 
 export interface SavedWorldMetadata {
   generatorFingerprint: string;
@@ -16,6 +16,9 @@ export interface SavedWorldMetadata {
       kind: "generated";
       seed: string;
       preset: string;
+    };
+    debug?: {
+      trip_markers: readonly TripMarker[];
     };
   };
   chunks: readonly SavedChunk[];
@@ -81,6 +84,24 @@ function validateSlot(record: unknown): record is SavedSlotRecord {
     !world.bounds ||
     typeof world.sea_level !== "number" ||
     !Array.isArray(metadata.chunks)
+  ) {
+    return false;
+  }
+  if (
+    world.debug !== undefined &&
+    (!world.debug ||
+      !Array.isArray(world.debug.trip_markers) ||
+      world.debug.trip_markers.length > GAME_CONSTANTS.worldFormat.maxTripMarkers ||
+      world.debug.trip_markers.some(
+        (marker) =>
+          !marker ||
+          !Number.isSafeInteger(marker.x) ||
+          !Number.isSafeInteger(marker.z) ||
+          !["home", "work", "shop", "depot"].includes(marker.kind) ||
+          !Number.isSafeInteger(marker.size) ||
+          marker.size < GAME_CONSTANTS.worldFormat.minTripMarkerSize ||
+          marker.size > GAME_CONSTANTS.worldFormat.maxTripMarkerSize,
+      ))
   ) {
     return false;
   }

@@ -68,10 +68,16 @@ export type {
   WorkerReadyMessage,
   WorkerToMainMessage,
   WorldDeltaMessage,
+  WorldExportMessage,
+  TripMarker,
+  TripMarkerKind,
+  DebugMarkersDataMessage,
+  DebugMarkerCommand,
 } from "./worker-protocol.js";
 export {
   isBuildingCommand,
   isCommandRejection,
+  isDebugMarkerCommand,
   isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,

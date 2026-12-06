@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 import {
+  GAME_CONSTANTS,
   isEdgeOverrideCommand,
   isBuildingCommand,
   isCommandRejection,
+  isDebugMarkerCommand,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
@@ -53,6 +55,39 @@ it("validates manual wall overrides, including the automatic reset type", () => 
       tile: [0, 0],
       edge: "diagonal",
       wallType: "cliff",
+    }),
+  ).toBe(false);
+});
+
+it("validates debug marker operations against the world contract", () => {
+  expect(
+    isDebugMarkerCommand({
+      t: "debug.marker.place",
+      tile: [-1, 2],
+      kind: "depot",
+      size: GAME_CONSTANTS.worldFormat.maxTripMarkerSize,
+    }),
+  ).toBe(true);
+  expect(
+    isDebugMarkerCommand({
+      t: "debug.marker.remove",
+      tile: [0, 0],
+    }),
+  ).toBe(true);
+  expect(
+    isDebugMarkerCommand({
+      t: "debug.marker.place",
+      tile: [0, 0],
+      kind: "warehouse",
+      size: 2,
+    }),
+  ).toBe(false);
+  expect(
+    isDebugMarkerCommand({
+      t: "debug.marker.place",
+      tile: [0, 0],
+      kind: "home",
+      size: GAME_CONSTANTS.worldFormat.maxTripMarkerSize + 1,
     }),
   ).toBe(false);
 });

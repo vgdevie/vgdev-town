@@ -538,6 +538,8 @@ pub mod palette {
 pub mod debug {
     pub const TEST_CLIFF_RADIUS_TILES: i32 = 4;
     pub const OVERLAY_REFRESH_INTERVAL_MS: i32 = 100;
+    pub const TRIP_MARKER_ICON_SIZE_METERS: i32 = 3;
+    pub const TRIP_MARKER_TERRAIN_OFFSET_METERS: f64 = 0.3;
     pub const TEST_TILE_GRID_LINE_WIDTH_PIXELS: i32 = 1;
     pub const TEST_SCENE_SEED: i32 = 1;
     pub const ROAD_CATALOG_PADDING_TILES: i32 = 1;

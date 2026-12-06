@@ -1,0 +1,217 @@
+import {
+  GAME_CONSTANTS,
+  type EdgeOverrideWallType,
+  type SimWorkerCommand,
+  type WorldBounds,
+} from "@vgdev/shared";
+import type { ActiveToolId } from "./tools/registry";
+import type { Scene } from "@babylonjs/core/scene.js";
+import type { ChunkMeshSet } from "../streaming/chunk-meshes";
+
+type DebugTool = Extract<
+  ActiveToolId,
+  "home" | "work" | "shop" | "warehouse" | "remove-marker" | "wall"
+>;
+
+const wallTypes: readonly EdgeOverrideWallType[] = [
+  "auto",
+  "retaining_wall",
+  "cliff",
+  "quay",
+];
+
+export function nearestWallEdge(
+  worldX: number,
+  worldZ: number,
+  tile: readonly [number, number],
+): "north" | "east" | "south" | "west" {
+  const meters = GAME_CONSTANTS.grid.metersPerTile;
+  const x = worldX / meters - tile[0];
+  const z = worldZ / meters - tile[1];
+  const edgeDistances = [
+    { edge: "west" as const, distance: x },
+    { edge: "east" as const, distance: 1 - x },
+    { edge: "north" as const, distance: z },
+    { edge: "south" as const, distance: 1 - z },
+  ];
+  return edgeDistances.reduce((nearest, current) =>
+    current.distance < nearest.distance ? current : nearest,
+  ).edge;
+}
+
+export function createDebugTools(
+  canvas: HTMLCanvasElement,
+  scene: Scene,
+  meshes: ChunkMeshSet,
+  bounds: WorldBounds,
+  origin: () => readonly [number, number],
+  send: (command: SimWorkerCommand) => void,
+  onError: (error: Error) => void,
+  onUnavailable: () => void,
+): {
+  setTool(tool: ActiveToolId | null): void;
+  getMarkerSize(): number;
+  setMarkerSize(size: number): void;
+  getWallType(): EdgeOverrideWallType;
+  setWallType(type: EdgeOverrideWallType): void;
+  dispose(): void;
+} {
+  let tool: DebugTool | undefined;
+  let markerSize: number = GAME_CONSTANTS.worldFormat.minTripMarkerSize;
+  let wallType: EdgeOverrideWallType = "retaining_wall";
+  let activePointer: number | undefined;
+  let start: readonly [number, number] | undefined;
+
+  const run = (command: SimWorkerCommand) => {
+    try {
+      send(command);
+    } catch (error) {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
+  const tileAt = (
+    event: PointerEvent,
+  ):
+    | {
+        tile: readonly [number, number];
+        point: readonly [number, number];
+      }
+    | undefined => {
+    const rect = canvas.getBoundingClientRect();
+    const pick = scene.pick(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      (mesh) => meshes.isGround(mesh),
+    );
+    if (!pick?.hit || !pick.pickedPoint) return undefined;
+    const [originX, originZ] = origin();
+    const meters = GAME_CONSTANTS.grid.metersPerTile;
+    const x = Math.floor((pick.pickedPoint.x + originX) / meters);
+    const z = Math.floor((pick.pickedPoint.z + originZ) / meters);
+    if (
+      x < bounds.minX ||
+      x > bounds.maxX ||
+      z < bounds.minZ ||
+      z > bounds.maxZ
+    )
+      return undefined;
+    return {
+      tile: [x, z],
+      point: [pick.pickedPoint.x + originX, pick.pickedPoint.z + originZ],
+    };
+  };
+  const down = (event: PointerEvent) => {
+    if (
+      !tool ||
+      canvas.inert ||
+      activePointer !== undefined ||
+      (event.pointerType === "mouse" && event.button !== 0)
+    )
+      return;
+    activePointer = event.pointerId;
+    start = [event.clientX, event.clientY];
+    canvas.setPointerCapture(event.pointerId);
+  };
+  const finish = (event: PointerEvent) => {
+    if (event.pointerId !== activePointer) return;
+    activePointer = undefined;
+    const pointerStart = start;
+    start = undefined;
+    if (canvas.hasPointerCapture(event.pointerId))
+      canvas.releasePointerCapture(event.pointerId);
+    if (
+      event.type === "pointercancel" ||
+      canvas.inert ||
+      !pointerStart ||
+      Math.hypot(
+        event.clientX - pointerStart[0],
+        event.clientY - pointerStart[1],
+      ) > GAME_CONSTANTS.camera.touchTapMaxMovementPixels
+    )
+      return;
+    const selected = tileAt(event);
+    if (!selected) {
+      onUnavailable();
+      return;
+    }
+    if (tool === "remove-marker") {
+      run({ t: "debug.marker.remove", tile: selected.tile });
+    } else if (tool === "wall") {
+      run({
+        t: "edge.override",
+        tile: selected.tile,
+        edge: nearestWallEdge(
+          selected.point[0],
+          selected.point[1],
+          selected.tile,
+        ),
+        wallType,
+      });
+    } else {
+      if (!tool) return;
+      const kind = tool === "warehouse" ? "depot" : tool;
+      run({
+        t: "debug.marker.place",
+        tile: selected.tile,
+        kind,
+        size: markerSize,
+      });
+    }
+  };
+  const cancel = () => {
+    activePointer = undefined;
+    start = undefined;
+  };
+  const setTool = (nextTool: ActiveToolId | null) => {
+    tool = isDebugTool(nextTool) ? nextTool : undefined;
+    cancel();
+  };
+  canvas.addEventListener("pointerdown", down);
+  canvas.addEventListener("pointerup", finish);
+  canvas.addEventListener("pointercancel", finish);
+
+  return {
+    setTool,
+    getMarkerSize: () => markerSize,
+    setMarkerSize(size) {
+      if (
+        !Number.isSafeInteger(size) ||
+        size < GAME_CONSTANTS.worldFormat.minTripMarkerSize ||
+        size > GAME_CONSTANTS.worldFormat.maxTripMarkerSize
+      )
+        throw new RangeError(`Unsupported trip marker size: ${size}`);
+      markerSize = size;
+    },
+    getWallType: () => wallType,
+    setWallType(type) {
+      if (!wallTypes.includes(type))
+        throw new RangeError(`Unsupported wall type: ${type}`);
+      wallType = type;
+    },
+    dispose() {
+      cancel();
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointerup", finish);
+      canvas.removeEventListener("pointercancel", finish);
+    },
+  };
+}
+
+function isDebugTool(tool: ActiveToolId | null): tool is DebugTool {
+  return (
+    tool === "home" ||
+    tool === "work" ||
+    tool === "shop" ||
+    tool === "warehouse" ||
+    tool === "remove-marker" ||
+    tool === "wall"
+  );
+}
+
+export function nextWallType(
+  current: EdgeOverrideWallType,
+  direction: -1 | 1,
+): EdgeOverrideWallType {
+  const index = wallTypes.indexOf(current);
+  return wallTypes[(index + direction + wallTypes.length) % wallTypes.length]!;
+}

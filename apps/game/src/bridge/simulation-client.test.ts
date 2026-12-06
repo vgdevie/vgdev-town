@@ -404,6 +404,23 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("keeps the active marker list and ignores data from another world", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    const markers = [{ x: -1, z: 2, kind: "depot" as const, size: 4 }];
+    worker.send({ t: "debug.markers.data", worldId: 0, tripMarkers: markers });
+    const listener = vi.fn();
+    const unsubscribe = client.onDebugMarkers(listener);
+    expect(listener).toHaveBeenLastCalledWith(markers);
+    worker.send({ t: "debug.markers.data", worldId: 1, tripMarkers: [] });
+    expect(listener).toHaveBeenCalledTimes(1);
+    client.dispose();
+    unsubscribe();
+  });
+
   it("requests and receives a world export", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);
@@ -425,8 +442,12 @@ describe("SimulationClient", () => {
       worldId: 0,
       requestId: 0,
       chunks: [{ cx: 2, cz: -1, buffer }],
+      tripMarkers: [],
     });
-    await expect(exporting).resolves.toEqual([{ cx: 2, cz: -1, buffer }]);
+    await expect(exporting).resolves.toMatchObject({
+      chunks: [{ cx: 2, cz: -1, buffer }],
+      tripMarkers: [],
+    });
     client.dispose();
   });
 
@@ -458,8 +479,12 @@ describe("SimulationClient", () => {
       worldId: 0,
       requestId: 1,
       chunks: [],
+      tripMarkers: [],
     });
-    await expect(exporting).resolves.toEqual([]);
+    await expect(exporting).resolves.toMatchObject({
+      chunks: [],
+      tripMarkers: [],
+    });
     client.dispose();
   });
 

@@ -11,6 +11,7 @@ import type {
   SimWorkerCommand,
   WorkerReadyMessage,
   WorkerToMainMessage,
+  TripMarker,
   WorldBounds,
   WorldInitMessage,
 } from "@vgdev/shared";
@@ -18,6 +19,7 @@ import {
   GAME_CONSTANTS,
   isBuildingCommand,
   isCommandRejection,
+  isDebugMarkerCommand,
   isEdgeOverrideCommand,
   isRoadCommand,
   isRoadCommandType,
@@ -220,7 +222,7 @@ function postChunkDeltas(
     throw new Error("World is not initialized.");
   postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {
-    if (!residentChunks.has(`${cx},${cz}`)) continue;
+    if (kinds.length === 0 || !residentChunks.has(`${cx},${cz}`)) continue;
     postChunkData(world, cx, cz, kinds);
   }
   if (chunks.length > 0) {
@@ -255,17 +257,31 @@ function postHistoryChanges(changed: Int32Array): void {
     number,
     ("terrain" | "roads" | "buildings" | "props")[],
   ][] = [];
+  let markersChanged = false;
   for (let index = 0; index < changed.length; index += 3) {
     const mask = changed[index + 2];
-    if (mask < 1 || mask > 15) throw new Error("Invalid history change kind.");
+    if (mask < 1 || mask > 31) throw new Error("Invalid history change kind.");
     const kinds: ("terrain" | "roads" | "buildings" | "props")[] = [];
     if ((mask & 1) !== 0) kinds.push("terrain");
     if ((mask & 2) !== 0) kinds.push("roads");
     if ((mask & 4) !== 0) kinds.push("buildings");
     if ((mask & 8) !== 0) kinds.push("props");
+    markersChanged ||= (mask & 16) !== 0;
     chunks.push([changed[index], changed[index + 1], kinds]);
   }
+  if (markersChanged) postDebugMarkers();
   postChunkDeltas(chunks);
+}
+
+function postDebugMarkers(): void {
+  if (!world || activeWorldId === undefined)
+    throw new Error("World is not initialized.");
+  const tripMarkers = JSON.parse(world.tripMarkers()) as TripMarker[];
+  workerScope.postMessage({
+    t: "debug.markers.data",
+    worldId: activeWorldId,
+    tripMarkers,
+  });
 }
 
 function getWasmErrorCode(error: unknown): "WASM_PANIC" | "WASM_INIT_FAILED" {
@@ -499,6 +515,9 @@ async function handleMessage(input: unknown): Promise<void> {
           nextWorld.putChunk(saved.cx, saved.cz, new Uint8Array(saved.buffer));
         }
       }
+      if (source?.kind === "generated" && source.tripMarkers !== undefined) {
+        nextWorld.restoreTripMarkers(JSON.stringify(source.tripMarkers));
+      }
     } catch (error) {
       const code =
         error instanceof WebAssembly.RuntimeError
@@ -529,6 +548,7 @@ async function handleMessage(input: unknown): Promise<void> {
       worldId: activeWorldId,
       history: lastHistory,
     });
+    postDebugMarkers();
     return;
   }
 
@@ -559,6 +579,7 @@ async function handleMessage(input: unknown): Promise<void> {
         worldId: activeWorldId,
         requestId: input.command.requestId,
         chunks: [],
+        tripMarkers: JSON.parse(world.tripMarkers()),
       });
       return;
     }
@@ -576,6 +597,7 @@ async function handleMessage(input: unknown): Promise<void> {
         worldId: activeWorldId,
         requestId: input.command.requestId,
         chunks,
+        tripMarkers: JSON.parse(world.tripMarkers()),
       },
       chunks.map((chunk) => chunk.buffer),
     );
@@ -856,6 +878,37 @@ async function handleMessage(input: unknown): Promise<void> {
       ),
     );
     postChangedChunks(changed);
+    return;
+  }
+
+  if (input.t === "debug.marker.place" || input.t === "debug.marker.remove") {
+    if (!isDebugMarkerCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid trip marker command.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const currentWorld = world;
+    const changed =
+      input.t === "debug.marker.place"
+        ? changeWorld(() =>
+            currentWorld.placeTripMarker(
+              input.tile[0],
+              input.tile[1],
+              input.kind,
+              input.size,
+            ),
+          )
+        : changeWorld(() =>
+            currentWorld.removeTripMarker(input.tile[0], input.tile[1]),
+          );
+    if (changed.length > 0) {
+      postDebugMarkers();
+      postChangedChunks(changed, []);
+    }
     return;
   }
 
