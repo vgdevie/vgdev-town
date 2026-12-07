@@ -2589,6 +2589,7 @@ fn prepare_path<S: ChunkSource>(
             index,
             profile,
             path: &path,
+            existing: &pieces,
             mode: height_mode,
             level: fixed_level,
             level_options,
@@ -3069,7 +3070,7 @@ mod tests {
             ..ground
         };
         let blocked = world
-            .preview_road_levels(&[(0, 0), (0, 3)], "street", bridge)
+            .preview_road_levels(&[(0, 0), (0, 4)], "street", bridge)
             .unwrap();
         assert_eq!(blocked.status, "red");
         let target = (0, 7);
@@ -3086,7 +3087,7 @@ mod tests {
         assert!(north
             .tiles
             .iter()
-            .any(|entry| entry.tile == (0, 3) && entry.class == "blocked"));
+            .any(|entry| entry.tile == (0, 4) && entry.class == "blocked"));
         assert!(north
             .tiles
             .iter()
@@ -3348,13 +3349,244 @@ mod tests {
             .unwrap();
 
         assert_eq!(north.tiles[0].reason, Some("ramp_too_short"));
+        assert_eq!(north.tiles[3].reason, Some("ramp_too_short"));
         let ramp_endpoint = north
             .tiles
             .iter()
-            .find(|tile| tile.tile == (start.0, start.1 + 4))
+            .find(|tile| tile.tile == (start.0, start.1 + 5))
             .unwrap();
         assert_ne!(ramp_endpoint.class, "blocked");
         assert_eq!(ramp_endpoint.reason, None);
+        assert_eq!(north.tiles.len(), 30);
+    }
+
+    #[test]
+    fn level_ramps_preserve_terrain_and_end_with_a_flat_tile() {
+        for (start_level, end_level, length) in [(0, 2, 5), (1, 0, 3)] {
+            let mut world = make_world();
+            let options = RoadLevelOptions {
+                start_level,
+                end_level,
+                constant_height: false,
+                join: true,
+            };
+            let before = decode_chunk(world.get(0, 0).unwrap()).unwrap().heights;
+            let short = world
+                .preview_road_levels(&[(2, 1), (2, 1 + length - 1)], "street", options)
+                .unwrap();
+            assert_eq!(short.reasons[0].code, "ramp_too_short");
+            let end = (2, 1 + length);
+            world
+                .build_road_path_levels(&[(2, 1), end], "street", options)
+                .unwrap();
+            let built = stored_roads(&world);
+            let slopes = built
+                .iter()
+                .filter(|road| road.id == "core:street/slope")
+                .collect::<Vec<_>>();
+            assert_eq!(slopes.len(), (length - 1) as usize);
+            assert!(slopes
+                .iter()
+                .all(|road| { road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 }));
+            let last = built.iter().find(|road| (road.x, road.z) == end).unwrap();
+            assert_ne!(last.id, "core:street/slope");
+            assert_eq!(
+                i32::from(last.base_height),
+                end_level * crate::constants::terrain::BRIDGE_LEVEL_STEPS
+            );
+            assert_eq!(
+                decode_chunk(world.get(0, 0).unwrap()).unwrap().heights,
+                before
+            );
+
+            world.demolish_area(end, end).unwrap();
+            let remaining = stored_roads(&world);
+            assert!(slopes.iter().all(|road| remaining.contains(*road)));
+            world.demolish_area((2, 2), (2, length)).unwrap();
+            assert_eq!(
+                decode_chunk(world.get(0, 0).unwrap()).unwrap().heights,
+                before
+            );
+        }
+    }
+
+    #[test]
+    fn automatic_bridge_uses_the_minimum_clearance_above_a_high_bank() {
+        let mut world = make_world();
+        for x in 0..=6 {
+            set_tile_terrain(&mut world, (x, 1), if x == 3 { 0 } else { 1 }, x == 3);
+        }
+        let before = decode_chunk(world.get(0, 0).unwrap()).unwrap().heights;
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        let preview = world
+            .preview_road_levels(&[(0, 1), (6, 1)], "street", options)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        assert!(preview.terrain_changes.is_empty());
+        world
+            .build_road_path_levels(&[(0, 1), (6, 1)], "street", options)
+            .unwrap();
+        let roads = stored_roads(&world);
+        let at = |x| {
+            roads
+                .iter()
+                .find(|road| road.x == x && road.z == 1)
+                .unwrap()
+        };
+        assert_eq!(
+            (at(2).id.as_str(), at(2).base_height),
+            ("core:street/slope", 1)
+        );
+        assert_eq!(
+            (at(3).id.as_str(), at(3).base_height),
+            ("core:street/straight", 2)
+        );
+        assert_eq!(
+            (at(4).id.as_str(), at(4).base_height),
+            ("core:street/slope", 1)
+        );
+        assert!([2, 3, 4]
+            .into_iter()
+            .all(|x| { at(x).flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 }));
+        assert_eq!(
+            decode_chunk(world.get(0, 0).unwrap()).unwrap().heights,
+            before
+        );
+    }
+
+    #[test]
+    fn automatic_bridge_keeps_clearance_over_a_lower_road_on_its_approach() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -3), (0, 3)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        set_tile_terrain(&mut world, (2, 0), 0, true);
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        let preview = world
+            .preview_road_levels(&[(-6, 0), (6, 0)], "street", options)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        let crossing = preview
+            .pieces
+            .iter()
+            .find(|road| road.x == 0 && road.z == 0 && road.base_height > 0)
+            .unwrap();
+        assert_eq!(
+            i32::from(crossing.base_height),
+            crate::constants::roads::BRIDGE_CLEARANCE_STEPS
+        );
+        assert_eq!(crossing.id, "core:street/straight");
+        world
+            .build_road_path_levels(&[(-6, 0), (6, 0)], "street", options)
+            .unwrap();
+        let roads = world.road_pieces_at(0, 0).unwrap();
+        assert_eq!(roads.len(), 2);
+        assert_eq!(
+            roads.iter().map(|road| road.base_height).max().unwrap()
+                - roads.iter().map(|road| road.base_height).min().unwrap(),
+            crate::constants::roads::BRIDGE_CLEARANCE_STEPS as i16
+        );
+    }
+
+    #[test]
+    fn automatic_bridge_follows_uneven_banks_without_cutting_the_ramp() {
+        let mut world = make_world();
+        set_tile_terrain(&mut world, (4, 1), 0, true);
+        let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let corner = (CHUNK_SIDE + 2) * crate::constants::terrain::CORNERS_PER_TILE as usize;
+        data.heights[corner..corner + 4].copy_from_slice(&[1, 0, 0, 1]);
+        let before = data.heights;
+        world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
+
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        let preview = world
+            .preview_road_levels(&[(0, 1), (8, 1)], "street", options)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        assert!(preview.terrain_changes.is_empty());
+        world
+            .build_road_path_levels(&[(0, 1), (8, 1)], "street", options)
+            .unwrap();
+        let roads = stored_roads(&world);
+        let bank = roads
+            .iter()
+            .find(|road| (road.x, road.z) == (2, 1))
+            .unwrap();
+        assert_eq!(bank.base_height, 1);
+        assert_ne!(bank.flags & crate::constants::roads::BRIDGE_FLAG as u8, 0);
+        assert_eq!(
+            decode_chunk(world.get(0, 0).unwrap()).unwrap().heights,
+            before
+        );
+    }
+
+    #[test]
+    fn a_ramp_cannot_be_built_inside_unmodified_terrain() {
+        let mut world = make_world();
+        let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let corner = (2 * CHUNK_SIDE + 2) * crate::constants::terrain::CORNERS_PER_TILE as usize;
+        data.heights[corner + 2] = 1;
+        world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
+        let before = world.get(0, 0).unwrap().to_vec();
+        let preview = world
+            .preview_road_levels(
+                &[(2, 1), (2, 4)],
+                "street",
+                RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 1,
+                    constant_height: false,
+                    join: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(preview.status, "red");
+        assert_eq!(preview.reasons[0].code, "terrain_above_road");
+        assert_eq!(world.get(0, 0).unwrap(), before);
+    }
+
+    #[test]
+    fn legacy_earthwork_ramps_load_without_rewriting_their_terrain_or_flags() {
+        let mut world = make_world();
+        let mut data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let corner = (2 * CHUNK_SIDE + 2) * crate::constants::terrain::CORNERS_PER_TILE as usize;
+        data.heights[corner..corner + 4].copy_from_slice(&[1, 1, 0, 0]);
+        world.put(0, 0, encode_chunk(&data).unwrap()).unwrap();
+        let legacy = PlacedRoad {
+            id: "core:street/slope".into(),
+            x: 2,
+            z: 2,
+            rot_mirror: 0,
+            base_height: 0,
+            flags: 0,
+            regional_id: 0,
+            overrides_index: crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16,
+        };
+        world.place_road_pieces(&[legacy.clone()]).unwrap();
+        let saved = world.get(0, 0).unwrap().to_vec();
+        let mut loaded = make_world();
+        loaded.put(0, 0, saved.clone()).unwrap();
+        assert_eq!(loaded.road_pieces_at(2, 2).unwrap(), vec![legacy]);
+        assert_eq!(loaded.get(0, 0).unwrap(), saved);
+        assert_eq!(
+            decode_chunk(loaded.get(0, 0).unwrap()).unwrap().heights,
+            data.heights
+        );
     }
 
     #[test]
@@ -5119,11 +5351,11 @@ mod tests {
         let preview = world
             .preview_road(&[(-3, 0), (3, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert_eq!(preview.status, "green", "{:?}", preview.reasons);
         assert_eq!(preview.bridges.len(), 1);
         assert_eq!(
             preview.bridges[0]["tiles"],
-            serde_json::json!([[0, 0], [1, 0]]),
+            serde_json::json!([[-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0]]),
             "{:?}",
             preview.bridges
         );
@@ -5249,7 +5481,7 @@ mod tests {
         let elevated = world
             .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Fixed, 2.0)
             .unwrap();
-        assert_eq!(elevated.status, "yellow");
+        assert_eq!(elevated.status, "green");
         assert_eq!(
             elevated
                 .pieces
@@ -5261,7 +5493,7 @@ mod tests {
     }
 
     #[test]
-    fn ground_ramps_follow_connector_heights_in_both_directions_on_every_axis() {
+    fn bridge_ramps_preserve_ground_in_both_directions_on_every_axis() {
         for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
             let mut world = make_world();
             world
@@ -5275,11 +5507,10 @@ mod tests {
             let mut ascending = 0;
             let mut descending = 0;
             for road in stored_roads(&world) {
-                if road.id != "core:street/slope"
-                    || road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
-                {
+                if road.id != "core:street/slope" {
                     continue;
                 }
+                assert_ne!(road.flags & crate::constants::roads::BRIDGE_FLAG as u8, 0);
                 let cx = road.x.div_euclid(CHUNK_SIDE as i32);
                 let cz = road.z.div_euclid(CHUNK_SIDE as i32);
                 let data = decode_chunk(world.get(cx, cz).unwrap()).unwrap();
@@ -5304,21 +5535,7 @@ mod tests {
                 } else {
                     descending += 1;
                 }
-                for connector in &shape.connectors {
-                    let indices = match connector.side {
-                        RoadSide::North => [0, 1],
-                        RoadSide::East => [1, 2],
-                        RoadSide::South => [2, 3],
-                        RoadSide::West => [3, 0],
-                    };
-                    for index in indices {
-                        assert_eq!(
-                            i32::from(corners[index]),
-                            i32::from(road.base_height) + connector.height_steps,
-                            "path ({dx},{dz}), road {road:?}, corners {corners:?}"
-                        );
-                    }
-                }
+                assert_eq!(corners, &[0; 4], "path ({dx},{dz}), road {road:?}");
             }
             assert!(ascending > 0 && descending > 0, "path ({dx},{dz})");
         }

@@ -89,7 +89,7 @@ pub mod terrain {
 pub mod roads {
     pub const ROAD_MAX_LEVEL: i32 = 5;
     pub const ROAD_OTHER_LEVEL_OPACITY: f64 = 0.35;
-    pub const ROAD_RULER_MAX_TILES: i32 = 24;
+    pub const ROAD_RULER_MAX_TILES: i32 = 30;
     pub const CATALOG_SCHEMA_VERSION: i32 = 3;
     pub const LANE_WIDTH_PIXELS: i32 = 10;
     pub const TURN_CORNER_SPEED_KMH: i32 = 15;

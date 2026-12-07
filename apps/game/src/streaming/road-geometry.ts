@@ -330,7 +330,7 @@ const triangleVertices: Record<RoadTriangle, readonly RoadPoint[]> = {
   ],
 };
 
-function roadHeight(
+export function roadHeight(
   piece: RoadPiece,
   point: RoadPoint,
   baseHeight: number,

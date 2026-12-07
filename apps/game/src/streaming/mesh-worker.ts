@@ -310,6 +310,15 @@ async function handle(message: MeshRequest): Promise<void> {
         ),
         layouts,
         terrainHeight,
+        (x, z) => {
+          const localX = x - message.cx * side;
+          const localZ = z - message.cz * side;
+          const corners = neighborTerrain(localX, localZ);
+          const metadata = metadataAt(localX, localZ);
+          return corners && metadata
+            ? { corners, water: metadata.isWater }
+            : undefined;
+        },
       );
       const { surface, structure } = geometry.bridges;
       bridgeBuffers.push(

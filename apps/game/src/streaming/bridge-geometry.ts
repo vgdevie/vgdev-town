@@ -13,6 +13,7 @@ import {
   type RoadRenderPlacement,
   type RoadRenderSeam,
   type RoadWallGeometry,
+  roadHeight,
   roadLevelMaskForPlacement,
   roadPieceForPlacement,
 } from "./road-geometry";
@@ -152,6 +153,12 @@ export function buildBridgeGeometry(
   parts: BridgeRenderParts,
   layouts: readonly RoadRenderLaneLayout[] = [],
   terrainHeight?: (x: number, z: number) => number | undefined,
+  terrainTile?: (
+    x: number,
+    z: number,
+  ) =>
+    | { corners: readonly [number, number, number, number]; water: boolean }
+    | undefined,
 ): BridgeGeometry {
   const surface = buildRoadGeometry(
     placements,
@@ -341,6 +348,94 @@ export function buildBridgeGeometry(
     });
     if (!placement) continue;
     addRail(first, second);
+  }
+  if (terrainTile) {
+    for (const placement of placements) {
+      if (
+        !(placement.flags & roads.bridgeFlag) ||
+        Math.floor(placement.x / grid.tilesPerChunkEdge) !== cx ||
+        Math.floor(placement.z / grid.tilesPerChunkEdge) !== cz
+      )
+        continue;
+      const piece = roadPieceForPlacement(placement);
+      if (piece.shape !== "slope") continue;
+      const rampBottom = Math.min(
+        ...piece.connectors.map(
+          (connector) => placement.baseHeight + connector.heightSteps,
+        ),
+      );
+      const lowerRoad = placements.some((other) => {
+        if (other === placement) return false;
+        const otherPiece = roadPieceForPlacement(other);
+        const otherTop = Math.max(
+          ...otherPiece.connectors.map(
+            (connector) => other.baseHeight + connector.heightSteps,
+          ),
+        );
+        return (
+          rampBottom - otherTop >= roads.bridgeClearanceSteps &&
+          otherPiece.footprint.mask.some(
+            ([x, z]) =>
+              other.x + x === placement.x && other.z - z === placement.z,
+          )
+        );
+      });
+      if (lowerRoad) continue;
+      const ground = terrainTile(placement.x, placement.z);
+      if (!ground)
+        throw new Error(
+          `Bridge ramp is missing terrain at ${placement.x},${placement.z}.`,
+        );
+      if (ground.water) continue;
+      const terrainSteps = Math.max(...ground.corners);
+      activeLevelMask = roadLevelMaskForPlacement(placement, terrainSteps);
+      const x =
+        (placement.x - cx * grid.tilesPerChunkEdge) * grid.metersPerTile;
+      const z =
+        (placement.z - cz * grid.tilesPerChunkEdge) * grid.metersPerTile;
+      const corners = [
+        { x, z: z + grid.metersPerTile, px: 0, pz: 0 },
+        {
+          x: x + grid.metersPerTile,
+          z: z + grid.metersPerTile,
+          px: grid.texturePixelsPerTile,
+          pz: 0,
+        },
+        {
+          x: x + grid.metersPerTile,
+          z,
+          px: grid.texturePixelsPerTile,
+          pz: grid.texturePixelsPerTile,
+        },
+        { x, z, px: 0, pz: grid.texturePixelsPerTile },
+      ];
+      const bottom = corners.map((corner, index): Point => [
+        corner.x,
+        ground.corners[index] * terrain.heightStepMeters,
+        corner.z,
+      ]);
+      const top = corners.map((corner, index): Point => [
+        corner.x,
+        Math.max(
+          bottom[index][1],
+          roadHeight(
+            piece,
+            { x: corner.px, z: corner.pz },
+            placement.baseHeight,
+          ) - thickness,
+        ),
+        corner.z,
+      ]);
+      for (let index = 0; index < corners.length; index++) {
+        const next = (index + 1) % corners.length;
+        if (
+          top[index][1] === bottom[index][1] &&
+          top[next][1] === bottom[next][1]
+        )
+          continue;
+        addFace([bottom[index], bottom[next], top[next], top[index]]);
+      }
+    }
   }
   const openEnds = findUnconnectedBridgeEnds(placements);
   for (const { placement, connector } of openEnds) {

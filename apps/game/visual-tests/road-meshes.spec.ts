@@ -6,6 +6,7 @@ for (const scene of [
   "road_bridges",
   "road_connections",
   "road_median_diagonal",
+  "road_ramp_river",
 ]) {
   for (const camera of scene === "road_bridges" ? [0, 1, 2] : [0]) {
     test(`${scene} chunk meshes, camera ${camera}`, async ({ page }) => {
@@ -29,7 +30,12 @@ for (const scene of [
         { timeout: 60000 },
       );
       await page.mouse.move(400, 300);
-      await page.mouse.wheel(0, scene === "road_median_diagonal" ? -150 : 300);
+      await page.mouse.wheel(
+        0,
+        scene === "road_median_diagonal" || scene === "road_ramp_river"
+          ? -150
+          : 300,
+      );
       await page.waitForTimeout(500);
       expect(errors).toEqual([]);
       await expect(page.locator(".game-canvas")).toHaveScreenshot(
@@ -39,9 +45,11 @@ for (const scene of [
             ? "road-connections.png"
             : scene === "road_median_diagonal"
               ? "road-median-diagonal.png"
-              : scene === "road_lanes"
-                ? "road-lanes.png"
-                : "road-surfaces.png",
+              : scene === "road_ramp_river"
+                ? "road-ramp-river.png"
+                : scene === "road_lanes"
+                  ? "road-lanes.png"
+                  : "road-surfaces.png",
         {
           animations: "disabled",
           threshold: 0,

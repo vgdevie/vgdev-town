@@ -7,13 +7,33 @@ export async function roadMeshFixture(
   connections = false,
   diagonalMedians = false,
   levels = false,
+  riverRamp = false,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
   await init();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const world = new FlatWorld(-side, -side, side - 1, side - 1);
   try {
-    if (levels) {
+    if (riverRamp) {
+      world.editTerrain(0, -side, -side, side - 1, side - 1, 1, false);
+      world.editTerrain(1, -1, -side, 0, side - 1, 1, true);
+      world.paintWater(
+        Int32Array.from(
+          Array.from({ length: side * 2 }, (_, index) =>
+            [-1, 0].flatMap((x) => [x, index - side]),
+          ).flat(),
+        ),
+        true,
+      );
+      world.buildRoadPathLevels(
+        Int32Array.from([-8, 0, 8, 0]),
+        "street",
+        0,
+        0,
+        false,
+        true,
+      );
+    } else if (levels) {
       for (const [z, level] of [
         [-8, 0],
         [-2, 1],
