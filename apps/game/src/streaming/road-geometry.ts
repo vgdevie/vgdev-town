@@ -1588,6 +1588,8 @@ export function buildRoadGeometry(
                 ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
                 : asphaltIndex(piece.profile);
           }
+          if (paletteIndex === GAME_CONSTANTS.roads.meshShoulderPaletteIndex)
+            paletteIndex = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
           if (paletteIndex === GAME_CONSTANTS.roads.meshSidewalkPaletteIndex) {
             const pxWorld = Math.floor(worldX);
             const pzWorld = Math.floor(worldZ);

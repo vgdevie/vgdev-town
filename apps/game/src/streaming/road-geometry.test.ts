@@ -53,6 +53,12 @@ describe("chunk road geometry", () => {
       expect(geometry.indices.length, piece.id).toBeGreaterThan(0);
       expect(geometry.positions.every(Number.isFinite), piece.id).toBe(true);
       expect(geometry.normals.every(Number.isFinite), piece.id).toBe(true);
+      expect(
+        geometry.textureIndices.includes(
+          GAME_CONSTANTS.roads.meshShoulderPaletteIndex,
+        ),
+        piece.id,
+      ).toBe(false);
     }
   });
 
@@ -84,6 +90,26 @@ describe("chunk road geometry", () => {
         ),
       ).toBe(true);
       expect(geometry.positions.every(Number.isFinite)).toBe(true);
+      expect(geometry.textureIndices).toContain(
+        GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex,
+      );
+      const bridge = buildRoadGeometry(
+        [
+          road(`core:${profile}/straight`, {
+            flags: GAME_CONSTANTS.roads.bridgeFlag,
+          }),
+        ],
+        0,
+        0,
+        [],
+        "bridge",
+      );
+      expect(bridge.textureIndices).not.toContain(
+        GAME_CONSTANTS.roads.meshShoulderPaletteIndex,
+      );
+      expect(bridge.textureIndices).toContain(
+        GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex,
+      );
     }
   });
 
@@ -914,9 +940,10 @@ describe("chunk road geometry", () => {
       width * GAME_CONSTANTS.roads.meshMarkingDashPixels +
       GAME_CONSTANTS.grid.texturePixelsPerTile -
       1;
-    expect(separate.textureIndices[shared]).toBe(
-      GAME_CONSTANTS.roads.meshShoulderPaletteIndex,
-    );
+    expect([
+      GAME_CONSTANTS.roads.meshSidewalkPaletteIndex,
+      GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex,
+    ]).toContain(separate.textureIndices[shared]);
     expect(merged.textureIndices[shared]).toBe(
       GAME_CONSTANTS.roads.meshHighwayAsphaltPaletteIndex,
     );
@@ -941,7 +968,8 @@ describe("chunk road geometry", () => {
       auxEnd: z === 2,
       gore: z === 2,
     }));
-    // Sidewalk texels per atlas row of the ramp tile, measured from the seam outward.
+    const separate = buildRoadGeometry([...highways, ...ramps], 0, 0);
+    // Count only concrete introduced by the seam, not the ramp's own shoulders.
     const sidewalkRows = (placements: RoadRenderPlacement[]) => {
       const geometry = buildRoadGeometry(placements, 0, 0, seams);
       return Array.from({ length: tile * 3 }, (_, row) => {
@@ -949,38 +977,55 @@ describe("chunk road geometry", () => {
           row * width + tile,
           row * width + tile * 2,
         );
+        const baseline = separate.textureIndices.subarray(
+          row * width + tile,
+          row * width + tile * 2,
+        );
         const isSidewalk = (index: number) =>
           index === sidewalk ||
           index === GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex;
-        const first = texels.findIndex(isSidewalk);
-        return {
-          count: texels.filter(isSidewalk).length,
-          first,
-        };
+        const introduced = texels.map((index, x) =>
+          isSidewalk(index) && !isSidewalk(baseline[x]) ? 1 : 0,
+        );
+        return introduced.reduce((sum, value) => sum + value, 0);
       });
     };
     const plain = sidewalkRows([...highways, ...ramps]);
-    // A ramp has no sidewalk of its own, so the middle tile stays without one.
-    expect(plain.slice(tile, tile * 2).every((row) => row.count === 0)).toBe(
+    expect(plain.slice(tile, tile * 2).every((count) => count === 0)).toBe(
       true,
     );
-    // Lane taper: the sidewalk widens at 45° to cover the whole closed edge.
+    // Lane taper covers the original driving surface at the closed edge.
     for (const end of [plain.slice(0, tile), plain.slice(tile * 2)]) {
-      const counts = end.map((row) => row.count);
-      expect(Math.max(...counts)).toBeGreaterThanOrEqual(tile - 1);
-      expect(Math.min(...counts)).toBeLessThanOrEqual(1);
+      expect(Math.max(...end)).toBeGreaterThanOrEqual(
+        ROAD_PROFILES.ramp.laneWidthPixels - 1,
+      );
+      expect(Math.min(...end)).toBeLessThanOrEqual(1);
       for (let row = 1; row < end.length; row++)
-        expect(Math.abs(counts[row] - counts[row - 1])).toBeLessThanOrEqual(1);
+        expect(Math.abs(end[row] - end[row - 1])).toBeLessThanOrEqual(1);
     }
     // Gore nose: the ramp continues past the last tile, so the sidewalk starts at the seam.
-    const nose = sidewalkRows([
-      ...highways,
-      ...ramps,
-      road("core:ramp/straight", { x: 1, z: 3 }),
-    ]).slice(tile * 2);
-    expect(nose.some((row) => row.first === 0)).toBe(true);
-    const noseCounts = nose.map((row) => row.count);
-    expect(Math.max(...noseCounts)).toBeLessThan(tile / 2);
+    const nose = buildRoadGeometry(
+      [...highways, ...ramps, road("core:ramp/straight", { x: 1, z: 3 })],
+      0,
+      0,
+      seams,
+    );
+    const shoulder = ROAD_PROFILES.ramp.shoulderPixelsTotal / 2;
+    const noseCounts = Array.from(
+      { length: tile },
+      (_, row) =>
+        nose.textureIndices
+          .subarray(
+            (row + tile * 2) * width + tile,
+            (row + tile * 2) * width + tile + shoulder,
+          )
+          .filter(
+            (index) =>
+              index === sidewalk ||
+              index === GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex,
+          ).length,
+    );
+    expect(Math.max(...noseCounts)).toBeLessThanOrEqual(shoulder);
     expect(new Set(noseCounts).size).toBeGreaterThan(2);
     expect(noseCounts.some((count) => count === 0)).toBe(true);
   });
@@ -1052,9 +1097,10 @@ describe("chunk road geometry", () => {
     const geometry = buildRoadGeometry([first], 0, 0, [], "ground", [layout]);
     const row = (tile - 1) * tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const roads = GAME_CONSTANTS.roads;
-    expect(geometry.textureIndices[row + 5]).toBe(
-      roads.meshShoulderPaletteIndex,
-    );
+    expect([
+      roads.meshSidewalkPaletteIndex,
+      roads.meshSidewalkJointPaletteIndex,
+    ]).toContain(geometry.textureIndices[row + 5]);
     expect(geometry.textureIndices[row + 6]).toBe(
       roads.meshHighwayAsphaltPaletteIndex,
     );
