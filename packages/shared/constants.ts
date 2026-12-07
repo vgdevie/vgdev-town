@@ -366,6 +366,8 @@ export const GAME_CONSTANTS = {
     regionalHighwaysTrackOffsetTiles: 1,
     regionalHighwaysMinCount: 1,
     regionalHighwaysMaxCount: 2,
+    regionalHighwaysGateAttractivenessMin: 0.6,
+    regionalHighwaysGateAttractivenessRange: 0.8,
     noiseOctaves: 4,
     noisePersistence: 0.5,
     noiseLacunarity: 1.91,

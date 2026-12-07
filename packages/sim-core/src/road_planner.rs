@@ -847,7 +847,7 @@ fn replaced_owners(
     Ok(replaced)
 }
 
-fn straight_axis(shape: &RoadPiece) -> Option<bool> {
+pub(super) fn straight_axis(shape: &RoadPiece) -> Option<bool> {
     if shape.shape != "straight" {
         return None;
     }
@@ -866,7 +866,7 @@ fn through_axis(shape: &RoadPiece) -> Option<bool> {
     }
 }
 
-fn intersection_has_axis(shape: &RoadPiece, profile: &str, vertical: bool) -> bool {
+pub(super) fn intersection_has_axis(shape: &RoadPiece, profile: &str, vertical: bool) -> bool {
     let sides = if vertical {
         [RoadSide::North, RoadSide::South]
     } else {
@@ -943,7 +943,7 @@ fn through_axis_for_profile(shape: &RoadPiece, profile: &str) -> Vec<Intersectio
     axes
 }
 
-fn one_way_flow_axis(
+pub(super) fn one_way_flow_axis(
     road: &PlacedRoad,
     shape: &RoadPiece,
     profile: &str,

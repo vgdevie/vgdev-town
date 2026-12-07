@@ -641,7 +641,8 @@ fn value_noise(seed: u64, x: f64, z: f64) -> f64 {
     lerp(south, north, smooth(tz))
 }
 
-pub(crate) fn lattice(seed: u64, x: i64, z: i64) -> f64 {
+/// Deterministic coordinate hash in the interval [-1, 1).
+pub fn lattice(seed: u64, x: i64, z: i64) -> f64 {
     let mut value = seed
         ^ (x as u64).wrapping_mul(0x9e3779b97f4a7c15)
         ^ (z as u64).wrapping_mul(0xbf58476d1ce4e5b9);

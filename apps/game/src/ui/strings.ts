@@ -418,7 +418,7 @@ export const UI_STRINGS = {
       debugAreaTooLarge: "Область графа дорог слишком велика",
       invalidMarker: "Метка требует свободную клетку и допустимый размер",
       tooManyMarkers: "В мире достигнут предел количества меток",
-      regionalLocked: "Снос магистралей запрещён настройкой мира",
+      regionalLocked: "Магистрали заблокированы настройкой мира",
       regionalGate: "Ворота магистрали нельзя удалить",
       demolishAreaTooLarge: "Область сноса слишком велика",
       demolishLastConnection:
@@ -438,7 +438,7 @@ export const UI_STRINGS = {
     newGameSeed: "Seed",
     newGameRandomSeed: "Случайный seed",
     newGameMapSize: "Размер карты",
-    regionalHighwaysLocked: "Запретить снос и перенос магистралей",
+    regionalHighwaysLocked: "Заблокировать магистрали",
     newGameCreate: "Создать",
     newGameContinue: "Продолжить",
     newGameInvalidSeed:

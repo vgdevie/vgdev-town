@@ -6,10 +6,27 @@ use world_format::{
 };
 
 use crate::constants::{map_generator, world_format as format_constants};
-use crate::roads::{lane_id_prefix, RoadHeightMode};
+use crate::roads::{lane_id_prefix, PlacedRoad, RoadHeightMode};
 use crate::world::{ChunkSource, ChunkWorld, WorldBounds, WorldError};
 
 type HighwayTrackPair = (Vec<(i32, i32)>, Vec<(i32, i32)>);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegionalGate {
+    pub regional_id: u16,
+    pub number: u8,
+    pub roads: Vec<PlacedRoad>,
+    pub attractiveness: f64,
+}
+
+/// Computes a virtual city's attractiveness without storing it in the world.
+pub fn gate_attractiveness(seed: u64, regional_id: u16, gate_number: u8) -> f64 {
+    let hash = (map_core::generator::lattice(seed, i64::from(regional_id), i64::from(gate_number))
+        + 1.0)
+        / 2.0;
+    map_generator::REGIONAL_HIGHWAYS_GATE_ATTRACTIVENESS_MIN
+        + map_generator::REGIONAL_HIGHWAYS_GATE_ATTRACTIVENESS_RANGE * hash
+}
 
 #[derive(Clone, Copy)]
 struct TileSample {
@@ -1011,8 +1028,165 @@ fn tag_track<S: ChunkSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::roads::{compute_road_merges, PlacedRoad, RoadSeamType};
+    use crate::roads::{compute_road_merges, RoadSeamType};
     use crate::world::{EditRejection, FlatSource, GeneratedSource, WorldBounds, WorldError};
+
+    #[test]
+    fn gate_attractiveness_depends_deterministically_on_all_inputs() {
+        let min = map_generator::REGIONAL_HIGHWAYS_GATE_ATTRACTIVENESS_MIN;
+        let max = min + map_generator::REGIONAL_HIGHWAYS_GATE_ATTRACTIVENESS_RANGE;
+        for seed in [0, 42, u64::MAX] {
+            for regional_id in [1, 2] {
+                for gate_number in [0, 1] {
+                    let value = gate_attractiveness(seed, regional_id, gate_number);
+                    assert!((min..=max).contains(&value));
+                    assert_eq!(value, gate_attractiveness(seed, regional_id, gate_number));
+                }
+            }
+        }
+        let first = gate_attractiveness(42, 1, 0);
+        assert_ne!(first, gate_attractiveness(43, 1, 0));
+        assert_ne!(first, gate_attractiveness(42, 2, 0));
+        assert_ne!(first, gate_attractiveness(42, 1, 1));
+        assert_ne!(first, gate_attractiveness(42 + (1_u64 << 32), 1, 0));
+    }
+
+    #[test]
+    fn locked_highways_reject_direction_changes_and_non_ramp_replacements() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let changed = world
+            .build_road_path(&[(0, -8), (0, 8)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        tag_track(&mut world, &changed, 1).unwrap();
+        world.set_regional_locked(true);
+        let before = world.modified_chunks();
+        let flags = world.road_pieces_at(0, 0).unwrap()[0].flags;
+        let reversed = flags & format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8 == 0;
+        assert_eq!(
+            world.set_road_oneway_at_tiles(&[(0, 0)], reversed),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        );
+        assert_eq!(world.modified_chunks(), before);
+
+        let road = [(-3, 0), (0, 0)];
+        assert!(matches!(
+            world.preview_road(&road, "street", RoadHeightMode::Follow, 0.0),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        ));
+        assert_eq!(
+            world.build_road_path(&road, "street", RoadHeightMode::Follow, 0.0),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        );
+        assert_eq!(world.modified_chunks(), before);
+
+        let reversed_track = [(0, 8), (0, -8)];
+        assert!(matches!(
+            world.preview_road(&reversed_track, "highway", RoadHeightMode::Follow, 0.0),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        ));
+        assert_eq!(
+            world.build_road_path(&reversed_track, "highway", RoadHeightMode::Follow, 0.0),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        );
+        assert_eq!(world.modified_chunks(), before);
+
+        let ramp = [(3, 2), (0, 2)];
+        let before_ramp = world.modified_chunks();
+        let preview = world
+            .preview_road(&ramp, "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        world
+            .build_road_path(&ramp, "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert!(world
+            .road_pieces_at(0, 2)
+            .unwrap()
+            .iter()
+            .any(|road| road.regional_id == 1 && road.id.contains("side_join_ramp")));
+        let after_ramp = world.modified_chunks();
+        world.undo().unwrap();
+        assert_eq!(world.modified_chunks(), before_ramp);
+        world.redo().unwrap();
+        assert_eq!(world.modified_chunks(), after_ramp);
+    }
+
+    #[test]
+    fn locked_highways_cannot_be_changed_by_undo_or_redo() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let changed = world
+            .build_road_path(&[(0, -8), (0, 8)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        tag_track(&mut world, &changed, 1).unwrap();
+        let flags = world.road_pieces_at(0, 0).unwrap()[0].flags;
+        let reversed = flags & format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8 == 0;
+        world.set_road_oneway_at_tiles(&[(0, 0)], reversed).unwrap();
+
+        world.set_regional_locked(true);
+        let before = world.modified_chunks();
+        assert_eq!(
+            world.undo(),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        );
+        assert_eq!(world.modified_chunks(), before);
+        assert!(world.can_undo());
+
+        world.set_regional_locked(false);
+        world.undo().unwrap();
+        world.set_regional_locked(true);
+        let before = world.modified_chunks();
+        assert_eq!(
+            world.redo(),
+            Err(WorldError::EditRejected(EditRejection::RegionalLocked))
+        );
+        assert_eq!(world.modified_chunks(), before);
+        assert!(world.can_redo());
+    }
+
+    #[test]
+    fn locked_highways_allow_parallel_acceleration_lanes() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let changed = world
+            .build_road_path(&[(0, -8), (0, 8)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        tag_track(&mut world, &changed, 1).unwrap();
+        world.set_regional_locked(true);
+        let before = world.road_pieces_at(0, 0).unwrap();
+        let ramp = [(1, -5), (1, 5)];
+        world
+            .build_road_path(&ramp, "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(world.road_pieces_at(0, 0).unwrap(), before);
+        let roads = world
+            .road_pieces_at(0, 0)
+            .unwrap()
+            .into_iter()
+            .chain(world.road_pieces_at(1, 0).unwrap())
+            .collect::<Vec<_>>();
+        assert!(compute_road_merges(&roads)
+            .unwrap()
+            .seams
+            .iter()
+            .any(|seam| seam.seam_type == RoadSeamType::AuxLane));
+    }
 
     fn regional_roads<S: ChunkSource>(world: &ChunkWorld<S>, id: u16) -> Vec<PlacedRoad> {
         world
@@ -1037,6 +1211,32 @@ mod tests {
                     })
             })
             .collect()
+    }
+
+    struct SlopedSource(FlatSource);
+
+    impl ChunkSource for SlopedSource {
+        fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
+            let mut chunk = decode_chunk(&self.0.load(cx, cz)?)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            for z in 0..CHUNK_SIDE {
+                for x in 0..CHUNK_SIDE {
+                    let base = i16::try_from(cx * CHUNK_SIDE as i32 + x as i32 + 64).unwrap();
+                    let corner = (z * CHUNK_SIDE + x) * 4;
+                    chunk.heights[corner..corner + 4].copy_from_slice(&[
+                        base,
+                        base + 1,
+                        base + 1,
+                        base,
+                    ]);
+                }
+            }
+            encode_chunk(&chunk).map_err(|error| WorldError::InvalidChunk(error.to_string()))
+        }
+
+        fn roads_use_builtin_catalog(&self) -> bool {
+            true
+        }
     }
 
     #[test]
@@ -1112,6 +1312,29 @@ mod tests {
         let mut second = make_world();
         generate(&mut second, 42, 1).unwrap();
         assert_eq!(generated, second.modified_chunks());
+        assert_eq!(
+            first.regional_gates(42).unwrap(),
+            second.regional_gates(42).unwrap()
+        );
+    }
+
+    #[test]
+    fn generation_falls_back_to_cardinal_roads_on_sloped_terrain_without_water() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let source = SlopedSource(FlatSource::new().unwrap());
+        let mut world = ChunkWorld::new(bounds, source).unwrap();
+        generate(&mut world, 42, 1).unwrap();
+        let roads = regional_roads(&world, 1);
+        assert!(!roads.is_empty());
+        assert!(roads.iter().all(|road| {
+            !road.id.contains("/diag")
+                && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0
+        }));
     }
 
     #[test]
@@ -1303,6 +1526,17 @@ mod tests {
                     4,
                     "{preset}, seed {seed}: expected two gates for each opposing track"
                 );
+                let gates = world.regional_gates(seed).unwrap();
+                assert_eq!(gates.len(), 2, "{preset}, seed {seed}");
+                for (number, gate) in gates.iter().enumerate() {
+                    assert_eq!(usize::from(gate.number), number);
+                    assert_eq!(gate.regional_id, 1);
+                    assert_eq!(gate.roads.len(), 2);
+                    assert_eq!(
+                        gate.attractiveness,
+                        gate_attractiveness(seed, gate.regional_id, gate.number)
+                    );
+                }
                 let roads = regional_roads(&world, 1);
                 let merges = compute_road_merges(&roads).unwrap();
                 for first in roads

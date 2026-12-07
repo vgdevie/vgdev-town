@@ -767,6 +767,69 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(roads)
     }
 
+    /// Numbers each highway's border gates in north, east, south, west order.
+    pub fn regional_gates(
+        &mut self,
+        seed: u64,
+    ) -> Result<Vec<crate::regional_highways::RegionalGate>, WorldError> {
+        let bounds = self.bounds();
+        let pixels = f64::from(crate::constants::grid::TEXTURE_PIXELS_PER_TILE);
+        let index = catalog()?;
+        let mut groups = BTreeMap::<(u16, usize), Vec<PlacedRoad>>::new();
+        for road in self.regional_gate_roads()? {
+            let shape = definition(index, &road)?;
+            let mut sides = BTreeSet::new();
+            for connector in &shape.connectors {
+                if connector.signature.profile != "highway" {
+                    continue;
+                }
+                let (x, z) = connector_position(&road, shape, connector);
+                let side = match connector.side {
+                    RoadSide::North if z == (f64::from(bounds.max_z) + 1.0) * pixels => Some(NORTH),
+                    RoadSide::East if x == (f64::from(bounds.max_x) + 1.0) * pixels => Some(EAST),
+                    RoadSide::South if z == f64::from(bounds.min_z) * pixels => Some(SOUTH),
+                    RoadSide::West if x == f64::from(bounds.min_x) * pixels => Some(WEST),
+                    _ => None,
+                };
+                sides.extend(side);
+            }
+            if sides.len() > 1 {
+                return Err(WorldError::InvalidEdit(
+                    "regional gate connects to multiple map edges".into(),
+                ));
+            }
+            if let Some(side) = sides.into_iter().next() {
+                groups
+                    .entry((road.regional_id, side))
+                    .or_default()
+                    .push(road);
+            }
+        }
+
+        let mut gates = Vec::new();
+        let mut previous_id = None;
+        let mut number = 0_u8;
+        for ((regional_id, _), roads) in groups {
+            if previous_id == Some(regional_id) {
+                number += 1;
+            } else {
+                number = 0;
+                previous_id = Some(regional_id);
+            }
+            gates.push(crate::regional_highways::RegionalGate {
+                regional_id,
+                number,
+                roads,
+                attractiveness: crate::regional_highways::gate_attractiveness(
+                    seed,
+                    regional_id,
+                    number,
+                ),
+            });
+        }
+        Ok(gates)
+    }
+
     pub fn road_pieces_at_triangle(
         &mut self,
         x: i32,
@@ -1853,6 +1916,111 @@ fn commit_road_changes<S: ChunkSource>(
     Ok(changed)
 }
 
+fn regional_ramp_replacement(
+    index: &CatalogIndex,
+    original: &PlacedRoad,
+    candidates: &BTreeSet<PlacedRoad>,
+) -> Result<bool, WorldError> {
+    let original_shape = definition(index, original)?;
+    let is_ramp_join = |shape: &RoadPiece| {
+        shape.shape == "side_join"
+            && shape.profile == "highway"
+            && shape
+                .connectors
+                .iter()
+                .any(|connector| connector.signature.profile == "ramp")
+            && shape
+                .connectors
+                .iter()
+                .all(|connector| matches!(connector.signature.profile.as_str(), "highway" | "ramp"))
+    };
+    let original_straight = planner::straight_axis(original_shape);
+    let vertical = match original_straight {
+        Some(vertical) if original_shape.profile == "highway" => vertical,
+        None if is_ramp_join(original_shape) => {
+            let vertical = planner::intersection_has_axis(original_shape, "highway", true);
+            let horizontal = planner::intersection_has_axis(original_shape, "highway", false);
+            if vertical == horizontal {
+                return Ok(false);
+            }
+            vertical
+        }
+        _ => return Ok(false),
+    };
+    let Some(flow) = planner::one_way_flow_axis(original, original_shape, "highway", vertical)
+    else {
+        return Ok(false);
+    };
+    let original_tiles = footprint_tiles(index, original)?;
+    let mut covered = BTreeSet::new();
+    for candidate in candidates {
+        if candidate.regional_id != original.regional_id
+            || candidate.base_height != original.base_height
+            || candidate.overrides_index != original.overrides_index
+            || (candidate.flags & !ONEWAY_REVERSE) != (original.flags & !ONEWAY_REVERSE)
+        {
+            continue;
+        }
+        let shape = definition(index, candidate)?;
+        let compatible_shape = if original_straight.is_some() {
+            is_ramp_join(shape)
+        } else {
+            shape.profile == "highway" && planner::straight_axis(shape) == Some(vertical)
+        };
+        if !compatible_shape
+            || !planner::intersection_has_axis(shape, "highway", vertical)
+            || planner::one_way_flow_axis(candidate, shape, "highway", vertical) != Some(flow)
+        {
+            continue;
+        }
+        covered.extend(footprint_tiles(index, candidate)?);
+    }
+    Ok(original_tiles.iter().all(|tile| covered.contains(tile)))
+}
+
+fn validate_regional_changes(
+    index: &CatalogIndex,
+    previous: &BTreeSet<PlacedRoad>,
+    next: &BTreeSet<PlacedRoad>,
+) -> Result<(), WorldError> {
+    for (before, after) in [(previous, next), (next, previous)] {
+        for road in before
+            .iter()
+            .filter(|road| road.regional_id != 0 && !after.contains(*road))
+        {
+            if !regional_ramp_replacement(index, road, after)? {
+                return Err(WorldError::EditRejected(EditRejection::RegionalLocked));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_regional_history<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    edits: &[ChunkEdit],
+    undo: bool,
+) -> Result<(), WorldError> {
+    let mut previous = BTreeSet::new();
+    let mut next = BTreeSet::new();
+    for edit in edits {
+        let was_resident = world.is_resident(edit.cx, edit.cz);
+        let current = world.get(edit.cx, edit.cz)?.to_vec();
+        if !was_resident {
+            world.release(edit.cx, edit.cz);
+        }
+        let target = if undo { &edit.before } else { &edit.after };
+        for (encoded, roads) in [(&current, &mut previous), (target, &mut next)] {
+            let chunk = decode_chunk(encoded)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let section = decode_roads_section(&chunk.roads)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            roads.extend(section_placements(edit.cx, edit.cz, &section)?);
+        }
+    }
+    validate_regional_changes(catalog()?, &previous, &next)
+}
+
 fn prepare_road_changes<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     original_chunks: &BTreeMap<(i32, i32), ChunkData>,
@@ -1861,6 +2029,23 @@ fn prepare_road_changes<S: ChunkSource>(
 ) -> Result<PreparedRoadChanges, WorldError> {
     let mut edits = Vec::new();
     let mut changed = BTreeSet::new();
+    if world.regional_locked() {
+        let mut previous = BTreeSet::new();
+        for (&(cx, cz), chunk) in original_chunks {
+            if !touched.contains(&(cx, cz)) {
+                continue;
+            }
+            let section = decode_roads_section(&chunk.roads)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            previous.extend(section_placements(cx, cz, &section)?);
+        }
+        let next = pieces
+            .iter()
+            .filter(|piece| touched.contains(&(piece.cx, piece.cz)))
+            .map(GlobalRoadPiece::placed)
+            .collect::<BTreeSet<_>>();
+        validate_regional_changes(catalog()?, &previous, &next)?;
+    }
     for &(cx, cz) in touched {
         if !world.bounds().contains_chunk(cx, cz) {
             continue;

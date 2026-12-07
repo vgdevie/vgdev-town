@@ -455,6 +455,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(HistoryDelta::default());
         };
         let edits = &edit.chunks;
+        if self.regional_locked {
+            crate::roads::validate_regional_history(self, edits, undo)?;
+        }
         let mut changed = HistoryDelta {
             terrain: prepare_changes(self, edits, !undo)?.into_iter().collect(),
             roads: BTreeSet::new(),

@@ -364,6 +364,8 @@ pub mod map_generator {
     pub const REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES: i32 = 1;
     pub const REGIONAL_HIGHWAYS_MIN_COUNT: i32 = 1;
     pub const REGIONAL_HIGHWAYS_MAX_COUNT: i32 = 2;
+    pub const REGIONAL_HIGHWAYS_GATE_ATTRACTIVENESS_MIN: f64 = 0.6;
+    pub const REGIONAL_HIGHWAYS_GATE_ATTRACTIVENESS_RANGE: f64 = 0.8;
     pub const NOISE_OCTAVES: i32 = 4;
     pub const NOISE_PERSISTENCE: f64 = 0.5;
     pub const NOISE_LACUNARITY: f64 = 1.91;

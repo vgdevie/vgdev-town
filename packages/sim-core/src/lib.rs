@@ -7,7 +7,7 @@ pub mod constants;
 mod demolition;
 pub mod markers;
 pub mod props;
-mod regional_highways;
+pub mod regional_highways;
 pub mod road_catalog;
 pub mod road_profiles;
 pub mod roads;
