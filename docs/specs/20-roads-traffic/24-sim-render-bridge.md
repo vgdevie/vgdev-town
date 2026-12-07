@@ -86,7 +86,7 @@ reason? }] }] }` — 8 направлений до `ROAD_RULER_MAX_TILES`; `chan
 `height_mismatch`, `grade_too_steep`, `intersection_not_allowed`,
 `terrain_not_supported_yet`, `terrain_above_road`,
 `insufficient_bridge_clearance`, `bridge_span_too_long`,
-`highway_crossing_not_allowed`,
+`highway_crossing_not_allowed` (изменено 2026-12-07: больше не выдаётся, заменён жёлтым `highway_at_grade`),
 `diagonal_requires_flat`, `diagonal_intersection_not_allowed`,
 `merge_left_not_allowed`, `short_merge_lane`, `unsupported_piece`
 (`short_merge_lane` — жёлтое); `auxiliary_lane_no_space`
@@ -203,3 +203,10 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
   Область вне карты даёт `CHUNK_OUTSIDE_WORLD`, сбой источника —
   `CHUNK_SOURCE_FAILED` без частичных изменений. Изменено: раньше область
   редактирования должна была быть резидентной, а история хранилась в Worker.
+
+## Изменено 2026-12-07 (ADR 0019)
+- `demolish.area { min, max, layer? }`: `layer` — `upper` (по умолчанию) или `lower`. На тайлах с двумя ярусами дорог `upper` сносит верхний (мост), `lower` — нижнюю дорогу; на тайлах с одним ярусом сносится он. Здания, пропсы, метки и стены — как раньше. Правило ярусов общее для будущих ЛЭП, ЖД-мостов, монорельса.
+- `intersection.set { tile, crosswalks }` — включить/выключить пешеходные переходы перекрёстка, занимающего тайл (для кластера — всего кластера); одна операция отмены. Ответ — `world.delta`; тайл без перекрёстка — ошибка `not_an_intersection`.
+- `intersection.get { tile, requestId }` → `intersection.info { requestId, crosswalks, default }` — для окна перекрёстка.
+- Новые коды: `highway_at_grade` (жёлтое), `not_an_intersection`. `ROAD_RULER_MAX_TILES` = 30.
+- `road.setOneway` из интерфейса не вызывается (разворот — постройкой поверх); команда остаётся в протоколе для тестов.
