@@ -285,6 +285,101 @@ describe("chunk road geometry", () => {
     }
   });
 
+  it("keeps opposing highway barriers continuous from a slope onto a bridge ramp across chunks", () => {
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const bridgeFlag = GAME_CONSTANTS.roads.bridgeFlag;
+    const pieces = [
+      { z: side - 3, id: "straight", baseHeight: 0, bridge: false },
+      { z: side - 2, id: "slope", baseHeight: 0, bridge: false },
+      { z: side - 1, id: "straight", baseHeight: 1, bridge: false },
+      { z: side, id: "slope", baseHeight: 1, bridge: true },
+      {
+        z: side + 1,
+        id: "straight",
+        baseHeight: GAME_CONSTANTS.terrain.bridgeLevelSteps,
+        bridge: true,
+      },
+    ] as const;
+    const placements = pieces.flatMap(({ z, id, baseHeight, bridge }) => [
+      road(`core:highway/${id}`, {
+        x: 2,
+        z,
+        baseHeight,
+        flags: bridge ? bridgeFlag : 0,
+      }),
+      road(`core:highway/${id}`, {
+        x: 3,
+        z,
+        baseHeight,
+        flags: bridge ? bridgeFlag : 0,
+      }),
+    ]);
+    const seams: RoadRenderSeam[] = pieces.map((_, index) => {
+      const first = placements[index * 2];
+      const second = placements[index * 2 + 1];
+      if (!first || !second)
+        throw new Error("Missing opposing highway placement.");
+      return {
+        first,
+        second,
+        normal: [1, 0],
+        seamType: "median_barrier",
+        auxStart: false,
+        auxEnd: false,
+        gore: false,
+      };
+    });
+    const expectedHeight =
+      GAME_CONSTANTS.terrain.heightStepMeters +
+      GAME_CONSTANTS.roads.meshSurfaceOffsetMeters;
+    const seamZ = side * GAME_CONSTANTS.grid.metersPerTile;
+    const bottomAt = (
+      geometry: ReturnType<typeof buildRoadGeometry>["medianBarrier"],
+      position: number,
+    ) => {
+      const heights: number[] = [];
+      for (let index = 0; index < geometry.positions.length; index += 3) {
+        if (
+          Math.abs(geometry.positions[index + 2] - position) <
+          GAME_CONSTANTS.roads.meshSurfaceOffsetMeters / 2
+        ) {
+          heights.push(geometry.positions[index + 1]);
+        }
+      }
+      expect(heights.length).toBeGreaterThan(0);
+      return Math.min(...heights);
+    };
+
+    const ground = buildRoadGeometry(
+      placements,
+      0,
+      0,
+      seams,
+      "ground",
+      [],
+      () => 0,
+    ).medianBarrier;
+    const bridge = buildRoadGeometry(
+      placements,
+      0,
+      1,
+      seams,
+      "bridge",
+      [],
+      () => 0,
+    ).medianBarrier;
+    expect(ground.indices.length).toBeGreaterThan(0);
+    expect(bridge.indices.length).toBeGreaterThan(0);
+    expect(
+      Math.max(...ground.positions.filter((_, index) => index % 3 === 2)),
+    ).toBeCloseTo(GAME_CONSTANTS.grid.metersPerChunkEdge);
+    expect(
+      Math.min(...bridge.positions.filter((_, index) => index % 3 === 2)),
+    ).toBe(0);
+    expect(bottomAt(ground, seamZ)).toBeCloseTo(expectedHeight);
+    expect(bottomAt(bridge, 0)).toBeCloseTo(expectedHeight);
+  });
+
   it("extends diagonal and transition barriers to both tile corners in every rotation", () => {
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     const normals = [

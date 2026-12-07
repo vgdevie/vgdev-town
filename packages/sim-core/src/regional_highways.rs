@@ -1595,19 +1595,40 @@ mod tests {
         assert!(try_build_track_pair(&mut world, &first, &second, 1, false, false).unwrap());
 
         let roads = regional_roads(&world, 1);
+        let merges = compute_road_merges(&roads).unwrap();
+        let bridge_flag = crate::constants::roads::BRIDGE_FLAG as u8;
         for x in [0, 1] {
             let track = roads.iter().filter(|road| road.x == x).collect::<Vec<_>>();
             assert!(track.iter().all(|road| {
                 i32::from(road.base_height) <= crate::constants::roads::BRIDGE_CLEARANCE_STEPS
             }));
+            let ramps = track
+                .iter()
+                .filter(|road| road.id.ends_with("/slope"))
+                .collect::<Vec<_>>();
             assert_eq!(
-                track
-                    .iter()
-                    .filter(|road| road.id.ends_with("/slope"))
-                    .count(),
+                ramps.len(),
                 2 * crate::constants::roads::BRIDGE_CLEARANCE_STEPS as usize
             );
+            assert!(ramps.iter().all(|road| road.flags & bridge_flag != 0));
         }
+        for z in -11..=11 {
+            assert!(
+                merges.seams.iter().any(|seam| {
+                    seam.seam_type == RoadSeamType::MedianBarrier
+                        && seam.first.z == z
+                        && seam.second.z == z
+                }),
+                "missing highway median at z={z}"
+            );
+        }
+        assert!(merges.seams.iter().any(|seam| {
+            seam.seam_type == RoadSeamType::MedianBarrier
+                && seam.first.id.ends_with("/slope")
+                && seam.second.id.ends_with("/slope")
+                && seam.first.flags & bridge_flag != 0
+                && seam.second.flags & bridge_flag != 0
+        }));
     }
 
     #[test]

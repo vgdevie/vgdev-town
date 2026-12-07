@@ -9,13 +9,35 @@ export async function roadMeshFixture(
   levels = false,
   riverRamp = false,
   mountainHighway = false,
+  highwayRampBarrier = false,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
   await init();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const world = new FlatWorld(-side, -side, side - 1, side - 1);
   try {
-    if (mountainHighway) {
+    if (highwayRampBarrier) {
+      world.paintWater(
+        Int32Array.from(
+          Array.from({ length: side * 2 }, (_, index) =>
+            [-1, 0].flatMap((x) => [x, index - side]),
+          ).flat(),
+        ),
+        true,
+      );
+      world.buildRoadPath(
+        Int32Array.from([-8, -3, 8, -3]),
+        "highway",
+        "follow",
+        0,
+      );
+      world.buildRoadPath(
+        Int32Array.from([8, -2, -8, -2]),
+        "highway",
+        "follow",
+        0,
+      );
+    } else if (mountainHighway) {
       for (const halfWidth of [8, 5, 2]) {
         world.editTerrain(0, -halfWidth, -side, halfWidth, side - 1, 1, false);
       }
