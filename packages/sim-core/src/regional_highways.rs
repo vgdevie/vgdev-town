@@ -1658,12 +1658,13 @@ mod tests {
 
     #[test]
     fn regional_highways_build_for_all_presets_and_seed_samples() {
-        let bounds = WorldBounds {
+        let playable_bounds = WorldBounds {
             min_x: -64,
             min_z: -64,
             max_x: 63,
             max_z: 63,
         };
+        let bounds = playable_bounds.with_fog_ring().unwrap();
         for preset in ["plain", "river-valley", "mountains", "coast"] {
             for seed in [42, 1337, 2025] {
                 let source = GeneratedSource::new(seed, bounds, preset, 0).unwrap();
@@ -1718,6 +1719,15 @@ mod tests {
                     assert_eq!(
                         gate.attractiveness,
                         gate_attractiveness(seed, gate.regional_id, gate.number)
+                    );
+                    assert!(
+                        gate.roads.iter().any(|road| {
+                            road.x < playable_bounds.min_x
+                                || road.x > playable_bounds.max_x
+                                || road.z < playable_bounds.min_z
+                                || road.z > playable_bounds.max_z
+                        }),
+                        "{preset}, seed {seed}: gate remains on the playable edge"
                     );
                     let mut terrain = TerrainCache::new();
                     for road in &gate.roads {

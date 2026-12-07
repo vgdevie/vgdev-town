@@ -174,7 +174,9 @@ function renderArray(name, expression, indentation) {
         : String(value),
     )
     .join(", ");
-  return `${indentation}pub const ${constantName}: [${rustType}; ${values.length}] = [${renderedValues}];`;
+  const declaration = `${indentation}pub const ${constantName}: [${rustType}; ${values.length}] = [${renderedValues}];`;
+  if (declaration.length <= 100) return declaration;
+  return `${indentation}pub const ${constantName}: [${rustType}; ${values.length}] =\n${indentation}    [${renderedValues}];`;
 }
 
 function renderModule(objectLiteral, indentation = "") {

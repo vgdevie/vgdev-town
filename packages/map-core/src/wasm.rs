@@ -32,7 +32,7 @@ impl MapGenerator {
             max_x,
             max_z,
         };
-        let generator = Generator::new(seed, bounds, preset, sea_level_steps)
+        let generator = Generator::new_with_fog_ring(seed, bounds, preset, sea_level_steps)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         Ok(Self { generator })
     }

@@ -115,6 +115,27 @@ pub struct Generator {
 }
 
 impl Generator {
+    pub fn new_with_fog_ring(
+        seed: u64,
+        bounds: MapBounds,
+        preset_id: &str,
+        sea_level_steps: i16,
+    ) -> Result<Self, GenerateError> {
+        let ring_tiles = i64::from(
+            map_generator::FOG_RING_CHUNKS * crate::constants::grid::TILES_PER_CHUNK_EDGE,
+        );
+        let expand = |coordinate: i32, delta: i64| {
+            i32::try_from(i64::from(coordinate) + delta).map_err(|_| GenerateError::InvalidBounds)
+        };
+        let bounds = MapBounds {
+            min_x: expand(bounds.min_x, -ring_tiles)?,
+            min_z: expand(bounds.min_z, -ring_tiles)?,
+            max_x: expand(bounds.max_x, ring_tiles)?,
+            max_z: expand(bounds.max_z, ring_tiles)?,
+        };
+        Self::new(seed, bounds, preset_id, sea_level_steps)
+    }
+
     pub fn new(
         seed: u64,
         bounds: MapBounds,
@@ -327,7 +348,11 @@ impl Generator {
     }
 
     pub fn regional_highway_count(&self) -> u8 {
-        regional_highway_count_for_bounds(self.preset.regional_highways, self.bounds)
+        self.regional_highway_count_for_bounds(self.bounds)
+    }
+
+    pub fn regional_highway_count_for_bounds(&self, bounds: MapBounds) -> u8 {
+        regional_highway_count_for_bounds(self.preset.regional_highways, bounds)
     }
 
     pub fn set_erosion_enabled(&mut self, enabled: bool) {
@@ -671,6 +696,21 @@ mod tests {
 
     #[test]
     fn regional_highway_count_scales_with_the_smallest_map_side() {
+        let generator = Generator::new(42, bounds(1024), "plain", 0).unwrap();
+        let playable = bounds(992);
+        let ring = map_generator::FOG_RING_CHUNKS * grid::TILES_PER_CHUNK_EDGE;
+        let expanded_generator = Generator::new(
+            42,
+            MapBounds {
+                min_x: -ring,
+                min_z: -ring,
+                max_x: playable.max_x + ring,
+                max_z: playable.max_z + ring,
+            },
+            "plain",
+            0,
+        )
+        .unwrap();
         assert_eq!(
             regional_highway_count_for_bounds(1, bounds(512)),
             map_generator::REGIONAL_HIGHWAYS_MIN_COUNT as u8
@@ -691,6 +731,45 @@ mod tests {
             ),
             map_generator::REGIONAL_HIGHWAYS_MIN_COUNT as u8
         );
+        assert_eq!(
+            generator.regional_highway_count_for_bounds(bounds(512)),
+            map_generator::REGIONAL_HIGHWAYS_MIN_COUNT as u8
+        );
+        assert_eq!(
+            expanded_generator.regional_highway_count_for_bounds(playable),
+            map_generator::REGIONAL_HIGHWAYS_MIN_COUNT as u8
+        );
+    }
+
+    #[test]
+    fn fog_ring_keeps_river_channels_connected_across_playable_boundary() {
+        let ring = map_generator::FOG_RING_CHUNKS * grid::TILES_PER_CHUNK_EDGE;
+        let playable_side = map_generator::REFERENCE_MAP_SIDE_TILES;
+        let playable_max = f64::from(playable_side - 1);
+        let ring_max = playable_max + 1.0;
+        let bounds = MapBounds {
+            min_x: -ring,
+            min_z: -ring,
+            max_x: playable_side - 1 + ring,
+            max_z: playable_side - 1 + ring,
+        };
+        for seed in [0, 42, u64::MAX] {
+            let generator = Generator::new(seed, bounds, "river-valley", 0).unwrap();
+            let hydrology = generator.hydrology.as_ref().unwrap();
+            let crossing = (0..playable_side).any(|along| {
+                let center = f64::from(along) + 0.5;
+                hydrology.river_at(-0.5, center) && hydrology.river_at(0.5, center)
+                    || hydrology.river_at(playable_max - 0.5, center)
+                        && hydrology.river_at(ring_max + 0.5, center)
+                    || hydrology.river_at(center, -0.5) && hydrology.river_at(center, 0.5)
+                    || hydrology.river_at(center, playable_max - 0.5)
+                        && hydrology.river_at(center, ring_max + 0.5)
+            });
+            assert!(
+                crossing,
+                "river-valley river misses playable edge, seed {seed}"
+            );
+        }
     }
 
     #[test]

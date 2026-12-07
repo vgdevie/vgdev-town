@@ -278,6 +278,7 @@ pub mod water {
 }
 
 pub mod map_generator {
+    pub const FOG_RING_CHUNKS: i32 = 1;
     pub const REFERENCE_MAP_SIDE_TILES: i32 = 128;
     pub const ISLAND_CENTERS_X: [f64; 3] = [0.27, 0.73, 0.5];
     pub const ISLAND_CENTERS_Z: [f64; 3] = [0.27, 0.27, 0.73];
@@ -313,7 +314,7 @@ pub mod map_generator {
     pub const MOUNTAIN_SHORE_FADE_TILES: i32 = 10;
     pub const RELIEF_MAX_SLOPE_STEPS_PER_TILE: f64 = 0.67;
     pub const RELIEF_MAX_DIAGONAL_SLOPE_STEPS: f64 = 0.95;
-    pub const RELIEF_MAX_MAP_SIDE_TILES: i32 = 1024;
+    pub const RELIEF_MAX_MAP_SIDE_TILES: i32 = 1056;
     pub const ISLAND_CELL_JITTER_TILES: i32 = 4;
     pub const SHORE_DETAIL_SCALE_TILES: i32 = 64;
     pub const HILL_SCALE_TILES: i32 = 70;
@@ -332,7 +333,7 @@ pub mod map_generator {
     pub const COAST_WATER_WIDTH_EXPONENT: f64 = 0.5;
     pub const COAST_MIN_SHORELINE_RANGE_TILES: i32 = 32;
     pub const VALLEY_PROFILE_CYCLES: i32 = 3;
-    pub const HYDROLOGY_MAX_MAP_SIDE_TILES: i32 = 1024;
+    pub const HYDROLOGY_MAX_MAP_SIDE_TILES: i32 = 1056;
     pub const HYDROLOGY_MAX_WORKING_BYTES: i32 = 25165824;
     pub const HYDROLOGY_MINIMUM_ACCUMULATION_TILES: i32 = 16;
     pub const HYDROLOGY_HEIGHT_SUBSTEPS: i32 = 256;
@@ -510,7 +511,8 @@ pub mod graphics {
     pub const SHADOW_MAP_SIZE: i32 = 1024;
     pub const TEST_SHADOW_MAP_SIZE: i32 = 512;
     pub const SHADOW_MAP_SIZE_OPTIONS: [i32; 3] = [512, 1024, 2048];
-    pub const SHADOW_NORMAL_BIAS_OPTIONS: [f64; 6] = [0.0, 0.078125, 0.15625, 0.3125, 0.625, 0.9375];
+    pub const SHADOW_NORMAL_BIAS_OPTIONS: [f64; 6] =
+        [0.0, 0.078125, 0.15625, 0.3125, 0.625, 0.9375];
     pub const SHADOW_DARKNESS: f64 = 0.5;
     pub const SHADOW_BIAS: f64 = 0.001;
     pub const SHADOW_NORMAL_BIAS: f64 = 0.15625;

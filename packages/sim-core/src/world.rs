@@ -17,6 +17,23 @@ pub struct WorldBounds {
 }
 
 impl WorldBounds {
+    pub fn with_fog_ring(self) -> Result<Self, WorldError> {
+        let ring_tiles = i64::from(
+            crate::constants::map_generator::FOG_RING_CHUNKS
+                * crate::constants::grid::TILES_PER_CHUNK_EDGE,
+        );
+        Ok(Self {
+            min_x: i32::try_from(i64::from(self.min_x) - ring_tiles)
+                .map_err(|_| WorldError::InvalidBounds)?,
+            min_z: i32::try_from(i64::from(self.min_z) - ring_tiles)
+                .map_err(|_| WorldError::InvalidBounds)?,
+            max_x: i32::try_from(i64::from(self.max_x) + ring_tiles)
+                .map_err(|_| WorldError::InvalidBounds)?,
+            max_z: i32::try_from(i64::from(self.max_z) + ring_tiles)
+                .map_err(|_| WorldError::InvalidBounds)?,
+        })
+    }
+
     pub fn contains_tile(self, x: i32, z: i32) -> bool {
         x >= self.min_x && x <= self.max_x && z >= self.min_z && z <= self.max_z
     }
@@ -267,8 +284,14 @@ impl GeneratedSource {
         Ok(Self { generator })
     }
 
-    pub fn regional_highway_count(&self) -> u8 {
-        self.generator.regional_highway_count()
+    pub fn regional_highway_count(&self, playable_bounds: WorldBounds) -> u8 {
+        self.generator
+            .regional_highway_count_for_bounds(world_format::MapBounds {
+                min_x: playable_bounds.min_x,
+                min_z: playable_bounds.min_z,
+                max_x: playable_bounds.max_x,
+                max_z: playable_bounds.max_z,
+            })
     }
 }
 

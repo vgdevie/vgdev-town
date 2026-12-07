@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use map_core::constants::{grid, map_generator};
 use map_core::generator::{preset_ids, preset_json, GenerateError, Generator};
 use map_core::normalizer::{validate_chunk, validate_seam, Direction, EdgeKind, CHUNK_SIDE};
 use world_format::{decode_chunk, encode_chunk, ChunkData, MapBounds};
@@ -19,7 +20,7 @@ fn generated_chunk_matches_wasm_golden() {
         max_x: 15,
         max_z: 15,
     };
-    let chunk = Generator::new(u64::MAX, bounds, "mountains", 0)
+    let chunk = Generator::new_with_fog_ring(u64::MAX, bounds, "mountains", 0)
         .unwrap()
         .generate_chunk(-1, -1)
         .unwrap();
@@ -27,7 +28,7 @@ fn generated_chunk_matches_wasm_golden() {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!(hash, 0xe1e9c775083f880d);
+    assert_eq!(hash, 0x1916cb5d9e8ef6f4);
 }
 
 #[test]
@@ -76,6 +77,44 @@ fn all_presets_and_seeds_are_valid_deterministic_and_seamless() {
             seed_results.insert(encode_chunk(&ChunkData::from(&chunks[&(0, 0)])).unwrap());
         }
         assert_eq!(seed_results.len(), 3, "seeds must affect {id}");
+    }
+}
+
+#[test]
+fn fog_ring_chunks_regenerate_byte_for_byte_for_supported_presets() {
+    let ring = map_generator::FOG_RING_CHUNKS * grid::TILES_PER_CHUNK_EDGE;
+    let playable_side = map_generator::REFERENCE_MAP_SIDE_TILES;
+    let last_playable_chunk = playable_side / grid::TILES_PER_CHUNK_EDGE;
+    let middle_chunk = last_playable_chunk / 2;
+    let bounds = MapBounds {
+        min_x: -ring,
+        min_z: -ring,
+        max_x: playable_side - 1 + ring,
+        max_z: playable_side - 1 + ring,
+    };
+    let edge_chunks = [
+        (-1, -1),
+        (last_playable_chunk, -1),
+        (-1, last_playable_chunk),
+        (last_playable_chunk, last_playable_chunk),
+        (-1, middle_chunk),
+        (last_playable_chunk, middle_chunk),
+        (middle_chunk, -1),
+        (middle_chunk, last_playable_chunk),
+    ];
+    for id in ["plain", "coast", "river-valley", "mountains"] {
+        for seed in [0, 42, u64::MAX] {
+            let generator = Generator::new(seed, bounds, id, 0).unwrap();
+            for (cx, cz) in edge_chunks {
+                let first =
+                    encode_chunk(&ChunkData::from(&generator.generate_chunk(cx, cz).unwrap()))
+                        .unwrap();
+                let second =
+                    encode_chunk(&ChunkData::from(&generator.generate_chunk(cx, cz).unwrap()))
+                        .unwrap();
+                assert_eq!(first, second, "{id}, seed {seed}, chunk ({cx}, {cz})");
+            }
+        }
     }
 }
 

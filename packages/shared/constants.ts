@@ -273,6 +273,7 @@ export const GAME_CONSTANTS = {
     sprayRisePixels: 5,
   },
   mapGenerator: {
+    fogRingChunks: 1,
     referenceMapSideTiles: 128,
     islandCentersX: [0.27, 0.73, 0.5],
     islandCentersZ: [0.27, 0.27, 0.73],
@@ -314,7 +315,7 @@ export const GAME_CONSTANTS = {
     // form natural cliffs; the diagonal ratio keeps clipped contours round.
     reliefMaxSlopeStepsPerTile: 0.67,
     reliefMaxDiagonalSlopeSteps: 0.95,
-    reliefMaxMapSideTiles: 1024,
+    reliefMaxMapSideTiles: 1056,
     islandCellJitterTiles: 4,
     shoreDetailScaleTiles: 64,
     hillScaleTiles: 70,
@@ -333,7 +334,7 @@ export const GAME_CONSTANTS = {
     coastWaterWidthExponent: 0.5,
     coastMinShorelineRangeTiles: 32,
     valleyProfileCycles: 3,
-    hydrologyMaxMapSideTiles: 1024,
+    hydrologyMaxMapSideTiles: 1056,
     hydrologyMaxWorkingBytes: 25165824,
     hydrologyMinimumAccumulationTiles: 16,
     hydrologyHeightSubsteps: 256,

@@ -837,6 +837,7 @@ impl FlatWorld {
 #[wasm_bindgen]
 pub struct GeneratedWorld {
     world: ChunkWorld<GeneratedSource>,
+    playable_bounds: WorldBounds,
 }
 
 impl GeneratedWorld {
@@ -845,23 +846,28 @@ impl GeneratedWorld {
         preset: &str,
         bounds: WorldBounds,
         sea_level_steps: i32,
-        generate_highways: bool,
     ) -> Result<Self, JsValue> {
         let seed = seed
             .parse::<u64>()
             .map_err(|error| JsValue::from_str(&format!("invalid seed: {error}")))?;
         let sea_level_steps = i16::try_from(sea_level_steps)
             .map_err(|_| JsValue::from_str("sea level must fit int16"))?;
-        let source = GeneratedSource::new(seed, bounds, preset, sea_level_steps)
+        let generation_bounds = bounds
+            .with_fog_ring()
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        let highway_count = source.regional_highway_count();
-        let mut world = ChunkWorld::new(bounds, source)
+        let source = GeneratedSource::new(seed, generation_bounds, preset, sea_level_steps)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        if generate_highways {
+        let highway_count = source.regional_highway_count(bounds);
+        let mut world = ChunkWorld::new(generation_bounds, source)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        if preset != "islands" {
             crate::regional_highways::generate(&mut world, seed, highway_count)
                 .map_err(wasm_world_error)?;
         }
-        Ok(Self { world })
+        Ok(Self {
+            world,
+            playable_bounds: bounds,
+        })
     }
 }
 
@@ -887,7 +893,6 @@ impl GeneratedWorld {
                 max_z,
             },
             sea_level_steps,
-            true,
         )
     }
 
@@ -911,7 +916,6 @@ impl GeneratedWorld {
                 max_z,
             },
             sea_level_steps,
-            false,
         )
     }
 
@@ -1294,10 +1298,17 @@ impl GeneratedWorld {
 
     #[wasm_bindgen(js_name = modifiedChunks)]
     pub fn modified_chunks(&self) -> Vec<i32> {
+        self.persisted_modified_chunks()
+            .into_iter()
+            .flat_map(|(cx, cz, _)| [cx, cz])
+            .collect()
+    }
+
+    fn persisted_modified_chunks(&self) -> Vec<(i32, i32, Vec<u8>)> {
         self.world
             .modified_chunks()
             .into_iter()
-            .flat_map(|(cx, cz, _)| [cx, cz])
+            .filter(|(cx, cz, _)| self.playable_bounds.contains_chunk(*cx, *cz))
             .collect()
     }
 }
@@ -1498,30 +1509,54 @@ mod tests {
         let restored = world.get_chunk(0, 0).unwrap();
         assert_eq!(first, restored);
 
-        let saved_chunks = world.world.modified_chunks();
+        let saved_chunks = world.persisted_modified_chunks();
         assert!(!saved_chunks.is_empty());
+        assert!(world.world.modified_chunks().len() > saved_chunks.len());
+        assert!(saved_chunks
+            .iter()
+            .all(|(cx, cz, _)| world.playable_bounds.contains_chunk(*cx, *cz)));
         let gates = world.world.regional_gate_roads().unwrap();
         let mut loaded = GeneratedWorld::from_save("42", "plain", -64, -64, 63, 63, 0).unwrap();
         for (cx, cz, bytes) in &saved_chunks {
             loaded.put_chunk(*cx, *cz, bytes.clone()).unwrap();
         }
-        assert_eq!(loaded.world.modified_chunks(), saved_chunks);
+        assert_eq!(loaded.persisted_modified_chunks(), saved_chunks);
         assert_eq!(loaded.world.regional_gate_roads().unwrap(), gates);
+
+        let ring = world.playable_bounds.with_fog_ring().unwrap();
+        let ring_chunk = (ring.min_x.div_euclid(world_format::CHUNK_SIDE as i32), 0);
+        assert_eq!(
+            world.get_chunk(ring_chunk.0, ring_chunk.1).unwrap(),
+            loaded.get_chunk(ring_chunk.0, ring_chunk.1).unwrap()
+        );
+
+        let gates = world.world.regional_gates(42).unwrap();
+        assert!(gates.iter().all(|gate| {
+            gate.roads.iter().any(|road| {
+                road.x < world.playable_bounds.min_x
+                    || road.x > world.playable_bounds.max_x
+                    || road.z < world.playable_bounds.min_z
+                    || road.z > world.playable_bounds.max_z
+            })
+        }));
     }
 
     #[test]
-    fn saved_worlds_do_not_regenerate_highways_before_chunks_are_restored() {
-        for preset in ["plain", "islands"] {
-            let mut world = GeneratedWorld::from_save("42", preset, -64, -64, 63, 63, 0).unwrap();
-            assert!(world.world.modified_chunks().is_empty());
-            let mut chunk = world_format::decode_chunk(&world.get_chunk(0, 0).unwrap()).unwrap();
-            chunk.vegetation_suppression[0] |= 1;
-            let saved = world_format::encode_chunk(&chunk).unwrap();
-            world.put_chunk(0, 0, saved.clone()).unwrap();
-            world.release_chunk(0, 0);
-            assert_eq!(world.get_chunk(0, 0).unwrap(), saved);
-            assert_eq!(world.world.modified_chunks(), vec![(0, 0, saved)]);
-        }
+    fn saved_worlds_rebuild_ring_highways_but_islands_remain_unchanged() {
+        let mut world = GeneratedWorld::from_save("42", "plain", -64, -64, 63, 63, 0).unwrap();
+        assert!(!world.persisted_modified_chunks().is_empty());
+        assert!(!world.world.modified_chunks().is_empty());
+        assert!(!world.world.regional_gate_roads().unwrap().is_empty());
+
+        let mut islands = GeneratedWorld::from_save("42", "islands", -64, -64, 63, 63, 0).unwrap();
+        assert!(islands.world.modified_chunks().is_empty());
+        let mut chunk = world_format::decode_chunk(&islands.get_chunk(0, 0).unwrap()).unwrap();
+        chunk.vegetation_suppression[0] |= 1;
+        let saved = world_format::encode_chunk(&chunk).unwrap();
+        islands.put_chunk(0, 0, saved.clone()).unwrap();
+        islands.release_chunk(0, 0);
+        assert_eq!(islands.get_chunk(0, 0).unwrap(), saved);
+        assert_eq!(islands.world.modified_chunks(), vec![(0, 0, saved)]);
     }
 
     #[test]

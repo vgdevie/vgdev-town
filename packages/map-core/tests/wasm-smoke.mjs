@@ -27,8 +27,9 @@ for (const id of wasm.mapPresetIds().split(",")) {
   const first = generator.generateChunk(-1, -1);
   assert.equal(Buffer.from(first.subarray(0, 4)).toString(), "VGCH");
   generator.generateChunk(0, 0);
+  generator.generateChunk(1, 0);
   assert.deepEqual(generator.generateChunk(-1, -1), first);
-  assert.throws(() => generator.generateChunk(1, 0));
+  assert.throws(() => generator.generateChunk(2, 0));
   generator.free();
 }
 const golden = new wasm.MapGenerator(
@@ -44,7 +45,7 @@ let hash = 0xcbf29ce484222325n;
 for (const byte of golden.generateChunk(-1, -1)) {
   hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
 }
-assert.equal(hash, 0xe1e9c775083f880dn);
+assert.equal(hash, 0x1916cb5d9e8ef6f4n);
 golden.free();
 const coast = new wasm.MapGenerator("42", "coast", 0, 0, 127, 127, 0);
 function waterMask(encoded) {
@@ -59,7 +60,7 @@ function waterMask(encoded) {
   throw new Error("water section missing");
 }
 assert.ok(waterMask(coast.generateChunk(0, 0)).every((byte) => byte === 255));
-const coastalMask = waterMask(coast.generateChunk(2, 0));
+const coastalMask = waterMask(coast.generateChunk(1, 0));
 assert.ok(coastalMask.some((byte) => byte !== 0));
 assert.ok(coastalMask.some((byte) => byte !== 255));
 coast.free();
