@@ -1976,6 +1976,48 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(plan.changed)
     }
 
+    pub(crate) fn preview_paired_highway(
+        &mut self,
+        path: &[(i32, i32)],
+        companion: &[(i32, i32)],
+    ) -> Result<RoadPreview, WorldError> {
+        Ok(prepare_with_preparation(
+            self,
+            path,
+            "highway",
+            RoadPreparationOptions {
+                height_mode: RoadHeightMode::Follow,
+                level: 0.0,
+                level_options: None,
+                companion: Some(companion),
+            },
+        )?
+        .preview)
+    }
+
+    pub(crate) fn build_paired_highway(
+        &mut self,
+        path: &[(i32, i32)],
+        companion: &[(i32, i32)],
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let plan = prepare_with_preparation(
+            self,
+            path,
+            "highway",
+            RoadPreparationOptions {
+                height_mode: RoadHeightMode::Follow,
+                level: 0.0,
+                level_options: None,
+                companion: Some(companion),
+            },
+        )?;
+        if plan.preview.status == "red" {
+            return Err(WorldError::RoadRejected(plan.preview.reasons[0].clone()));
+        }
+        apply_prepared_road_changes(self, plan.edits)?;
+        Ok(plan.changed)
+    }
+
     pub fn preview_road_levels(
         &mut self,
         path: &[(i32, i32)],
@@ -2192,6 +2234,98 @@ fn overlay_terrain_edits(
     Ok(())
 }
 
+type ParallelHeights = ([i32; 2], [i32; 2]);
+
+fn parallel_profiles(
+    index: &CatalogIndex,
+    first: &PlacedRoad,
+    second: &PlacedRoad,
+) -> Result<Option<ParallelHeights>, WorldError> {
+    let first_shape = definition(index, first)?;
+    let second_shape = definition(index, second)?;
+    if !matches!(first_shape.shape.as_str(), "straight" | "slope")
+        || !matches!(second_shape.shape.as_str(), "straight" | "slope")
+    {
+        return Ok(None);
+    }
+    let first_profile = road_profile(&first_shape.profile).ok_or_else(|| {
+        WorldError::InvalidEdit(format!("unknown road profile {}", first_shape.profile))
+    })?;
+    let second_profile = road_profile(&second_shape.profile).ok_or_else(|| {
+        WorldError::InvalidEdit(format!("unknown road profile {}", second_shape.profile))
+    })?;
+    let same_profile = first_profile.id == second_profile.id && first_profile.mergeable;
+    let auxiliary = (first_profile.id == "highway" && second_profile.merge_target_highway)
+        || (second_profile.id == "highway" && first_profile.merge_target_highway);
+    if !same_profile && !auxiliary {
+        return Ok(None);
+    }
+
+    for (vertical, negative, positive) in [
+        (true, RoadSide::South, RoadSide::North),
+        (false, RoadSide::West, RoadSide::East),
+    ] {
+        let heights = |road: &PlacedRoad, shape: &RoadPiece| {
+            [negative, positive].map(|side| {
+                shape
+                    .connectors
+                    .iter()
+                    .find(|connector| connector.side == side)
+                    .map(|connector| i32::from(road.base_height) + connector.height_steps)
+            })
+        };
+        let [Some(first_negative), Some(first_positive)] = heights(first, first_shape) else {
+            continue;
+        };
+        let [Some(second_negative), Some(second_positive)] = heights(second, second_shape) else {
+            continue;
+        };
+        let (dx, dz) = (
+            i64::from(second.x) - i64::from(first.x),
+            i64::from(second.z) - i64::from(first.z),
+        );
+        if (vertical && (dz != 0 || dx.abs() != 1)) || (!vertical && (dx != 0 || dz.abs() != 1)) {
+            continue;
+        }
+        let Some(first_flow) = one_way_flow_axis(first, first_shape, first_profile.id, vertical)
+        else {
+            continue;
+        };
+        let Some(second_flow) =
+            one_way_flow_axis(second, second_shape, second_profile.id, vertical)
+        else {
+            continue;
+        };
+        if first_flow != second_flow
+            && !(first_profile.id == "highway" && second_profile.id == "highway")
+        {
+            continue;
+        }
+        if auxiliary {
+            let (highway_is_first, positive_flow) = (first_profile.id == "highway", first_flow);
+            let right = if vertical {
+                if positive_flow {
+                    dx
+                } else {
+                    -dx
+                }
+            } else if positive_flow {
+                -dz
+            } else {
+                dz
+            };
+            if (highway_is_first && right != 1) || (!highway_is_first && right != -1) {
+                continue;
+            }
+        }
+        return Ok(Some((
+            [first_negative, first_positive],
+            [second_negative, second_positive],
+        )));
+    }
+    Ok(None)
+}
+
 fn parallel_height_mismatches(
     index: &CatalogIndex,
     planned: &[PlacedRoad],
@@ -2199,52 +2333,24 @@ fn parallel_height_mismatches(
     original: &BTreeSet<PlacedRoad>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let mut mismatches = BTreeSet::new();
+    let mut by_tile = BTreeMap::<(i32, i32), Vec<PlacedRoad>>::new();
+    for road in existing.iter().map(GlobalRoadPiece::placed) {
+        if original.contains(&road) {
+            by_tile.entry((road.x, road.z)).or_default().push(road);
+        }
+    }
     for road in planned {
-        let Some(profile) = road_profile_id(&road.id) else {
-            continue;
-        };
-        let Some(profile_data) = road_profile(profile) else {
-            continue;
-        };
-        if !profile_data.mergeable {
-            continue;
-        }
-        let shape = definition(index, road)?;
-        if shape.shape != "straight" {
-            continue;
-        }
-        let vertical = shape
-            .connectors
-            .iter()
-            .any(|connector| connector.side == RoadSide::North);
-        let Some(flow) = one_way_flow_axis(road, shape, profile, vertical) else {
-            continue;
-        };
-        let adjacent_offsets = if vertical {
-            [(-1, 0), (1, 0)]
-        } else {
-            [(0, -1), (0, 1)]
-        };
-        for piece in existing {
-            let other = piece.placed();
-            if !original.contains(&other)
-                || other.base_height == road.base_height
-                || road_profile_id(&other.id) != Some(profile)
-            {
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (Some(x), Some(z)) = (road.x.checked_add(dx), road.z.checked_add(dz)) else {
                 continue;
-            }
-            let other_shape = definition(index, &other)?;
-            if other_shape.shape != "straight"
-                || one_way_flow_axis(&other, other_shape, profile, vertical) != Some(flow)
-            {
-                continue;
-            }
-            if adjacent_offsets.iter().any(|&(dx, dz)| {
-                i64::from(other.x) == i64::from(road.x) + i64::from(dx)
-                    && i64::from(other.z) == i64::from(road.z) + i64::from(dz)
-            }) {
-                mismatches.insert((road.x, road.z));
-                mismatches.insert((other.x, other.z));
+            };
+            for other in by_tile.get(&(x, z)).into_iter().flatten() {
+                if parallel_profiles(index, road, other)?
+                    .is_some_and(|(first, second)| first != second)
+                {
+                    mismatches.insert((road.x, road.z));
+                    mismatches.insert((other.x, other.z));
+                }
             }
         }
     }
@@ -2371,7 +2477,17 @@ fn prepare_with_options<S: ChunkSource>(
         height_mode,
         level,
         level_options,
+        companion: None,
     };
+    prepare_with_preparation(world, waypoints, profile, options)
+}
+
+fn prepare_with_preparation<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    waypoints: &[(i32, i32)],
+    profile: &str,
+    options: RoadPreparationOptions<'_>,
+) -> Result<PreparedRoad, WorldError> {
     let prepared = prepare_path(world, waypoints, profile, options, false, false)?;
     let highway = profile == "highway";
     if prepared.preview.status != "red"
@@ -2422,17 +2538,18 @@ fn prepare_with_options<S: ChunkSource>(
 }
 
 #[derive(Clone, Copy)]
-struct RoadPreparationOptions {
+struct RoadPreparationOptions<'a> {
     height_mode: RoadHeightMode,
     level: f64,
     level_options: Option<RoadLevelOptions>,
+    companion: Option<&'a [(i32, i32)]>,
 }
 
 fn prepare_path<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     waypoints: &[(i32, i32)],
     profile: &str,
-    preparation: RoadPreparationOptions,
+    preparation: RoadPreparationOptions<'_>,
     z_first_start: bool,
     flip_turns: bool,
 ) -> Result<PreparedRoad, WorldError> {
@@ -2440,6 +2557,7 @@ fn prepare_path<S: ChunkSource>(
         height_mode,
         level,
         level_options,
+        companion,
     } = preparation;
     world.require_road_catalog()?;
     let mut path = match expand_path(world.bounds(), waypoints, true, z_first_start, flip_turns) {
@@ -2517,14 +2635,7 @@ fn prepare_path<S: ChunkSource>(
             height_mode,
             level,
         )? {
-            return prepare_with_options(
-                world,
-                &taper_path,
-                profile,
-                height_mode,
-                level,
-                level_options,
-            );
+            return prepare_with_preparation(world, &taper_path, profile, preparation);
         }
     }
     let diagonal_ground = if path.has_diagonal() {
@@ -2584,75 +2695,106 @@ fn prepare_path<S: ChunkSource>(
     } else {
         level as i32
     };
-    let mut elevation = match elevation::apply(
-        elevation::RoadElevationRequest {
+    let companion_path = match companion {
+        Some(waypoints) => {
+            match expand_path(world.bounds(), waypoints, true, z_first_start, flip_turns) {
+                Ok(path) => Some(path),
+                Err(reason) => {
+                    return Ok(PreparedRoad::rejected(RoadPreview::red(
+                        reason.code,
+                        reason.tiles,
+                        planned,
+                    )));
+                }
+            }
+        }
+        None => None,
+    };
+    let original_plan = planned.clone();
+    let mut allow_shared_profile = true;
+    let (mut elevation, bridges) = loop {
+        planned.clone_from_slice(&original_plan);
+        let elevation = match elevation::apply(
+            elevation::RoadElevationRequest {
+                index,
+                profile,
+                path: &path,
+                existing: &pieces,
+                mode: height_mode,
+                level: fixed_level,
+                level_options,
+                companion_path: companion_path.as_ref(),
+            },
+            &mut planned,
+            &chunks,
+            allow_shared_profile,
+        )? {
+            Ok(elevation) => elevation,
+            Err(reason) => {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    reason.code,
+                    reason.tiles,
+                    planned,
+                )));
+            }
+        };
+        let bridges = match resolve_bridge_supports(
+            world,
             index,
-            profile,
-            path: &path,
-            existing: &pieces,
-            mode: height_mode,
-            level: fixed_level,
-            level_options,
-        },
-        &mut planned,
-        &chunks,
-    )? {
-        Ok(elevation) => elevation,
-        Err(reason) => {
+            &path,
+            &planned,
+            &pieces,
+            &elevation.bridges,
+        )? {
+            Ok(bridges) => bridges,
+            Err(_) if elevation.used_shared_profile => {
+                allow_shared_profile = false;
+                continue;
+            }
+            Err(reason) => {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    reason.code,
+                    reason.tiles,
+                    planned,
+                )));
+            }
+        };
+        let invalid_diagonal_ground = diagonal_ground.as_ref().is_some_and(|ground| {
+            planned
+                .iter()
+                .filter(|road| is_diagonal_road(&road.id))
+                .any(|road| {
+                    ground
+                        .iter()
+                        .find(|expected| {
+                            expected.id == road.id
+                                && expected.x == road.x
+                                && expected.z == road.z
+                                && expected.rotation == road.rot_mirror
+                        })
+                        .is_none_or(|expected| {
+                            expected.height != road.base_height
+                                || road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                                || elevation
+                                    .terrain_targets
+                                    .iter()
+                                    .any(|(tile, _)| expected.tiles.contains(tile))
+                        })
+                })
+        });
+        if path.has_diagonal() && invalid_diagonal_ground {
+            if elevation.used_shared_profile {
+                allow_shared_profile = false;
+                continue;
+            }
             return Ok(PreparedRoad::rejected(RoadPreview::red(
-                reason.code,
-                reason.tiles,
+                "diagonal_requires_flat",
+                path.tiles,
                 planned,
             )));
         }
+        break (elevation, bridges);
     };
-    let bridges = match resolve_bridge_supports(
-        world,
-        index,
-        &path,
-        &planned,
-        &pieces,
-        &elevation.bridges,
-    )? {
-        Ok(bridges) => bridges,
-        Err(reason) => {
-            return Ok(PreparedRoad::rejected(RoadPreview::red(
-                reason.code,
-                reason.tiles,
-                planned,
-            )));
-        }
-    };
-    let invalid_diagonal_ground = diagonal_ground.as_ref().is_some_and(|ground| {
-        planned
-            .iter()
-            .filter(|road| is_diagonal_road(&road.id))
-            .any(|road| {
-                ground
-                    .iter()
-                    .find(|expected| {
-                        expected.id == road.id
-                            && expected.x == road.x
-                            && expected.z == road.z
-                            && expected.rotation == road.rot_mirror
-                    })
-                    .is_none_or(|expected| {
-                        expected.height != road.base_height
-                            || road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
-                            || elevation
-                                .terrain_targets
-                                .iter()
-                                .any(|(tile, _)| expected.tiles.contains(tile))
-                    })
-            })
-    });
-    if path.has_diagonal() && invalid_diagonal_ground {
-        return Ok(PreparedRoad::rejected(RoadPreview::red(
-            "diagonal_requires_flat",
-            path.tiles,
-            planned,
-        )));
-    }
     tiles = collect_tiles(&planned)?;
     if let Some(&tile) = tiles
         .iter()
@@ -5584,6 +5726,196 @@ mod tests {
             .reasons
             .iter()
             .any(|reason| reason.code == "parallel_height_mismatch"));
+    }
+
+    #[test]
+    fn adjacent_one_way_and_opposing_highways_share_sloped_profiles() {
+        for (profile, opposite) in [("street_oneway", false), ("highway", true)] {
+            for turns in 0..4 {
+                let rotate = |(mut x, mut z): (i32, i32)| {
+                    for _ in 0..turns {
+                        (x, z) = (z, -x);
+                    }
+                    (x, z)
+                };
+                let mut world = make_world();
+                world
+                    .build_road_path(
+                        &[(0, -6), (0, 6)].map(rotate),
+                        profile,
+                        RoadHeightMode::Fixed,
+                        f64::from(crate::constants::terrain::BRIDGE_LEVEL_STEPS),
+                    )
+                    .unwrap();
+                let second = if opposite {
+                    [(1, 7), (1, -7)].map(rotate)
+                } else {
+                    [(1, -7), (1, 7)].map(rotate)
+                };
+                let levels = RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: false,
+                    join: true,
+                };
+                let preview = if opposite {
+                    world.preview_road_levels(&second, profile, levels)
+                } else {
+                    world.preview_road(&second, profile, RoadHeightMode::Follow, 0.0)
+                }
+                .unwrap();
+                assert_ne!(preview.status, "red", "{profile}: {:?}", preview.reasons);
+                if opposite {
+                    world
+                        .build_road_path_levels(&second, profile, levels)
+                        .unwrap();
+                } else {
+                    world
+                        .build_road_path(&second, profile, RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    world
+                        .build_road_path(
+                            &[(2, -8), (2, 8)].map(rotate),
+                            profile,
+                            RoadHeightMode::Follow,
+                            0.0,
+                        )
+                        .unwrap();
+                }
+
+                let roads = stored_roads(&world);
+                let index = catalog().unwrap();
+                let vertical = turns % 2 == 0;
+                let sides = if vertical {
+                    [RoadSide::South, RoadSide::North]
+                } else {
+                    [RoadSide::West, RoadSide::East]
+                };
+                for z in -5..=5 {
+                    let sections = (0..if opposite { 2 } else { 3 })
+                        .map(|x| {
+                            let tile = rotate((x, z));
+                            let road = roads
+                                .iter()
+                                .find(|road| (road.x, road.z) == tile)
+                                .unwrap_or_else(|| panic!("{profile}, {tile:?}: {roads:?}"));
+                            let shape = definition(index, road).unwrap();
+                            let heights = sides.map(|side| {
+                                i32::from(road.base_height)
+                                    + shape
+                                        .connectors
+                                        .iter()
+                                        .find(|connector| connector.side == side)
+                                        .unwrap()
+                                        .height_steps
+                            });
+                            let flow = one_way_flow_axis(road, shape, profile, vertical).unwrap();
+                            (heights, flow)
+                        })
+                        .collect::<Vec<_>>();
+                    for section in &sections[1..] {
+                        assert_eq!(sections[0].0, section.0, "{profile}, turns={turns}, z={z}");
+                        assert_eq!(sections[0].1 != section.1, opposite);
+                    }
+                }
+                let merges = compute_road_merges(&roads.into_iter().collect::<Vec<_>>()).unwrap();
+                assert!(merges.seams.iter().any(|seam| {
+                    seam.first.id.ends_with("/slope")
+                        && seam.second.id.ends_with("/slope")
+                        && seam.seam_type
+                            == if opposite {
+                                RoadSeamType::MedianBarrier
+                            } else {
+                                RoadSeamType::LaneDivider
+                            }
+                }));
+            }
+        }
+    }
+
+    #[test]
+    fn water_clearance_prevents_adoption_and_warns_without_gluing() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -6), (0, 6)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        set_tile_terrain(&mut world, (1, 0), 0, true);
+        let second = [(1, 7), (1, -7)];
+        let preview = world
+            .preview_road(&second, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert!(preview
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "parallel_height_mismatch"));
+        world
+            .build_road_path(&second, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        let merges = compute_road_merges(&roads).unwrap();
+        assert!(!merges.seams.iter().any(|seam| {
+            seam.seam_type == RoadSeamType::MedianBarrier && seam.first.z == 0 && seam.second.z == 0
+        }));
+    }
+
+    #[test]
+    fn opposing_carriageway_can_start_on_the_existing_end_slope() {
+        let mut world = make_world();
+        world
+            .build_road_path(
+                &[(0, -6), (0, 6)],
+                "highway",
+                RoadHeightMode::Fixed,
+                f64::from(crate::constants::terrain::BRIDGE_LEVEL_STEPS),
+            )
+            .unwrap();
+        let path = [(1, 6), (1, -6)];
+        let preview = world
+            .preview_road(&path, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_ne!(preview.status, "red", "{:?}", preview.reasons);
+        assert!(!preview
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "parallel_height_mismatch"));
+        world
+            .build_road_path(&path, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        let merges = compute_road_merges(&roads).unwrap();
+        assert!(merges.seams.iter().any(|seam| {
+            seam.seam_type == RoadSeamType::MedianBarrier
+                && seam.first.z == 6
+                && seam.second.z == 6
+                && seam.first.id.ends_with("/slope")
+                && seam.second.id.ends_with("/slope")
+        }));
+    }
+
+    #[test]
+    fn opposing_highways_warn_when_a_requested_fixed_height_cannot_match() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -3), (0, 3)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let preview = world
+            .preview_road(&[(1, 3), (1, -3)], "highway", RoadHeightMode::Fixed, 1.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert!(preview
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "parallel_height_mismatch"));
+        assert_eq!(
+            preview
+                .pieces
+                .iter()
+                .find(|road| (road.x, road.z) == (1, 0))
+                .unwrap()
+                .base_height,
+            1
+        );
     }
 
     #[test]

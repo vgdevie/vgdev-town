@@ -363,6 +363,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene !== "road_median_diagonal" &&
     testScene !== "road_levels" &&
     testScene !== "road_ramp_river" &&
+    testScene !== "road_highway_mountains" &&
     testScene !== "road_bridges" &&
     waterScene === undefined
   ) {
@@ -456,6 +457,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene === "road_median_diagonal" ||
     testScene === "road_levels" ||
     testScene === "road_ramp_river" ||
+    testScene === "road_highway_mountains" ||
     testScene === "road_bridges" ||
     waterScene !== undefined;
   const isStreaming =
@@ -672,7 +674,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
               testScene === "road_connections" ||
               testScene === "road_median_diagonal" ||
               testScene === "road_levels" ||
-              testScene === "road_ramp_river"
+              testScene === "road_ramp_river" ||
+              testScene === "road_highway_mountains"
             ? await (
                 await import("./streaming/road-mesh-fixture")
               ).roadMeshFixture(
@@ -687,6 +690,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
                 testScene === "road_median_diagonal",
                 testScene === "road_levels",
                 testScene === "road_ramp_river",
+                testScene === "road_highway_mountains",
               )
             : await (
                 await import("./streaming/chunk-seams-fixture")

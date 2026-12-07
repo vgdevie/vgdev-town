@@ -5,6 +5,7 @@ pub(super) struct RoadElevationPlan {
     pub terrain_targets: Vec<((i32, i32), [i16; 4])>,
     pub terrain_changes: Vec<serde_json::Value>,
     pub bridges: Vec<BridgeRun>,
+    pub used_shared_profile: bool,
 }
 
 pub(super) struct BridgeRun {
@@ -12,6 +13,7 @@ pub(super) struct BridgeRun {
     pub pier_indices: Vec<usize>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct RoadElevationRequest<'a> {
     pub index: &'a CatalogIndex,
     pub profile: &'a str,
@@ -20,6 +22,7 @@ pub(super) struct RoadElevationRequest<'a> {
     pub mode: RoadHeightMode,
     pub level: i32,
     pub level_options: Option<RoadLevelOptions>,
+    pub companion_path: Option<&'a ExpandedPath>,
 }
 
 #[derive(Clone, Copy)]
@@ -258,10 +261,188 @@ fn slope_corners(direction: Direction, low: i16, high: i16) -> [i16; 4] {
     }
 }
 
+fn road_surface_corners(
+    previous: Option<i32>,
+    current: i32,
+    position: usize,
+    directions: &[Direction],
+) -> Result<[i16; 4], WorldError> {
+    if let Some(previous) = previous.filter(|&height| height != current) {
+        let low = i16::try_from(previous.min(current))
+            .map_err(|_| WorldError::EditRejected(EditRejection::RoadHeightOutOfRange))?;
+        let high = i16::try_from(previous.max(current))
+            .map_err(|_| WorldError::EditRejected(EditRejection::RoadHeightOutOfRange))?;
+        let direction = directions
+            .get(position.saturating_sub(1))
+            .copied()
+            .ok_or_else(|| WorldError::InvalidEdit("road slope has no direction".into()))?;
+        Ok(slope_corners(
+            if previous < current {
+                direction
+            } else {
+                direction.opposite()
+            },
+            low,
+            high,
+        ))
+    } else {
+        let height = i16::try_from(current)
+            .map_err(|_| WorldError::EditRejected(EditRejection::RoadHeightOutOfRange))?;
+        Ok([height; 4])
+    }
+}
+
+struct SharedProfile {
+    levels: Vec<Option<i32>>,
+    start_entry: Option<i32>,
+    bridges: BTreeSet<usize>,
+    ground: BTreeSet<usize>,
+}
+
+fn shared_profile(
+    request: RoadElevationRequest<'_>,
+    planned: &[PlacedRoad],
+) -> Result<Option<SharedProfile>, WorldError> {
+    let mut by_tile = BTreeMap::<(i32, i32), Vec<PlacedRoad>>::new();
+    for road in request.existing.iter().map(GlobalRoadPiece::placed) {
+        by_tile.entry((road.x, road.z)).or_default().push(road);
+    }
+    let mut profile = SharedProfile {
+        levels: vec![None; planned.len()],
+        start_entry: None,
+        bridges: BTreeSet::new(),
+        ground: BTreeSet::new(),
+    };
+    let mut found = false;
+    for (position, road) in planned.iter().enumerate() {
+        let direction = position
+            .checked_sub(1)
+            .and_then(|previous| {
+                Direction::between(request.path.tiles[previous], request.path.tiles[position])
+            })
+            .or_else(|| {
+                request
+                    .path
+                    .tiles
+                    .get(position + 1)
+                    .and_then(|&next| Direction::between(request.path.tiles[position], next))
+            });
+        let Some(direction) = direction else {
+            continue;
+        };
+        if !is_straight_piece(request.path, position) {
+            continue;
+        }
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (Some(x), Some(z)) = (road.x.checked_add(dx), road.z.checked_add(dz)) else {
+                continue;
+            };
+            for other in by_tile.get(&(x, z)).into_iter().flatten() {
+                let Some((_, heights)) = parallel_profiles(request.index, road, other)? else {
+                    continue;
+                };
+                let [entry, exit] = match direction {
+                    Direction::North | Direction::East => heights,
+                    Direction::South | Direction::West => [heights[1], heights[0]],
+                };
+                if position == 0 {
+                    if profile.start_entry.is_some_and(|height| height != entry) {
+                        return Ok(None);
+                    }
+                    profile.start_entry = Some(entry);
+                } else if profile.levels[position - 1].is_some_and(|height| height != entry) {
+                    return Ok(None);
+                } else {
+                    profile.levels[position - 1] = Some(entry);
+                }
+                if profile.levels[position].is_some_and(|height| height != exit) {
+                    return Ok(None);
+                }
+                profile.levels[position] = Some(exit);
+                if other.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 {
+                    profile.bridges.insert(position);
+                } else {
+                    profile.ground.insert(position);
+                }
+                found = true;
+            }
+        }
+    }
+    Ok(found.then_some(profile))
+}
+
+fn fit_shared_profile(levels: &mut [i32], profile: &SharedProfile) -> bool {
+    let mut fixed = profile.levels.clone();
+    if let Some(entry) = profile.start_entry {
+        if entry != levels[0] {
+            return false;
+        }
+    } else {
+        if fixed[0].is_some_and(|height| height != levels[0]) {
+            return false;
+        }
+        fixed[0] = Some(levels[0]);
+    }
+    let last = levels.len() - 1;
+    if fixed[last].is_some_and(|height| height != levels[last]) {
+        return false;
+    }
+    fixed[last] = Some(levels[last]);
+    let mut lower = fixed
+        .iter()
+        .map(|height| height.unwrap_or(i32::MIN / 2))
+        .collect::<Vec<_>>();
+    let mut upper = fixed
+        .iter()
+        .map(|height| height.unwrap_or(i32::MAX / 2))
+        .collect::<Vec<_>>();
+    let rise = crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE;
+    for position in 1..levels.len() {
+        lower[position] = lower[position].max(lower[position - 1] - rise);
+        upper[position] = upper[position].min(upper[position - 1] + rise);
+    }
+    for position in (0..levels.len() - 1).rev() {
+        lower[position] = lower[position].max(lower[position + 1] - rise);
+        upper[position] = upper[position].min(upper[position + 1] + rise);
+    }
+    if lower.iter().zip(&upper).any(|(low, high)| low > high) {
+        return false;
+    }
+    for (position, height) in levels.iter_mut().enumerate() {
+        *height = (*height).clamp(lower[position], upper[position]);
+    }
+    true
+}
+
 pub(super) fn apply(
     request: RoadElevationRequest<'_>,
     planned: &mut [PlacedRoad],
     chunks: &BTreeMap<(i32, i32), ChunkData>,
+    allow_shared_profile: bool,
+) -> Result<Result<RoadElevationPlan, RoadPreviewReason>, WorldError> {
+    let can_follow_shared = allow_shared_profile
+        && request
+            .level_options
+            .map_or(request.mode == RoadHeightMode::Follow, |options| {
+                options.start_level == 0 && options.end_level == 0 && !options.constant_height
+            });
+    if can_follow_shared {
+        if let Some(profile) = shared_profile(request, planned)? {
+            let mut candidate = planned.to_vec();
+            if let Ok(plan) = apply_profile(request, &mut candidate, chunks, Some(&profile))? {
+                planned.clone_from_slice(&candidate);
+                return Ok(Ok(plan));
+            }
+        }
+    }
+    apply_profile(request, planned, chunks, None)
+}
+
+fn apply_profile(
+    request: RoadElevationRequest<'_>,
+    planned: &mut [PlacedRoad],
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+    shared: Option<&SharedProfile>,
 ) -> Result<Result<RoadElevationPlan, RoadPreviewReason>, WorldError> {
     let RoadElevationRequest {
         index,
@@ -271,12 +452,53 @@ pub(super) fn apply(
         mode,
         level,
         level_options,
+        companion_path,
     } = request;
     let samples = path
         .tiles
         .iter()
         .map(|&tile| sample(chunks, tile))
         .collect::<Result<Vec<_>, _>>()?;
+    let companion_samples = companion_path
+        .map(|companion| {
+            let companion_axes = companion
+                .tiles
+                .iter()
+                .enumerate()
+                .filter_map(|(position, &tile)| {
+                    straight_direction(companion, position).map(|direction| {
+                        (
+                            tile,
+                            matches!(direction, Direction::North | Direction::South),
+                        )
+                    })
+                })
+                .collect::<BTreeMap<_, _>>();
+            path.tiles
+                .iter()
+                .enumerate()
+                .map(|(position, &(x, z))| {
+                    let Some(direction) = straight_direction(path, position) else {
+                        return Ok(samples[position]);
+                    };
+                    let vertical = matches!(direction, Direction::North | Direction::South);
+                    let offsets = if vertical {
+                        [(-1, 0), (1, 0)]
+                    } else {
+                        [(0, -1), (0, 1)]
+                    };
+                    let matching = offsets.into_iter().find_map(|(dx, dz)| {
+                        let tile = (x.checked_add(dx)?, z.checked_add(dz)?);
+                        (companion_axes.get(&tile) == Some(&vertical)).then_some(tile)
+                    });
+                    match matching {
+                        Some(tile) => sample(chunks, tile),
+                        None => Ok(samples[position]),
+                    }
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
     let levels = match level_options {
         Some(options)
             if options.start_level == 0
@@ -299,7 +521,24 @@ pub(super) fn apply(
         }
     };
 
-    let automatic_bridge = samples.iter().any(|sample| sample.water)
+    if let Some(companion) = &companion_samples {
+        let other_levels = match tile_height_profile(companion, RoadHeightMode::Follow, 0) {
+            Ok(levels) => levels,
+            Err(code) => {
+                return Ok(Err(RoadPreviewReason {
+                    code,
+                    tiles: path.tiles.clone(),
+                }));
+            }
+        };
+        for (height, other) in levels.iter_mut().zip(other_levels) {
+            *height = (*height).max(other);
+        }
+    }
+    let automatic_bridge = samples
+        .iter()
+        .chain(companion_samples.iter().flatten())
+        .any(|sample| sample.water)
         && level_options.map_or(mode == RoadHeightMode::Follow, |options| {
             options.start_level == 0 && options.end_level == 0 && !options.constant_height
         });
@@ -322,17 +561,19 @@ pub(super) fn apply(
                 let previous = position.saturating_sub(1);
                 let natural = ground_levels.as_ref().expect("automatic bridge profile");
                 let elevated = samples[position].water
+                    || companion_samples
+                        .as_ref()
+                        .is_some_and(|samples| samples[position].water)
                     || levels[position] > natural[position]
                     || levels[previous] > natural[previous];
                 if elevated {
                     if position == 0 {
-                        let ground = i32::from(
-                            *samples[position]
-                                .corners
-                                .iter()
-                                .max()
-                                .expect("four corners"),
-                        );
+                        let ground = std::iter::once(&samples[position])
+                            .chain(companion_samples.iter().map(|samples| &samples[position]))
+                            .flat_map(|sample| sample.corners)
+                            .map(i32::from)
+                            .max()
+                            .expect("four corners");
                         if levels[position] < ground {
                             levels[position] = ground;
                             changed = true;
@@ -347,12 +588,11 @@ pub(super) fn apply(
                                 })?;
                         let ends = slope_corners(direction, 0, 1);
                         for end in 0..=1 {
-                            let ground = samples[position]
-                                .corners
-                                .iter()
-                                .zip(ends)
+                            let ground = std::iter::once(&samples[position])
+                                .chain(companion_samples.iter().map(|samples| &samples[position]))
+                                .flat_map(|sample| sample.corners.into_iter().zip(ends))
                                 .filter(|(_, side)| *side == end)
-                                .map(|(&height, _)| i32::from(height))
+                                .map(|(height, _)| i32::from(height))
                                 .max()
                                 .expect("road end has two corners");
                             let index = if end == 0 { previous } else { position };
@@ -394,8 +634,19 @@ pub(super) fn apply(
         }
         let first = samples.first().expect("non-empty samples");
         let last = samples.last().expect("non-empty samples");
-        if (!first.water && levels[0] != first.height)
-            || (!last.water && levels[levels.len() - 1] != last.height)
+        let companion_first = companion_samples.as_ref().map(|samples| &samples[0]);
+        let companion_last = companion_samples
+            .as_ref()
+            .map(|samples| &samples[samples.len() - 1]);
+        let first_height =
+            companion_first.map_or(first.height, |other| first.height.max(other.height));
+        let last_height = companion_last.map_or(last.height, |other| last.height.max(other.height));
+        if (!first.water
+            && companion_first.is_none_or(|other| !other.water)
+            && levels[0] != first_height)
+            || (!last.water
+                && companion_last.is_none_or(|other| !other.water)
+                && levels[levels.len() - 1] != last_height)
         {
             return Ok(Err(RoadPreviewReason {
                 code: "grade_too_steep",
@@ -416,20 +667,33 @@ pub(super) fn apply(
     if !straight
         && level_options.is_none()
         && mode == RoadHeightMode::Follow
-        && samples.iter().all(|sample| !sample.water)
+        && samples
+            .iter()
+            .chain(companion_samples.iter().flatten())
+            .all(|sample| !sample.water)
     {
         let min_height = samples
             .iter()
+            .chain(companion_samples.iter().flatten())
             .map(|sample| sample.height)
             .min()
             .unwrap_or(0);
         let max_height = samples
             .iter()
+            .chain(companion_samples.iter().flatten())
             .map(|sample| sample.height)
             .max()
             .unwrap_or(0);
         if max_height - min_height <= crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE {
             levels.fill(max_height);
+        }
+    }
+    if let Some(shared) = shared {
+        if !fit_shared_profile(&mut levels, shared) {
+            return Ok(Err(RoadPreviewReason {
+                code: "parallel_height_mismatch",
+                tiles: path.tiles.clone(),
+            }));
         }
     }
     let explicit_ramp = level_options
@@ -440,9 +704,16 @@ pub(super) fn apply(
             let start = levels.len() - 2 - length;
             (start + 1)..=(start + length)
         });
+    let start_entry = shared.and_then(|profile| profile.start_entry);
+    let previous_at = |position: usize| {
+        position
+            .checked_sub(1)
+            .map(|previous| levels[previous])
+            .or(start_entry.filter(|_| position == 0))
+    };
     let mut bridge_indices = BTreeSet::new();
     for position in 0..planned.len() {
-        let previous = position.checked_sub(1).map(|p| levels[p]);
+        let previous = previous_at(position);
         let deck = previous.map_or(levels[position], |height| height.min(levels[position]));
         let delta = deck - samples[position].height;
         if delta < -crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE {
@@ -471,24 +742,44 @@ pub(super) fn apply(
                 return false;
             }
             if let Some(ground_levels) = &ground_levels {
-                levels[position] > ground_levels[position] || height > ground_levels[position - 1]
+                levels[position] > ground_levels[position]
+                    || height > ground_levels[position.saturating_sub(1)]
             } else if level_options.is_none() && mode == RoadHeightMode::Follow {
                 false
             } else {
-                levels[position] > samples[position].height || height > samples[position - 1].height
+                levels[position] > samples[position].height
+                    || height > samples[position.saturating_sub(1)].height
             }
         });
         let automatic_elevation = ground_levels.as_ref().is_some_and(|natural| {
             levels[position] > natural[position]
-                || previous.is_some_and(|height| height > natural[position - 1])
+                || previous.is_some_and(|height| height > natural[position.saturating_sub(1)])
         });
-        let bridge = delta >= crate::constants::terrain::BRIDGE_LEVEL_STEPS
+        let mut bridge = delta >= crate::constants::terrain::BRIDGE_LEVEL_STEPS
             || samples[position].water
             || elevated_slope
             || automatic_elevation
+            || shared.is_some_and(|profile| profile.bridges.contains(&position))
             || explicit_ramp
                 .as_ref()
                 .is_some_and(|indices| indices.contains(&position));
+        if shared.is_some_and(|profile| {
+            profile.ground.contains(&position) && !profile.bridges.contains(&position)
+        }) && !samples[position].water
+        {
+            let surface = road_surface_corners(previous, levels[position], position, &directions)?;
+            if samples[position]
+                .corners
+                .iter()
+                .zip(surface)
+                .all(|(&ground, height)| {
+                    (i32::from(ground) - i32::from(height)).abs()
+                        <= crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE
+                })
+            {
+                bridge = false;
+            }
+        }
         if bridge {
             bridge_indices.insert(position);
         }
@@ -496,10 +787,11 @@ pub(super) fn apply(
     let has_unsupported_bridge = bridge_indices
         .iter()
         .any(|&position| !is_straight_piece(path, position));
-    let has_unsupported_slope = levels
-        .windows(2)
-        .enumerate()
-        .any(|(position, pair)| pair[0] != pair[1] && !is_straight_piece(path, position + 1));
+    let has_unsupported_slope =
+        start_entry.is_some_and(|entry| entry != levels[0] && !is_straight_piece(path, 0))
+            || levels.windows(2).enumerate().any(|(position, pair)| {
+                pair[0] != pair[1] && !is_straight_piece(path, position + 1)
+            });
     if has_unsupported_bridge || has_unsupported_slope {
         return Ok(Err(RoadPreviewReason {
             code: "unsupported_piece",
@@ -514,9 +806,9 @@ pub(super) fn apply(
     let mut terrain_targets = Vec::new();
     for position in 0..planned.len() {
         let mut road = planned[position].clone();
-        let previous = position.checked_sub(1).map(|p| levels[p]);
+        let previous = previous_at(position);
         if let Some(previous) = previous.filter(|&height| height != levels[position]) {
-            let direction = directions[position - 1];
+            let direction = directions[position.saturating_sub(1)];
             let candidates = variants(
                 index,
                 profile,
@@ -575,30 +867,10 @@ pub(super) fn apply(
             road.base_height = height;
         }
 
-        let previous = position.checked_sub(1).map(|p| levels[p]);
         let deck = previous.map_or(levels[position], |height| height.min(levels[position]));
         let delta = deck - samples[position].height;
         if bridge_indices.contains(&position) {
-            let surface = if let Some(previous) =
-                previous.filter(|&height| height != levels[position])
-            {
-                let low = i16::try_from(previous.min(levels[position]))
-                    .map_err(|_| WorldError::EditRejected(EditRejection::RoadHeightOutOfRange))?;
-                let high = i16::try_from(previous.max(levels[position]))
-                    .map_err(|_| WorldError::EditRejected(EditRejection::RoadHeightOutOfRange))?;
-                let direction = directions[position - 1];
-                slope_corners(
-                    if previous < levels[position] {
-                        direction
-                    } else {
-                        direction.opposite()
-                    },
-                    low,
-                    high,
-                )
-            } else {
-                [road.base_height; 4]
-            };
+            let surface = road_surface_corners(previous, levels[position], position, &directions)?;
             if samples[position]
                 .corners
                 .iter()
@@ -619,30 +891,7 @@ pub(super) fn apply(
             && !bridge_indices.contains(&position)
         {
             let before = samples[position].corners;
-            let after =
-                if let Some(previous) = previous.filter(|&height| height != levels[position]) {
-                    let low = i16::try_from(previous.min(levels[position])).map_err(|_| {
-                        WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange)
-                    })?;
-                    let high = i16::try_from(previous.max(levels[position])).map_err(|_| {
-                        WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange)
-                    })?;
-                    let direction = directions[position - 1];
-                    slope_corners(
-                        if previous < levels[position] {
-                            direction
-                        } else {
-                            direction.opposite()
-                        },
-                        low,
-                        high,
-                    )
-                } else {
-                    let height = i16::try_from(levels[position]).map_err(|_| {
-                        WorldError::EditRejected(EditRejection::TerrainHeightOutOfRange)
-                    })?;
-                    [height; 4]
-                };
+            let after = road_surface_corners(previous, levels[position], position, &directions)?;
             if before != after {
                 terrain_targets.push((path.tiles[position], after));
             }
@@ -655,6 +904,7 @@ pub(super) fn apply(
         terrain_targets,
         terrain_changes: Vec::new(),
         bridges,
+        used_shared_profile: shared.is_some(),
     }))
 }
 
@@ -675,6 +925,20 @@ fn is_straight_piece(path: &ExpandedPath, position: usize) -> bool {
         (Some(incoming), Some(outgoing)) => incoming == outgoing,
         _ => true,
     }
+}
+
+fn straight_direction(path: &ExpandedPath, position: usize) -> Option<Direction> {
+    if !is_straight_piece(path, position) {
+        return None;
+    }
+    position
+        .checked_sub(1)
+        .and_then(|previous| Direction::between(path.tiles[previous], path.tiles[position]))
+        .or_else(|| {
+            path.tiles
+                .get(position + 1)
+                .and_then(|&next| Direction::between(path.tiles[position], next))
+        })
 }
 
 fn bridge_runs(bridge_indices: &BTreeSet<usize>, tiles: &[(i32, i32)]) -> Vec<BridgeRun> {

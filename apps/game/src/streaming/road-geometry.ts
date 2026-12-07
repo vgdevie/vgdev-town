@@ -943,7 +943,8 @@ function buildMedianBarrierGeometry(
     start: readonly [number, number];
     end: readonly [number, number];
     normal: readonly [number, number];
-    bottom: number;
+    startBottom: number;
+    endBottom: number;
     levelMask: number;
   }[] = [];
   for (const seam of seams) {
@@ -1028,14 +1029,22 @@ function buildMedianBarrierGeometry(
       point.x * pixelMeters - cx * chunkMeters,
       point.z * pixelMeters - cz * chunkMeters,
     ];
+    const heightAt = (point: RoadPoint) =>
+      roadHeight(
+        piece,
+        {
+          x: point.x - first.x * tilePixels,
+          z: (first.z + 1) * tilePixels - point.z,
+        },
+        first.baseHeight,
+      );
     for (const { start: segmentStart, end: segmentEnd } of worldSegments) {
       barrierSegments.push({
         start: toLocalMeters(segmentStart),
         end: toLocalMeters(segmentEnd),
         normal: seam.normal,
-        bottom:
-          first.baseHeight * terrain.heightStepMeters +
-          roads.meshSurfaceOffsetMeters,
+        startBottom: heightAt(segmentStart),
+        endBottom: heightAt(segmentEnd),
         levelMask,
       });
     }
@@ -1045,8 +1054,11 @@ function buildMedianBarrierGeometry(
     `${point[0]}:${point[1]}:${bottom}`;
   const endpoints = new Map<string, typeof barrierSegments>();
   for (const segment of barrierSegments) {
-    for (const point of [segment.start, segment.end]) {
-      const key = endpointKey(point, segment.bottom);
+    for (const [point, bottom] of [
+      [segment.start, segment.startBottom],
+      [segment.end, segment.endBottom],
+    ] as const) {
+      const key = endpointKey(point, bottom);
       const neighbors = endpoints.get(key) ?? [];
       neighbors.push(segment);
       endpoints.set(key, neighbors);
@@ -1064,12 +1076,12 @@ function buildMedianBarrierGeometry(
     const tangentZ = dz / segmentLength;
     const normalX = segment.normal[0] / normalLength;
     const normalZ = segment.normal[1] / normalLength;
-    const neighborsAt = (point: readonly [number, number]) =>
-      (endpoints.get(endpointKey(point, segment.bottom)) ?? []).filter(
+    const neighborsAt = (point: readonly [number, number], bottom: number) =>
+      (endpoints.get(endpointKey(point, bottom)) ?? []).filter(
         (other) => other !== segment,
       );
-    const startNeighbors = neighborsAt(segment.start);
-    const endNeighbors = neighborsAt(segment.end);
+    const startNeighbors = neighborsAt(segment.start, segment.startBottom);
+    const endNeighbors = neighborsAt(segment.end, segment.endBottom);
     const turns = (neighbors: typeof barrierSegments) =>
       neighbors.some(
         (other) =>
@@ -1087,53 +1099,57 @@ function buildMedianBarrierGeometry(
       segment.end[1] + tangentZ * endExtension,
     ];
     const length = segmentLength + startExtension + endExtension;
-    const bottom = segment.bottom;
-    const top = bottom + roads.medianBarrierHeightPixels * pixelMeters;
+    const grade = (segment.endBottom - segment.startBottom) / segmentLength;
+    const startBottom = segment.startBottom - grade * startExtension;
+    const endBottom = segment.endBottom + grade * endExtension;
+    const height = roads.medianBarrierHeightPixels * pixelMeters;
+    const startTop = startBottom + height;
+    const endTop = endBottom + height;
     const startNegative: readonly [number, number, number] = [
       start[0] - normalX * halfWidth,
-      bottom,
+      startBottom,
       start[1] - normalZ * halfWidth,
     ];
     const startPositive: readonly [number, number, number] = [
       start[0] + normalX * halfWidth,
-      bottom,
+      startBottom,
       start[1] + normalZ * halfWidth,
     ];
     const endNegative: readonly [number, number, number] = [
       end[0] - normalX * halfWidth,
-      bottom,
+      endBottom,
       end[1] - normalZ * halfWidth,
     ];
     const endPositive: readonly [number, number, number] = [
       end[0] + normalX * halfWidth,
-      bottom,
+      endBottom,
       end[1] + normalZ * halfWidth,
     ];
     const startNegativeTop: readonly [number, number, number] = [
       startNegative[0],
-      top,
+      startTop,
       startNegative[2],
     ];
     const startPositiveTop: readonly [number, number, number] = [
       startPositive[0],
-      top,
+      startTop,
       startPositive[2],
     ];
     const endNegativeTop: readonly [number, number, number] = [
       endNegative[0],
-      top,
+      endTop,
       endNegative[2],
     ];
     const endPositiveTop: readonly [number, number, number] = [
       endPositive[0],
-      top,
+      endTop,
       endPositive[2],
     ];
     const sideUvs = [
       [0, 0],
       [length, 0],
-      [length, top - bottom],
-      [0, top - bottom],
+      [length, height],
+      [0, height],
     ] as const;
     addQuad(
       [startNegative, endNegative, endNegativeTop, startNegativeTop],
@@ -1148,8 +1164,8 @@ function buildMedianBarrierGeometry(
       color,
       [
         [0, 0],
-        [0, top - bottom],
-        [length, top - bottom],
+        [0, height],
+        [length, height],
         [length, 0],
       ],
       segment.levelMask,
@@ -1161,8 +1177,8 @@ function buildMedianBarrierGeometry(
         color,
         [
           [0, 0],
-          [0, top - bottom],
-          [halfWidth * 2, top - bottom],
+          [0, height],
+          [halfWidth * 2, height],
           [halfWidth * 2, 0],
         ],
         segment.levelMask,
@@ -1175,9 +1191,14 @@ function buildMedianBarrierGeometry(
         sideUvs,
         segment.levelMask,
       );
+    const normalScale = Math.hypot(grade, 1);
     addQuad(
       [startNegativeTop, endNegativeTop, endPositiveTop, startPositiveTop],
-      [0, 1, 0],
+      [
+        (-tangentX * grade) / normalScale,
+        1 / normalScale,
+        (-tangentZ * grade) / normalScale,
+      ],
       capColor,
       [
         [0, 0],

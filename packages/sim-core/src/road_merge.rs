@@ -70,7 +70,7 @@ struct MergeGeometry {
     direction: Direction,
     center: (f64, f64),
     width_pixels: f64,
-    height: i32,
+    heights: [i32; 2],
 }
 
 fn sign(value: f64) -> i8 {
@@ -88,7 +88,10 @@ fn merge_geometry(
     road: &PlacedRoad,
 ) -> Result<Option<MergeGeometry>, WorldError> {
     let shape = definition(index, road)?;
-    if !matches!(shape.shape.as_str(), "straight" | "diag" | "diag_in") {
+    if !matches!(
+        shape.shape.as_str(),
+        "straight" | "slope" | "diag" | "diag_in"
+    ) {
         return Ok(None);
     }
     let profile = road_profile(&shape.profile).ok_or_else(|| {
@@ -98,7 +101,7 @@ fn merge_geometry(
         return Ok(None);
     }
     let height = road_height_range(index, road)?;
-    if height.0 != height.1 {
+    if height.0 != height.1 && shape.shape != "slope" {
         return Ok(None);
     }
 
@@ -143,16 +146,37 @@ fn merge_geometry(
         f64::from(road.x) * tile_pixels + center_x,
         (f64::from(road.z) + 1.0) * tile_pixels - center_z,
     );
+    let heights = if shape.shape == "slope" {
+        let sides = if direction.x == 0 {
+            [RoadSide::South, RoadSide::North]
+        } else {
+            [RoadSide::West, RoadSide::East]
+        };
+        let mut heights = [0; 2];
+        for (height, side) in heights.iter_mut().zip(sides) {
+            let connector = shape
+                .connectors
+                .iter()
+                .find(|connector| connector.side == side)
+                .ok_or_else(|| {
+                    WorldError::InvalidEdit(format!("slope {} has no end connector", road.id))
+                })?;
+            *height = i32::from(road.base_height) + connector.height_steps;
+        }
+        heights
+    } else {
+        [height.0; 2]
+    };
     Ok(Some(MergeGeometry {
         direction,
         center,
         width_pixels,
-        height: height.0,
+        heights,
     }))
 }
 
 fn separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> {
-    if first.direction != second.direction || first.height != second.height {
+    if first.direction != second.direction || first.heights != second.heights {
         return None;
     }
     let delta_x = second.center.0 - first.center.0;
@@ -174,7 +198,7 @@ fn separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> 
 }
 
 fn opposing_separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> {
-    if first.height != second.height
+    if first.heights != second.heights
         || first.direction.x != -second.direction.x
         || first.direction.z != -second.direction.z
     {
@@ -207,7 +231,7 @@ fn same_height_and_direction(
     first: &Option<MergeGeometry>,
     second: &Option<MergeGeometry>,
 ) -> bool {
-    matches!((first, second), (Some(a), Some(b)) if a.direction == b.direction && a.height == b.height)
+    matches!((first, second), (Some(a), Some(b)) if a.direction == b.direction && a.heights == b.heights)
 }
 
 fn are_connected(first: &PlacedRoad, second: &PlacedRoad) -> Result<bool, WorldError> {
@@ -783,6 +807,26 @@ mod tests {
         let merges = compute_road_merges(&roads).unwrap();
         assert!(merges.seams.is_empty());
         assert!(merges.invalid_left_ramps.is_empty());
+    }
+
+    #[test]
+    fn matching_slopes_merge_and_opposing_slopes_get_a_median() {
+        let first = placed("core:highway/slope", 0, 0, 0, 0);
+        let mut second = placed("core:highway/slope", 1, 0, 0, 0);
+        let merged = compute_road_merges(&[first.clone(), second.clone()]).unwrap();
+        assert_eq!(merged.seams.len(), 1);
+        assert_eq!(merged.seams[0].seam_type, RoadSeamType::LaneDivider);
+
+        second.flags |= ONEWAY_REVERSE;
+        let opposing = compute_road_merges(&[first.clone(), second.clone()]).unwrap();
+        assert_eq!(opposing.seams.len(), 1);
+        assert_eq!(opposing.seams[0].seam_type, RoadSeamType::MedianBarrier);
+
+        second.rot_mirror = 2;
+        assert!(compute_road_merges(&[first, second])
+            .unwrap()
+            .seams
+            .is_empty());
     }
 
     #[test]

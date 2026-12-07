@@ -243,8 +243,10 @@ fn layout_group(
     let mut profile_id = None;
     for member in members {
         let piece = definition(index, member)?;
-        if !matches!(piece.shape.as_str(), "straight" | "diag" | "diag_in")
-            || profile_id.is_some_and(|id: &str| id != piece.profile)
+        if !matches!(
+            piece.shape.as_str(),
+            "straight" | "slope" | "diag" | "diag_in"
+        ) || profile_id.is_some_and(|id: &str| id != piece.profile)
         {
             return Ok(None);
         }
@@ -345,7 +347,7 @@ pub fn compute_lane_layouts(
         if laid_out.contains(road)
             || !matches!(
                 definition(index, road)?.shape.as_str(),
-                "straight" | "diag" | "diag_in"
+                "straight" | "slope" | "diag" | "diag_in"
             )
         {
             continue;
@@ -625,6 +627,22 @@ mod tests {
             assert_even(&positions, pitch);
             assert!((positions[0] - margin - pitch / 2.0).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn glued_slopes_use_the_same_even_lane_layout_as_straights() {
+        let roads = (0..2)
+            .map(|x| placed("core:highway/slope", x, 0, 0))
+            .collect::<Vec<_>>();
+        let merges = compute_road_merges(&roads).unwrap();
+        let layouts = compute_lane_layouts(&roads, &merges).unwrap();
+        let positions = across_positions(&roads, &layouts, 0);
+        let profile = road_profile("highway").unwrap();
+        let margin = f64::from(profile.width_pixels - 2 * profile.lane_width_pixels) / 2.0;
+        let pitch = (tile_pixels() * 2.0 - margin * 2.0) / 4.0;
+        assert_eq!(positions.len(), 4);
+        assert_even(&positions, pitch);
+        assert_eq!(layouts.render_layouts(&roads).unwrap().len(), 2);
     }
 
     #[test]

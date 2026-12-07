@@ -413,8 +413,14 @@ fn lane_midpoint(lane: &GraphLane) -> Option<GraphPoint> {
 
 fn lane_change_allowed(first: &LaneGeometry, second: &LaneGeometry) -> bool {
     if first.lane.id == second.lane.id
-        || !matches!(first.shape.as_str(), "straight" | "diag" | "diag_in")
-        || !matches!(second.shape.as_str(), "straight" | "diag" | "diag_in")
+        || !matches!(
+            first.shape.as_str(),
+            "straight" | "slope" | "diag" | "diag_in"
+        )
+        || !matches!(
+            second.shape.as_str(),
+            "straight" | "slope" | "diag" | "diag_in"
+        )
         || i32::from(first.road.base_height) + first.from_height
             != i32::from(second.road.base_height) + second.from_height
         || i32::from(first.road.base_height) + first.to_height
@@ -1330,6 +1336,29 @@ mod tests {
                         && connection.to_lane.contains(&first))
             }));
         }
+    }
+
+    #[test]
+    fn matching_slopes_allow_lane_changes_only_in_the_same_direction() {
+        let first = road("core:highway/slope", 0, 0, 0);
+        let mut second = road("core:highway/slope", 1, 0, 0);
+        let cross_road_changes = |roads: &[PlacedRoad]| {
+            let first_id = lane_id(&roads[0], "");
+            let second_id = lane_id(&roads[1], "");
+            build_lane_graph(roads)
+                .unwrap()
+                .connections
+                .into_iter()
+                .filter(|connection| {
+                    connection.kind == GraphConnectionKind::LaneChange
+                        && connection.from_lane.starts_with(&first_id)
+                        && connection.to_lane.starts_with(&second_id)
+                })
+                .count()
+        };
+        assert!(cross_road_changes(&[first.clone(), second.clone()]) > 0);
+        second.flags |= ONEWAY_REVERSE;
+        assert_eq!(cross_road_changes(&[first, second]), 0);
     }
 
     #[test]

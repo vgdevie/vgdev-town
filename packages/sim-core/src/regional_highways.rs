@@ -111,13 +111,7 @@ pub(crate) fn generate<S: ChunkSource>(
         };
         let id = u16::from(route_index) + 1;
         let straight_candidates = straight_route_candidates(bounds, horizontal, start, offset);
-        let mut candidates = Vec::new();
-        if path
-            .windows(2)
-            .any(|pair| pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1)
-        {
-            candidates.push((path.clone(), offset_path(&path, offset)?));
-        }
+        let mut candidates = vec![(path.clone(), offset_path(&path, offset)?)];
         candidates.extend(flat_diagonal_gate_routes(
             world,
             &mut terrain,
@@ -134,12 +128,30 @@ pub(crate) fn generate<S: ChunkSource>(
                 .collect::<Result<Vec<_>, WorldError>>()?,
         );
         let mut built = None;
-        for (candidate, second) in candidates {
-            if !tracks_are_previewable(world, &candidate, &second, true, true)? {
-                continue;
+        for require_features in [true, false] {
+            for (candidate, second) in &candidates {
+                if !tracks_are_previewable(
+                    world,
+                    candidate,
+                    second,
+                    require_features,
+                    require_features,
+                )? {
+                    continue;
+                }
+                if try_build_track_pair(
+                    world,
+                    candidate,
+                    second,
+                    id,
+                    require_features,
+                    require_features,
+                )? {
+                    built = Some((candidate.clone(), second.clone()));
+                    break;
+                }
             }
-            if try_build_track_pair(world, &candidate, &second, id, true, true)? {
-                built = Some((candidate, second));
+            if built.is_some() {
                 break;
             }
         }
@@ -550,18 +562,10 @@ fn tracks_are_previewable<S: ChunkSource>(
     require_diagonal: bool,
     require_bridge: bool,
 ) -> Result<bool, WorldError> {
-    let mut reversed_second = second.to_vec();
-    reversed_second.reverse();
-    let Some(first_features) = track_preview_features(world, first)? else {
+    let Some(first_features) = track_preview_features(world, first, Some(second))? else {
         return Ok(false);
     };
-    let Some(second_features) = track_preview_features(world, &reversed_second)? else {
-        return Ok(false);
-    };
-    Ok(
-        (!require_diagonal || (first_features.0 && second_features.0))
-            && (!require_bridge || first_features.1 || second_features.1),
-    )
+    Ok((!require_diagonal || first_features.0) && (!require_bridge || first_features.1))
 }
 
 fn track_is_previewable<S: ChunkSource>(
@@ -569,7 +573,7 @@ fn track_is_previewable<S: ChunkSource>(
     path: &[(i32, i32)],
     require_diagonal: bool,
 ) -> Result<bool, WorldError> {
-    match track_preview_features(world, path) {
+    match track_preview_features(world, path, None) {
         Ok(Some((has_diagonal, _))) => Ok(!require_diagonal || has_diagonal),
         Ok(None) => Ok(false),
         Err(error) => Err(error),
@@ -579,15 +583,28 @@ fn track_is_previewable<S: ChunkSource>(
 fn track_preview_features<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     path: &[(i32, i32)],
+    companion: Option<&[(i32, i32)]>,
 ) -> Result<Option<(bool, bool)>, WorldError> {
-    match world.preview_road(path, "highway", RoadHeightMode::Follow, 0.0) {
-        Ok(preview) if preview.status != "red" => Ok(Some((
-            preview.pieces.iter().any(|road| road.id.contains("/diag")),
-            preview
-                .pieces
-                .iter()
-                .any(|road| road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0),
-        ))),
+    let preview = match companion {
+        Some(companion) => world.preview_paired_highway(path, companion),
+        None => world.preview_road(path, "highway", RoadHeightMode::Follow, 0.0),
+    };
+    match preview {
+        Ok(preview)
+            if preview.status != "red"
+                && !preview
+                    .reasons
+                    .iter()
+                    .any(|reason| reason.code == "parallel_height_mismatch") =>
+        {
+            Ok(Some((
+                preview.pieces.iter().any(|road| road.id.contains("/diag")),
+                preview
+                    .pieces
+                    .iter()
+                    .any(|road| road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0),
+            )))
+        }
         Ok(_) => Ok(None),
         Err(WorldError::InvalidEdit(message))
             if message == "highway intersections are not allowed" =>
@@ -607,12 +624,16 @@ fn try_build_track_pair<S: ChunkSource>(
     require_diagonal: bool,
     require_bridge: bool,
 ) -> Result<bool, WorldError> {
-    let first_changed = world
-        .build_road_path(first, "highway", RoadHeightMode::Follow, 0.0)
-        .map_err(|error| {
-            WorldError::InvalidEdit(format!("first regional highway track {first:?}: {error}"))
-        })?;
-    tag_track(world, &first_changed, regional_id, false)?;
+    let first_changed = match world.build_paired_highway(first, second) {
+        Ok(changed) => changed,
+        Err(WorldError::RoadRejected(_)) => return Ok(false),
+        Err(error) => {
+            return Err(WorldError::InvalidEdit(format!(
+                "first regional highway track {first:?}: {error}"
+            )));
+        }
+    };
+    tag_track(world, &first_changed, regional_id)?;
     let mut reversed_second = second.to_vec();
     reversed_second.reverse();
     match track_is_previewable(world, &reversed_second, require_diagonal) {
@@ -636,7 +657,7 @@ fn try_build_track_pair<S: ChunkSource>(
                 )));
             }
         };
-    tag_track(world, &second_changed, regional_id, true)?;
+    tag_track(world, &second_changed, regional_id)?;
     let features = match regional_track_features(
         world,
         first_changed.iter().chain(&second_changed).copied(),
@@ -956,7 +977,6 @@ fn tag_track<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     chunks: &[(i32, i32)],
     regional_id: u16,
-    reversed: bool,
 ) -> Result<(), WorldError> {
     for &(cx, cz) in chunks {
         let was_resident = world.is_resident(cx, cz);
@@ -971,11 +991,6 @@ fn tag_track<S: ChunkSource>(
                 continue;
             }
             piece.flags |= format_constants::ROAD_REGIONAL_FLAG as u8;
-            if reversed {
-                piece.flags |= format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8;
-            } else {
-                piece.flags &= !(format_constants::ROAD_ONEWAY_REVERSED_FLAG as u8);
-            }
             piece.regional_id = regional_id;
             changed = true;
         }
@@ -996,7 +1011,33 @@ fn tag_track<S: ChunkSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roads::{compute_road_merges, PlacedRoad, RoadSeamType};
     use crate::world::{EditRejection, FlatSource, GeneratedSource, WorldBounds, WorldError};
+
+    fn regional_roads<S: ChunkSource>(world: &ChunkWorld<S>, id: u16) -> Vec<PlacedRoad> {
+        world
+            .modified_chunks()
+            .into_iter()
+            .flat_map(|(cx, cz, encoded)| {
+                let chunk = decode_chunk(&encoded).unwrap();
+                let section = decode_roads_section(&chunk.roads).unwrap();
+                section
+                    .pieces
+                    .into_iter()
+                    .filter(|road| road.regional_id == id)
+                    .map(move |road| PlacedRoad {
+                        id: section.ids[usize::from(road.id_index)].clone(),
+                        x: cx * CHUNK_SIDE as i32 + i32::from(road.x),
+                        z: cz * CHUNK_SIDE as i32 + i32::from(road.z),
+                        rot_mirror: road.rot_mirror,
+                        base_height: road.base_height,
+                        flags: road.flags,
+                        regional_id: road.regional_id,
+                        overrides_index: road.overrides_index,
+                    })
+            })
+            .collect()
+    }
 
     #[test]
     fn coarse_grid_includes_both_finite_edges() {
@@ -1137,6 +1178,48 @@ mod tests {
     }
 
     #[test]
+    fn paired_tracks_share_bridge_profiles_and_opposite_flow_on_asymmetric_water() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        world.paint_water(&[(0, -3), (1, 3)], true).unwrap();
+        let first = [(0, -12), (0, 12)];
+        let second = [(1, -12), (1, 12)];
+        assert!(try_build_track_pair(&mut world, &first, &second, 1, false, false).unwrap());
+
+        let roads = regional_roads(&world, 1);
+        let merges = compute_road_merges(&roads).unwrap();
+        for z in [-3, 3] {
+            for x in [0, 1] {
+                let road = roads
+                    .iter()
+                    .find(|road| road.x == x && road.z == z)
+                    .unwrap();
+                assert_eq!(
+                    i32::from(road.base_height),
+                    crate::constants::roads::BRIDGE_CLEARANCE_STEPS
+                );
+                assert_ne!(road.flags & crate::constants::roads::BRIDGE_FLAG as u8, 0);
+            }
+        }
+        for z in -11..=11 {
+            assert!(
+                merges.seams.iter().any(|seam| {
+                    seam.seam_type == RoadSeamType::MedianBarrier
+                        && seam.first.z == z
+                        && seam.second.z == z
+                }),
+                "missing opposing matched section at z={z}: {:?}",
+                roads.iter().filter(|road| road.z == z).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
     fn generated_highway_supports_a_flat_diagonal_detour() {
         let bounds = WorldBounds {
             min_x: -64,
@@ -1182,8 +1265,6 @@ mod tests {
                 generate(&mut world, seed, 1)
                     .unwrap_or_else(|error| panic!("{preset}, seed {seed}: {error}"));
                 let mut regional_pieces = 0;
-                let mut has_diagonal = false;
-                let mut has_bridge = false;
                 let center_x = (i64::from(bounds.min_x) + i64::from(bounds.max_x)) / 2;
                 let center_z = (i64::from(bounds.min_z) + i64::from(bounds.max_z)) / 2;
                 let starter_half =
@@ -1208,24 +1289,46 @@ mod tests {
                                 || (z - center_z).abs() > starter_half,
                             "{preset}, seed {seed}: highway intersects starter zone at ({x}, {z})"
                         );
-                        has_diagonal |= id.contains("/diag");
                         let is_bridge =
                             road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0;
                         assert!(
                             !is_bridge || !id.contains("/diag"),
                             "{preset}, seed {seed}: bridge on diagonal piece {id}"
                         );
-                        has_bridge |= is_bridge;
                     }
                 }
                 assert!(regional_pieces > 0, "{preset}, seed {seed}");
-                assert!(has_diagonal, "{preset}, seed {seed}: no diagonal pieces");
-                assert!(has_bridge, "{preset}, seed {seed}: no bridge pieces");
                 assert_eq!(
                     world.regional_gate_roads().unwrap().len(),
                     4,
                     "{preset}, seed {seed}: expected two gates for each opposing track"
                 );
+                let roads = regional_roads(&world, 1);
+                let merges = compute_road_merges(&roads).unwrap();
+                for first in roads
+                    .iter()
+                    .filter(|road| road.id.ends_with("/straight") || road.id.ends_with("/slope"))
+                {
+                    let neighbor = if first.rot_mirror & 1 == 0 {
+                        (first.x + 1, first.z)
+                    } else {
+                        (first.x, first.z + 1)
+                    };
+                    for second in roads.iter().filter(|road| {
+                        (road.x, road.z) == neighbor
+                            && road.rot_mirror & 1 == first.rot_mirror & 1
+                            && (road.id.ends_with("/straight") || road.id.ends_with("/slope"))
+                    }) {
+                        assert!(
+                            merges.seams.iter().any(|seam| {
+                                seam.seam_type == RoadSeamType::MedianBarrier
+                                    && ((&seam.first == first && &seam.second == second)
+                                        || (&seam.first == second && &seam.second == first))
+                            }),
+                            "{preset}, seed {seed}: unmatched carriageways {first:?}, {second:?}"
+                        );
+                    }
+                }
             }
         }
     }

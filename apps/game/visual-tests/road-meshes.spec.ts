@@ -7,6 +7,7 @@ for (const scene of [
   "road_connections",
   "road_median_diagonal",
   "road_ramp_river",
+  "road_highway_mountains",
 ]) {
   for (const camera of scene === "road_bridges" ? [0, 1, 2] : [0]) {
     test(`${scene} chunk meshes, camera ${camera}`, async ({ page }) => {
@@ -32,7 +33,9 @@ for (const scene of [
       await page.mouse.move(400, 300);
       await page.mouse.wheel(
         0,
-        scene === "road_median_diagonal" || scene === "road_ramp_river"
+        scene === "road_median_diagonal" ||
+          scene === "road_ramp_river" ||
+          scene === "road_highway_mountains"
           ? -150
           : 300,
       );
@@ -47,9 +50,11 @@ for (const scene of [
               ? "road-median-diagonal.png"
               : scene === "road_ramp_river"
                 ? "road-ramp-river.png"
-                : scene === "road_lanes"
-                  ? "road-lanes.png"
-                  : "road-surfaces.png",
+                : scene === "road_highway_mountains"
+                  ? "road-highway-mountains.png"
+                  : scene === "road_lanes"
+                    ? "road-lanes.png"
+                    : "road-surfaces.png",
         {
           animations: "disabled",
           threshold: 0,

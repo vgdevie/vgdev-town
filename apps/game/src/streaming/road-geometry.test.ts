@@ -238,6 +238,53 @@ describe("chunk road geometry", () => {
     );
   });
 
+  it("keeps median barriers on both ends of a sloped highway", () => {
+    const tile = GAME_CONSTANTS.grid.metersPerTile;
+    for (const [rotation, dx, dz] of [
+      [0, 1, 0],
+      [1, 0, -1],
+      [2, -1, 0],
+      [3, 0, 1],
+    ]) {
+      const first = road("core:highway/slope", {
+        x: 2,
+        z: 2,
+        rotMirror: rotation,
+      });
+      const second = road("core:highway/slope", {
+        x: 2 + dx,
+        z: 2 + dz,
+        rotMirror: rotation,
+      });
+      const barrier = buildRoadGeometry([first, second], 0, 0, [
+        {
+          first,
+          second,
+          normal: [dx, dz],
+          seamType: "median_barrier",
+          auxStart: false,
+          auxEnd: false,
+          gore: false,
+        },
+      ]).medianBarrier;
+      const alongAxis = rotation % 2 === 0 ? 2 : 0;
+      const endpointHeights = [2 * tile, 3 * tile].map((coordinate) => {
+        const heights: number[] = [];
+        for (let index = 0; index < barrier.positions.length; index += 3) {
+          if (
+            Math.abs(barrier.positions[index + alongAxis] - coordinate) < 0.001
+          )
+            heights.push(barrier.positions[index + 1]);
+        }
+        expect(heights.length).toBeGreaterThan(0);
+        return Math.min(...heights);
+      });
+      expect(Math.abs(endpointHeights[1] - endpointHeights[0])).toBeCloseTo(
+        GAME_CONSTANTS.terrain.heightStepMeters,
+      );
+    }
+  });
+
   it("extends diagonal and transition barriers to both tile corners in every rotation", () => {
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     const normals = [
