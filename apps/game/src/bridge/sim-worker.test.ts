@@ -60,6 +60,7 @@ const source = vi.hoisted(() => ({
     originX: number;
     originZ: number;
   }[],
+  restoredPresets: [] as string[],
 }));
 
 function sourceFailure(): Error {
@@ -357,8 +358,28 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     }
     free() {}
   },
-  GeneratedWorld: class {
+  GeneratedWorld: class GeneratedWorldMock {
     setRegionalLocked() {}
+    static fromSave(
+      seed: string,
+      preset: string,
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      seaLevelSteps: number,
+    ) {
+      source.restoredPresets.push(preset);
+      return new GeneratedWorldMock(
+        seed,
+        preset,
+        minX,
+        minZ,
+        maxX,
+        maxZ,
+        seaLevelSteps,
+      );
+    }
     constructor(
       private readonly seed: string,
       private readonly preset: string,
@@ -475,6 +496,7 @@ afterEach(() => {
   source.roadPathCalls.length = 0;
   source.roadRulerCalls.length = 0;
   source.templateCalls.length = 0;
+  source.restoredPresets.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -986,6 +1008,7 @@ it("restores saved markers before exporting a generated world", async () => {
   await vi.waitFor(() =>
     expect(messages.some((message) => message.t === "world.ready")).toBe(true),
   );
+  expect(source.restoredPresets).toEqual(["plain"]);
   await vi.waitFor(() =>
     expect(
       messages.filter((message) => message.t === "debug.markers.data").at(-1),
@@ -1005,6 +1028,42 @@ it("restores saved markers before exporting a generated world", async () => {
       ),
     ).toBe(true),
   );
+});
+
+it("restores an existing islands save without creating new highways", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  listener?.({
+    data: {
+      t: "world.init",
+      worldId: 0,
+      bounds: { minX: -64, minZ: -64, maxX: 63, maxZ: 63 },
+      source: {
+        kind: "generated",
+        seed: "42",
+        preset: "islands",
+        seaLevelSteps: 0,
+        savedChunks: [],
+      },
+    },
+  } as MessageEvent<unknown>);
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  expect(source.restoredPresets).toEqual(["islands"]);
 });
 
 it("forwards the selected road level and rejects invalid flags", async () => {
@@ -1138,13 +1197,25 @@ it("initializes generated worlds and rejects invalid generation parameters", asy
       seaLevelSteps: 0,
     },
   });
+  send({
+    t: "world.init",
+    worldId: 3,
+    bounds,
+    source: {
+      kind: "generated",
+      seed: "42",
+      preset: "coast",
+      seaLevelSteps: 0,
+      savedChunks: "invalid",
+    },
+  });
   await vi.waitFor(() =>
     expect(
       messages.filter(
         (message) =>
           message.t === "error" && message.code === "WORLD_INIT_FAILED",
       ),
-    ).toHaveLength(2),
+    ).toHaveLength(3),
   );
 });
 

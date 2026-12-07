@@ -2,12 +2,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 import { UI_STRINGS } from "./strings";
 import { createIcon } from "./icons";
 
-export const MAP_PRESETS = [
-  "plain",
-  "coast",
-  "islands",
-  "river-valley",
-] as const;
+export const MAP_PRESETS = ["plain", "coast", "river-valley"] as const;
 
 export type MapPreset = (typeof MAP_PRESETS)[number];
 
@@ -139,7 +134,6 @@ export function createNewGameMenu(
   const presetLabels: Record<MapPreset, string> = {
     plain: strings.presetPlain,
     coast: strings.presetCoast,
-    islands: strings.presetIslands,
     "river-valley": strings.presetRiverValley,
   };
   for (const preset of MAP_PRESETS) {

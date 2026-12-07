@@ -106,54 +106,58 @@ pub(crate) fn generate<S: ChunkSource>(
     let mut terrain = TerrainCache::new();
     let mut occupied = Vec::new();
     for route_index in 0..count {
-        let path = find_route(world, &mut terrain, bounds, seed, route_index, &occupied)?;
-        let start = path[0];
-        let end = *path.last().expect("route contains endpoints");
-        let horizontal = (end.0 - start.0).abs() >= (end.1 - start.1).abs();
-        let side = if (seed + u64::from(route_index)) & 1 == 0 {
-            1
-        } else {
-            -1
-        };
-        let offset = if horizontal {
-            (
-                0,
-                side * map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES,
-            )
-        } else {
-            (
-                side * map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES,
-                0,
-            )
-        };
+        let prefer_horizontal = seed.wrapping_add(u64::from(route_index)) & 1 == 0;
+        let side = if prefer_horizontal { 1 } else { -1 };
         let id = u16::from(route_index) + 1;
-        let straight_candidates = straight_route_candidates(bounds, horizontal, start, offset);
-        let mut candidates = vec![(path.clone(), offset_path(&path, offset)?)];
+        let mut candidates = Vec::new();
+        let mut straight_candidates = Vec::new();
+        for horizontal in [prefer_horizontal, !prefer_horizontal] {
+            let Some(path) = find_route(world, &mut terrain, bounds, horizontal, &occupied)? else {
+                continue;
+            };
+            let offset = if horizontal {
+                (
+                    0,
+                    side * map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES,
+                )
+            } else {
+                (
+                    side * map_generator::REGIONAL_HIGHWAYS_TRACK_OFFSET_TILES,
+                    0,
+                )
+            };
+            straight_candidates.extend(
+                straight_route_candidates(bounds, horizontal, path[0], offset)
+                    .into_iter()
+                    .map(|first| {
+                        let second = offset_path(&first, offset)?;
+                        Ok((first, second))
+                    })
+                    .collect::<Result<Vec<_>, WorldError>>()?,
+            );
+            candidates.push((path.clone(), offset_path(&path, offset)?));
+        }
         candidates.extend(flat_diagonal_gate_routes(
             world,
             &mut terrain,
             bounds,
             &occupied,
         )?);
-        candidates.extend(
-            straight_candidates
-                .into_iter()
-                .map(|first| {
-                    let second = offset_path(&first, offset)?;
-                    Ok((first, second))
-                })
-                .collect::<Result<Vec<_>, WorldError>>()?,
-        );
         let mut built = None;
         for require_features in [true, false] {
-            for (candidate, second) in &candidates {
-                if !tracks_are_previewable(
-                    world,
-                    candidate,
-                    second,
-                    require_features,
-                    require_features,
-                )? {
+            let routes = candidates
+                .iter()
+                .chain(straight_candidates.iter().filter(|_| !require_features));
+            for (candidate, second) in routes {
+                if !pair_has_dry_gate_tiles(world, &mut terrain, candidate, second)?
+                    || !tracks_are_previewable(
+                        world,
+                        candidate,
+                        second,
+                        require_features,
+                        require_features,
+                    )?
+                {
                     continue;
                 }
                 if try_build_track_pair(
@@ -180,6 +184,54 @@ pub(crate) fn generate<S: ChunkSource>(
     }
     world.clear_history();
     Ok(())
+}
+
+fn pair_has_dry_gate_tiles<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
+    first: &[(i32, i32)],
+    second: &[(i32, i32)],
+) -> Result<bool, WorldError> {
+    for path in [first, second] {
+        let Some((&start, &end)) = path.first().zip(path.last()) else {
+            return Err(WorldError::InvalidEdit(
+                "regional highway route has no endpoints".into(),
+            ));
+        };
+        for (x, z) in [start, end] {
+            if terrain.tile(world, x, z)?.water {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn pair_has_ground_gate_roads<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    first: &[(i32, i32)],
+    second: &[(i32, i32)],
+    regional_id: u16,
+) -> Result<bool, WorldError> {
+    for path in [first, second] {
+        let Some((&start, &end)) = path.first().zip(path.last()) else {
+            return Err(WorldError::InvalidEdit(
+                "regional highway route has no endpoints".into(),
+            ));
+        };
+        for (x, z) in [start, end] {
+            let roads = world.road_pieces_at(x, z)?;
+            if !roads.iter().any(|road| road.regional_id == regional_id)
+                || roads.iter().any(|road| {
+                    road.regional_id == regional_id
+                        && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                })
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 pub(crate) fn has_player_connection_to_gate<S: ChunkSource>(
@@ -349,6 +401,7 @@ fn flat_diagonal_gate_routes<S: ChunkSource>(
                         .iter()
                         .chain(&pair.1)
                         .any(|point| occupied.contains(point))
+                        && pair_has_dry_gate_tiles(world, terrain, &pair.0, &pair.1)?
                         && pair_crosses_straight_water(world, terrain, &pair.0, &pair.1)?
                         && diagonal_pair_is_flat(world, terrain, &pair.0, &pair.1)?
                         && !routes.contains(&pair)
@@ -675,6 +728,19 @@ fn try_build_track_pair<S: ChunkSource>(
             }
         };
     tag_track(world, &second_changed, regional_id)?;
+    let dry_gate_roads = match pair_has_ground_gate_roads(world, first, second, regional_id) {
+        Ok(dry) => dry,
+        Err(error) => {
+            world.undo()?;
+            world.undo()?;
+            return Err(error);
+        }
+    };
+    if !dry_gate_roads {
+        world.undo()?;
+        world.undo()?;
+        return Ok(false);
+    }
     let features = match regional_track_features(
         world,
         first_changed.iter().chain(&second_changed).copied(),
@@ -728,15 +794,13 @@ fn find_route<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     terrain: &mut TerrainCache,
     bounds: WorldBounds,
-    seed: u64,
-    route_index: u8,
+    horizontal: bool,
     occupied: &[(i32, i32)],
-) -> Result<Vec<(i32, i32)>, WorldError> {
+) -> Result<Option<Vec<(i32, i32)>>, WorldError> {
     let xs = axis(bounds.min_x, bounds.max_x);
     let zs = axis(bounds.min_z, bounds.max_z);
     let width = xs.len();
     let height = zs.len();
-    let horizontal = (seed + u64::from(route_index)) & 1 == 0;
     let center = if horizontal {
         (i64::from(bounds.min_z) + i64::from(bounds.max_z)) / 2
     } else {
@@ -785,7 +849,7 @@ fn find_route<S: ChunkSource>(
         let z_index = node / width;
         if node == goal_node && previous_direction == edge_direction {
             let route = reconstruct(state, start_state, &parents, width, &xs, &zs)?;
-            return smooth_route(route, bounds, &xs, &zs, occupied);
+            return smooth_route(route, bounds, &xs, &zs, occupied).map(Some);
         }
         let current = terrain.tile(world, xs[x_index], zs[z_index])?;
         for (direction, &(dx, dz)) in DIRECTIONS.iter().enumerate() {
@@ -851,9 +915,7 @@ fn find_route<S: ChunkSource>(
             open.push(Reverse((estimate, next_cost, next_state)));
         }
     }
-    Err(WorldError::InvalidEdit(
-        "could not find a regional highway route".into(),
-    ))
+    Ok(None)
 }
 
 fn nearest_index(axis: &[i32], coordinate: i64) -> usize {
@@ -1239,6 +1301,21 @@ mod tests {
         }
     }
 
+    struct WaterSource(FlatSource);
+
+    impl ChunkSource for WaterSource {
+        fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
+            let mut chunk = decode_chunk(&self.0.load(cx, cz)?)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            chunk.water_mask.fill(u8::MAX);
+            encode_chunk(&chunk).map_err(|error| WorldError::InvalidChunk(error.to_string()))
+        }
+
+        fn roads_use_builtin_catalog(&self) -> bool {
+            true
+        }
+    }
+
     #[test]
     fn coarse_grid_includes_both_finite_edges() {
         assert_eq!(
@@ -1335,6 +1412,60 @@ mod tests {
             !road.id.contains("/diag")
                 && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0
         }));
+    }
+
+    #[test]
+    fn generation_rejects_a_map_with_no_dry_boundary_without_leaving_roads() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let source = WaterSource(FlatSource::new().unwrap());
+        let mut world = ChunkWorld::new(bounds, source).unwrap();
+        assert!(matches!(
+            generate(&mut world, 42, 1),
+            Err(WorldError::InvalidEdit(message))
+                if message == "no buildable regional highway route found"
+        ));
+        assert!(world.modified_chunks().is_empty());
+    }
+
+    #[test]
+    fn a_dry_gate_rejects_a_bridge_flagged_road() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let first = [(-64, 20), (63, 20)];
+        let second = [(-64, 21), (63, 21)];
+        assert!(try_build_track_pair(&mut world, &first, &second, 1, false, false).unwrap());
+        let mut terrain = TerrainCache::new();
+        assert!(pair_has_dry_gate_tiles(&mut world, &mut terrain, &first, &second).unwrap());
+        assert!(pair_has_ground_gate_roads(&mut world, &first, &second, 1).unwrap());
+
+        let (x, z) = first[0];
+        let cx = x.div_euclid(CHUNK_SIDE as i32);
+        let cz = z.div_euclid(CHUNK_SIDE as i32);
+        let mut chunk = decode_chunk(world.get(cx, cz).unwrap()).unwrap();
+        let mut section = decode_roads_section(&chunk.roads).unwrap();
+        let road = section
+            .pieces
+            .iter_mut()
+            .find(|road| {
+                i32::from(road.x) == x.rem_euclid(CHUNK_SIDE as i32)
+                    && i32::from(road.z) == z.rem_euclid(CHUNK_SIDE as i32)
+                    && road.regional_id == 1
+            })
+            .unwrap();
+        road.flags |= crate::constants::roads::BRIDGE_FLAG as u8;
+        chunk.roads = encode_roads_section(&section).unwrap();
+        world.put(cx, cz, encode_chunk(&chunk).unwrap()).unwrap();
+        assert!(!pair_has_ground_gate_roads(&mut world, &first, &second, 1).unwrap());
     }
 
     #[test]
@@ -1440,6 +1571,43 @@ mod tests {
                 roads.iter().filter(|road| road.z == z).collect::<Vec<_>>()
             );
         }
+        for x in [0, 1] {
+            let track = roads.iter().filter(|road| road.x == x).collect::<Vec<_>>();
+            assert!(track.iter().all(|road| {
+                i32::from(road.base_height) <= crate::constants::roads::BRIDGE_CLEARANCE_STEPS
+            }));
+        }
+    }
+
+    #[test]
+    fn paired_tracks_bridge_one_river_with_one_ramp_at_each_end() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+        let water = (-3..=3).flat_map(|z| [(0, z), (1, z)]).collect::<Vec<_>>();
+        world.paint_water(&water, true).unwrap();
+        let first = [(0, -12), (0, 12)];
+        let second = [(1, -12), (1, 12)];
+        assert!(try_build_track_pair(&mut world, &first, &second, 1, false, false).unwrap());
+
+        let roads = regional_roads(&world, 1);
+        for x in [0, 1] {
+            let track = roads.iter().filter(|road| road.x == x).collect::<Vec<_>>();
+            assert!(track.iter().all(|road| {
+                i32::from(road.base_height) <= crate::constants::roads::BRIDGE_CLEARANCE_STEPS
+            }));
+            assert_eq!(
+                track
+                    .iter()
+                    .filter(|road| road.id.ends_with("/slope"))
+                    .count(),
+                2 * crate::constants::roads::BRIDGE_CLEARANCE_STEPS as usize
+            );
+        }
     }
 
     #[test]
@@ -1481,7 +1649,7 @@ mod tests {
             max_x: 63,
             max_z: 63,
         };
-        for preset in ["plain", "river-valley", "mountains", "islands", "coast"] {
+        for preset in ["plain", "river-valley", "mountains", "coast"] {
             for seed in [42, 1337, 2025] {
                 let source = GeneratedSource::new(seed, bounds, preset, 0).unwrap();
                 let mut world = ChunkWorld::new(bounds, source).unwrap();
@@ -1536,6 +1704,22 @@ mod tests {
                         gate.attractiveness,
                         gate_attractiveness(seed, gate.regional_id, gate.number)
                     );
+                    let mut terrain = TerrainCache::new();
+                    for road in &gate.roads {
+                        assert!(
+                            !terrain.tile(&mut world, road.x, road.z).unwrap().water,
+                            "{preset}, seed {seed}: gate on water at ({}, {})",
+                            road.x,
+                            road.z
+                        );
+                        assert_eq!(
+                            road.flags & crate::constants::roads::BRIDGE_FLAG as u8,
+                            0,
+                            "{preset}, seed {seed}: gate on bridge at ({}, {})",
+                            road.x,
+                            road.z
+                        );
+                    }
                 }
                 let roads = regional_roads(&world, 1);
                 let merges = compute_road_merges(&roads).unwrap();

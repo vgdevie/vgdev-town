@@ -1,5 +1,11 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { generateRandomSeed, MAP_PRESETS, validateSeed } from "./new-game-menu";
+import {
+  createNewGameMenu,
+  generateRandomSeed,
+  MAP_PRESETS,
+  validateSeed,
+} from "./new-game-menu";
 
 describe("new game seed", () => {
   it("accepts only unsigned decimal u64 values", () => {
@@ -19,11 +25,13 @@ describe("new game seed", () => {
   });
 
   it("exposes the visible presets", () => {
-    expect(MAP_PRESETS).toEqual([
-      "plain",
-      "coast",
-      "islands",
-      "river-valley",
-    ]);
+    expect(MAP_PRESETS).toEqual(["plain", "coast", "river-valley"]);
+    const menu = createNewGameMenu(
+      document.body,
+      () => {},
+      () => {},
+    );
+    expect(menu.root.querySelector('input[value="islands"]')).toBeNull();
+    menu.dispose();
   });
 });

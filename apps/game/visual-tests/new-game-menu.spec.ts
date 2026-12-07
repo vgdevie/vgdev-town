@@ -12,9 +12,12 @@ test("new game menu renders and validates seed", async ({ page }) => {
   await page.locator("#new-map").click();
   await expect(page.locator("#seed-input")).toHaveValue("0");
   await expect(page.locator("#map-size")).toBeVisible();
-  await expect(page.locator('input[name="preset"]')).toHaveCount(4);
+  await expect(page.locator('input[name="preset"]')).toHaveCount(3);
   await expect(
     page.locator('input[name="preset"][value="mountains"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('input[name="preset"][value="islands"]'),
   ).toHaveCount(0);
 
   await page.locator("#seed-input").fill("-1");
@@ -25,6 +28,64 @@ test("new game menu renders and validates seed", async ({ page }) => {
     path: "test-results/new-game-menu.png",
     fullPage: true,
   });
+});
+
+test("the disabled islands preset cannot start a new world", async ({
+  page,
+}) => {
+  await page.goto("/?map=128&preset=islands&seed=42");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "error",
+  );
+  await expect(page.locator(".debug-overlay--error")).toContainText(
+    "Preset is not available for new worlds: islands",
+  );
+});
+
+test("an existing islands save still opens", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("vgdev-town", 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction("world-slot", "readwrite");
+          transaction.objectStore("world-slot").put(
+            {
+              version: 1,
+              metadata: {
+                generatorFingerprint: "vgdev-town-generator-b14-2026-11-28",
+                worldJson: {
+                  version: 1,
+                  type: "finite",
+                  bounds: { min_x: -64, min_z: -64, max_x: 63, max_z: 63 },
+                  sea_level: 0,
+                  source: { kind: "generated", seed: "42", preset: "islands" },
+                },
+                chunks: [],
+              },
+            },
+            "autosave",
+          );
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+  );
+  await page.reload();
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 90_000 },
+  );
 });
 
 test("startup WASM failure returns to the menu with an error", async ({

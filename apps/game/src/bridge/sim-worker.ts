@@ -87,9 +87,7 @@ function isTileCoordinate(value: unknown): value is [number, number] {
   );
 }
 
-function isChunkCoordinateList(
-  value: unknown,
-): value is [number, number][] {
+function isChunkCoordinateList(value: unknown): value is [number, number][] {
   return Array.isArray(value) && value.every(isTileCoordinate);
 }
 
@@ -464,6 +462,7 @@ async function handleMessage(input: unknown): Promise<void> {
       Number.isInteger(source.seaLevelSteps) &&
       source.seaLevelSteps >= -seaLevelLimit &&
       source.seaLevelSteps < seaLevelLimit &&
+      (source.savedChunks === undefined || Array.isArray(source.savedChunks)) &&
       (source.regionalLocked === undefined ||
         typeof source.regionalLocked === "boolean");
     const validFlatSource = isRecord(source) && source.kind === "flat";
@@ -500,15 +499,25 @@ async function handleMessage(input: unknown): Promise<void> {
     try {
       nextWorld =
         source?.kind === "generated"
-          ? new GeneratedWorld(
-              source.seed,
-              source.preset,
-              bounds.minX,
-              bounds.minZ,
-              bounds.maxX,
-              bounds.maxZ,
-              source.seaLevelSteps,
-            )
+          ? Array.isArray(source.savedChunks)
+            ? GeneratedWorld.fromSave(
+                source.seed,
+                source.preset,
+                bounds.minX,
+                bounds.minZ,
+                bounds.maxX,
+                bounds.maxZ,
+                source.seaLevelSteps,
+              )
+            : new GeneratedWorld(
+                source.seed,
+                source.preset,
+                bounds.minX,
+                bounds.minZ,
+                bounds.maxX,
+                bounds.maxZ,
+                source.seaLevelSteps,
+              )
           : new FlatWorld(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
       if (source?.kind === "generated") {
         nextWorld.setRegionalLocked(source.regionalLocked ?? false);
@@ -771,10 +780,12 @@ async function handleMessage(input: unknown): Promise<void> {
     if (!isDemolishResultMessage(response)) {
       throw new Error("WASM returned invalid demolition results.");
     }
-    postChangedChunks(
-      Int32Array.from(result.changedChunks.flat()),
-      ["terrain", "roads", "buildings", "props"],
-    );
+    postChangedChunks(Int32Array.from(result.changedChunks.flat()), [
+      "terrain",
+      "roads",
+      "buildings",
+      "props",
+    ]);
     if (response.removed.markers > 0) postDebugMarkers();
     workerScope.postMessage(response);
     return;

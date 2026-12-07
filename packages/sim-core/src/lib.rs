@@ -816,6 +816,32 @@ pub struct GeneratedWorld {
     world: ChunkWorld<GeneratedSource>,
 }
 
+impl GeneratedWorld {
+    fn create(
+        seed: &str,
+        preset: &str,
+        bounds: WorldBounds,
+        sea_level_steps: i32,
+        generate_highways: bool,
+    ) -> Result<Self, JsValue> {
+        let seed = seed
+            .parse::<u64>()
+            .map_err(|error| JsValue::from_str(&format!("invalid seed: {error}")))?;
+        let sea_level_steps = i16::try_from(sea_level_steps)
+            .map_err(|_| JsValue::from_str("sea level must fit int16"))?;
+        let source = GeneratedSource::new(seed, bounds, preset, sea_level_steps)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let highway_count = source.regional_highway_count();
+        let mut world = ChunkWorld::new(bounds, source)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        if generate_highways {
+            crate::regional_highways::generate(&mut world, seed, highway_count)
+                .map_err(wasm_world_error)?;
+        }
+        Ok(Self { world })
+    }
+}
+
 #[wasm_bindgen]
 impl GeneratedWorld {
     #[wasm_bindgen(constructor)]
@@ -828,25 +854,42 @@ impl GeneratedWorld {
         max_z: i32,
         sea_level_steps: i32,
     ) -> Result<GeneratedWorld, JsValue> {
-        let seed = seed
-            .parse::<u64>()
-            .map_err(|error| JsValue::from_str(&format!("invalid seed: {error}")))?;
-        let sea_level_steps = i16::try_from(sea_level_steps)
-            .map_err(|_| JsValue::from_str("sea level must fit int16"))?;
-        let bounds = WorldBounds {
-            min_x,
-            min_z,
-            max_x,
-            max_z,
-        };
-        let source = GeneratedSource::new(seed, bounds, preset, sea_level_steps)
-            .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        let highway_count = source.regional_highway_count();
-        let mut world = ChunkWorld::new(bounds, source)
-            .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        crate::regional_highways::generate(&mut world, seed, highway_count)
-            .map_err(wasm_world_error)?;
-        Ok(Self { world })
+        Self::create(
+            seed,
+            preset,
+            WorldBounds {
+                min_x,
+                min_z,
+                max_x,
+                max_z,
+            },
+            sea_level_steps,
+            true,
+        )
+    }
+
+    #[wasm_bindgen(js_name = fromSave)]
+    pub fn from_save(
+        seed: &str,
+        preset: &str,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        sea_level_steps: i32,
+    ) -> Result<GeneratedWorld, JsValue> {
+        Self::create(
+            seed,
+            preset,
+            WorldBounds {
+                min_x,
+                min_z,
+                max_x,
+                max_z,
+            },
+            sea_level_steps,
+            false,
+        )
     }
 
     #[wasm_bindgen(js_name = setRegionalLocked)]
@@ -1408,6 +1451,31 @@ mod tests {
         world.release_chunk(0, 0);
         let restored = world.get_chunk(0, 0).unwrap();
         assert_eq!(first, restored);
+
+        let saved_chunks = world.world.modified_chunks();
+        assert!(!saved_chunks.is_empty());
+        let gates = world.world.regional_gate_roads().unwrap();
+        let mut loaded = GeneratedWorld::from_save("42", "plain", -64, -64, 63, 63, 0).unwrap();
+        for (cx, cz, bytes) in &saved_chunks {
+            loaded.put_chunk(*cx, *cz, bytes.clone()).unwrap();
+        }
+        assert_eq!(loaded.world.modified_chunks(), saved_chunks);
+        assert_eq!(loaded.world.regional_gate_roads().unwrap(), gates);
+    }
+
+    #[test]
+    fn saved_worlds_do_not_regenerate_highways_before_chunks_are_restored() {
+        for preset in ["plain", "islands"] {
+            let mut world = GeneratedWorld::from_save("42", preset, -64, -64, 63, 63, 0).unwrap();
+            assert!(world.world.modified_chunks().is_empty());
+            let mut chunk = world_format::decode_chunk(&world.get_chunk(0, 0).unwrap()).unwrap();
+            chunk.vegetation_suppression[0] |= 1;
+            let saved = world_format::encode_chunk(&chunk).unwrap();
+            world.put_chunk(0, 0, saved.clone()).unwrap();
+            world.release_chunk(0, 0);
+            assert_eq!(world.get_chunk(0, 0).unwrap(), saved);
+            assert_eq!(world.world.modified_chunks(), vec![(0, 0, saved)]);
+        }
     }
 
     #[test]

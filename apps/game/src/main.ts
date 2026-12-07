@@ -76,7 +76,15 @@ app.append(canvas);
 const overlay = createDebugOverlay(app);
 const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
-const mapPresets = [...MAP_PRESETS, "mountains"] as const;
+const mapPresets = [...MAP_PRESETS, "islands", "mountains"] as const;
+
+type WorldStartOptions = Omit<NewWorldOptions, "preset"> & { preset: string };
+
+function isSupportedMapPreset(
+  preset: string,
+): preset is (typeof mapPresets)[number] {
+  return mapPresets.some((supported) => supported === preset);
+}
 
 function isRoadTool(
   tool: ActiveToolId | null | undefined,
@@ -100,7 +108,7 @@ function terrainToolFor(tool: ActiveToolId | null): TerrainTool {
   }
 }
 
-function generatedWorldParameters(options?: NewWorldOptions): {
+function generatedWorldParameters(options?: WorldStartOptions): {
   seed: string;
   preset: (typeof mapPresets)[number];
   mapTiles: number;
@@ -128,8 +136,11 @@ function generatedWorldParameters(options?: NewWorldOptions): {
     options?.preset ??
     parameters.get("preset") ??
     (isTestMode || waterPreview ? "plain" : "coast");
-  if (!mapPresets.includes(preset as (typeof mapPresets)[number])) {
+  if (!isSupportedMapPreset(preset)) {
     throw new Error(`Invalid preset: ${preset}`);
+  }
+  if (preset === "islands" && options?.savedChunks === undefined) {
+    throw new Error(`Preset is not available for new worlds: ${preset}`);
   }
 
   const mapParameter = parameters.get("map");
@@ -175,7 +186,7 @@ function generatedWorldParameters(options?: NewWorldOptions): {
 
   return {
     seed,
-    preset: preset as (typeof mapPresets)[number],
+    preset,
     mapTiles,
     seaLevelSteps,
     treeDensityPercent,
@@ -334,7 +345,7 @@ function reportSaveError(error: unknown): void {
   overlay.showNotice(`${uiStrings.autosaveFailed}: ${message}`);
 }
 
-async function startGame(options?: NewWorldOptions): Promise<void> {
+async function startGame(options?: WorldStartOptions): Promise<void> {
   const testScene = parameters.get("test");
   if (
     testScene === "road_catalog" ||
@@ -1639,9 +1650,9 @@ if (isTestMode || waterPreview) {
       )
         return;
       const world = savedSlot.worldJson;
-      const options: NewWorldOptions = {
+      const options: WorldStartOptions = {
         seed: world.source.seed,
-        preset: world.source.preset as NewWorldOptions["preset"],
+        preset: world.source.preset,
         mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
         savedChunks: savedSlot.chunks,
         tripMarkers: world.debug?.trip_markers,
