@@ -235,6 +235,19 @@ export function createMiniMap(
       pumpScan();
     },
     receiveChunk(message, encoded) {
+      const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+      if (
+        message.cx * side > bounds.maxX ||
+        (message.cx + 1) * side <= bounds.minX ||
+        message.cz * side > bounds.maxZ ||
+        (message.cz + 1) * side <= bounds.minZ
+      )
+        return;
+      // The mesh queue transfers these buffers before decoding finishes.
+      const buildingMask =
+        message.buffers[1] instanceof ArrayBuffer
+          ? new Uint8Array(message.buffers[1].slice(0))
+          : undefined;
       const scan = scanRequests.get(chunkKey(message.cx, message.cz));
       const scanResponse = scan !== undefined && !scan.received;
       if (scanResponse) scan.received = true;
@@ -256,10 +269,6 @@ export function createMiniMap(
           }
           if (nextRoadPixels.length) roadPixels.set(chunkTiles, nextRoadPixels);
           else roadPixels.delete(chunkTiles);
-          const buildingMask =
-            message.buffers[1] instanceof ArrayBuffer
-              ? new Uint8Array(message.buffers[1])
-              : undefined;
           for (let z = 0; z < side; z++) {
             const tileZ = message.cz * side + z;
             if (tileZ < bounds.minZ || tileZ > bounds.maxZ) continue;

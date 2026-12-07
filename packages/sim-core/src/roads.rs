@@ -600,7 +600,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
         z: i32,
         crosswalks: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.require_editable_tile(x, z)?;
         let context = intersection_context(self, (x, z))?;
+        for road in &context.cluster.members {
+            for (x, z) in footprint_tiles(catalog()?, road)? {
+                self.require_editable_tile(x, z)?;
+            }
+        }
         let default = intersection_crosswalk_default(&context.cluster)?;
         let members = context.cluster.members.into_iter().collect::<BTreeSet<_>>();
         let member_keys = members
@@ -719,6 +725,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if edits.is_empty() {
             return Ok(Vec::new());
         }
+        self.validate_edit_chunks(&edits)?;
         for (&(cx, cz), chunk) in &next_chunks {
             let encoded =
                 encode_chunk(chunk).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
@@ -1038,10 +1045,12 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let bounds = self.bounds();
         let mut tiles = BTreeSet::new();
         for road in placements {
+            self.require_editable_tile(road.x, road.z)?;
             if !bounds.contains_tile(road.x, road.z) {
                 return Err(WorldError::OutsideWorld(road.x, road.z));
             }
             for tile in footprint_tiles(index, road)? {
+                self.require_editable_tile(tile.0, tile.1)?;
                 if !bounds.contains_tile(tile.0, tile.1) {
                     return Err(WorldError::OutsideWorld(tile.0, tile.1));
                 }
@@ -1098,6 +1107,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         placements: &[PlacedRoad],
         origin: (i32, i32),
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.require_editable_tile(origin.0, origin.1)?;
         if placements.is_empty() {
             return Err(WorldError::InvalidEdit(
                 "road template has no pieces".into(),
@@ -2393,6 +2403,11 @@ fn prepare_road_changes<S: ChunkSource>(
             .map(GlobalRoadPiece::placed)
             .collect::<BTreeSet<_>>();
         let current_placements = section_placements(cx, cz, &original_section)?;
+        for road in current.symmetric_difference(&current_placements) {
+            for (x, z) in footprint_tiles(catalog()?, road)? {
+                world.require_editable_tile(x, z)?;
+            }
+        }
         let (before, terrain_changed) = if serialize {
             let was_resident = world.is_resident(cx, cz);
             let before = world.get(cx, cz)?.to_vec();
@@ -2478,6 +2493,7 @@ fn apply_prepared_road_changes<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     edits: Vec<ChunkEdit>,
 ) -> Result<(), WorldError> {
+    world.validate_edit_chunks(&edits)?;
     for edit in &edits {
         world.put(edit.cx, edit.cz, edit.after.clone())?;
     }
@@ -2495,6 +2511,7 @@ fn apply_road_patch<S: ChunkSource>(
     let bounds = world.bounds();
     let mut tiles = Vec::with_capacity(builds.len());
     for build in builds {
+        world.require_editable_tile(build.x, build.z)?;
         if !bounds.contains_tile(build.x, build.z) {
             return Err(WorldError::OutsideWorld(build.x, build.z));
         }
@@ -2566,6 +2583,9 @@ fn remove_roads_with_connection_guard<S: ChunkSource>(
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     if tiles.is_empty() {
         return Ok(Vec::new());
+    }
+    for &(x, z) in tiles {
+        world.require_editable_tile(x, z)?;
     }
     let connected_before = crate::regional_highways::has_player_connection_to_gate(world)?;
     world.apply_atomic_edit(|world| {
@@ -2652,6 +2672,7 @@ fn apply_oneway_patch<S: ChunkSource>(
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let bounds = world.bounds();
     for &(x, z) in tiles {
+        world.require_editable_tile(x, z)?;
         if !bounds.contains_tile(x, z) {
             return Err(WorldError::OutsideWorld(x, z));
         }

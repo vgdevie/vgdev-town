@@ -18,6 +18,9 @@ pub struct WorldBounds {
 
 impl WorldBounds {
     pub fn with_fog_ring(self) -> Result<Self, WorldError> {
+        if self.min_x > self.max_x || self.min_z > self.max_z {
+            return Err(WorldError::InvalidBounds);
+        }
         let ring_tiles = i64::from(
             crate::constants::map_generator::FOG_RING_CHUNKS
                 * crate::constants::grid::TILES_PER_CHUNK_EDGE,
@@ -124,6 +127,7 @@ pub enum EditRejection {
     TooManyMarkers,
     RegionalLocked,
     RegionalGate,
+    FogRingLocked,
 }
 
 impl EditRejection {
@@ -152,6 +156,7 @@ impl EditRejection {
             Self::TooManyMarkers => "too_many_markers",
             Self::RegionalLocked => "regional_locked",
             Self::RegionalGate => "demolish_regional_gate",
+            Self::FogRingLocked => "fog_ring_locked",
         }
     }
 
@@ -180,6 +185,7 @@ impl EditRejection {
             Self::TooManyMarkers => "too many trip markers",
             Self::RegionalLocked => "regional highway is locked",
             Self::RegionalGate => "regional highway gate cannot be removed",
+            Self::FogRingLocked => "fog ring cannot be edited",
         }
     }
 }
@@ -312,6 +318,7 @@ impl ChunkSource for GeneratedSource {
 
 pub struct ChunkWorld<S: ChunkSource> {
     bounds: WorldBounds,
+    editable_bounds: Option<WorldBounds>,
     source: S,
     regional_locked: bool,
     pub(crate) regional_gate_roads: Option<Vec<crate::roads::PlacedRoad>>,
@@ -366,6 +373,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         Ok(Self {
             bounds,
+            editable_bounds: None,
             source,
             regional_locked: false,
             regional_gate_roads: None,
@@ -557,6 +565,43 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.bounds
     }
 
+    pub(crate) fn set_editable_bounds(&mut self, bounds: WorldBounds) {
+        self.editable_bounds = Some(bounds);
+    }
+
+    pub(crate) fn require_editable_tile(&self, x: i32, z: i32) -> Result<(), WorldError> {
+        if !self.bounds.contains_tile(x, z) {
+            return Err(WorldError::OutsideWorld(x, z));
+        }
+        if self
+            .editable_bounds
+            .is_some_and(|bounds| !bounds.contains_tile(x, z))
+        {
+            return Err(WorldError::EditRejected(EditRejection::FogRingLocked));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_edit_chunks(&self, edits: &[ChunkEdit]) -> Result<(), WorldError> {
+        for edit in edits {
+            self.require_editable_chunk(edit.cx, edit.cz)?;
+        }
+        Ok(())
+    }
+
+    fn require_editable_chunk(&self, cx: i32, cz: i32) -> Result<(), WorldError> {
+        if !self.bounds.contains_chunk(cx, cz) {
+            return Err(WorldError::OutsideWorld(cx, cz));
+        }
+        if self
+            .editable_bounds
+            .is_some_and(|bounds| !bounds.contains_chunk(cx, cz))
+        {
+            return Err(WorldError::EditRejected(EditRejection::FogRingLocked));
+        }
+        Ok(())
+    }
+
     fn invalidate_regional_gate_roads(&mut self, cx: i32, cz: i32) {
         let min_cx = self.bounds.min_x.div_euclid(CHUNK_SIDE as i32);
         let max_cx = self.bounds.max_x.div_euclid(CHUNK_SIDE as i32);
@@ -619,9 +664,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 
     pub fn put(&mut self, cx: i32, cz: i32, encoded: Vec<u8>) -> Result<(), WorldError> {
-        if !self.bounds.contains_chunk(cx, cz) {
-            return Err(WorldError::OutsideWorld(cx, cz));
-        }
+        self.require_editable_chunk(cx, cz)?;
         let mut data =
             decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
         let old_roads = data.roads.clone();
@@ -647,9 +690,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         cz: i32,
         encoded: Vec<u8>,
     ) -> Result<(), WorldError> {
-        if !self.bounds.contains_chunk(cx, cz) {
-            return Err(WorldError::OutsideWorld(cx, cz));
-        }
+        self.require_editable_chunk(cx, cz)?;
         let mut data =
             decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
         let old_roads = data.roads.clone();
@@ -690,9 +731,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
         side: EdgeSide,
         wall_type: Option<EdgeWallType>,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        self.require_editable_tile(x, z)?;
         let Some((x, z, side)) = canonical_edge_address(self.bounds, x, z, side) else {
             return Err(WorldError::OutsideWorld(x, z));
         };
+        self.require_editable_tile(x, z)?;
         let cx = x.div_euclid(CHUNK_SIDE as i32);
         let cz = z.div_euclid(CHUNK_SIDE as i32);
         let was_resident = self.is_resident(cx, cz);
@@ -764,6 +807,66 @@ impl<S: ChunkSource> ChunkWorld<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fog_ring_is_readable_but_all_edits_are_locked_and_atomic() {
+        use crate::terrain_edit::{TerrainEditOperation, TileArea};
+        let playable = WorldBounds {
+            min_x: 0,
+            min_z: 0,
+            max_x: 15,
+            max_z: 15,
+        };
+        assert_eq!(
+            WorldBounds {
+                min_x: 16,
+                ..playable
+            }
+            .with_fog_ring(),
+            Err(WorldError::InvalidBounds),
+        );
+        let mut world = ChunkWorld::new(
+            playable.with_fog_ring().unwrap(),
+            FlatSource::new().unwrap(),
+        )
+        .unwrap();
+        world.set_editable_bounds(playable);
+        let before = world.get(0, 0).unwrap().to_vec();
+        for (x, z) in [(-1i32, 0i32), (16, 0), (0, -1), (0, 16)] {
+            let cx = x.div_euclid(CHUNK_SIDE as i32);
+            let cz = z.div_euclid(CHUNK_SIDE as i32);
+            let ring = world.get(cx, cz).unwrap().to_vec();
+            let results = [
+                world.paint_water(&[(0, 0), (x, z)], true),
+                world.edit_terrain(TerrainEditOperation::Raise, TileArea::tile(x, z), 1, true),
+                world.build_roads(&[(x, z, 0)]),
+                world.remove_roads(&[(x, z)]),
+                world.set_road_oneway(&[(x, z)], 0, true),
+                world.place_building("core:building/test", (1, 1), (x, z), 0),
+                world.remove_building(x, z),
+                world.remove_trip_marker(x, z),
+                world.set_edge_override(x, z, EdgeSide::North, None),
+            ];
+            for result in results {
+                assert_eq!(
+                    result,
+                    Err(WorldError::EditRejected(EditRejection::FogRingLocked))
+                );
+            }
+            assert_eq!(world.get(cx, cz).unwrap(), ring);
+            assert_eq!(world.get(0, 0).unwrap(), before);
+            assert!(!world.can_undo());
+        }
+        // A legal brush must not partially commit its propagated slopes into the ring.
+        assert_eq!(
+            world.edit_terrain(TerrainEditOperation::Raise, TileArea::tile(15, 8), 1, false),
+            Err(WorldError::EditRejected(EditRejection::FogRingLocked)),
+        );
+        assert_eq!(world.get(0, 0).unwrap(), before);
+        assert!(!world.can_undo());
+        world.paint_water(&[(8, 8)], true).unwrap();
+        assert!(world.can_undo());
+    }
 
     #[test]
     fn history_availability_follows_actual_edits_and_rejections() {

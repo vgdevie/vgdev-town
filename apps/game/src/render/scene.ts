@@ -1,4 +1,4 @@
-import { Color4 } from "@babylonjs/core/Maths/math.color.js";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
@@ -19,7 +19,9 @@ export function createGameScene(
   tileCount: number = GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge,
 ): GameScene {
   const scene = new Scene(engine);
-  scene.clearColor = Color4.FromHexString("#b5c3c0ff");
+  scene.clearColor = Color4.FromColor3(
+    Color3.FromInts(...GAME_CONSTANTS.graphics.fogColorRgb),
+  );
 
   const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
   const gridTexture = new DynamicTexture(

@@ -532,6 +532,7 @@ pub mod graphics {
     pub const SHADOW_BIAS: f64 = 0.001;
     pub const SHADOW_NORMAL_BIAS: f64 = 0.15625;
     pub const SHADOW_PLUGIN_PRIORITY: i32 = 200;
+    pub const FOG_COLOR_RGB: [i32; 3] = [181, 195, 192];
     pub const HILL_SHADE_STRENGTH: f64 = 0.45;
     pub const HILL_SHADE_MIN: f64 = 0.6;
     pub const HILL_SHADE_MAX: f64 = 1.2;

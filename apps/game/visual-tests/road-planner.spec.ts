@@ -4,6 +4,10 @@ import type { SimWorkerCommand, WorkerToMainMessage } from "@vgdev/shared";
 test("real worker previews, builds, undoes and restores roads", async ({
   page,
 }) => {
+  // This integration owns its Worker; do not start a second game and asset graph.
+  await page.route("**/src/main.ts*", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
   await page.goto("/?test=grid_basic");
   const result = await page.evaluate(async () => {
     const worker = new Worker(
@@ -46,7 +50,11 @@ test("real worker previews, builds, undoes and restores roads", async ({
         };
         const onError = (event: ErrorEvent) => {
           cleanup();
-          reject(new Error(event.message));
+          reject(
+            new Error(
+              `${event.message} at ${event.filename}:${event.lineno}; received ${seen.join(", ")}`,
+            ),
+          );
         };
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", onError);
@@ -119,14 +127,15 @@ test("real worker previews, builds, undoes and restores roads", async ({
         tiles: [[12, 12]],
         add: true,
       });
+      // Automatic bridges can span water; an invalid level must still reject atomically.
       const wetOptions = {
         path: [
           [12, 12],
           [12, 14],
         ],
         profile: "street",
-        heightMode: "follow",
-        level: 0,
+        heightMode: "fixed",
+        level: -1,
       } as const;
       const wetPreview = await request("preview", {
         t: "road.preview",
@@ -162,6 +171,57 @@ test("real worker previews, builds, undoes and restores roads", async ({
       } as const;
       worker.postMessage({ t: "world.init", worldId, bounds, source });
       await generatedReady;
+      const generatedRulers = await request("road.rulers.result", {
+        t: "road.rulers",
+        requestId: 7,
+        start: [0, 0],
+        profile: "street",
+        startLevel: 0,
+        endLevel: 0,
+        constantHeight: false,
+        join: false,
+      });
+      const ring = await request("chunk.data", {
+        t: "chunks.want",
+        list: [[-5, 0, 0]],
+      });
+      const ringErrors = [];
+      for (const command of [
+        { t: "water.paint", tiles: [[-65, 0]], add: true },
+        {
+          t: "terrain.edit",
+          op: "raise",
+          area: { kind: "tile", tile: [-65, 0] },
+          amount: 1,
+          sharp: false,
+        },
+        {
+          t: "road.build",
+          path: [
+            [-64, 0],
+            [-65, 0],
+          ],
+          profile: "street",
+          startLevel: 0,
+          endLevel: 0,
+          constantHeight: false,
+          join: false,
+        },
+        {
+          t: "building.place",
+          assetId: "core:building/test",
+          size: [1, 1],
+          origin: [-65, 0],
+          rotation: 0,
+          terrace: "none",
+        },
+        { t: "building.remove", tile: [-65, 0] },
+        { t: "demolish.area", min: [-65, 0], max: [-65, 0] },
+        { t: "debug.marker.remove", tile: [-65, 0] },
+      ] satisfies SimWorkerCommand[]) {
+        const error = await request("error", command);
+        ringErrors.push({ code: error.code, reason: error.reason?.code });
+      }
       const generatedOptions = {
         path: [
           [-32, -32],
@@ -200,6 +260,10 @@ test("real worker previews, builds, undoes and restores roads", async ({
         t: "world.export",
         requestId: 2,
       });
+      const restoredRing = await request("chunk.data", {
+        t: "chunks.want",
+        list: [[-5, 0, 0]],
+      });
       return {
         preview: preview.result,
         builtPreview: builtPreview.result,
@@ -215,6 +279,12 @@ test("real worker previews, builds, undoes and restores roads", async ({
         restoredPreview: restoredPreview.result,
         savedChunkCount: saved.chunks.length,
         restoredChunkCount: restored.chunks.length,
+        generatedRulers,
+        ringErrors,
+        ringRestored: sameBytes(ring.buffers[0], restoredRing.buffers[0]),
+        savedOnlyPlayable: saved.chunks.every(
+          ({ cx, cz }) => cx >= -4 && cx < 4 && cz >= -4 && cz < 4,
+        ),
       };
     } finally {
       worker.terminate();
@@ -229,8 +299,8 @@ test("real worker previews, builds, undoes and restores roads", async ({
   expect(result.redone).toBe(true);
   expect(result.roadKinds).toEqual([["roads", "terrain"]]);
   expect(result.wetPreview.status).toBe("red");
-  expect(result.wetPreview.reasons[0].code).toBe("grade_too_steep");
-  expect(result.wetBuildError).toBe("WORKER_COMMAND_FAILED");
+  expect(result.wetPreview.reasons[0].code).toBe("level_out_of_range");
+  expect(result.wetBuildError).toBe("COMMAND_REJECTED");
   expect(result.rejectedUnchanged).toBe(true);
   expect(result.outside.status).toBe("red");
   expect(result.outside.reasons[0].code).toBe("outside_world");
@@ -238,4 +308,16 @@ test("real worker previews, builds, undoes and restores roads", async ({
   expect(result.restoredPreview).toEqual(result.generatedPreview);
   expect(result.savedChunkCount).toBeGreaterThan(0);
   expect(result.restoredChunkCount).toBe(result.savedChunkCount);
+  expect(result.generatedRulers.startOk).toBe(true);
+  expect(result.generatedRulers.directions).toHaveLength(8);
+  expect(
+    result.generatedRulers.directions
+      .flatMap((direction) => direction.tiles)
+      .some((tile) => tile.reason === "highway_opposite_join"),
+  ).toBe(true);
+  expect(result.ringErrors).toEqual(
+    Array(7).fill({ code: "COMMAND_REJECTED", reason: "fog_ring_locked" }),
+  );
+  expect(result.ringRestored).toBe(true);
+  expect(result.savedOnlyPlayable).toBe(true);
 });

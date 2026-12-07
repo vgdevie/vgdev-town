@@ -50,6 +50,8 @@ export const ROAD_PREVIEW_REASON_CODES = [
   "terrain_will_change",
   "parallel_height_mismatch",
   "highway_at_grade",
+  "highway_opposite_join",
+  "fog_ring_locked",
   "diagonal_requires_flat",
   "diagonal_intersection_not_allowed",
   "merge_left_not_allowed",

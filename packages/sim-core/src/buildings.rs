@@ -194,6 +194,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             if !self.bounds().contains_tile(x, z) {
                 return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
             }
+            self.require_editable_tile(x, z)?;
             chunks.insert(chunk_of(x, z));
         }
         if chunks.iter().any(|&(cx, cz)| !self.is_resident(cx, cz)) {
@@ -269,10 +270,17 @@ impl<S: ChunkSource> ChunkWorld<S> {
     }
 
     pub fn remove_building(&mut self, x: i32, z: i32) -> Result<Vec<(i32, i32)>, WorldError> {
+        if !self.bounds().contains_tile(x, z) {
+            return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
+        }
+        self.require_editable_tile(x, z)?;
         let Some(placed) = self.building_at(x, z)? else {
             return Ok(Vec::new());
         };
         let tiles = placed.tiles()?;
+        for &(x, z) in &tiles {
+            self.require_editable_tile(x, z)?;
+        }
         let chunks: BTreeSet<_> = tiles.iter().map(|&(x, z)| chunk_of(x, z)).collect();
         if chunks.iter().any(|&(cx, cz)| !self.is_resident(cx, cz)) {
             return Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded));

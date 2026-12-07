@@ -44,7 +44,7 @@ const workerScope = globalThis as WorkerScope;
 
 let world: FlatWorld | GeneratedWorld | undefined;
 type SimulationWorld = FlatWorld | GeneratedWorld;
-let worldBounds: WorldBounds | undefined;
+let generationBounds: WorldBounds | undefined;
 let activeWorldId: number | undefined;
 let lastHistory: HistoryState | undefined;
 const residentChunks = new Set<string>();
@@ -558,11 +558,16 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     world?.free();
     world = nextWorld;
-    worldBounds = {
-      minX: bounds.minX,
-      minZ: bounds.minZ,
-      maxX: bounds.maxX,
-      maxZ: bounds.maxZ,
+    const ring =
+      source?.kind === "generated"
+        ? GAME_CONSTANTS.mapGenerator.fogRingChunks *
+          GAME_CONSTANTS.grid.tilesPerChunkEdge
+        : 0;
+    generationBounds = {
+      minX: bounds.minX - ring,
+      minZ: bounds.minZ - ring,
+      maxX: bounds.maxX + ring,
+      maxZ: bounds.maxZ + ring,
     };
     activeWorldId = input.worldId;
     residentChunks.clear();
@@ -645,7 +650,7 @@ async function handleMessage(input: unknown): Promise<void> {
     activeWorldId === undefined ||
     input.worldId !== activeWorldId ||
     !world ||
-    !worldBounds
+    !generationBounds
   ) {
     postError({
       t: "error",
@@ -672,10 +677,10 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     const tile = input.tile;
     if (
-      tile[0] < worldBounds.minX ||
-      tile[0] > worldBounds.maxX ||
-      tile[1] < worldBounds.minZ ||
-      tile[1] > worldBounds.maxZ
+      tile[0] < generationBounds.minX ||
+      tile[0] > generationBounds.maxX ||
+      tile[1] < generationBounds.minZ ||
+      tile[1] > generationBounds.maxZ
     ) {
       postError({
         t: "error",
@@ -764,10 +769,10 @@ async function handleMessage(input: unknown): Promise<void> {
         const key = `${cx},${cz}`;
         const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
         if (
-          cx * side > worldBounds.maxX ||
-          (cx + 1) * side - 1 < worldBounds.minX ||
-          cz * side > worldBounds.maxZ ||
-          (cz + 1) * side - 1 < worldBounds.minZ
+          cx * side > generationBounds.maxX ||
+          (cx + 1) * side - 1 < generationBounds.minX ||
+          cz * side > generationBounds.maxZ ||
+          (cz + 1) * side - 1 < generationBounds.minZ
         ) {
           postError({
             t: "error",
@@ -818,7 +823,7 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    const bounds = worldBounds;
+    const bounds = generationBounds;
     if (
       input.min[0] < bounds.minX ||
       input.min[1] < bounds.minZ ||
@@ -920,10 +925,10 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     if (
-      minX < worldBounds.minX ||
-      maxX > worldBounds.maxX ||
-      minZ < worldBounds.minZ ||
-      maxZ > worldBounds.maxZ
+      minX < generationBounds.minX ||
+      maxX > generationBounds.maxX ||
+      minZ < generationBounds.minZ ||
+      maxZ > generationBounds.maxZ
     ) {
       postError({
         t: "error",
@@ -965,7 +970,7 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    const bounds = worldBounds;
+    const bounds = generationBounds;
     if (
       input.tiles.some(
         ([x, z]: [number, number]) =>
@@ -1001,7 +1006,7 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     const [x, z] = input.tile;
-    const bounds = worldBounds;
+    const bounds = generationBounds;
     if (
       x < bounds.minX ||
       x > bounds.maxX ||
@@ -1125,7 +1130,7 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     if (input.t === "road.build" || input.t === "road.preview") {
-      const bounds = worldBounds;
+      const bounds = generationBounds;
       const outside = input.path.find(
         ([x, z]: readonly [number, number]) =>
           x < bounds.minX ||
@@ -1210,7 +1215,7 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     if (input.t === "road.remove") {
-      const bounds = worldBounds;
+      const bounds = generationBounds;
       if (
         input.tiles.some(
           ([x, z]: readonly [number, number]) =>
@@ -1241,7 +1246,7 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     if (input.t === "road.setOneway") {
-      const bounds = worldBounds;
+      const bounds = generationBounds;
       if (
         input.tiles.some(
           ([x, z]: readonly [number, number]) =>
@@ -1288,7 +1293,7 @@ async function handleMessage(input: unknown): Promise<void> {
         input.origin,
         input.rotation,
       );
-      const bounds = worldBounds;
+      const bounds = generationBounds;
       if (!bounds) {
         postError({
           t: "error",

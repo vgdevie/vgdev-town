@@ -2402,6 +2402,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 directions: Vec::new(),
             });
         }
+        if self.require_editable_tile(start.0, start.1).is_err() {
+            return Ok(RoadRulersResult {
+                start_ok: false,
+                reason: Some("fog_ring_locked"),
+                directions: Vec::new(),
+            });
+        }
         let steps = crate::constants::roads::ROAD_RULER_MAX_TILES;
         let mut result = RoadRulersResult {
             start_ok: true,
@@ -2983,6 +2990,15 @@ fn prepare_path<S: ChunkSource>(
             )));
         }
     };
+    for &(x, z) in &path.tiles {
+        if world.require_editable_tile(x, z).is_err() {
+            return Ok(PreparedRoad::rejected(RoadPreview::red(
+                "fog_ring_locked",
+                vec![(x, z)],
+                Vec::new(),
+            )));
+        }
+    }
     if !level.is_finite() || level.fract() != 0.0 {
         return Err(WorldError::InvalidEdit("invalid road height level".into()));
     }
@@ -3022,6 +3038,13 @@ fn prepare_path<S: ChunkSource>(
         if !world.bounds().contains_tile(tile.0, tile.1) {
             return Ok(PreparedRoad::rejected(RoadPreview::red(
                 "outside_world",
+                vec![tile],
+                planned,
+            )));
+        }
+        if world.require_editable_tile(tile.0, tile.1).is_err() {
+            return Ok(PreparedRoad::rejected(RoadPreview::red(
+                "fog_ring_locked",
                 vec![tile],
                 planned,
             )));
@@ -3588,7 +3611,23 @@ fn prepare_path<S: ChunkSource>(
     }
     let height_mismatches = parallel_height_mismatches(index, &planned, &pieces, &original)?;
     let (edits, mut changed) =
-        prepare_road_changes(world, &chunks, &pieces, &keys, !context.rulers)?;
+        match prepare_road_changes(world, &chunks, &pieces, &keys, !context.rulers) {
+            Err(WorldError::EditRejected(EditRejection::FogRingLocked)) => {
+                return Ok(PreparedRoad::rejected(RoadPreview::red(
+                    "fog_ring_locked",
+                    path.tiles,
+                    visible,
+                )));
+            }
+            result => result?,
+        };
+    if world.validate_edit_chunks(&edits).is_err() {
+        return Ok(PreparedRoad::rejected(RoadPreview::red(
+            "fog_ring_locked",
+            path.tiles,
+            visible,
+        )));
+    }
     changed.extend(edits.iter().map(|edit| (edit.cx, edit.cz)));
     changed.sort_unstable();
     changed.dedup();

@@ -38,6 +38,8 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 "demolition area minimum exceeds maximum".into(),
             ));
         }
+        self.require_editable_tile(min.0, min.1)?;
+        self.require_editable_tile(max.0, max.1)?;
         if !bounds.contains_tile(min.0, min.1) || !bounds.contains_tile(max.0, max.1) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
         }

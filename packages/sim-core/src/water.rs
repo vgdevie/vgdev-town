@@ -264,6 +264,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
         tiles: &[(i32, i32)],
         add: bool,
     ) -> Result<Vec<(i32, i32)>, WorldError> {
+        for &(x, z) in tiles {
+            self.require_editable_tile(x, z)?;
+        }
         if add {
             for &(x, z) in tiles {
                 if self.bounds().contains_tile(x, z) && self.building_at(x, z)?.is_some() {
@@ -305,6 +308,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
         }
         drop(reader);
+        self.validate_edit_chunks(&edits)?;
         let changed = prepare_changes(self, &edits, true)?;
         for edit in &edits {
             let resident = self.is_resident(edit.cx, edit.cz);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
+  clampCameraTarget,
   clampCameraViewHeight,
   getMouseRotationDelta,
   getNorthFacingAlpha,
@@ -11,6 +12,12 @@ import {
 } from "./camera-math";
 
 describe("camera math", () => {
+  it("clamps the global camera centre to playable edges, not the fog ring", () => {
+    const bounds = { minX: -64, minZ: -32, maxX: 63, maxZ: 31 };
+    expect(clampCameraTarget(-900, 600, bounds)).toEqual([-640, 320]);
+    expect(clampCameraTarget(900, -600, bounds)).toEqual([640, -320]);
+    expect(clampCameraTarget(100, -200, bounds)).toEqual([100, -200]);
+  });
   it("limits the orthographic view to a tile through one simulation region", () => {
     expect(clampCameraViewHeight(0)).toBe(GAME_CONSTANTS.grid.metersPerTile);
     expect(() => clampCameraViewHeight(Number.POSITIVE_INFINITY)).toThrow(

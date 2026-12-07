@@ -560,6 +560,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             ));
         }
         for (x, z) in [(area.min_x, area.min_z), (area.max_x, area.max_z)] {
+            self.require_editable_tile(x, z)?;
             if !bounds.contains_tile(x, z) {
                 return Err(WorldError::OutsideWorld(x, z));
             }
@@ -573,6 +574,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let result = patch.apply(operation, area, amount, sharp);
         let loaded = std::mem::take(&mut patch.loaded);
         let committed = result.and_then(|edits| {
+            self.validate_edit_chunks(&edits)?;
             let changed = prepare_changes(self, &edits, true)?;
             for edit in &edits {
                 self.put(edit.cx, edit.cz, edit.after.clone())?;

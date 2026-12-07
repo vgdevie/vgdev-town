@@ -92,6 +92,9 @@ reason? }] }] }` — 8 направлений до `ROAD_RULER_MAX_TILES`; `chan
 (`short_merge_lane` — жёлтое); `auxiliary_lane_no_space`
 и `invalid_profile_transition` удалены в ADR 0017.
 UI показывает локализованный текст по коду причины; Worker передаёт только код.
+Изменено для M1-13: `highway_opposite_join` и `fog_ring_locked` принимаются
+валидатором как в предпросмотре, так и в линейках; недопустимое направление
+не должно превращать весь корректный ответ WASM в `WORKER_COMMAND_FAILED`.
 
 ## Worker → главный
 

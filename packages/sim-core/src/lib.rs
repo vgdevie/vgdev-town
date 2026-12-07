@@ -864,6 +864,7 @@ impl GeneratedWorld {
             crate::regional_highways::generate(&mut world, seed, highway_count)
                 .map_err(wasm_world_error)?;
         }
+        world.set_editable_bounds(bounds);
         Ok(Self {
             world,
             playable_bounds: bounds,

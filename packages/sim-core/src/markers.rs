@@ -24,6 +24,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));
         }
         let bounds = self.bounds();
+        for marker in &markers {
+            self.require_editable_tile(marker.x, marker.z)?;
+        }
         if markers
             .iter()
             .any(|marker| !bounds.contains_tile(marker.x, marker.z) || !valid_size(marker))
@@ -39,6 +42,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if !self.bounds().contains_tile(tile.0, tile.1) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
         }
+        self.require_editable_tile(tile.0, tile.1)?;
         if !valid_size(&marker) {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));
         }
@@ -72,6 +76,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if !self.bounds().contains_tile(x, z) {
             return Err(WorldError::Building(BuildingErrorCode::OutsideWorld));
         }
+        self.require_editable_tile(x, z)?;
         let Some(index) = self
             .markers
             .iter()

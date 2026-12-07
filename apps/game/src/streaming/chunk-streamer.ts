@@ -50,7 +50,8 @@ export class ChunkStreamer {
     for (const zone of zones)
       desired.set(key(zone.cx, zone.cz), { zone, render: true });
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
-    const halfChunks = this.mapTiles / side / 2;
+    const halfChunks =
+      this.mapTiles / side / 2 + GAME_CONSTANTS.mapGenerator.fogRingChunks;
     const haloRings = Math.ceil(
       (GAME_CONSTANTS.water.depthSearchRadiusTiles +
         GAME_CONSTANTS.water.renderHaloTiles) /

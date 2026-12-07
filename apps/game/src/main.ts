@@ -19,6 +19,8 @@ import { ChunkStreamer } from "./streaming/chunk-streamer";
 import { TerrainMeshQueue } from "./streaming/terrain-mesh-queue";
 import { startPwaUi } from "./pwa/pwa-ui";
 import { GraphicsController } from "./render/graphics";
+import { attachFogRing } from "./render/fog-ring";
+import { clampCameraTarget } from "./camera/camera-math";
 import {
   DEFAULT_GRAPHICS_SETTINGS,
   loadGraphicsSettings,
@@ -376,6 +378,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "chunk_seams" &&
     testScene !== "surface_smoothing" &&
     testScene !== "chunk_streaming" &&
+    testScene !== "fog_ring" &&
     testScene !== "cliff_corners" &&
     testScene !== "road_catalog" &&
     testScene !== "road_surfaces" &&
@@ -422,6 +425,15 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     minZ: -halfMap,
     maxX: halfMap - 1,
     maxZ: halfMap - 1,
+  };
+  const ringTiles =
+    GAME_CONSTANTS.mapGenerator.fogRingChunks *
+    GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const generationBounds = {
+    minX: worldBounds.minX - ringTiles,
+    minZ: worldBounds.minZ - ringTiles,
+    maxX: worldBounds.maxX + ringTiles,
+    maxZ: worldBounds.maxZ + ringTiles,
   };
   applicationRoot.dataset.worldStatus = "generating";
   overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
@@ -483,7 +495,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_bridges" ||
     waterScene !== undefined;
   const isStreaming =
-    !isFixture && (testScene === null || testScene === "chunk_streaming");
+    !isFixture &&
+    (testScene === null ||
+      testScene === "chunk_streaming" ||
+      testScene === "fog_ring");
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   if (fatalWorkerError) throw fatalWorkerError;
@@ -500,6 +515,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     overlay.root.style.display = "none";
   }
   const camera = createCamera("city-camera", scene, canvas);
+  const fogRing = isStreaming ? attachFogRing(scene, worldBounds) : undefined;
+  if (testScene === "fog_ring") {
+    camera.target.x = -GAME_CONSTANTS.grid.metersPerChunkEdge;
+    camera.target.z = worldBounds.minZ * GAME_CONSTANTS.grid.metersPerTile;
+  }
   if (options?.camera) {
     camera.target.x = options.camera.x;
     camera.target.z = options.camera.z;
@@ -565,7 +585,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               maxX: GAME_CONSTANTS.grid.tilesPerChunkEdge - 1,
               maxZ: GAME_CONSTANTS.grid.tilesPerChunkEdge - 1,
             }
-          : worldBounds,
+          : generationBounds,
         undefined,
         isFixture && testScene !== "surface_smoothing"
           ? undefined
@@ -662,6 +682,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             );
             if (nextOrigin) {
               [originX, originZ] = nextOrigin;
+              fogRing?.setOrigin(originX, originZ);
               meshes.setOrigin(originX, originZ);
               markerOverlay?.setOrigin(originX, originZ);
               const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
@@ -779,6 +800,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     graphicsSettings,
     graphicsSettings.msaa,
   );
+  if (testScene === "fog_ring") meshes?.setBordersVisible(false);
   const showPixelRatio = () =>
     graphicsPanel?.setRenderPixelRatio(graphics.getRenderPixelRatio());
   let activeTreeDensity = treeDensityPercent;
@@ -1351,8 +1373,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }
     }
     if (streamer && meshes && client.isReady()) {
-      const globalX = camera.target.x + originX;
-      const globalZ = camera.target.z + originZ;
+      const [globalX, globalZ] = clampCameraTarget(
+        camera.target.x + originX,
+        camera.target.z + originZ,
+        worldBounds,
+      );
+      camera.target.x = globalX - originX;
+      camera.target.z = globalZ - originZ;
       const nextOrigin = shiftedOrigin(globalX, globalZ, originX, originZ);
       if (nextOrigin) {
         tools?.clearPreview();
@@ -1360,6 +1387,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         camera.target.x -= nextOrigin[0] - originX;
         camera.target.z -= nextOrigin[1] - originZ;
         [originX, originZ] = nextOrigin;
+        fogRing?.setOrigin(originX, originZ);
         meshes.setOrigin(originX, originZ);
         laneOverlay?.setOrigin(originX, originZ);
         markerOverlay?.setOrigin(originX, originZ);
@@ -1411,7 +1439,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         loadingScreen.hidden = true;
       }
       if (
-        testScene === "chunk_streaming" &&
+        (testScene === "chunk_streaming" || testScene === "fog_ring") &&
         streamer.isReady() &&
         scene.isReady()
       ) {

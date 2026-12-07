@@ -42,7 +42,9 @@ export function planChunks(
   const maxX = Math.floor((camera.x + extentX) / metersPerChunkEdge);
   const minZ = Math.floor((camera.z - extentZ) / metersPerChunkEdge);
   const maxZ = Math.floor((camera.z + extentZ) / metersPerChunkEdge);
-  const mapHalfChunks = mapTiles / tilesPerChunkEdge / 2;
+  const mapHalfChunks =
+    mapTiles / tilesPerChunkEdge / 2 +
+    GAME_CONSTANTS.mapGenerator.fogRingChunks;
   const ring = GAME_CONSTANTS.streaming.preloadChunkRings;
   const result: ChunkZone[] = [];
   for (

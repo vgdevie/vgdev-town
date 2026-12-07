@@ -527,6 +527,7 @@ export const GAME_CONSTANTS = {
     shadowBias: 0.001,
     shadowNormalBias: 0.15625,
     shadowPluginPriority: 200,
+    fogColorRgb: [181, 195, 192],
     hillShadeStrength: 0.45,
     hillShadeMin: 0.6,
     hillShadeMax: 1.2,

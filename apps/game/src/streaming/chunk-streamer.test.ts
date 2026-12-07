@@ -8,13 +8,20 @@ const buildingMask = () =>
   new ArrayBuffer(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
 
 describe("chunk streaming", () => {
-  it("limits the visible and preload zones to the finite map", () => {
+  it("limits the visible and preload zones to the map and its generated fog ring", () => {
     const zones = planChunks(camera, 128);
     expect(zones.some((zone) => zone.visible)).toBe(true);
     expect(zones.some((zone) => !zone.visible)).toBe(true);
     expect(
-      zones.every(({ cx, cz }) => cx >= -4 && cx < 4 && cz >= -4 && cz < 4),
+      zones.every(({ cx, cz }) => cx >= -5 && cx < 5 && cz >= -5 && cz < 5),
     ).toBe(true);
+    const edge = planChunks({ ...camera, x: 640, z: 640 }, 128);
+    expect(edge.some(({ cx, cz }) => cx === 4 && cz === 4)).toBe(true);
+    expect(edge.some(({ cx, cz }) => cx > 4 || cz > 4)).toBe(false);
+    const negativeEdge = planChunks({ ...camera, x: -640, z: -640 }, 128);
+    expect(negativeEdge.some(({ cx, cz }) => cx === -5 && cz === -5)).toBe(
+      true,
+    );
     expect(planChunks({ ...camera, x: 100000 }, 128)).toEqual([]);
     expect(() => planChunks(camera, 127)).toThrow();
   });

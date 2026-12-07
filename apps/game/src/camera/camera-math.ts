@@ -1,4 +1,16 @@
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
+
+export function clampCameraTarget(
+  x: number,
+  z: number,
+  bounds: WorldBounds,
+): [number, number] {
+  const tile = GAME_CONSTANTS.grid.metersPerTile;
+  return [
+    Math.min((bounds.maxX + 1) * tile, Math.max(bounds.minX * tile, x)),
+    Math.min((bounds.maxZ + 1) * tile, Math.max(bounds.minZ * tile, z)),
+  ];
+}
 
 export interface OrthographicBounds {
   left: number;

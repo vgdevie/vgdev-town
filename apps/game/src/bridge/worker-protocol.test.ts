@@ -17,6 +17,25 @@ import {
   type WorkerToMainMessage,
 } from "@vgdev/shared";
 
+it("accepts highway carriageway and fog-ring rejections in ruler payloads", () => {
+  for (const reason of ["highway_opposite_join", "fog_ring_locked"]) {
+    expect(
+      isRoadResponseMessage({
+        t: "road.rulers.result",
+        requestId: 1,
+        startOk: true,
+        directions: [
+          {
+            dx: 1,
+            dz: 0,
+            tiles: [{ tile: [64, 0], class: "blocked", reason }],
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(isCommandRejection({ code: reason })).toBe(true);
+  }
+});
 it("validates structured command rejections and their tile coordinates", () => {
   expect(
     isCommandRejection({ code: "unsupported_piece", tiles: [[-1, 2]] }),
