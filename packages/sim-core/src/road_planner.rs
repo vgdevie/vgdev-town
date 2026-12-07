@@ -2862,17 +2862,28 @@ fn prepare_with_context<S: ChunkSource>(
         true,
         context,
     )?;
+    // A ramp diagonal that can neither lie on the ground nor be raised as a bridge falls back
+    // to straight pieces like any other diagonal.
     let ramp_bridge_diagonals = !(profile == "ramp"
         && prepared.preview.status == "red"
+        && prepared.preview.reasons.first().is_some_and(|reason| {
+            matches!(
+                reason.code,
+                "diagonal_requires_flat"
+                    | "grade_too_steep"
+                    | "unsupported_piece"
+                    | "terrain_above_road"
+            )
+        })
         && prepared
             .preview
-            .reasons
-            .first()
-            .is_some_and(|reason| reason.code == "diagonal_requires_flat"));
+            .pieces
+            .iter()
+            .any(|road| is_diagonal_road(&road.id)));
     let prepared = if ramp_bridge_diagonals {
         prepared
     } else {
-        prepare_path(
+        let fallback = prepare_path(
             world,
             waypoints,
             profile,
@@ -2880,7 +2891,14 @@ fn prepare_with_context<S: ChunkSource>(
             (false, false),
             false,
             context,
-        )?
+        )?;
+        if fallback.preview.status == "red"
+            && prepared.preview.reasons[0].code != "diagonal_requires_flat"
+        {
+            prepared
+        } else {
+            fallback
+        }
     };
     let highway = profile == "highway";
     if prepared.preview.status != "red"
@@ -5790,6 +5808,30 @@ mod tests {
         assert_eq!(ground.status, "yellow", "{:?}", ground.reasons);
         assert_eq!(ground.reasons[0].code, "diagonal_requires_flat");
         assert!(ground.pieces.iter().all(|road| !is_diagonal_road(&road.id)));
+
+        // On uneven ground a ramp diagonal between straight sections is raised as a flat bridge.
+        let mut world = make_world();
+        set_tile_terrain(&mut world, (0, 2), 1, false);
+        let raised = world
+            .preview_road(&path, "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_ne!(raised.status, "red", "{:?}", raised.reasons);
+        let diagonals = raised
+            .pieces
+            .iter()
+            .filter(|road| is_diagonal_road(&road.id))
+            .collect::<Vec<_>>();
+        assert!(!diagonals.is_empty());
+        assert!(diagonals.iter().all(|road| {
+            road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 && road.base_height == 1
+        }));
+        world
+            .build_road_path(&path, "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(
+            stored_roads(&world),
+            raised.pieces.iter().cloned().collect()
+        );
     }
 
     #[test]

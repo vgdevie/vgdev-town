@@ -853,43 +853,58 @@ describe("chunk road geometry", () => {
     ).toBe(GAME_CONSTANTS.roads.meshMarkingPaletteIndex);
   });
 
-  it("cuts the separator at 45 degrees on the first and last auxiliary lane tile", () => {
+  it("draws a 45-degree sidewalk on the first and last auxiliary lane tile", () => {
     const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
     const width = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const sidewalk = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
     const highways = [0, 1, 2].map((z) => road("core:highway/straight", { z }));
     const ramps = [0, 1, 2].map((z) => road("core:ramp/straight", { x: 1, z }));
-    const seams = (ends: boolean): RoadRenderSeam[] =>
-      [0, 1, 2].map((z) => ({
-        first: highways[z],
-        second: ramps[z],
-        normal: [1, 0],
-        seamType: "aux_lane",
-        auxStart: ends && z === 0,
-        auxEnd: ends && z === 2,
-        gore: ends && z === 2,
-      }));
-    const plain = buildRoadGeometry([...highways, ...ramps], 0, 0, seams(false));
-    const wedged = buildRoadGeometry([...highways, ...ramps], 0, 0, seams(true));
-    const asphalt = GAME_CONSTANTS.roads.meshAsphaltPaletteIndex;
-    const keptPerRow = (z: number) => {
-      let kept = 0;
-      for (let x = tile - tile / 4; x < tile + tile / 4; x++) {
-        const index = z * width + x;
-        if (
-          plain.textureIndices[index] === asphalt &&
-          wedged.textureIndices[index] !== asphalt
-        )
-          kept++;
-      }
-      return kept;
+    const seams: RoadRenderSeam[] = [0, 1, 2].map((z) => ({
+      first: highways[z],
+      second: ramps[z],
+      normal: [1, 0],
+      seamType: "aux_lane",
+      auxStart: z === 0,
+      auxEnd: z === 2,
+      gore: z === 2,
+    }));
+    // Sidewalk texels per atlas row of the ramp tile, measured from the seam outward.
+    const sidewalkRows = (placements: RoadRenderPlacement[]) => {
+      const geometry = buildRoadGeometry(placements, 0, 0, seams);
+      return Array.from({ length: tile * 3 }, (_, row) => {
+        const texels = geometry.textureIndices.subarray(
+          row * width + tile,
+          row * width + tile * 2,
+        );
+        const first = texels.indexOf(sidewalk);
+        return {
+          count: texels.filter((index) => index === sidewalk).length,
+          first,
+        };
+      });
     };
-    const rows = Array.from({ length: tile * 3 }, (_, z) => keptPerRow(z));
-    expect(rows.slice(tile, tile * 2).every((kept) => kept === 0)).toBe(true);
-    for (const end of [rows.slice(0, tile), rows.slice(tile * 2)]) {
-      const counts = new Set(end.filter((kept) => kept > 0));
-      expect(counts.size).toBeGreaterThan(1);
-      expect(end.some((kept) => kept === 0)).toBe(true);
+    const plain = sidewalkRows([...highways, ...ramps]);
+    // A ramp has no sidewalk of its own, so the middle tile stays without one.
+    expect(plain.slice(tile, tile * 2).every((row) => row.count === 0)).toBe(true);
+    // Lane taper: the sidewalk widens at 45° to cover the whole closed edge.
+    for (const end of [plain.slice(0, tile), plain.slice(tile * 2)]) {
+      const counts = end.map((row) => row.count);
+      expect(Math.max(...counts)).toBeGreaterThanOrEqual(tile - 1);
+      expect(Math.min(...counts)).toBeLessThanOrEqual(1);
+      for (let row = 1; row < end.length; row++)
+        expect(Math.abs(counts[row] - counts[row - 1])).toBeLessThanOrEqual(1);
     }
+    // Gore nose: the ramp continues past the last tile, so the sidewalk starts at the seam.
+    const nose = sidewalkRows([
+      ...highways,
+      ...ramps,
+      road("core:ramp/straight", { x: 1, z: 3 }),
+    ]).slice(tile * 2);
+    expect(nose.some((row) => row.first === 0)).toBe(true);
+    const noseCounts = nose.map((row) => row.count);
+    expect(Math.max(...noseCounts)).toBeLessThan(tile / 2);
+    expect(new Set(noseCounts).size).toBeGreaterThan(2);
+    expect(noseCounts.some((count) => count === 0)).toBe(true);
   });
 
   it("keeps highway lane markings and omits crosswalks at side joins", () => {

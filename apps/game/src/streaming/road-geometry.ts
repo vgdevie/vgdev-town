@@ -1338,6 +1338,11 @@ export function buildRoadGeometry(
   const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
   const chunkX = cx * chunkSide;
   const chunkZ = cz * chunkSide;
+  const occupiedTiles = new Set<string>();
+  for (const placement of placements) {
+    for (const [tileX, tileZ] of templateFor(placement).piece.footprint.mask)
+      occupiedTiles.add(`${placement.x + tileX},${placement.z - tileZ}`);
+  }
 
   for (const placement of placements) {
     if (
@@ -1364,9 +1369,10 @@ export function buildRoadGeometry(
         const profile = ROAD_PROFILES[piece.profile];
         const nx = seam.normal[0] / length;
         const nz = seam.normal[1] / length;
-        // The first and last tile of an auxiliary lane keep a separator cut at 45°:
-        // the nose of the gore or the end of the acceleration lane.
-        let wedge = 0;
+        // The first and last tile of an auxiliary lane get a 45° sidewalk: a taper where the
+        // ramp lane begins or ends beside the highway, or a gore nose where the ramp leaves it.
+        let closed = 0;
+        let nose = false;
         if (seam.seamType === "aux_lane" && (seam.auxStart || seam.auxEnd)) {
           const continues = (direction: number) =>
             seams.some((other) => {
@@ -1380,8 +1386,17 @@ export function buildRoadGeometry(
             });
           const forward = continues(1);
           const backward = continues(-1);
-          wedge = forward === backward ? 0 : forward ? -1 : 1;
-          if (!forward && !backward) wedge = seam.auxEnd ? 1 : -1;
+          closed = forward === backward ? 0 : forward ? -1 : 1;
+          if (!forward && !backward) closed = seam.auxEnd ? 1 : -1;
+          const beyondX = second.x - nz * closed * tilePixels;
+          const beyondZ = second.z + nx * closed * tilePixels;
+          nose =
+            closed !== 0 &&
+            [0, 1].some((outward) =>
+              occupiedTiles.has(
+                `${Math.floor((beyondX + nx * outward * tilePixels) / tilePixels)},${Math.floor((beyondZ + nz * outward * tilePixels) / tilePixels)}`,
+              ),
+            );
         }
         return {
           ...seam,
@@ -1389,7 +1404,10 @@ export function buildRoadGeometry(
           z: (first.z + second.z) / 2,
           nx,
           nz,
-          wedge,
+          closed,
+          nose,
+          ownRamp: placementKey(seam.second) === ownKey,
+          half: Math.hypot(second.x - first.x, second.z - first.z) / 2,
           width: Math.max(
             profile.sidewalkPixelsPerSide,
             (profile.shoulderPixelsTotal + profile.barrierPixelsTotal) / 2,
@@ -1486,18 +1504,28 @@ export function buildRoadGeometry(
           for (const seam of ownSeams) {
             const signedAcross =
               (worldX - seam.x) * seam.nx + (worldZ - seam.z) * seam.nz;
-            const across = Math.abs(signedAcross);
-            if (across > seam.width) continue;
             const along =
               (worldX - seam.x) * -seam.nz + (worldZ - seam.z) * seam.nx;
-            if (seam.wedge !== 0) {
-              const fromOutside = tilePixels / 2 - seam.wedge * along;
-              if (
-                signedAcross + seam.width >
-                fromOutside - (tilePixels / 2 - seam.width)
+            if (seam.closed !== 0) {
+              const ahead = along * seam.closed;
+              if (seam.ownRamp && signedAcross > 0) {
+                const sidewalk = seam.nose
+                  ? signedAcross <= Math.min(ahead, seam.width)
+                  : signedAcross > seam.half - ahead;
+                if (sidewalk) {
+                  paletteIndex = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
+                  break;
+                }
+              } else if (
+                !seam.ownRamp &&
+                seam.nose &&
+                signedAcross <= 0 &&
+                ahead > 0
               )
                 continue;
             }
+            const across = Math.abs(signedAcross);
+            if (across > seam.width) continue;
             const dash =
               ((Math.floor(along) %
                 (GAME_CONSTANTS.roads.meshMarkingDashPixels * 2)) +

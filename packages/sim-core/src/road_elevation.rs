@@ -535,13 +535,24 @@ fn apply_profile(
             *height = (*height).max(other);
         }
     }
-    let automatic_bridge = samples
+    let follows_ground = level_options.map_or(mode == RoadHeightMode::Follow, |options| {
+        options.start_level == 0 && options.end_level == 0 && !options.constant_height
+    });
+    let raised_diagonals = if profile == "ramp" {
+        uneven_diagonal_runs(index, path, planned, chunks)?
+    } else {
+        Vec::new()
+    };
+    let forced_bridges = raised_diagonals
+        .iter()
+        .flat_map(|run| run.positions.iter().copied())
+        .collect::<BTreeSet<_>>();
+    let automatic_bridge = (samples
         .iter()
         .chain(companion_samples.iter().flatten())
         .any(|sample| sample.water)
-        && level_options.map_or(mode == RoadHeightMode::Follow, |options| {
-            options.start_level == 0 && options.end_level == 0 && !options.constant_height
-        });
+        || !raised_diagonals.is_empty())
+        && follows_ground;
     let ground_levels = automatic_bridge.then(|| ground_height_profile(&samples));
     if automatic_bridge {
         let mut road_heights = BTreeMap::<(i32, i32), Vec<i32>>::new();
@@ -561,6 +572,7 @@ fn apply_profile(
                 let previous = position.saturating_sub(1);
                 let natural = ground_levels.as_ref().expect("automatic bridge profile");
                 let elevated = samples[position].water
+                    || forced_bridges.contains(&position)
                     || companion_samples
                         .as_ref()
                         .is_some_and(|samples| samples[position].water)
@@ -621,6 +633,19 @@ fn apply_profile(
                     }
                 }
             }
+            // A raised diagonal is a flat deck: slopes stay on the straight pieces around it.
+            for run in &raised_diagonals {
+                let deck = run
+                    .level_positions()
+                    .map(|position| levels[position])
+                    .fold(run.deck, i32::max);
+                for position in run.level_positions() {
+                    if levels[position] < deck {
+                        levels[position] = deck;
+                        changed = true;
+                    }
+                }
+            }
             if !changed {
                 break;
             }
@@ -667,6 +692,7 @@ fn apply_profile(
     if !straight
         && level_options.is_none()
         && mode == RoadHeightMode::Follow
+        && raised_diagonals.is_empty()
         && samples
             .iter()
             .chain(companion_samples.iter().flatten())
@@ -757,6 +783,7 @@ fn apply_profile(
         });
         let mut bridge = delta >= crate::constants::terrain::BRIDGE_LEVEL_STEPS
             || samples[position].water
+            || forced_bridges.contains(&position)
             || elevated_slope
             || automatic_elevation
             || shared.is_some_and(|profile| profile.bridges.contains(&position))
@@ -766,6 +793,7 @@ fn apply_profile(
         if shared.is_some_and(|profile| {
             profile.ground.contains(&position) && !profile.bridges.contains(&position)
         }) && !samples[position].water
+            && !forced_bridges.contains(&position)
         {
             let surface = road_surface_corners(previous, levels[position], position, &directions)?;
             if samples[position]
@@ -914,6 +942,62 @@ fn apply_profile(
 fn touches_diagonal_edge(path: &ExpandedPath, position: usize) -> bool {
     (position > 0 && path.diagonal_edges[position - 1])
         || path.diagonal_edges.get(position).copied().unwrap_or(false)
+}
+
+/// Diagonal stretch of a ramp that cannot lie on the ground and is raised as a flat bridge deck.
+struct RaisedDiagonal {
+    positions: Vec<usize>,
+    /// The straight piece before the diagonal: a slope cannot sit on the transition piece.
+    entry: Option<usize>,
+    deck: i32,
+}
+
+impl RaisedDiagonal {
+    fn level_positions(&self) -> impl Iterator<Item = usize> + '_ {
+        self.entry.into_iter().chain(self.positions.iter().copied())
+    }
+}
+
+fn uneven_diagonal_runs(
+    index: &CatalogIndex,
+    path: &ExpandedPath,
+    planned: &[PlacedRoad],
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+) -> Result<Vec<RaisedDiagonal>, WorldError> {
+    let mut runs = Vec::new();
+    let mut position = 0;
+    while position < planned.len() {
+        if !touches_diagonal_edge(path, position) {
+            position += 1;
+            continue;
+        }
+        let start = position;
+        while position < planned.len() && touches_diagonal_edge(path, position) {
+            position += 1;
+        }
+        let mut tiles = BTreeSet::new();
+        for road in &planned[start..position] {
+            tiles.extend(footprint(index, road)?);
+        }
+        tiles.extend(path.tiles[start..position].iter().copied());
+        let mut heights = BTreeSet::new();
+        let mut water = false;
+        let mut deck = i32::MIN;
+        for &tile in &tiles {
+            let sample = sample(chunks, tile)?;
+            water |= sample.water;
+            heights.extend(sample.corners);
+            deck = deck.max(i32::from(*sample.corners.iter().max().expect("four corners")));
+        }
+        if water || heights.len() > 1 {
+            runs.push(RaisedDiagonal {
+                positions: (start..position).collect(),
+                entry: start.checked_sub(1),
+                deck,
+            });
+        }
+    }
+    Ok(runs)
 }
 
 fn is_straight_piece(path: &ExpandedPath, position: usize) -> bool {
