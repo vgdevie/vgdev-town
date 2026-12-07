@@ -68,6 +68,13 @@ pub struct PlacedRoad {
     pub overrides_index: u16,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntersectionInfo {
+    pub crosswalks: bool,
+    pub default: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RoadRenderPlacement {
@@ -77,6 +84,8 @@ pub(crate) struct RoadRenderPlacement {
     pub rot_mirror: u8,
     pub base_height: i16,
     pub flags: u8,
+    #[serde(default)]
+    pub crosswalks: bool,
 }
 
 pub(crate) fn render_road_merge_seams(
@@ -555,9 +564,6 @@ fn tile_piece_for_neighbors(
             ("turn_90", rotation)
         }
         3 => {
-            if profile == "highway" {
-                return Err(WorldError::EditRejected(EditRejection::HighwayIntersection));
-            }
             let missing = neighbors
                 .iter()
                 .position(|&present| !present)
@@ -571,15 +577,157 @@ fn tile_piece_for_neighbors(
             };
             ("t", rotation)
         }
-        _ if profile == "highway" => {
-            return Err(WorldError::EditRejected(EditRejection::HighwayIntersection));
-        }
         _ => ("x", 0),
     };
     Ok((format!("core:{profile}/{shape}"), rotation))
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
+    pub fn intersection_info(&mut self, x: i32, z: i32) -> Result<IntersectionInfo, WorldError> {
+        let context = intersection_context(self, (x, z))?;
+        let default = intersection_crosswalk_default(&context.cluster)?;
+        let crosswalks =
+            intersection_crosswalk_override(&context.chunks, &context.cluster)?.unwrap_or(default);
+        Ok(IntersectionInfo {
+            crosswalks,
+            default,
+        })
+    }
+
+    pub fn set_intersection_crosswalks(
+        &mut self,
+        x: i32,
+        z: i32,
+        crosswalks: bool,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let context = intersection_context(self, (x, z))?;
+        let default = intersection_crosswalk_default(&context.cluster)?;
+        let members = context.cluster.members.into_iter().collect::<BTreeSet<_>>();
+        let member_keys = members
+            .iter()
+            .map(|road| {
+                (
+                    road.id.clone(),
+                    road.x,
+                    road.z,
+                    road.rot_mirror,
+                    road.base_height,
+                    road.flags,
+                    road.regional_id,
+                )
+            })
+            .collect::<BTreeSet<_>>();
+        let mut next_chunks = BTreeMap::new();
+        let mut edits = Vec::new();
+        let mut changed_chunks = BTreeSet::new();
+        let no_overrides = crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16;
+
+        for (&(cx, cz), original) in &context.chunks {
+            let mut next = original.clone();
+            let section = decode_roads_section(&original.roads)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let mut section = section;
+            let mut changed = false;
+            for piece in &mut section.pieces {
+                let id = section
+                    .ids
+                    .get(usize::from(piece.id_index))
+                    .ok_or_else(|| {
+                        WorldError::InvalidChunk("road piece has an invalid id index".into())
+                    })?;
+                let (road_x, road_z) = global_position(cx, cz, piece);
+                let key = (
+                    id.clone(),
+                    road_x,
+                    road_z,
+                    piece.rot_mirror,
+                    piece.base_height,
+                    piece.flags,
+                    piece.regional_id,
+                );
+                if !member_keys.contains(&key) {
+                    continue;
+                }
+
+                let mut values = if piece.overrides_index == no_overrides {
+                    serde_json::Map::new()
+                } else {
+                    let raw = section
+                        .overrides
+                        .get(usize::from(piece.overrides_index))
+                        .ok_or_else(|| {
+                            WorldError::InvalidChunk("road override index is invalid".into())
+                        })?;
+                    match serde_json::from_str::<serde_json::Value>(raw)
+                        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?
+                    {
+                        serde_json::Value::Object(values) => values,
+                        _ => {
+                            return Err(WorldError::InvalidChunk(
+                                "road overrides must be JSON objects".into(),
+                            ))
+                        }
+                    }
+                };
+                if crosswalks == default {
+                    values.remove("crosswalks");
+                } else {
+                    values.insert("crosswalks".into(), serde_json::Value::Bool(crosswalks));
+                }
+                let next_index = if values.is_empty() {
+                    no_overrides
+                } else {
+                    let value = serde_json::to_string(&serde_json::Value::Object(values))
+                        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+                    if let Some(index) = section.overrides.iter().position(|old| old == &value) {
+                        u16::try_from(index).map_err(|_| {
+                            WorldError::InvalidChunk("too many road overrides".into())
+                        })?
+                    } else {
+                        let index = u16::try_from(section.overrides.len()).map_err(|_| {
+                            WorldError::InvalidChunk("too many road overrides".into())
+                        })?;
+                        section.overrides.push(value);
+                        index
+                    }
+                };
+                changed |= piece.overrides_index != next_index;
+                piece.overrides_index = next_index;
+            }
+            if !changed {
+                continue;
+            }
+            next.roads = encode_roads_section(&section)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let before = encode_chunk(original)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let after =
+                encode_chunk(&next).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            if before == after {
+                continue;
+            }
+            changed_chunks.extend(changed_road_chunks(self.bounds(), cx, cz, original, &next)?);
+            edits.push(ChunkEdit {
+                cx,
+                cz,
+                before,
+                after,
+            });
+            next_chunks.insert((cx, cz), next);
+        }
+
+        if edits.is_empty() {
+            return Ok(Vec::new());
+        }
+        for (&(cx, cz), chunk) in &next_chunks {
+            let encoded =
+                encode_chunk(chunk).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            self.put(cx, cz, encoded)?;
+        }
+        self.push_history(edits);
+        Ok(changed_chunks.into_iter().collect())
+    }
+
     pub fn lane_graph_in_area(
         &mut self,
         min_x: i32,
@@ -915,9 +1063,6 @@ impl<S: ChunkSource> ChunkWorld<S> {
         for road in placements {
             let shape = definition(index, road)?;
             if matches!(shape.shape.as_str(), "t" | "x") {
-                if shape.profile == "highway" {
-                    return Err(WorldError::EditRejected(EditRejection::HighwayIntersection));
-                }
                 if shape
                     .connectors
                     .iter()
@@ -1225,6 +1370,112 @@ fn existing_global_pieces<S: ChunkSource>(
     Ok((chunks, pieces))
 }
 
+struct IntersectionContext {
+    chunks: BTreeMap<(i32, i32), ChunkData>,
+    cluster: IntersectionCluster,
+}
+
+fn intersection_context<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    tile: (i32, i32),
+) -> Result<IntersectionContext, WorldError> {
+    let index = catalog()?;
+    let bounds = world.bounds();
+    let mut keys = candidate_anchor_chunks(index, bounds, &BTreeSet::from([tile]));
+    loop {
+        let (chunks, pieces) = existing_global_pieces(world, &keys)?;
+        let roads = pieces
+            .iter()
+            .map(GlobalRoadPiece::placed)
+            .collect::<Vec<_>>();
+        let clusters = compute_intersection_clusters(&roads)?;
+        let mut selected = None;
+        'clusters: for cluster in clusters {
+            let contains_tile = cluster.members.iter().try_fold(
+                false,
+                |found, road| -> Result<bool, WorldError> {
+                    if found {
+                        Ok(true)
+                    } else {
+                        Ok(footprint_tiles(index, road)?.contains(&tile))
+                    }
+                },
+            )?;
+            if contains_tile {
+                selected = Some(cluster);
+                break 'clusters;
+            }
+        }
+        let Some(cluster) = selected else {
+            return Err(WorldError::EditRejected(EditRejection::NotIntersection));
+        };
+        let cluster_tiles = cluster
+            .members
+            .iter()
+            .map(|road| footprint_tiles(index, road))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect::<BTreeSet<_>>();
+        let tile_list = cluster_tiles.into_iter().collect::<Vec<_>>();
+        let expanded = affected_tiles(&tile_list);
+        let next_keys = candidate_anchor_chunks(index, bounds, &expanded);
+        if next_keys.is_subset(&keys) {
+            return Ok(IntersectionContext { chunks, cluster });
+        }
+        keys.extend(next_keys);
+    }
+}
+
+fn intersection_crosswalk_default(cluster: &IntersectionCluster) -> Result<bool, WorldError> {
+    let index = catalog()?;
+    for road in &cluster.members {
+        let shape = definition(index, road)?;
+        if shape.connectors.iter().any(|connector| {
+            connector.signature.profile.starts_with("street")
+                || connector.signature.profile.starts_with("transit")
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn intersection_crosswalk_override(
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+    cluster: &IntersectionCluster,
+) -> Result<Option<bool>, WorldError> {
+    let no_overrides = crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16;
+    for road in &cluster.members {
+        if road.overrides_index == no_overrides {
+            continue;
+        }
+        let chunk = chunks
+            .get(&(
+                road.x.div_euclid(CHUNK_SIDE as i32),
+                road.z.div_euclid(CHUNK_SIDE as i32),
+            ))
+            .ok_or_else(|| WorldError::InvalidChunk("intersection chunk is missing".into()))?;
+        let section = decode_roads_section(&chunk.roads)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let raw = section
+            .overrides
+            .get(usize::from(road.overrides_index))
+            .ok_or_else(|| WorldError::InvalidChunk("road override index is invalid".into()))?;
+        let value: serde_json::Value = serde_json::from_str(raw)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let object = value.as_object().ok_or_else(|| {
+            WorldError::InvalidChunk("road overrides must be JSON objects".into())
+        })?;
+        if let Some(value) = object.get("crosswalks") {
+            return value.as_bool().map(Some).ok_or_else(|| {
+                WorldError::InvalidChunk("crosswalk override must be a boolean".into())
+            });
+        }
+    }
+    Ok(None)
+}
+
 #[derive(Default)]
 struct TileRoadOccupancy {
     triangles: [Vec<usize>; 4],
@@ -1511,17 +1762,47 @@ pub(crate) fn render_road_placements(
         decode_chunk(encoded).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
     let section = decode_roads_section(&data.roads)
         .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-    Ok(section_placements(cx, cz, &section)?
+    section_placements(cx, cz, &section)?
         .into_iter()
-        .map(|road| RoadRenderPlacement {
-            id: road.id,
-            x: road.x,
-            z: road.z,
-            rot_mirror: road.rot_mirror,
-            base_height: road.base_height,
-            flags: road.flags,
+        .map(|road| {
+            Ok(RoadRenderPlacement {
+                id: road.id.clone(),
+                x: road.x,
+                z: road.z,
+                rot_mirror: road.rot_mirror,
+                base_height: road.base_height,
+                flags: road.flags,
+                crosswalks: road_crosswalks(&road, &section)?,
+            })
         })
-        .collect())
+        .collect()
+}
+
+fn road_crosswalks(road: &PlacedRoad, section: &RoadSection) -> Result<bool, WorldError> {
+    let shape = definition(catalog()?, road)?;
+    let default = shape.connectors.iter().any(|connector| {
+        connector.signature.profile.starts_with("street")
+            || connector.signature.profile.starts_with("transit")
+    });
+    let no_overrides = crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16;
+    if road.overrides_index == no_overrides {
+        return Ok(default);
+    }
+    let raw = section
+        .overrides
+        .get(usize::from(road.overrides_index))
+        .ok_or_else(|| WorldError::InvalidChunk("road override index is invalid".into()))?;
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| WorldError::InvalidChunk("road overrides must be JSON objects".into()))?;
+    match object.get("crosswalks") {
+        None => Ok(default),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| WorldError::InvalidChunk("crosswalk override must be a boolean".into())),
+    }
 }
 
 pub(crate) fn changed_road_chunks(
@@ -2664,6 +2945,115 @@ mod tests {
     }
 
     #[test]
+    fn intersection_overrides_apply_to_clusters_and_survive_save_undo_and_reset() {
+        let mut world = road_world();
+        let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        chunk.roads = encode_roads_section(&RoadSection {
+            ids: vec!["core:regional/x_street_oneway_00".into()],
+            pieces: [0, 1]
+                .map(|x| RoadPieceInstance {
+                    id_index: 0,
+                    x,
+                    z: 0,
+                    rot_mirror: 1,
+                    base_height: 0,
+                    flags: 0,
+                    regional_id: 0,
+                    overrides_index: 0xffff,
+                })
+                .to_vec(),
+            overrides: vec![r#"{"control":"future"}"#.into()],
+        })
+        .unwrap();
+        let decoded = decode_roads_section(&chunk.roads).unwrap();
+        let mut section = decoded;
+        section.pieces[0].overrides_index = 0;
+        chunk.roads = encode_roads_section(&section).unwrap();
+        world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
+
+        let info = world.intersection_info(0, 0).unwrap();
+        assert_eq!(
+            info,
+            IntersectionInfo {
+                crosswalks: true,
+                default: true,
+            }
+        );
+        let changed = world.set_intersection_crosswalks(0, 0, false).unwrap();
+        assert!(!changed.is_empty());
+        assert_eq!(
+            world.intersection_info(0, 0).unwrap(),
+            IntersectionInfo {
+                crosswalks: false,
+                default: true,
+            }
+        );
+
+        let saved = world.get(0, 0).unwrap().to_vec();
+        let saved_data = decode_chunk(&saved).unwrap();
+        let saved_section = decode_roads_section(&saved_data.roads).unwrap();
+        assert!(saved_section
+            .pieces
+            .iter()
+            .all(|piece| piece.overrides_index != 0xffff));
+        let first_override: serde_json::Value = serde_json::from_str(
+            &saved_section.overrides[usize::from(saved_section.pieces[0].overrides_index)],
+        )
+        .unwrap();
+        assert_eq!(first_override["control"], "future");
+        assert_eq!(first_override["crosswalks"], false);
+
+        let mut loaded = road_world();
+        loaded.put(0, 0, saved).unwrap();
+        assert_eq!(
+            loaded.intersection_info(1, 0).unwrap(),
+            IntersectionInfo {
+                crosswalks: false,
+                default: true,
+            }
+        );
+        world.undo().unwrap();
+        assert!(world.intersection_info(0, 0).unwrap().crosswalks);
+        world.redo().unwrap();
+        assert!(!world.intersection_info(0, 0).unwrap().crosswalks);
+
+        world.set_intersection_crosswalks(0, 0, true).unwrap();
+        assert!(world.intersection_info(0, 0).unwrap().crosswalks);
+        let reset_data = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        let reset_section = decode_roads_section(&reset_data.roads).unwrap();
+        assert_ne!(reset_section.pieces[0].overrides_index, 0xffff);
+        assert_eq!(reset_section.pieces[1].overrides_index, 0xffff);
+        let preserved: serde_json::Value = serde_json::from_str(
+            &reset_section.overrides[usize::from(reset_section.pieces[0].overrides_index)],
+        )
+        .unwrap();
+        assert_eq!(preserved["control"], "future");
+        assert!(preserved.get("crosswalks").is_none());
+    }
+
+    #[test]
+    fn intersection_defaults_off_for_regional_only_roads_and_rejects_other_tiles() {
+        let mut world = road_world();
+        world
+            .build_road_path(&[(0, -2), (0, 2)], "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(&[(-2, 0), (2, 0)], "regional", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(
+            world.intersection_info(0, 0).unwrap(),
+            IntersectionInfo {
+                crosswalks: false,
+                default: false,
+            }
+        );
+        assert!(matches!(
+            world.intersection_info(10, 10),
+            Err(WorldError::EditRejected(EditRejection::NotIntersection))
+        ));
+    }
+
+    #[test]
     fn road_template_places_relative_pieces_atomically_and_can_be_undone() {
         let mut world = road_world();
         let mut road = placed("core:street/straight", 0, 0);
@@ -3279,7 +3669,7 @@ mod tests {
     }
 
     #[test]
-    fn highway_cannot_intersect_another_piece_at_the_same_level() {
+    fn highway_can_intersect_another_piece_at_the_same_level() {
         let mut world = road_world();
         world
             .preview_road(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
@@ -3290,8 +3680,8 @@ mod tests {
         let crossing = world
             .preview_road(&[(-2, 0), (2, 0)], "highway", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(crossing.status, "red");
-        assert_eq!(crossing.reasons[0].code, "highway_crossing_not_allowed");
+        assert_eq!(crossing.status, "yellow");
+        assert_eq!(crossing.reasons[0].code, "highway_at_grade");
     }
 
     #[test]
@@ -3524,8 +3914,18 @@ mod tests {
         assert!(highways
             .iter()
             .all(|road| road.3 == "core:highway/straight"));
-        assert!(tile_piece_for_neighbors("highway", [true, true, true, false]).is_err());
-        assert!(tile_piece_for_neighbors("highway", [true, true, true, true]).is_err());
+        assert_eq!(
+            tile_piece_for_neighbors("highway", [true, true, true, false])
+                .unwrap()
+                .0,
+            "core:highway/t"
+        );
+        assert_eq!(
+            tile_piece_for_neighbors("highway", [true, true, true, true])
+                .unwrap()
+                .0,
+            "core:highway/x"
+        );
     }
 
     #[test]

@@ -481,6 +481,39 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("requests intersection settings from the active world", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+
+    const request = client.getIntersection([3, -4]);
+    await vi.waitFor(() => {
+      expect(worker.postedMessages.at(-1)).toEqual({
+        t: "world.command",
+        worldId: 0,
+        command: {
+          t: "intersection.get",
+          tile: [3, -4],
+          requestId: 0,
+        },
+      });
+    });
+    worker.send({
+      t: "intersection.info",
+      worldId: 0,
+      requestId: 0,
+      crosswalks: true,
+      default: true,
+    });
+    await expect(request).resolves.toMatchObject({
+      crosswalks: true,
+      default: true,
+    });
+    client.dispose();
+  });
+
   it("can export again after a synchronous send failure", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);

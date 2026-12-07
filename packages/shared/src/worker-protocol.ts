@@ -49,7 +49,7 @@ export const ROAD_PREVIEW_REASON_CODES = [
   "bridge_span_too_long",
   "terrain_will_change",
   "parallel_height_mismatch",
-  "highway_crossing_not_allowed",
+  "highway_at_grade",
   "diagonal_requires_flat",
   "diagonal_intersection_not_allowed",
   "merge_left_not_allowed",
@@ -85,6 +85,7 @@ export const COMMAND_REJECTION_CODES = [
   "too_many_markers",
   "regional_locked",
   "demolish_regional_gate",
+  "not_an_intersection",
   "demolish_area_too_large",
   "demolish_last_connection",
   "start_level_mismatch",
@@ -171,6 +172,16 @@ export type SimWorkerCommand =
       reversed: boolean;
       underBridge?: boolean;
       triangle?: RoadTriangle;
+    }
+  | {
+      t: "intersection.get";
+      tile: TileCoordinate;
+      requestId: number;
+    }
+  | {
+      t: "intersection.set";
+      tile: TileCoordinate;
+      crosswalks: boolean;
     }
   | { t: "blueprint.save"; area: TerrainEditArea; name: string }
   | { t: "debug.lanes"; enabled: boolean; area: TerrainEditArea }
@@ -401,6 +412,7 @@ interface ErrorMessageBase {
   t: "error";
   message: string;
   worldId?: number;
+  requestId?: number;
 }
 
 export type ErrorMessage =
@@ -430,6 +442,19 @@ export type ErrorMessage =
       reason?: CommandRejection;
     });
 
+export interface IntersectionInfoMessage {
+  t: "intersection.info";
+  worldId: number;
+  requestId: number;
+  crosswalks: boolean;
+  default: boolean;
+}
+
+export type IntersectionCommand = Extract<
+  SimWorkerCommand,
+  { t: "intersection.get" | "intersection.set" }
+>;
+
 export type WorkerToMainMessage =
   | WorkerReadyMessage
   | WorldReadyMessage
@@ -447,6 +472,7 @@ export type WorkerToMainMessage =
   | DebugTrafficDataMessage
   | VehicleFrameMessage
   | WorldExportMessage
+  | IntersectionInfoMessage
   | ErrorMessage;
 
 export type SimWorkerMessage = MainToSimWorkerMessage | WorkerToMainMessage;
@@ -541,6 +567,40 @@ export function isDemolishAreaCommand(
     isTileCoordinate(value.max) &&
     value.min[0] <= value.max[0] &&
     value.min[1] <= value.max[1]
+  );
+}
+
+export function isIntersectionCommand(
+  value: unknown,
+): value is IntersectionCommand {
+  if (
+    !isRecord(value) ||
+    !isTileCoordinate(value.tile) ||
+    (value.t !== "intersection.get" && value.t !== "intersection.set")
+  ) {
+    return false;
+  }
+  return value.t === "intersection.get"
+    ? typeof value.requestId === "number" &&
+        Number.isSafeInteger(value.requestId) &&
+        value.requestId >= 0
+    : typeof value.crosswalks === "boolean";
+}
+
+export function isIntersectionInfoMessage(
+  value: unknown,
+): value is IntersectionInfoMessage {
+  return (
+    isRecord(value) &&
+    value.t === "intersection.info" &&
+    typeof value.worldId === "number" &&
+    Number.isSafeInteger(value.worldId) &&
+    value.worldId >= 0 &&
+    typeof value.requestId === "number" &&
+    Number.isSafeInteger(value.requestId) &&
+    value.requestId >= 0 &&
+    typeof value.crosswalks === "boolean" &&
+    typeof value.default === "boolean"
   );
 }
 

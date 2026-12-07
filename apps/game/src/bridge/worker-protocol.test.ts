@@ -7,6 +7,8 @@ import {
   isDemolishAreaCommand,
   isDemolishResultMessage,
   isDebugMarkerCommand,
+  isIntersectionCommand,
+  isIntersectionInfoMessage,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
@@ -55,6 +57,32 @@ it("validates bounded area demolition commands and results", () => {
         markers: 4,
         edgeOverrides: 5,
       },
+    }),
+  ).toBe(true);
+});
+
+it("validates intersection commands and their settings result", () => {
+  const request = {
+    t: "intersection.get",
+    tile: [3, -4],
+    requestId: 7,
+  } as const;
+  const setting = {
+    t: "intersection.set",
+    tile: [3, -4],
+    crosswalks: false,
+  } as const;
+  expect(isIntersectionCommand(request)).toBe(true);
+  expect(isIntersectionCommand(setting)).toBe(true);
+  expect(isIntersectionCommand({ ...request, requestId: -1 })).toBe(false);
+  expect(isIntersectionCommand({ ...setting, crosswalks: "yes" })).toBe(false);
+  expect(
+    isIntersectionInfoMessage({
+      t: "intersection.info",
+      worldId: 2,
+      requestId: 7,
+      crosswalks: false,
+      default: true,
     }),
   ).toBe(true);
 });
@@ -275,7 +303,7 @@ it("rejects malformed road commands and exposes preview reason codes", () => {
     }),
   ).toBe(false);
   expect(ROAD_PREVIEW_REASON_CODES).toContain("terrain_not_supported_yet");
-  expect(ROAD_PREVIEW_REASON_CODES).toContain("highway_crossing_not_allowed");
+  expect(ROAD_PREVIEW_REASON_CODES).toContain("highway_at_grade");
   expect(ROAD_PREVIEW_REASON_CODES.map(String)).not.toContain(
     "invalid_profile_transition",
   );

@@ -581,6 +581,47 @@ describe("chunk road geometry", () => {
     }
   });
 
+  it("removes intersection lane markings and adds crosswalks by profile", () => {
+    const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+    const city = buildRoadGeometry([road("core:street/x")], 0, 0);
+    const cityWithoutCrosswalks = buildRoadGeometry(
+      [road("core:street/x", { crosswalks: false })],
+      0,
+      0,
+    );
+    const regional = buildRoadGeometry(
+      [road("core:regional/x", { crosswalks: false })],
+      0,
+      0,
+    );
+    expect(city.textureIndices).toContain(marking);
+    expect(cityWithoutCrosswalks.textureIndices).not.toContain(marking);
+    expect(regional.textureIndices).not.toContain(marking);
+  });
+
+  it("keeps stop lines when crosswalks are disabled", () => {
+    const junction = ROAD_CATALOG.find((piece) => {
+      const metadata = piece.mesh_hints.junction;
+      return (
+        piece.shape === "x" &&
+        typeof metadata === "object" &&
+        metadata !== null &&
+        "stopLines" in metadata &&
+        Array.isArray(metadata.stopLines) &&
+        metadata.stopLines.length > 0
+      );
+    });
+    expect(junction).toBeDefined();
+    const geometry = buildRoadGeometry(
+      [road(junction!.id, { crosswalks: false })],
+      0,
+      0,
+    );
+    expect(geometry.textureIndices).toContain(
+      GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+    );
+  });
+
   it("renders a one-way terminal without adding a return lane", () => {
     const geometry = buildRoadGeometry(
       [road("core:street_oneway/dead_end")],

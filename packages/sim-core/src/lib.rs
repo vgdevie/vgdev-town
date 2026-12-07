@@ -719,6 +719,29 @@ impl FlatWorld {
         )
     }
 
+    #[wasm_bindgen(js_name = getIntersection)]
+    pub fn get_intersection(&mut self, x: i32, z: i32) -> Result<String, JsValue> {
+        let info = self
+            .world
+            .intersection_info(x, z)
+            .map_err(wasm_world_error)?;
+        serde_json::to_string(&info)
+            .map_err(|error| JsValue::from_str(&format!("invalid intersection info: {error}")))
+    }
+
+    #[wasm_bindgen(js_name = setIntersectionCrosswalks)]
+    pub fn set_intersection_crosswalks(
+        &mut self,
+        x: i32,
+        z: i32,
+        crosswalks: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .set_intersection_crosswalks(x, z, crosswalks)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
     #[wasm_bindgen(js_name = removeRoads)]
     pub fn remove_roads(
         &mut self,
@@ -1163,6 +1186,29 @@ impl GeneratedWorld {
             profile,
             road_level_options(start_level, end_level, constant_height, join),
         )
+    }
+
+    #[wasm_bindgen(js_name = getIntersection)]
+    pub fn get_intersection(&mut self, x: i32, z: i32) -> Result<String, JsValue> {
+        let info = self
+            .world
+            .intersection_info(x, z)
+            .map_err(wasm_world_error)?;
+        serde_json::to_string(&info)
+            .map_err(|error| JsValue::from_str(&format!("invalid intersection info: {error}")))
+    }
+
+    #[wasm_bindgen(js_name = setIntersectionCrosswalks)]
+    pub fn set_intersection_crosswalks(
+        &mut self,
+        x: i32,
+        z: i32,
+        crosswalks: bool,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .set_intersection_crosswalks(x, z, crosswalks)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = removeRoads)]

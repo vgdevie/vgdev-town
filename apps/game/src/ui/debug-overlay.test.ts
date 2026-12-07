@@ -35,10 +35,10 @@ describe("tool notices", () => {
     const rejected = new SimulationError(
       "COMMAND_REJECTED",
       "opaque diagnostic",
-      { code: "highway_crossing_not_allowed", tiles: [[1, 2]] },
+      { code: "highway_at_grade", tiles: [[1, 2]] },
     );
     expect(workerErrorReason(rejected, UI_STRINGS.ru)).toBe(
-      "Шоссе пересекаются только мостом",
+      "Пересечение шоссе в одном уровне: пробки и замедление",
     );
     expect(
       workerErrorReason(
@@ -73,10 +73,10 @@ describe("tool notices", () => {
       ),
     ).toBe("Нельзя удалить последнюю связь с внешней магистралью");
     expect(workerErrorReason(rejected, UI_STRINGS.en)).toBe(
-      "Highways can only cross on bridges",
+      "At-grade highway intersection may cause congestion",
     );
     const diagnostic =
-      "internal road build rejected: highway_crossing_not_allowed at [(1, 2)]";
+      "internal road build rejected: highway_at_grade at [(1, 2)]";
     expect(
       workerErrorReason(
         new SimulationError("WORKER_COMMAND_FAILED", diagnostic),

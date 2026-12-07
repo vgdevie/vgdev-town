@@ -749,22 +749,6 @@ fn path_conflict(
             let other_tiles: BTreeSet<_> = footprint(index, &other)?.into_iter().collect();
             let overlap = road_tiles.intersection(&other_tiles).next().is_some();
             if overlap {
-                let crossing = matches!(
-                    (through_axis(shape), through_axis(other_shape)),
-                    (Some(a), Some(b)) if a != b
-                );
-                if crossing && (profile == "highway" || other_profile == "highway") {
-                    return Ok(Some(RoadPreviewReason {
-                        code: "highway_crossing_not_allowed",
-                        tiles: vec![(road.x, road.z), (other.x, other.z)],
-                    }));
-                }
-                if crossing && profile != other_profile {
-                    return Ok(Some(RoadPreviewReason {
-                        code: "unsupported_piece",
-                        tiles: vec![(road.x, road.z), (other.x, other.z)],
-                    }));
-                }
                 continue;
             }
             // Direct overlaps still need validation; adjacent replaced pieces will no longer exist.
@@ -1391,7 +1375,6 @@ fn insert_intersections(
                 ) || (matches!(shapes[0].shape.as_str(), "t" | "side_join")
                     && position > 0
                     && position + 1 < planned.len())
-                    || (old_shape.profile == "highway" && shapes[0].shape != "side_join")
                     || (old_shape.profile != "highway" && shapes[0].shape == "side_join")
                 {
                     continue;
@@ -1715,11 +1698,14 @@ fn insert_diagonal_intersections(
             };
             for (id, shapes) in &index.variants {
                 let base_shape = &shapes[0];
-                let supported_shape = if straight_profile == "highway" {
-                    base_shape.shape == "side_join"
-                } else {
-                    matches!(base_shape.shape.as_str(), "diag_t" | "diag_x")
-                };
+                let supported_shape =
+                    if straight_profile == "highway" && diagonal_profile == "highway" {
+                        matches!(base_shape.shape.as_str(), "diag_t" | "diag_x")
+                    } else if straight_profile == "highway" {
+                        matches!(base_shape.shape.as_str(), "side_join" | "diag_x")
+                    } else {
+                        matches!(base_shape.shape.as_str(), "diag_t" | "diag_x")
+                    };
                 if !supported_shape {
                     continue;
                 }
@@ -3115,6 +3101,39 @@ fn prepare_path<S: ChunkSource>(
             tiles: height_mismatches,
         });
     }
+    let highway_intersections = preview
+        .pieces
+        .iter()
+        .filter_map(|road| {
+            let shape = definition(index, road).ok()?;
+            let junction = shape.mesh_hints.get("junction")?;
+            let uses_highway = junction
+                .get("mainProfile")
+                .and_then(serde_json::Value::as_str)
+                == Some("highway")
+                || junction
+                    .get("minorProfile")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("highway");
+            let highway_merge = matches!(shape.shape.as_str(), "side_join" | "diag_t")
+                && junction
+                    .get("mainProfile")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("highway")
+                && junction
+                    .get("minorProfile")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("highway");
+            (uses_highway && !highway_merge).then_some((road.x, road.z))
+        })
+        .collect::<BTreeSet<_>>();
+    if !highway_intersections.is_empty() {
+        preview.status = "yellow";
+        preview.reasons.push(RoadPreviewReason {
+            code: "highway_at_grade",
+            tiles: highway_intersections.into_iter().collect(),
+        });
+    }
     let mut shared_highway_diagonal_tiles = 0;
     let mut near_highway_diagonal = false;
     for road in original
@@ -4116,6 +4135,79 @@ mod tests {
     }
 
     #[test]
+    fn four_lane_highway_crossing_with_street_forms_intersection_clusters() {
+        let mut world = make_world();
+        for (z, reverse) in [(0, false), (1, false), (2, true), (3, true)] {
+            let mut path = [(-3, z), (3, z)];
+            if reverse {
+                path.reverse();
+            }
+            world
+                .build_road_path(&path, "highway", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+
+        let crossing = [(0, -3), (0, 6)];
+        let preview = world
+            .preview_road(&crossing, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+        assert!(preview
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "highway_at_grade"));
+        world
+            .build_road_path(&crossing, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        let clusters = compute_intersection_clusters(&roads).unwrap();
+        let index = catalog().unwrap();
+        assert!(
+            clusters.iter().any(|cluster| {
+                cluster.members.len() > 1
+                    && cluster.members.iter().all(|road| {
+                        let shape = definition(index, road).unwrap();
+                        let profiles = shape
+                            .connectors
+                            .iter()
+                            .map(|connector| connector.signature.profile.as_str())
+                            .collect::<BTreeSet<_>>();
+                        profiles.contains("highway") && profiles.contains("street")
+                    })
+            }),
+            "{clusters:?}"
+        );
+        let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();
+        let start_lanes = graph
+            .lanes
+            .iter()
+            .filter(|lane| lane.road_id == "core:highway/straight" && lane.id.contains("@-2,0,"))
+            .map(|lane| lane.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let end_lanes = graph
+            .lanes
+            .iter()
+            .filter(|lane| lane.road_id == "core:highway/straight" && lane.id.contains("@2,0,"))
+            .map(|lane| lane.id.as_str())
+            .collect::<BTreeSet<_>>();
+        assert!(
+            start_lanes.iter().any(|start| {
+                let mut reached = BTreeSet::from([*start]);
+                for _ in 0..graph.lanes.len() {
+                    for connection in &graph.connections {
+                        if reached.contains(connection.from_lane.as_str()) {
+                            reached.insert(connection.to_lane.as_str());
+                        }
+                    }
+                }
+                end_lanes.iter().any(|end| reached.contains(end))
+            }),
+            "{roads:?}"
+        );
+    }
+
+    #[test]
     fn staggered_parallel_one_way_paths_do_not_form_intersections() {
         for profile in ["highway", "street_oneway", "transit_oneway"] {
             let mut world = make_world();
@@ -4187,7 +4279,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_highways_work_on_generated_terrain_after_a_rejected_crossing() {
+    fn parallel_highways_work_after_an_at_grade_crossing() {
         let bounds = WorldBounds {
             min_x: -64,
             min_z: -64,
@@ -4204,9 +4296,14 @@ mod tests {
         let pieces = (1..=7)
             .flat_map(|z| world.road_pieces_at(2, z).unwrap())
             .collect::<Vec<_>>();
-        assert!(world
+        let crossing = world
+            .preview_road(&[(0, 4), (5, 4)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_eq!(crossing.status, "yellow");
+        world
             .build_road_path(&[(0, 4), (5, 4)], "highway", RoadHeightMode::Follow, 0.0)
-            .is_err());
+            .unwrap();
+        world.undo().unwrap();
         assert_eq!(central_chunks(&mut world), first);
         let result = world.preview_road(&[(3, 1), (3, 7)], "highway", RoadHeightMode::Follow, 0.0);
         assert!(result.is_ok(), "{pieces:?}: {result:?}");
@@ -4232,34 +4329,27 @@ mod tests {
     }
 
     #[test]
-    fn rejected_highway_crossing_keeps_chunks_and_undo_history() {
+    fn highway_crossing_is_yellow_and_undoable() {
         let mut world = make_world();
         world
             .build_road_path(&[(0, -3), (0, 3)], "highway", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        let before = central_chunks(&mut world);
+        let before = stored_roads(&world);
         let crossing = [(-3, 0), (3, 0)];
         let preview = world
             .preview_road(&crossing, "highway", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(preview.status, "red");
-        assert_eq!(
-            world
-                .build_road_path(&crossing, "highway", RoadHeightMode::Follow, 0.0)
-                .unwrap_err(),
-            WorldError::RoadRejected(preview.reasons[0].clone())
-        );
-        assert_eq!(central_chunks(&mut world), before);
+        assert_eq!(preview.status, "yellow");
+        assert_eq!(preview.reasons[0].code, "highway_at_grade");
+        world
+            .build_road_path(&crossing, "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        assert_ne!(stored_roads(&world), before);
         assert!(world.can_undo() && !world.can_redo());
         world.undo().unwrap();
-        assert!(stored_roads(&world).is_empty());
+        assert_eq!(stored_roads(&world), before);
         world.redo().unwrap();
-        assert_eq!(central_chunks(&mut world), before);
-        world
-            .build_road_path(&[(4, -3), (4, 3)], "highway", RoadHeightMode::Follow, 0.0)
-            .unwrap();
-        world.undo().unwrap();
-        assert_eq!(central_chunks(&mut world), before);
+        assert_ne!(stored_roads(&world), before);
     }
 
     #[test]
@@ -4464,7 +4554,10 @@ mod tests {
                     .map(|road| definition(catalog().unwrap(), road).unwrap().shape.as_str())
                     .collect::<Vec<_>>();
                 assert_eq!(
-                    shapes.iter().filter(|&&shape| shape == "side_join").count(),
+                    shapes
+                        .iter()
+                        .filter(|&&shape| matches!(shape, "side_join" | "diag_t"))
+                        .count(),
                     2,
                     "{parallel:?}: {roads:?}"
                 );
@@ -4497,6 +4590,10 @@ mod tests {
                     );
                 }
                 world.undo().unwrap();
+                assert_eq!(stored_roads(&world), before);
+                world.undo().unwrap();
+                assert!(stored_roads(&world).is_empty());
+                world.redo().unwrap();
                 assert_eq!(stored_roads(&world), before);
                 world.redo().unwrap();
                 assert_eq!(stored_roads(&world), roads);
@@ -4943,7 +5040,7 @@ mod tests {
     }
 
     #[test]
-    fn matching_profiles_form_t_and_x_but_highway_crossings_are_red() {
+    fn matching_profiles_form_t_and_x_and_highway_crossings_warn() {
         let mut world = make_world();
         world
             .build_road_path(&[(-3, 0), (3, 0)], "street", RoadHeightMode::Follow, 0.0)
@@ -4969,8 +5066,8 @@ mod tests {
         let crossing = world
             .preview_road(&[(-3, 0), (3, 0)], "highway", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(crossing.status, "red");
-        assert_eq!(crossing.reasons[0].code, "highway_crossing_not_allowed");
+        assert_eq!(crossing.status, "yellow");
+        assert_eq!(crossing.reasons[0].code, "highway_at_grade");
     }
 
     #[test]
@@ -5097,11 +5194,8 @@ mod tests {
     }
 
     #[test]
-    fn every_non_highway_profile_pair_builds_t_and_x_junctions_with_priority() {
-        let profiles = ROAD_PROFILES
-            .iter()
-            .filter(|profile| profile.id != "highway")
-            .collect::<Vec<_>>();
+    fn every_profile_pair_builds_t_and_x_junctions_with_priority() {
+        let profiles = ROAD_PROFILES.iter().collect::<Vec<_>>();
         for (first_index, first) in profiles.iter().enumerate() {
             for second in profiles.iter().skip(first_index + 1) {
                 let equal_priority = first.priority_class == second.priority_class;
@@ -5126,18 +5220,29 @@ mod tests {
                         .preview_road(&path, second.id, RoadHeightMode::Follow, 0.0)
                         .unwrap();
                     assert_eq!(
-                        preview.status, "green",
+                        preview.status,
+                        if first.id == "highway" || second.id == "highway" {
+                            "yellow"
+                        } else {
+                            "green"
+                        },
                         "{} x {} {shape}: {:?}",
-                        first.id, second.id, preview.reasons
+                        first.id,
+                        second.id,
+                        preview.reasons
                     );
                     let intersection = preview
                         .pieces
                         .iter()
                         .find(|road| {
-                            definition(catalog().unwrap(), road)
-                                .is_ok_and(|piece| piece.shape == shape)
-                                && definition(catalog().unwrap(), road)
-                                    .is_ok_and(|piece| piece.mesh_hints.get("junction").is_some())
+                            definition(catalog().unwrap(), road).is_ok_and(|piece| {
+                                if shape == "t" {
+                                    matches!(piece.shape.as_str(), "t" | "side_join")
+                                } else {
+                                    piece.shape == shape
+                                }
+                            }) && definition(catalog().unwrap(), road)
+                                .is_ok_and(|piece| piece.mesh_hints.get("junction").is_some())
                         })
                         .unwrap_or_else(|| {
                             panic!("{} x {} {shape}: {:?}", first.id, second.id, preview.pieces)
@@ -5153,7 +5258,7 @@ mod tests {
     }
 
     #[test]
-    fn highway_side_joins_work_from_either_side_and_x_crossings_are_rejected() {
+    fn highway_side_joins_and_at_grade_crossings_are_allowed_with_warning() {
         for start_x in [-2, 2] {
             let mut world = make_world();
             world
@@ -5167,7 +5272,11 @@ mod tests {
                     0.0,
                 )
                 .unwrap();
-            assert_eq!(preview.status, "green", "{:?}", preview.reasons);
+            assert_eq!(preview.status, "yellow", "{:?}", preview.reasons);
+            assert!(preview
+                .reasons
+                .iter()
+                .any(|reason| reason.code == "highway_at_grade"));
             assert!(preview.pieces.iter().any(|road| {
                 definition(catalog().unwrap(), road).is_ok_and(|piece| piece.shape == "side_join")
             }));
@@ -5180,10 +5289,14 @@ mod tests {
         let diagonal_join = diagonal_join_world
             .preview_road(&[(-3, -3), (0, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(diagonal_join.status, "green", "{:?}", diagonal_join.reasons);
+        assert_eq!(
+            diagonal_join.status, "yellow",
+            "{:?}",
+            diagonal_join.reasons
+        );
         assert!(diagonal_join.pieces.iter().any(|road| {
             definition(catalog().unwrap(), road).is_ok_and(|piece| {
-                piece.shape == "side_join"
+                matches!(piece.shape.as_str(), "side_join" | "diag_x")
                     && piece.mesh_hints["junction"]["diagonalProfile"] == "street"
             })
         }));
@@ -5195,7 +5308,15 @@ mod tests {
         let diagonal_crossing = diagonal_crossing_world
             .preview_road(&[(-3, -3), (3, 3)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(diagonal_crossing.status, "red");
+        assert_eq!(
+            diagonal_crossing.status, "yellow",
+            "{:?}",
+            diagonal_crossing
+        );
+        assert!(diagonal_crossing
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "highway_at_grade"));
 
         let mut world = make_world();
         world
@@ -5204,8 +5325,11 @@ mod tests {
         let crossing = world
             .preview_road(&[(-2, 0), (2, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(crossing.status, "red");
-        assert_eq!(crossing.reasons[0].code, "highway_crossing_not_allowed");
+        assert_eq!(crossing.status, "yellow", "{:?}", crossing);
+        assert!(crossing
+            .reasons
+            .iter()
+            .any(|reason| reason.code == "highway_at_grade"));
     }
 
     #[test]
@@ -5387,7 +5511,7 @@ mod tests {
     }
 
     #[test]
-    fn repainting_a_path_does_not_allow_crossing_an_existing_highway() {
+    fn repainting_a_path_allows_crossing_an_existing_highway() {
         let mut world = make_world();
         world
             .build_road_path(&[(0, -2), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
@@ -5400,15 +5524,23 @@ mod tests {
         let preview = world
             .preview_road(&path, "regional", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        assert_eq!(preview.status, "red");
+        assert_eq!(preview.status, "yellow");
         assert!(preview
             .reasons
             .iter()
-            .any(|reason| reason.code == "highway_crossing_not_allowed"));
+            .any(|reason| reason.code == "highway_at_grade"));
         assert!(world
             .build_road_path(&path, "regional", RoadHeightMode::Follow, 0.0)
-            .is_err());
+            .is_ok());
+        let after = stored_roads(&world);
+        assert_ne!(after, before);
+        assert!(after
+            .iter()
+            .any(|road| road.id == "core:highway/x_regional_00"));
+        world.undo().unwrap();
         assert_eq!(stored_roads(&world), before);
+        world.redo().unwrap();
+        assert_eq!(stored_roads(&world), after);
     }
 
     #[test]

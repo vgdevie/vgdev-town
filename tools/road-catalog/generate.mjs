@@ -264,6 +264,7 @@ function makePiece({
   slope = false,
   triangleSides,
   diagonal = false,
+  meshHints = {},
 }) {
   const profile = profiles[profileId];
   const widthTiles = profile.widthTiles;
@@ -317,6 +318,7 @@ function makePiece({
             diagonalTurnSpeedPenalty: false,
           }
         : {}),
+      ...meshHints,
     },
   });
 }
@@ -594,12 +596,37 @@ for (const profileId of Object.keys(profiles)) {
       sides: ["north", "east", "south", "west"],
       allowedPortPairs: allPairs(["north", "east", "south", "west"]),
     });
+  } else {
+    for (const shape of ["t", "x"]) {
+      makePiece({
+        profileId,
+        shape,
+        sides:
+          shape === "t"
+            ? ["north", "east", "west"]
+            : ["north", "east", "south", "west"],
+        allowedPortPairs: allPairs(
+          shape === "t"
+            ? ["north", "east", "west"]
+            : ["north", "east", "south", "west"],
+        ),
+        meshHints: {
+          junction: {
+            mainProfile: profileId,
+            minorProfile: profileId,
+            mainPriority: profiles[profileId].priorityClass,
+            minorPriority: profiles[profileId].priorityClass,
+            equalPriority: true,
+            throughProfile: profileId,
+            stopLines: [],
+          },
+        },
+      });
+    }
   }
 }
 
-const intersectionProfiles = Object.keys(profiles).filter(
-  (profileId) => profileId !== "highway",
-);
+const intersectionProfiles = Object.keys(profiles);
 for (
   let firstIndex = 0;
   firstIndex < intersectionProfiles.length;
@@ -704,10 +731,10 @@ for (let firstIndex = 0; firstIndex < diagonalProfiles.length; firstIndex++) {
           const diagonalProfile =
             straightProfile === mainProfile ? minorProfile : mainProfile;
           const shapes =
-            straightProfile === "highway"
-              ? ["side_join"]
-              : diagonalProfile === "highway"
-                ? ["diag_t"]
+            straightProfile === "highway" && diagonalProfile === "highway"
+              ? ["side_join", "diag_t", "diag_x"]
+              : straightProfile === "highway"
+                ? ["side_join", "diag_x"]
                 : ["diag_t", "diag_x"];
           for (const shape of shapes) {
             // Mirroring swaps the driving side, so the crossing needs both diagonal handednesses.
@@ -730,7 +757,9 @@ for (let firstIndex = 0; firstIndex < diagonalProfiles.length; firstIndex++) {
   }
 }
 
-for (const minorProfile of intersectionProfiles) {
+for (const minorProfile of intersectionProfiles.filter(
+  (profileId) => profileId !== "highway",
+)) {
   for (const mainReverse of flowVariants("highway")) {
     for (const minorReverse of flowVariants(minorProfile)) {
       const { connectors, lanes } = pushPairedPiece({

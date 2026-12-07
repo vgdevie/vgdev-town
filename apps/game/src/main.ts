@@ -58,6 +58,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
 import { createDebugTools, nextWallType } from "./ui/debug-tools";
+import { createIntersectionPanel } from "./ui/intersection-panel";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -210,6 +211,7 @@ let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
 let demolitionTool: ReturnType<typeof createDemolitionTool> | undefined;
 let debugTools: ReturnType<typeof createDebugTools> | undefined;
+let disposeIntersection: (() => void) | undefined;
 let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
@@ -663,6 +665,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   miniMap?.startScan();
   disposeStreaming = () => {
     unsubscribeClientError();
+    disposeIntersection?.();
+    disposeIntersection = undefined;
     tools?.dispose();
     roadTools?.dispose();
     demolitionTool?.dispose();
@@ -1075,6 +1079,101 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     () => (tools?.isNavigating() ?? true) && !(roadTools?.isActive() ?? false),
     () => roadTools?.allowSinglePointerPan() ?? true,
   );
+  if (buildTools && isStreaming && testScene === null) {
+    const intersectionPanel = createIntersectionPanel(
+      applicationRoot,
+      (tile, crosswalks) => {
+        client.sendCommand({
+          t: "intersection.set",
+          tile,
+          crosswalks,
+        });
+      },
+      reportActionError,
+    );
+    let pointerStart: { id: number; x: number; y: number } | undefined;
+    let latestRequest = 0;
+    const handlePointerDown = (event: PointerEvent) => {
+      pointerStart =
+        event.isPrimary && event.button === 0
+          ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+          : undefined;
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const start = pointerStart;
+      pointerStart = undefined;
+      if (
+        !start ||
+        start.id !== event.pointerId ||
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5 ||
+        buildTools?.currentTool !== null ||
+        canvas.inert
+      ) {
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      const pick = scene.pick(
+        event.clientX - rect.left,
+        event.clientY - rect.top,
+        (mesh) => (meshes ? meshes.isGround(mesh) : mesh === ground),
+      );
+      if (!pick?.hit || !pick.pickedPoint) return;
+      const meters = GAME_CONSTANTS.grid.metersPerTile;
+      const tile: readonly [number, number] = [
+        Math.floor((pick.pickedPoint.x + originX) / meters),
+        Math.floor((pick.pickedPoint.z + originZ) / meters),
+      ];
+      if (
+        tile[0] < worldBounds.minX ||
+        tile[0] > worldBounds.maxX ||
+        tile[1] < worldBounds.minZ ||
+        tile[1] > worldBounds.maxZ
+      ) {
+        return;
+      }
+      const request = ++latestRequest;
+      void client.getIntersection(tile).then(
+        (info) => {
+          if (
+            request !== latestRequest ||
+            buildTools?.currentTool !== null ||
+            canvas.inert
+          ) {
+            return;
+          }
+          intersectionPanel.open(tile, info.crosswalks, [
+            event.clientX,
+            event.clientY,
+          ]);
+        },
+        (error: unknown) => {
+          if (
+            error instanceof SimulationError &&
+            (error.reason?.code === "not_an_intersection" ||
+              error.code === "CHUNK_OUTSIDE_WORLD")
+          ) {
+            return;
+          }
+          reportActionError(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        },
+      );
+    };
+    const handlePointerCancel = () => {
+      pointerStart = undefined;
+    };
+    canvas.addEventListener("pointerdown", handlePointerDown);
+    canvas.addEventListener("pointerup", handlePointerUp);
+    canvas.addEventListener("pointercancel", handlePointerCancel);
+    disposeIntersection = () => {
+      latestRequest++;
+      canvas.removeEventListener("pointerdown", handlePointerDown);
+      canvas.removeEventListener("pointerup", handlePointerUp);
+      canvas.removeEventListener("pointercancel", handlePointerCancel);
+      intersectionPanel.dispose();
+    };
+  }
   const disposeWorld = disposeStreaming;
   disposeStreaming = () => {
     unsubscribeHistory?.();

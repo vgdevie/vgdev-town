@@ -23,6 +23,8 @@ import {
   isDemolishResultMessage,
   isDebugMarkerCommand,
   isEdgeOverrideCommand,
+  isIntersectionCommand,
+  isIntersectionInfoMessage,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
@@ -656,6 +658,79 @@ async function handleMessage(input: unknown): Promise<void> {
   input = input.command;
   if (!isRecord(input) || typeof input.t !== "string") {
     throw new Error("Invalid world command.");
+  }
+
+  if (input.t === "intersection.get" || input.t === "intersection.set") {
+    if (!isIntersectionCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: `Invalid "${input.t}" command.`,
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const tile = input.tile;
+    if (
+      tile[0] < worldBounds.minX ||
+      tile[0] > worldBounds.maxX ||
+      tile[1] < worldBounds.minZ ||
+      tile[1] > worldBounds.maxZ
+    ) {
+      postError({
+        t: "error",
+        code: "CHUNK_OUTSIDE_WORLD",
+        reason: { code: "outside_world", tiles: [tile] },
+        message: "Intersection tile is outside the world.",
+        worldId: activeWorldId,
+        ...(input.t === "intersection.get"
+          ? { requestId: input.requestId }
+          : {}),
+      });
+      return;
+    }
+    const currentWorld = world;
+    if (input.t === "intersection.get") {
+      try {
+        const info: unknown = JSON.parse(
+          changeWorld(() => currentWorld.getIntersection(tile[0], tile[1])),
+        );
+        const response = {
+          t: "intersection.info",
+          worldId: activeWorldId,
+          requestId: input.requestId,
+          ...(isRecord(info) ? info : {}),
+        };
+        if (!isIntersectionInfoMessage(response)) {
+          throw new Error("WASM returned invalid intersection information.");
+        }
+        workerScope.postMessage(response);
+      } catch (error) {
+        const reason =
+          error instanceof WebAssembly.RuntimeError
+            ? undefined
+            : rejectionReason(error);
+        if (!reason) throw error;
+        postError({
+          t: "error",
+          code: "COMMAND_REJECTED",
+          reason,
+          requestId: input.requestId,
+          message: getErrorMessage(error),
+          worldId: activeWorldId,
+        });
+      }
+      return;
+    }
+    const changed = changeWorld(() =>
+      currentWorld.setIntersectionCrosswalks(
+        tile[0],
+        tile[1],
+        input.crosswalks,
+      ),
+    );
+    postChangedChunks(changed, ["roads"]);
+    return;
   }
 
   if (input.t === "chunks.want" || input.t === "chunks.release") {

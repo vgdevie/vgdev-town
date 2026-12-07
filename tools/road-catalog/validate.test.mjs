@@ -148,10 +148,6 @@ test("generates every required profile and piece family", () => {
           (piece.mesh_hints.junction?.mainProfile === profile ||
             piece.mesh_hints.junction?.minorProfile === profile),
       );
-      if (profile === "highway" && shape === "diag_x") {
-        assert.equal(junctions.length, 0, `highway/${shape}`);
-        continue;
-      }
       assert.ok(junctions.length > 0, `${profile}/${shape}`);
       for (const piece of junctions) {
         assert.equal(piece.footprint.widthTiles, 2, piece.id);
@@ -171,7 +167,7 @@ test("generates every required profile and piece family", () => {
             piece.profile === profile &&
             ["dead_end", "t", "x"].includes(piece.shape),
         ),
-        false,
+        true,
       );
     } else {
       for (const shape of ["dead_end", "t", "x"]) {
@@ -183,9 +179,7 @@ test("generates every required profile and piece family", () => {
       }
     }
   }
-  const intersectionProfiles = Object.keys(config.profiles).filter(
-    (profile) => profile !== "highway",
-  );
+  const intersectionProfiles = Object.keys(config.profiles);
   for (let first = 0; first < intersectionProfiles.length; first += 1) {
     for (
       let second = first + 1;
@@ -222,6 +216,12 @@ test("generates every required profile and piece family", () => {
       }
       for (const shape of ["diag_t", "diag_x"]) {
         for (const straightProfile of [mainProfile, minorProfile]) {
+          if (
+            shape === "diag_t" &&
+            straightProfile === "highway" &&
+            mainProfile !== minorProfile
+          )
+            continue;
           const piece = catalog.pieces.find(
             (candidate) =>
               candidate.shape === shape &&

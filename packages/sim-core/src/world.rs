@@ -96,9 +96,9 @@ pub enum EditRejection {
     RoadLevelsFull,
     RoadTriangleOccupied,
     RoadNoClearance,
-    HighwayIntersection,
     IntersectionHeight,
     IntersectionRequiresFlat,
+    NotIntersection,
     DebugAreaTooLarge,
     DemolishAreaTooLarge,
     DemolishLastConnection,
@@ -124,9 +124,9 @@ impl EditRejection {
             Self::RoadLevelsFull | Self::RoadTriangleOccupied | Self::RoadNoClearance => {
                 "footprint_occupied"
             }
-            Self::HighwayIntersection => "highway_crossing_not_allowed",
             Self::IntersectionHeight => "height_mismatch",
             Self::IntersectionRequiresFlat => "intersection_requires_flat",
+            Self::NotIntersection => "not_an_intersection",
             Self::DebugAreaTooLarge => "debug_area_too_large",
             Self::DemolishAreaTooLarge => "demolish_area_too_large",
             Self::DemolishLastConnection => "demolish_last_connection",
@@ -152,9 +152,9 @@ impl EditRejection {
             Self::RoadLevelsFull => "too many road levels on a tile",
             Self::RoadTriangleOccupied => "road triangle is already occupied",
             Self::RoadNoClearance => "road tile is occupied or lacks vertical clearance",
-            Self::HighwayIntersection => "highway intersections are not allowed",
             Self::IntersectionHeight => "intersection connectors must be at one height",
             Self::IntersectionRequiresFlat => "intersection requires flat terrain",
+            Self::NotIntersection => "tile is not part of an intersection",
             Self::DebugAreaTooLarge => "lane graph area must fit in one simulation region",
             Self::DemolishAreaTooLarge => "demolition area exceeds the maximum size",
             Self::DemolishLastConnection => "demolition would remove the last external connection",

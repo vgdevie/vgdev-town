@@ -676,12 +676,6 @@ fn track_preview_features<S: ChunkSource>(
             )))
         }
         Ok(_) => Ok(None),
-        Err(WorldError::InvalidEdit(message))
-            if message == "highway intersections are not allowed" =>
-        {
-            Ok(None)
-        }
-        Err(WorldError::EditRejected(crate::world::EditRejection::HighwayIntersection)) => Ok(None),
         Err(error) => Err(error),
     }
 }

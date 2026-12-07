@@ -75,12 +75,16 @@ export type {
   DebugMarkersDataMessage,
   DebugMarkerCommand,
   DemolishResultMessage,
+  IntersectionCommand,
+  IntersectionInfoMessage,
 } from "./worker-protocol.js";
 export {
   isBuildingCommand,
   isCommandRejection,
   isDemolishAreaCommand,
   isDemolishResultMessage,
+  isIntersectionCommand,
+  isIntersectionInfoMessage,
   isDebugMarkerCommand,
   isEdgeOverrideCommand,
   isRoadCommand,

@@ -37,6 +37,12 @@ const source = vi.hoisted(() => ({
     side: number;
     wallType: number;
   }[],
+  intersectionCalls: [] as {
+    action: "get" | "set";
+    x: number;
+    z: number;
+    crosswalks?: boolean;
+  }[],
   roadPathCalls: [] as {
     action: "preview" | "build";
     path: number[];
@@ -181,6 +187,17 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
         });
       source.edgeOverrideCalls.push({ x, z, side, wallType });
       return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
+    }
+    getIntersection(x: number, z: number) {
+      source.intersectionCalls.push({ action: "get", x, z });
+      return JSON.stringify({ crosswalks: true, default: true });
+    }
+    setIntersectionCrosswalks(x: number, z: number, crosswalks: boolean) {
+      source.intersectionCalls.push({ action: "set", x, z, crosswalks });
+      const changed = [Math.floor(x / 16), Math.floor(z / 16)];
+      this.undoStack.push({ changed, kind: 8 });
+      this.redoStack.length = 0;
+      return this.shift(changed, crosswalks ? 1 : -1);
     }
     previewRoadLevels(
       tiles: Int32Array,
@@ -462,6 +479,12 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     setEdgeOverride() {
       return new Int32Array();
     }
+    getIntersection() {
+      return JSON.stringify({ crosswalks: true, default: true });
+    }
+    setIntersectionCrosswalks() {
+      return new Int32Array();
+    }
     canUndo() {
       return false;
     }
@@ -493,6 +516,7 @@ afterEach(() => {
   source.onewayCalls.length = 0;
   source.removeCalls.length = 0;
   source.edgeOverrideCalls.length = 0;
+  source.intersectionCalls.length = 0;
   source.roadPathCalls.length = 0;
   source.roadRulerCalls.length = 0;
   source.templateCalls.length = 0;
@@ -573,6 +597,76 @@ it("routes area demolition through WASM and publishes result and chunk delta", a
       [0, 0, ["terrain", "roads", "buildings", "props"]],
       [1, 0, ["terrain", "roads", "buildings", "props"]],
     ],
+  });
+});
+
+it("routes intersection settings through WASM and publishes road deltas", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: 0, minZ: 0, maxX: 31, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.ready")).toBe(true),
+  );
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  command({
+    t: "chunks.want",
+    list: [
+      [0, 0, 0],
+      [1, 0, 0],
+    ],
+  });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "chunk.data"),
+    ).toHaveLength(2),
+  );
+
+  command({ t: "intersection.get", tile: [4, 3], requestId: 12 });
+  command({ t: "intersection.set", tile: [17, 3], crosswalks: false });
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "intersection.info")).toBe(
+      true,
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(messages.some((message) => message.t === "world.delta")).toBe(true),
+  );
+
+  expect(messages).toContainEqual({
+    t: "intersection.info",
+    worldId: 0,
+    requestId: 12,
+    crosswalks: true,
+    default: true,
+  });
+  expect(source.intersectionCalls).toEqual([
+    { action: "get", x: 4, z: 3 },
+    { action: "set", x: 17, z: 3, crosswalks: false },
+  ]);
+  expect(messages).toContainEqual({
+    t: "world.delta",
+    worldId: 0,
+    chunks: [[1, 0, ["roads"]]],
   });
 });
 

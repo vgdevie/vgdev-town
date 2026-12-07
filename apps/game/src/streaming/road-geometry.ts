@@ -18,6 +18,7 @@ export interface RoadRenderPlacement {
   rotMirror: number;
   baseHeight: number;
   flags: number;
+  crosswalks?: boolean;
 }
 
 export interface RoadGeometry {
@@ -273,6 +274,9 @@ export function parseRoadRenderPlacements(
   if (!Array.isArray(values))
     throw new Error("Road render data must be an array.");
   return values.map((value: unknown) => {
+    const hasCrosswalks =
+      typeof value === "object" && value !== null && "crosswalks" in value;
+    const crosswalks = hasCrosswalks ? value.crosswalks : undefined;
     if (
       typeof value !== "object" ||
       value === null ||
@@ -292,7 +296,8 @@ export function parseRoadRenderPlacements(
       !Number.isInteger(value.baseHeight) ||
       !("flags" in value) ||
       typeof value.flags !== "number" ||
-      !Number.isInteger(value.flags)
+      !Number.isInteger(value.flags) ||
+      (hasCrosswalks && typeof crosswalks !== "boolean")
     ) {
       throw new Error("Road render data contains an invalid placement.");
     }
@@ -303,6 +308,7 @@ export function parseRoadRenderPlacements(
       rotMirror: value.rotMirror,
       baseHeight: value.baseHeight,
       flags: value.flags,
+      ...(typeof crosswalks === "boolean" ? { crosswalks } : {}),
     };
   });
 }
@@ -462,7 +468,7 @@ function rasterizeDiagonal(piece: RoadPiece): Uint8Array {
   return texels;
 }
 
-function rasterize(piece: RoadPiece): Uint8Array {
+function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
   if (piece.shape === "diag") return rasterizeDiagonal(piece);
   const width = piece.footprint.widthTiles * tilePixels;
   const height = piece.footprint.heightTiles * tilePixels;
@@ -517,7 +523,11 @@ function rasterize(piece: RoadPiece): Uint8Array {
   if (segments.length === 0)
     throw new Error(`Road ${piece.id} has no driving surface.`);
   const dividers: Array<{ start: RoadPoint; end: RoadPoint }> = [];
+  const crosswalkLines: Array<{ start: RoadPoint; end: RoadPoint }> = [];
   const stopLines: Array<{ start: RoadPoint; end: RoadPoint }> = [];
+  const isIntersection = ["t", "x", "diag_t", "diag_x", "side_join"].includes(
+    piece.shape,
+  );
   const junction = piece.mesh_hints.junction;
   if (
     typeof junction === "object" &&
@@ -560,7 +570,51 @@ function rasterize(piece: RoadPiece): Uint8Array {
       });
     }
   }
-  if (piece.mesh_hints.markings === "standard") {
+  if (isIntersection && crosswalks) {
+    const center = {
+      x: (piece.footprint.widthTiles * tilePixels) / 2,
+      z: (piece.footprint.heightTiles * tilePixels) / 2,
+    };
+    for (const connector of piece.connectors) {
+      const point = connectorPoint(connector, piece);
+      const dx = center.x - point.x;
+      const dz = center.z - point.z;
+      const length = Math.hypot(dx, dz);
+      if (length === 0) continue;
+      const inward = { x: dx / length, z: dz / length };
+      const halfWidth =
+        (ROAD_PROFILES[connector.signature.profile].laneWidthPixels *
+          connector.signature.lanes.filter((lane) => lane.type === "drive")
+            .length) /
+        2;
+      const stripeWidth = style.meshMarkingWidthPixels;
+      const stripeSpacing = stripeWidth + style.meshMarkingDashPixels;
+      const inset = style.meshMarkingDashPixels;
+      const depth = stripeSpacing * 3;
+      const perpendicular = { x: -inward.z, z: inward.x };
+      for (
+        let offset = inset + stripeWidth / 2;
+        offset < inset + depth;
+        offset += stripeSpacing
+      ) {
+        const stripeCenter = {
+          x: point.x + inward.x * offset,
+          z: point.z + inward.z * offset,
+        };
+        crosswalkLines.push({
+          start: {
+            x: stripeCenter.x - perpendicular.x * halfWidth,
+            z: stripeCenter.z - perpendicular.z * halfWidth,
+          },
+          end: {
+            x: stripeCenter.x + perpendicular.x * halfWidth,
+            z: stripeCenter.z + perpendicular.z * halfWidth,
+          },
+        });
+      }
+    }
+  }
+  if (piece.mesh_hints.markings === "standard" && !isIntersection) {
     for (let firstIndex = 0; firstIndex < segments.length; firstIndex++) {
       const first = segments[firstIndex];
       const dx = first.end.x - first.start.x;
@@ -631,6 +685,15 @@ function rasterize(piece: RoadPiece): Uint8Array {
           piece.mesh_hints.sidewalks !== false
             ? style.meshSidewalkPaletteIndex
             : style.meshShoulderPaletteIndex;
+      }
+      if (
+        crosswalkLines.some(
+          (line) =>
+            segmentDistance(point, line.start, line.end) <=
+            style.meshMarkingWidthPixels / 2,
+        )
+      ) {
+        paletteIndex = style.meshMarkingPaletteIndex;
       }
       if (
         dividers.some((divider) => {
@@ -779,16 +842,22 @@ function rasterizeLayout(
 }
 function templateFor(placement: RoadRenderPlacement): RoadTemplate {
   const variant = placement.rotMirror & 7;
-  const key = `${placement.id}:${variant}`;
-  const cached = templates.get(key);
-  if (cached) return cached;
   const original = pieces.get(placement.id);
   if (!original) throw new Error(`Unknown road piece: ${placement.id}.`);
   const piece = rotateRoadPiece(
     variant & (1 << 2) ? mirrorRoadPiece(original) : original,
     variant & 3,
   );
-  const template = { piece, texels: rasterize(piece) };
+  const hasUrbanRoad = piece.connectors.some(
+    (connector) =>
+      connector.signature.profile.startsWith("street") ||
+      connector.signature.profile.startsWith("transit"),
+  );
+  const crosswalks = placement.crosswalks ?? hasUrbanRoad;
+  const key = `${placement.id}:${variant}:${crosswalks}`;
+  const cached = templates.get(key);
+  if (cached) return cached;
+  const template = { piece, texels: rasterize(piece, crosswalks) };
   templates.set(key, template);
   return template;
 }

@@ -34,6 +34,7 @@ export function workerErrorReason(
     demolish_regional_gate: strings.workerErrors.regionalGate,
     demolish_area_too_large: strings.workerErrors.demolishAreaTooLarge,
     demolish_last_connection: strings.workerErrors.demolishLastConnection,
+    not_an_intersection: strings.workerErrors.notAnIntersection,
     not_implemented: strings.toolComingSoon,
   };
   if (isCommandRejection(error.reason)) return reasons[error.reason.code];

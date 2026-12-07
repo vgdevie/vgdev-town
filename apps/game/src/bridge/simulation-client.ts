@@ -1,4 +1,8 @@
-import { GAME_CONSTANTS, isDemolishResultMessage } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  isDemolishResultMessage,
+  isIntersectionInfoMessage,
+} from "@vgdev/shared";
 import type {
   BufferTransferResultMessage,
   ChunkDataMessage,
@@ -7,6 +11,7 @@ import type {
   DebugLanesDataMessage,
   ErrorMessage,
   HistoryState,
+  IntersectionInfoMessage,
   MainToSimWorkerMessage,
   PongMessage,
   RoadPreviewResult,
@@ -68,6 +73,11 @@ type PendingRequest =
   | {
       kind: "export";
       resolve: (message: WorldExportMessage) => void;
+      reject: (error: Error) => void;
+    }
+  | {
+      kind: "intersection";
+      resolve: (message: IntersectionInfoMessage) => void;
       reject: (error: Error) => void;
     };
 
@@ -309,6 +319,37 @@ export class SimulationClient {
     });
   }
 
+  async getIntersection(
+    tile: readonly [number, number],
+  ): Promise<IntersectionInfoMessage> {
+    await this.waitUntilReady();
+    if (!this.isReady()) {
+      throw new Error("Simulation world is not ready.");
+    }
+    const requestId = this.nextRequestId++;
+    const worldId = this.currentWorldId;
+    if (worldId === undefined) {
+      throw new Error("Simulation world is not initialized.");
+    }
+    const worker = this.getWorker();
+    return new Promise<IntersectionInfoMessage>((resolve, reject) => {
+      this.pending.set(requestId, {
+        kind: "intersection",
+        resolve,
+        reject,
+      });
+      this.postMessage(
+        worker,
+        {
+          t: "world.command",
+          worldId,
+          command: { t: "intersection.get", tile, requestId },
+        },
+        requestId,
+      );
+    });
+  }
+
   sendCommand(message: SimWorkerCommand): void {
     if (!this.isReady() || this.currentWorldId === undefined) {
       throw new Error("Simulation world is not ready.");
@@ -437,6 +478,20 @@ export class SimulationClient {
       return;
     }
 
+    if (message.t === "intersection.info") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      if (!isIntersectionInfoMessage(message)) {
+        this.handleWorkerFailure(new Error("Invalid intersection info."));
+        return;
+      }
+      const pending = this.pending.get(message.requestId);
+      if (pending?.kind === "intersection") {
+        this.pending.delete(message.requestId);
+        pending.resolve(message);
+      }
+      return;
+    }
+
     if (message.t === "error") {
       if (
         message.worldId !== undefined &&
@@ -535,6 +590,13 @@ export class SimulationClient {
     );
     const wasReady = this.ready;
     console.error(error);
+    if (message.requestId !== undefined) {
+      const pending = this.pending.get(message.requestId);
+      if (pending?.kind === "intersection") {
+        this.pending.delete(message.requestId);
+        pending.reject(error);
+      }
+    }
     const pendingWorld = this.pendingWorld;
     if (
       message.code === "WORLD_INIT_FAILED" &&

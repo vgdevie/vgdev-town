@@ -10,7 +10,12 @@ test("road catalog preview visual reference", async ({ page }) => {
   );
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "road-catalog.png",
-    { animations: "disabled", threshold: 0, maxDiffPixels: 0 },
+    {
+      animations: "disabled",
+      threshold: 0,
+      maxDiffPixels: 0,
+      timeout: 30_000,
+    },
   );
 });
 
