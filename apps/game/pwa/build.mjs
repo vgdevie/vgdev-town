@@ -41,6 +41,14 @@ export function configurePwa(enabled, immutableMaxAge) {
                   attrs: { name: "theme-color", content: "#263634" },
                   injectTo: "head",
                 },
+                {
+                  tag: "meta",
+                  attrs: {
+                    name: "apple-mobile-web-app-capable",
+                    content: "yes",
+                  },
+                  injectTo: "head",
+                },
               ];
             },
             async writeBundle(options) {
@@ -54,6 +62,7 @@ export function configurePwa(enabled, immutableMaxAge) {
                 start_url: "/",
                 scope: "/",
                 display: "fullscreen",
+                display_override: ["fullscreen", "standalone"],
                 background_color: "#b5c3c0",
                 theme_color: "#263634",
                 icons: [192, 512].flatMap((size) =>

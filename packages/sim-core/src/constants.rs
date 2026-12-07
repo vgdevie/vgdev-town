@@ -506,6 +506,7 @@ pub mod pwa {
 }
 
 pub mod graphics {
+    pub const CONTEXT_RECOVERY_TIMEOUT_MS: i32 = 10000;
     pub const SHADOW_MAP_SIZE: i32 = 1024;
     pub const TEST_SHADOW_MAP_SIZE: i32 = 512;
     pub const SHADOW_MAP_SIZE_OPTIONS: [i32; 3] = [512, 1024, 2048];

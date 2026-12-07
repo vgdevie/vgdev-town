@@ -4,6 +4,7 @@ import { SimulationError } from "../bridge/simulation-client";
 import { createDebugOverlay } from "./debug-overlay";
 import { UI_STRINGS } from "./strings";
 import { workerErrorReason } from "./worker-error";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -11,6 +12,21 @@ afterEach(() => {
 });
 
 describe("tool notices", () => {
+  it("shows only the FPS metric while still surfacing renderer errors", () => {
+    vi.useFakeTimers();
+    const overlay = createDebugOverlay(document.body);
+    overlay.update(59.6);
+    expect(overlay.root.textContent).toBe("FPS60N");
+    overlay.setError("Renderer lost");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Renderer lost",
+    );
+    vi.advanceTimersByTime(GAME_CONSTANTS.ui.toastDurationMs);
+    expect(document.querySelector<HTMLElement>(".game-error")?.hidden).toBe(
+      false,
+    );
+    expect(overlay.root.textContent).not.toContain("Renderer");
+  });
   it("expires after three seconds, restarts its timer and dismisses on tap", () => {
     vi.useFakeTimers();
     const overlay = createDebugOverlay(document.body);

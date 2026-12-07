@@ -59,6 +59,8 @@ import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
 import { createDebugTools, nextWallType } from "./ui/debug-tools";
 import { createIntersectionPanel } from "./ui/intersection-panel";
+import { attachRenderRecovery } from "./render/render-recovery";
+import { enableInstalledFullscreen } from "./pwa/fullscreen";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -69,7 +71,7 @@ const uiStrings = navigator.language.toLowerCase().startsWith("ru")
   ? UI_STRINGS.ru
   : UI_STRINGS.en;
 
-const canvas = document.createElement("canvas");
+let canvas = document.createElement("canvas");
 canvas.className = "game-canvas";
 canvas.setAttribute("aria-label", UI_STRINGS.en.canvasLabel);
 app.append(canvas);
@@ -79,7 +81,10 @@ const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
 const mapPresets = [...MAP_PRESETS, "islands", "mountains"] as const;
 
-type WorldStartOptions = Omit<NewWorldOptions, "preset"> & { preset: string };
+type WorldStartOptions = Omit<NewWorldOptions, "preset"> & {
+  preset: string;
+  camera?: { x: number; z: number; alpha: number; radius: number };
+};
 
 function isSupportedMapPreset(
   preset: string,
@@ -216,8 +221,10 @@ let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
 if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
+  enableInstalledFullscreen();
   pwaPanel = startPwaUi(app, canvas, overlay.compassButton, (locked) => {
     toolsLocked = locked;
+    canvas.inert = locked;
     if (tools) {
       if (locked) tools.cancel();
     }
@@ -259,7 +266,7 @@ const graphicsSettings: GraphicsSettings = isTestMode
     }
   : loadGraphicsSettings(localStorage);
 let graphicsPanel: GraphicsPanel | undefined;
-overlay.rendererValue.textContent = UI_STRINGS.en.rendererStarting;
+overlay.setStatus(UI_STRINGS.en.rendererStarting);
 let simulationClient: SimulationClient | undefined;
 let disposeStreaming: (() => void) | undefined;
 let activeRenderer: Awaited<ReturnType<typeof createRenderer>> | undefined;
@@ -493,6 +500,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     overlay.root.style.display = "none";
   }
   const camera = createCamera("city-camera", scene, canvas);
+  if (options?.camera) {
+    camera.target.x = options.camera.x;
+    camera.target.z = options.camera.z;
+    camera.alpha = options.camera.alpha;
+    camera.radius = options.camera.radius;
+  }
   if (testScene === "road_bridges") {
     const angle = Number(parameters.get("camera") ?? "0");
     if (!Number.isInteger(angle) || angle < 0 || angle > 2)
@@ -1025,7 +1038,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             }
             roadTools?.deactivate();
             tools?.setTool(terrainTool);
-            if (tool && terrainTool === "navigate") {
+            if (tool && tool !== "eyedropper" && terrainTool === "navigate") {
               overlay.showNotice(uiStrings.toolComingSoon);
             }
           },
@@ -1106,12 +1119,25 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         !start ||
         start.id !== event.pointerId ||
         Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5 ||
-        buildTools?.currentTool !== null ||
+        (buildTools?.currentTool !== null &&
+          buildTools?.currentTool !== "eyedropper") ||
         canvas.inert
       ) {
         return;
       }
       const rect = canvas.getBoundingClientRect();
+      if (buildTools?.currentTool === "eyedropper" && meshes) {
+        const pick = scene.pick(
+          event.clientX - rect.left,
+          event.clientY - rect.top,
+          (mesh) => meshes.isGround(mesh) || meshes.isRoad(mesh),
+        );
+        if (pick?.hit && pick.pickedMesh) {
+          const profile = meshes.roadProfile(pick.pickedMesh, pick.faceId);
+          if (profile) buildTools.setCurrentTool(profile);
+        }
+        return;
+      }
       const pick = scene.pick(
         event.clientX - rect.left,
         event.clientY - rect.top,
@@ -1225,6 +1251,82 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let lastOverlayUpdate = 0;
   let lastLaneUpdate = 0;
   const animationStart = performance.now();
+  const detachRecovery = attachRenderRecovery(
+    renderer.engine,
+    () => {
+      scene.resetCachedMaterial();
+      streamer?.reconnect();
+    },
+    async () => {
+      if (toolsLocked)
+        throw new Error(
+          "Cannot restore rendering while the application is updating.",
+        );
+      overlay.showNotice(uiStrings.renderRecovering);
+      const restoreFromSave = !client.isReady();
+      if (
+        restoreFromSave &&
+        (!savedSlot ||
+          savedSlot.generatorFingerprint !== AUTOSAVE_GENERATOR_FINGERPRINT ||
+          savedSlot.worldJson.source.seed !== seed ||
+          savedSlot.worldJson.source.preset !== preset ||
+          savedSlot.worldJson.sea_level !== seaLevelSteps ||
+          savedSlot.worldJson.regional_locked !== regionalLocked ||
+          savedSlot.worldJson.bounds.max_x -
+            savedSlot.worldJson.bounds.min_x +
+            1 !==
+            mapTiles)
+      ) {
+        throw new Error(
+          "The simulation was lost and no matching autosave is available.",
+        );
+      }
+      const { chunks, tripMarkers } =
+        restoreFromSave && savedSlot
+          ? {
+              chunks: savedSlot.chunks,
+              tripMarkers: savedSlot.worldJson.debug?.trip_markers,
+            }
+          : await client.exportWorld();
+      if (restoreFromSave)
+        console.warn(
+          "Restoring the lost simulation from the last autosave.",
+          fatalWorkerError,
+        );
+      const target = camera.target.clone();
+      const cameraState = { alpha: camera.alpha, radius: camera.radius };
+      const savedOrigin: readonly [number, number] = [originX, originZ];
+      stopCurrentGame();
+      const replacement = document.createElement("canvas");
+      replacement.className = canvas.className;
+      replacement.setAttribute("aria-label", UI_STRINGS.en.canvasLabel);
+      canvas.replaceWith(replacement);
+      canvas = replacement;
+      try {
+        await startGame({
+          ...worldParameters,
+          savedChunks: chunks,
+          tripMarkers,
+          camera: {
+            x: target.x + savedOrigin[0],
+            z: target.z + savedOrigin[1],
+            ...cameraState,
+          },
+        });
+        if (restoreFromSave)
+          overlay.showNotice(uiStrings.worldRestoredFromAutosave);
+      } catch (error) {
+        reportStartError(error);
+        throw error;
+      }
+    },
+    reportMeshError,
+  );
+  const disposeBeforeRecovery = disposeStreaming;
+  disposeStreaming = () => {
+    detachRecovery();
+    disposeBeforeRecovery?.();
+  };
   renderer.engine.runRenderLoop(() => {
     if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
       meshes.setTreeLodViewHeight(camera.orthoTop - camera.orthoBottom);
@@ -1322,7 +1424,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       return;
     }
     lastOverlayUpdate = now;
-    overlay.update(renderer.engine.getFps(), renderer.engine.getDeltaTime());
+    overlay.update(renderer.engine.getFps());
   });
 }
 
@@ -1699,19 +1801,21 @@ async function startRoadCatalogPreview(
   });
 }
 
-window.addEventListener(
-  "pagehide",
-  () => {
-    if (autosaveTimer !== undefined) {
-      window.clearTimeout(autosaveTimer);
-      autosaveTimer = undefined;
-    }
+window.addEventListener("pagehide", () => {
+  if (autosaveTimer !== undefined) {
+    window.clearTimeout(autosaveTimer);
+    autosaveTimer = undefined;
+  }
+  void flushAutosave().catch(reportSaveError);
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (autosaveTimer !== undefined) window.clearTimeout(autosaveTimer);
+    autosaveTimer = undefined;
     void flushAutosave().catch(reportSaveError);
-  },
-  {
-    once: true,
-  },
-);
+  }
+});
 
 function reportStartError(error: unknown): void {
   loadingScreen.hidden = true;

@@ -195,6 +195,7 @@ export function createRoadTools(
     clearRuler();
     for (const direction of result.directions) {
       for (const entry of direction.tiles) {
+        if (entry.class === "blocked") continue;
         const tile = entry.tile as TileCoordinate;
         rulerTiles.set(tileKey(tile), {
           tile,

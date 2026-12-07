@@ -18,7 +18,7 @@ import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial.js";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, type RoadProfileId } from "@vgdev/shared";
 import {
   createChunkTerrainMaterial,
   createWallMaterial,
@@ -72,6 +72,10 @@ interface RenderedChunk {
 }
 
 export class ChunkMeshSet {
+  private readonly roadProfiles = new WeakMap<
+    AbstractMesh,
+    readonly RoadProfileId[]
+  >();
   private readonly chunks = new Map<string, RenderedChunk>();
   private originX = 0;
   private originZ = 0;
@@ -399,6 +403,14 @@ export class ChunkMeshSet {
     return false;
   }
 
+  isRoad(mesh: AbstractMesh): boolean {
+    return this.roadProfiles.has(mesh);
+  }
+
+  roadProfile(mesh: AbstractMesh, faceId: number): RoadProfileId | undefined {
+    return this.roadProfiles.get(mesh)?.[faceId];
+  }
+
   isWater(tx: number, tz: number): boolean | undefined {
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const cx = Math.floor(tx / side);
@@ -610,7 +622,8 @@ export class ChunkMeshSet {
     material.subMaterials = [art.material, art.mutedMaterial];
     mesh.material = material;
     this.setRoadSubMeshes(mesh, geometry.levelGroups);
-    mesh.isPickable = false;
+    mesh.isPickable = true;
+    this.roadProfiles.set(mesh, geometry.faceProfiles);
     chunk[layer] = {
       mesh,
       material,

@@ -589,14 +589,20 @@ export class SimulationClient {
       message.reason,
     );
     const wasReady = this.ready;
-    console.error(error);
     if (message.requestId !== undefined) {
       const pending = this.pending.get(message.requestId);
       if (pending?.kind === "intersection") {
         this.pending.delete(message.requestId);
         pending.reject(error);
+        if (
+          message.reason?.code === "not_an_intersection" ||
+          message.code === "CHUNK_OUTSIDE_WORLD"
+        ) {
+          return;
+        }
       }
     }
+    console.error(error);
     const pendingWorld = this.pendingWorld;
     if (
       message.code === "WORLD_INIT_FAILED" &&

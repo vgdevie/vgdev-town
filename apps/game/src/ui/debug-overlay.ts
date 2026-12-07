@@ -4,15 +4,13 @@ import { UI_STRINGS } from "./strings";
 
 export interface DebugOverlay {
   root: HTMLElement;
-  rendererValue: HTMLSpanElement;
   fpsValue: HTMLSpanElement;
-  frameTimeValue: HTMLSpanElement;
   compassButton: HTMLButtonElement;
   setStatus(message: string): void;
   setRenderer(renderer: Renderer): void;
   setError(message: string): void;
   showNotice(message: string): void;
-  update(fps: number, frameTimeMs: number): void;
+  update(fps: number): void;
 }
 
 function createMetric(label: string): {
@@ -35,23 +33,16 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
     : UI_STRINGS.en;
   const root = document.createElement("section");
   root.className = "debug-overlay";
-  root.setAttribute("aria-label", UI_STRINGS.en.rendererLabel);
+  root.setAttribute("aria-label", UI_STRINGS.en.fpsLabel);
 
-  const rendererMetric = createMetric(UI_STRINGS.en.rendererLabel);
   const fpsMetric = createMetric(UI_STRINGS.en.fpsLabel);
-  const frameTimeMetric = createMetric(UI_STRINGS.en.frameTimeLabel);
   const compassButton = document.createElement("button");
   compassButton.className = "compass-button";
   compassButton.type = "button";
   compassButton.textContent = UI_STRINGS.en.north;
   compassButton.setAttribute("aria-label", UI_STRINGS.en.resetNorth);
 
-  root.append(
-    rendererMetric.root,
-    fpsMetric.root,
-    frameTimeMetric.root,
-    compassButton,
-  );
+  root.append(fpsMetric.root, compassButton);
   const notice = document.createElement("aside");
   notice.className = "game-error";
   notice.hidden = true;
@@ -73,23 +64,19 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
 
   return {
     root,
-    rendererValue: rendererMetric.value,
     fpsValue: fpsMetric.value,
-    frameTimeValue: frameTimeMetric.value,
     compassButton,
     setStatus(message) {
-      this.rendererValue.textContent = message;
-      this.root.classList.remove("debug-overlay--error");
+      this.root.dataset.status = message;
     },
     setRenderer(renderer) {
-      this.rendererValue.textContent = renderer.backend;
-      this.rendererValue.title = renderer.fallbackReason ?? "";
-      this.root.classList.remove("debug-overlay--error");
+      this.root.dataset.renderer = renderer.backend;
     },
     setError(message) {
-      this.rendererValue.textContent = message;
-      this.rendererValue.title = message;
-      this.root.classList.add("debug-overlay--error");
+      this.root.dataset.status = message;
+      this.showNotice(message);
+      if (noticeTimeout !== undefined) window.clearTimeout(noticeTimeout);
+      noticeTimeout = undefined;
     },
     showNotice(message) {
       if (noticeTimeout !== undefined) window.clearTimeout(noticeTimeout);
@@ -100,9 +87,8 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
         GAME_CONSTANTS.ui.toastDurationMs,
       );
     },
-    update(fps, frameTimeMs) {
+    update(fps) {
       this.fpsValue.textContent = String(Math.round(fps));
-      this.frameTimeValue.textContent = `${frameTimeMs.toFixed(1)} ms`;
     },
   };
 }

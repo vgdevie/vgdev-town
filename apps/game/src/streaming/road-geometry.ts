@@ -8,7 +8,12 @@ import {
   mirrorRoadPiece,
   rotateRoadPiece,
 } from "@vgdev/shared";
-import type { RoadPiece, RoadPoint, RoadTriangle } from "@vgdev/shared";
+import type {
+  RoadPiece,
+  RoadPoint,
+  RoadProfileId,
+  RoadTriangle,
+} from "@vgdev/shared";
 import type { WallGeometry } from "./wall-geometry";
 
 export interface RoadRenderPlacement {
@@ -22,6 +27,7 @@ export interface RoadRenderPlacement {
 }
 
 export interface RoadGeometry {
+  faceProfiles: readonly RoadProfileId[];
   positions: Float32Array;
   normals: Float32Array;
   uvs: Float32Array;
@@ -1305,7 +1311,12 @@ export function buildRoadGeometry(
   );
   const groupedGeometry = new Map<
     number,
-    { positions: number[]; uvs: number[]; indices: number[] }
+    {
+      positions: number[];
+      uvs: number[];
+      indices: number[];
+      faceProfiles: RoadProfileId[];
+    }
   >();
   const atlasWidth = chunkSide * tilePixels;
   const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
@@ -1391,11 +1402,13 @@ export function buildRoadGeometry(
         positions: [],
         uvs: [],
         indices: [],
+        faceProfiles: [],
       };
       const firstIndex = group.positions.length / 3;
       group.positions.push(...tilePositions);
       group.uvs.push(...tileUvs);
       group.indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
+      group.faceProfiles.push(piece.profile);
       groupedGeometry.set(levelMask, group);
     }
     const sourceWidth = piece.footprint.widthTiles * tilePixels;
@@ -1460,6 +1473,7 @@ export function buildRoadGeometry(
   const uvs: number[] = [];
   const indices: number[] = [];
   const levelGroups: RoadLevelGroup[] = [];
+  const faceProfiles: RoadProfileId[] = [];
   for (const [levelMask, group] of [...groupedGeometry.entries()].sort(
     ([first], [second]) => first - second,
   )) {
@@ -1468,6 +1482,7 @@ export function buildRoadGeometry(
     positions.push(...group.positions);
     uvs.push(...group.uvs);
     indices.push(...group.indices.map((index) => index + verticesStart));
+    faceProfiles.push(...group.faceProfiles);
     levelGroups.push({
       levelMask,
       verticesStart,
@@ -1480,6 +1495,7 @@ export function buildRoadGeometry(
   VertexData.ComputeNormals(positions, indices, normals);
   return {
     positions: Float32Array.from(positions),
+    faceProfiles,
     normals: Float32Array.from(normals),
     uvs: Float32Array.from(uvs),
     textureIndices,

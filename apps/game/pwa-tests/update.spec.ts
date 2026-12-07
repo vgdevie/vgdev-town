@@ -19,7 +19,8 @@ async function ready(page: Page) {
     await page.locator("#new-map").click();
     await page.locator("#create-world").click();
   }
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-renderer",
     /WebGL2|WebGPU/,
   );
   await expect(page.locator(".world-loading")).toBeHidden();
@@ -42,7 +43,10 @@ test("hosting configuration marks only emitted hashed files immutable", async ({
   page,
 }) => {
   const manifest = await page.request.get("/manifest.webmanifest");
-  expect((await manifest.json()).display).toBe("fullscreen");
+  expect(await manifest.json()).toMatchObject({
+    display: "fullscreen",
+    display_override: ["fullscreen", "standalone"],
+  });
   const response = await page.request.get("/staticwebapp.config.json");
   expect(response.ok()).toBe(true);
   const config: {
@@ -145,7 +149,8 @@ test("A remains active until confirmation; other clients block activation", asyn
   page.once("dialog", (dialog) => dialog.accept());
   await Promise.all([page.waitForURL("/"), update.click()]);
   await expect(build).not.toHaveText(initial, { timeout: 30000 });
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-renderer",
     /WebGL2|WebGPU/,
   );
   const updated = await build.textContent();
@@ -163,7 +168,8 @@ test("native build does not register a service worker", async ({ page }) => {
   await page.goto("/");
   await page.locator("#new-map").click();
   await page.locator("#create-world").click();
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-renderer",
     /WebGL2|WebGPU/,
   );
   expect(
@@ -207,16 +213,17 @@ test("cached shell and WASM start offline", async ({ page, context }) => {
     async () => (await fetch("/chunks/not-found")).status,
   );
   expect(missing).toBe(404);
-  await release(page, "B");
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-renderer",
     /WebGL2|WebGPU/,
   );
   await openSettings(page);
   await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
     "Offline",
   );
+  await release(page, "B");
   await context.setOffline(false);
   await expect(
     page.locator(".pwa-panel").getByRole("button", { name: "Update app" }),
@@ -271,7 +278,8 @@ test("incomplete new WASM precache leaves the old app usable", async ({
   expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
     initial,
   );
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-renderer",
     /WebGL2|WebGPU/,
   );
 });
@@ -297,7 +305,8 @@ test("corrupted WASM with a valid MIME type does not replace the old version", a
   expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
     initial,
   );
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-renderer",
     /WebGL2|WebGPU/,
   );
 });

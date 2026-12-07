@@ -6,6 +6,7 @@ export type ToolLabelKey =
   | "roadsTitle"
   | "terrainTitle"
   | "demolishTitle"
+  | "eyedropperTitle"
   | "debugTitle"
   | "toolRaise"
   | "buildToolLower"
@@ -60,6 +61,13 @@ export const TOOL_REGISTRY = [
     parent: null,
     icon: "demolish",
     labelKey: "demolishTitle",
+    kind: "tool",
+  },
+  {
+    id: "eyedropper",
+    parent: null,
+    icon: "eyedropper",
+    labelKey: "eyedropperTitle",
     kind: "tool",
   },
   {

@@ -28,13 +28,13 @@ body {
 
 .debug-overlay {
   position: absolute;
-  inset-block-start: 4.5rem;
-  inset-inline-start: 1rem;
+  inset-block-start: max(0.5rem, env(safe-area-inset-top));
+  inset-inline: 0;
+  width: max-content;
+  margin-inline: auto;
   display: grid;
   gap: 0.25rem;
-  padding: 0.75rem;
-  color: #f3f5f4;
-  background: #263634;
+  color: rgb(243 245 244 / 60%);
   font-family: ui-monospace, monospace;
   font-size: 0.875rem;
   pointer-events: none;
@@ -48,12 +48,6 @@ body {
 
 .debug-overlay__value {
   font-variant-numeric: tabular-nums;
-}
-
-.debug-overlay--error {
-  z-index: 120;
-  color: #fff;
-  background: #8f2828;
 }
 
 .game-error {
@@ -90,12 +84,11 @@ body {
 }
 
 .compass-button {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
+  position: fixed;
+  inset-block-start: 4.5rem;
+  inset-inline-start: 1rem;
   width: 2.5rem;
   height: 2.5rem;
-  transform: translate(125%, 0);
   border: 0;
   border-radius: 50%;
   color: #f3f5f4;

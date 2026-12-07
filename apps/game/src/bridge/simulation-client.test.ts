@@ -514,6 +514,43 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("keeps an ordinary inspection miss out of global errors and leaves other requests pending", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    const onError = vi.fn();
+    client.onError(onError);
+    const request = client.getIntersection([0, 0]);
+    const rejected = expect(request).rejects.toMatchObject({
+      reason: { code: "not_an_intersection" },
+    });
+    const ping = client.ping();
+    await vi.waitFor(() =>
+      expect(worker.postedMessages.at(-1)?.t).toBe("system.ping"),
+    );
+    worker.send({
+      t: "error",
+      code: "COMMAND_REJECTED",
+      worldId: 0,
+      requestId: 0,
+      message: "tile is not part of an intersection",
+      reason: { code: "not_an_intersection" },
+    });
+    await rejected;
+    expect(onError).not.toHaveBeenCalled();
+    worker.send({
+      t: "system.pong",
+      requestId: 1,
+      coreVersion: "test",
+      timestampMs: 0,
+    });
+    await expect(ping).resolves.toMatchObject({ requestId: 1 });
+    expect(client.isReady()).toBe(true);
+    client.dispose();
+  });
+
   it("can export again after a synchronous send failure", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);

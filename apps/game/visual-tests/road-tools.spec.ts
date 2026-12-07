@@ -97,7 +97,7 @@ test("rejected road edits leave the game and undo history intact", async ({
   await expect(page.locator(".mini-map")).toBeVisible();
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 60000 });
   await page.evaluate(() => {
-    const fps = document.querySelectorAll(".debug-overlay__value")[1];
+    const fps = document.querySelector(".debug-overlay__value");
     if (!fps) throw new Error("FPS overlay is unavailable.");
     new MutationObserver(
       () => window.recoveryTestState.overlayUpdates++,
@@ -227,17 +227,25 @@ test("rejected road edits leave the game and undo history intact", async ({
   const firstRoad = await snapshot();
   expect(firstRoad).not.toEqual(empty);
 
-  await send(
+  await apply(
     highway([
       [0, 4],
       [5, 4],
     ]),
   );
-  const notice = page.locator(".game-error");
-  await expect(notice.getByRole("alert")).toContainText(
-    "Highways can only cross on bridges",
-    { timeout: 15000 },
+  expect(await snapshot()).not.toEqual(firstRoad);
+  await apply({ t: "undo" });
+  expect(await snapshot()).toEqual(firstRoad);
+  await send(
+    highway([
+      [-100, 4],
+      [5, 4],
+    ]),
   );
+  const notice = page.locator(".game-error");
+  await expect(notice.getByRole("alert")).toContainText("Outside the map", {
+    timeout: 15000,
+  });
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toBeHidden();
   await expect(page.locator(".mini-map")).toBeVisible();
@@ -300,7 +308,7 @@ test("rejected road edits leave the game and undo history intact", async ({
       new ErrorEvent("error", { message: "simulated crash" }),
     );
   });
-  await expect(page.locator(".debug-overlay")).toContainText(
+  await expect(page.locator(".game-error")).toContainText(
     "session world state was lost",
   );
 });
@@ -513,7 +521,30 @@ test("road tools switch phases and build levelled roads", async ({ page }) => {
   await expect(
     submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
   ).toHaveText("2");
-  await tapScreen(171, 333);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const command = window.roadToolTestState.commands
+          .filter((command) => command.t === "road.rulers")
+          .at(-1);
+        return (
+          command?.endLevel === 2 &&
+          window.roadToolTestState.rulerResponses.includes(command.requestId)
+        );
+      }),
+    )
+    .toBe(true);
+  const uphillEnd = page
+    .locator(".road-ruler__distance:visible")
+    .filter({ hasText: /^10$/ })
+    .first();
+  await expect(uphillEnd).toBeVisible();
+  const uphillBox = await uphillEnd.boundingBox();
+  if (!uphillBox) throw new Error("Uphill ruler endpoint is unavailable.");
+  await page.mouse.click(
+    uphillBox.x + uphillBox.width / 2,
+    uphillBox.y + uphillBox.height / 2,
+  );
   await expect
     .poll(() =>
       page.evaluate(() =>

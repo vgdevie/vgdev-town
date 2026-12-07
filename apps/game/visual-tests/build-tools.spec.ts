@@ -168,6 +168,7 @@ test("tree navigation selects a street and the graph is an independent toggle", 
     "Roads",
     "Terrain",
     "Demolish",
+    "Eyedropper",
     "Debug",
   ]);
   expect(

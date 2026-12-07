@@ -46,6 +46,7 @@ export function createBuildToolsPanel(
     roadsTitle: strings.roadsTitle,
     terrainTitle: strings.terrainTitle,
     demolishTitle: strings.demolishTitle,
+    eyedropperTitle: strings.eyedropperTitle,
     debugTitle: strings.debugTitle,
     toolRaise: strings.toolRaise,
     buildToolLower: strings.buildToolLower,
@@ -194,6 +195,8 @@ export function createBuildToolsPanel(
   const setCurrentTool = (tool: ActiveToolId | null) => {
     if (currentTool === tool) return;
     currentTool = tool;
+    currentCategory = null;
+    lastCategory = null;
     toolRows = [];
     renderSubmenuRows();
     root.dataset.currentTool = tool ?? "";
@@ -272,6 +275,8 @@ export function createBuildToolsPanel(
         button.setAttribute("aria-pressed", String(currentTool === entry.id));
         button.addEventListener("click", () => {
           setCurrentTool(entry.id);
+          currentCategory = null;
+          lastCategory = null;
           close();
         });
       }

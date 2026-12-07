@@ -25,6 +25,28 @@ function road(
 }
 
 describe("chunk road geometry", () => {
+  it("keeps eyedropper profiles aligned with triangle indices when level groups reorder surfaces", () => {
+    const geometry = buildRoadGeometry(
+      [
+        road("core:highway/straight", { x: 2, baseHeight: 2 }),
+        road("core:street/straight"),
+      ],
+      0,
+      0,
+      [],
+      "ground",
+      [],
+      () => 0,
+    );
+    expect(geometry.faceProfiles).toHaveLength(geometry.indices.length / 3);
+    for (let face = 0; face < geometry.faceProfiles.length; face++) {
+      const vertex = geometry.indices[face * 3];
+      const height = geometry.positions[vertex * 3 + 1];
+      expect(geometry.faceProfiles[face]).toBe(
+        height > 1 ? "highway" : "street",
+      );
+    }
+  });
   it("builds every catalog shape without missing surfaces or invalid vertices", () => {
     for (const piece of ROAD_CATALOG) {
       const geometry = buildRoadGeometry([road(piece.id)], 0, 0);

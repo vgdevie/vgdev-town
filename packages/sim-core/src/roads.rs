@@ -2055,16 +2055,45 @@ fn neighbors_for_tile_road(
                 connector_candidate(index, other_profile, &other, other_side)
             };
             let other_shape = definition(index, &other_candidate)?;
-            if other_shape.connectors.iter().any(|other_connector| {
-                connectors_match(
-                    &candidate,
-                    shape,
-                    connector,
-                    &other_candidate,
-                    other_shape,
-                    other_connector,
-                )
-            }) {
+            let current_can_turn = !current_shape
+                .connectors
+                .iter()
+                .any(|connector| connector.side == desired_side);
+            let other_can_turn = !definition(index, &pieces[piece].placed())?
+                .connectors
+                .iter()
+                .any(|connector| connector.side == other_side);
+            // A hypothetical connector can reverse when a one-way straight becomes a corner.
+            // Existing connectors must retain their traffic direction.
+            let matches = [false, true].into_iter().any(|reverse_current| {
+                if reverse_current && !current_can_turn {
+                    return false;
+                }
+                [false, true].into_iter().any(|reverse_other| {
+                    if reverse_other && !other_can_turn {
+                        return false;
+                    }
+                    let mut candidate = candidate.clone();
+                    let mut other_candidate = other_candidate.clone();
+                    if reverse_current {
+                        candidate.flags ^= ONEWAY_REVERSE;
+                    }
+                    if reverse_other {
+                        other_candidate.flags ^= ONEWAY_REVERSE;
+                    }
+                    other_shape.connectors.iter().any(|other_connector| {
+                        connectors_match(
+                            &candidate,
+                            shape,
+                            connector,
+                            &other_candidate,
+                            other_shape,
+                            other_connector,
+                        )
+                    })
+                })
+            });
+            if matches {
                 result[direction] = true;
                 break;
             }
@@ -2192,7 +2221,7 @@ fn commit_road_changes<S: ChunkSource>(
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
-    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
+    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched, true)?;
     apply_prepared_road_changes(world, edits)?;
     Ok(changed)
 }
@@ -2307,6 +2336,7 @@ fn prepare_road_changes<S: ChunkSource>(
     original_chunks: &BTreeMap<(i32, i32), ChunkData>,
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
+    serialize: bool,
 ) -> Result<PreparedRoadChanges, WorldError> {
     let mut edits = Vec::new();
     let mut changed = BTreeSet::new();
@@ -2342,15 +2372,20 @@ fn prepare_road_changes<S: ChunkSource>(
             .map(GlobalRoadPiece::placed)
             .collect::<BTreeSet<_>>();
         let current_placements = section_placements(cx, cz, &original_section)?;
-        let was_resident = world.is_resident(cx, cz);
-        let before = world.get(cx, cz)?.to_vec();
-        if !was_resident {
-            world.release(cx, cz);
-        }
-        let before_data =
-            decode_chunk(&before).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-        let terrain_changed =
-            before_data.heights != original.heights || before_data.edges != original.edges;
+        let (before, terrain_changed) = if serialize {
+            let was_resident = world.is_resident(cx, cz);
+            let before = world.get(cx, cz)?.to_vec();
+            if !was_resident {
+                world.release(cx, cz);
+            }
+            let before_data = decode_chunk(&before)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let terrain_changed =
+                before_data.heights != original.heights || before_data.edges != original.edges;
+            (before, terrain_changed)
+        } else {
+            (Vec::new(), true)
+        };
         if current == current_placements && !terrain_changed {
             continue;
         }
@@ -2395,6 +2430,9 @@ fn prepare_road_changes<S: ChunkSource>(
         }
         TerrainChunk::from_chunk_data(next.clone())
             .map_err(|error| WorldError::InvalidChunk(format!("{error:?}")))?;
+        if !serialize {
+            continue;
+        }
         let after = encode_chunk(&next).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
         if before != after {
             changed.extend(changed_road_chunks(

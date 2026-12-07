@@ -499,6 +499,7 @@ export const GAME_CONSTANTS = {
     messageTimeoutMs: 5000,
   },
   graphics: {
+    contextRecoveryTimeoutMs: 10000,
     shadowMapSize: 1024,
     testShadowMapSize: 512,
     shadowMapSizeOptions: [512, 1024, 2048],

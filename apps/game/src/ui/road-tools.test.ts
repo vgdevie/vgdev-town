@@ -110,6 +110,40 @@ function setupRoadTools() {
 }
 
 describe("road tool segments", () => {
+  it("does not draw blocked road or bridge ruler tiles, even before a valid farther endpoint", async () => {
+    const fixture = setupRoadTools();
+    fixture.requestRulers.mockResolvedValueOnce({
+      t: "road.rulers.result",
+      requestId: 0,
+      startOk: true,
+      directions: [
+        {
+          dx: -1,
+          dz: 0,
+          tiles: [
+            { tile: [1, 2], class: "blocked", reason: "footprint_occupied" },
+          ],
+        },
+        {
+          dx: 1,
+          dz: 0,
+          tiles: [
+            { tile: [3, 2], class: "blocked", reason: "ramp_too_short" },
+            { tile: [8, 2], class: "changed" },
+          ],
+        },
+      ],
+    });
+    fixture.tools.activate("street");
+    await fixture.tap(2, 2);
+    expect(document.querySelector('[data-tile="1,2"]')).toBeNull();
+    expect(document.querySelector('[data-tile="3,2"]')).toBeNull();
+    expect(fixture.scene.getMeshByName("road-ruler-blocked")).toBeNull();
+    expect(document.querySelector('[data-tile="8,2"]')).not.toBeNull();
+    await fixture.tap(8, 2);
+    expect(fixture.buildRoad).toHaveBeenCalledOnce();
+    fixture.dispose();
+  });
   it("toggles constant height after choosing the start and refreshes rulers", async () => {
     const fixture = setupRoadTools();
     fixture.tools.activate("street");

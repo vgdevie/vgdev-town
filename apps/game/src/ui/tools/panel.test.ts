@@ -8,6 +8,36 @@ afterEach(() => {
 });
 
 describe("build tool selection", () => {
+  it("returns to the root after selecting and cancelling a tool, including the eyedropper", () => {
+    const panel = createBuildToolsPanel(document.body, {
+      graphVisible: false,
+      onToolChange: vi.fn(),
+      onToggle: vi.fn(),
+      onUnavailable: vi.fn(),
+      onError: vi.fn(),
+    });
+    const toggle = panel.root.querySelector<HTMLButtonElement>(
+      ".build-tools__toggle",
+    );
+    toggle?.click();
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="roads"]')
+      ?.click();
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="street"]')
+      ?.click();
+    expect(panel.currentTool).toBe("street");
+    toggle?.click();
+    toggle?.click();
+    expect(panel.root.querySelector(".build-tools__path")?.textContent).toBe(
+      "Tools",
+    );
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="eyedropper"]')
+      ?.click();
+    expect(panel.currentTool).toBe("eyedropper");
+    panel.dispose();
+  });
   it("resets the selected tool and reports the change through the event and callback", () => {
     const onToolChange = vi.fn();
     const panel = createBuildToolsPanel(document.body, {

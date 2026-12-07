@@ -23,6 +23,7 @@ export type IconName =
   | "smooth"
   | "water"
   | "demolish"
+  | "eyedropper"
   | "debug"
   | "home"
   | "work"
@@ -62,6 +63,7 @@ const paths: Record<IconName, string> = {
     "M12 3c-2 3-5 6-5 10a5 5 0 0 0 10 0c0-4-3-7-5-10ZM4 20c2-1 3-1 5 0s3 1 5 0 3-1 6 0",
   demolish:
     "M3 17h18M5 17v-5h10l3 3h2v2M7 12V8h6l2 4M6 20h12M7 20v1m10-1v1M3 9h3",
+  eyedropper: "m14 4 6 6m-4-4 3-3 2 2-3 3M5 15l9-9 4 4-9 9H5v-4Zm0 4-2 2",
   debug:
     "M8 9h8v8a4 4 0 0 1-8 0V9Zm1-3 1 3m5-3-1 3M5 11h3m8 0h3M5 16h3m8 0h3m-4-7V7a3 3 0 0 0-6 0v2",
   home: "m3 11 9-7 9 7M5 10v10h14V10m-9 10v-6h4v6",
