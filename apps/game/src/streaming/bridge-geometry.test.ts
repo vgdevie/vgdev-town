@@ -44,6 +44,37 @@ it("keeps every bridge profile separate from ground roads, with a solid slab and
   }
 });
 
+it("adds guardrails along the diagonal edges of a ramp bridge", () => {
+  const placement = { ...bridge, id: "core:ramp/diag" };
+  const geometry = buildBridgeGeometry([placement], 0, 0, [], empty);
+  expect(geometry.surface.indices.length).toBeGreaterThan(0);
+  const top =
+    GAME_CONSTANTS.terrain.bridgeLevelMeters +
+    GAME_CONSTANTS.roads.meshSurfaceOffsetMeters;
+  const heights = geometry.structure.positions.filter(
+    (_, index) => index % 3 === 1,
+  );
+  const railTop =
+    top +
+    GAME_CONSTANTS.roads.bridgeRailHeightPixels *
+      GAME_CONSTANTS.grid.metersPerPixel;
+  expect(Math.max(...heights)).toBeCloseTo(railTop);
+  const inner = GAME_CONSTANTS.grid.metersPerTile / 4;
+  const positions = geometry.structure.positions;
+  const diagonalRail = Array.from(
+    { length: positions.length / 3 },
+    (_, vertex) => positions.slice(vertex * 3, vertex * 3 + 3),
+  ).some(
+    ([x, y, z]) =>
+      Math.abs(y - railTop) < 1e-6 &&
+      x > inner &&
+      x < GAME_CONSTANTS.grid.metersPerTile - inner &&
+      z > inner &&
+      z < GAME_CONSTANTS.grid.metersPerTile - inner,
+  );
+  expect(diagonalRail).toBe(true);
+});
+
 it("deforms the slab and rails with a ramp, and extends shared piers down to the bed", () => {
   const geometry = buildBridgeGeometry(
     [{ ...bridge, id: "core:street/slope" }],

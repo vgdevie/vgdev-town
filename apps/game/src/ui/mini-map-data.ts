@@ -19,6 +19,66 @@ export function miniMapPositionToWorld(
 export interface MiniMapChunkData {
   heights: Int16Array;
   waterMask: Uint8Array;
+  /** Road footprint tiles relative to the chunk origin (may leave the chunk). */
+  roadTiles: Array<[x: number, z: number]>;
+}
+
+// Two-tile road shapes; every other catalog piece covers its anchor tile only.
+const twoTileRoadShape = /^(diag_t_|diag_x_)|^side_join_.*_main_/;
+const roadPieceBytes = 12;
+
+function decodeRoadTiles(
+  bytes: Uint8Array,
+  view: DataView,
+  start: number,
+  length: number,
+): Array<[number, number]> {
+  if (length === 0) return [];
+  const end = start + length;
+  let offset = start;
+  const need = (count: number) => {
+    if (offset + count > end) {
+      throw new Error("Truncated road section in mini-map data.");
+    }
+  };
+  need(1);
+  if (bytes[offset] !== GAME_CONSTANTS.worldFormat.roadsSectionVersion) {
+    throw new Error("Unsupported road section in mini-map data.");
+  }
+  offset += 1;
+  need(Uint16Array.BYTES_PER_ELEMENT);
+  const idCount = view.getUint16(offset, true);
+  offset += Uint16Array.BYTES_PER_ELEMENT;
+  const twoTile: boolean[] = [];
+  for (let index = 0; index < idCount; index++) {
+    need(1);
+    const idLength = bytes[offset];
+    offset += 1;
+    need(idLength);
+    const id = String.fromCharCode(
+      ...bytes.subarray(offset, offset + idLength),
+    );
+    offset += idLength;
+    const name = id.slice(id.indexOf("/") + 1);
+    twoTile.push(twoTileRoadShape.test(name));
+  }
+  need(Uint16Array.BYTES_PER_ELEMENT);
+  const pieceCount = view.getUint16(offset, true);
+  offset += Uint16Array.BYTES_PER_ELEMENT;
+  need(pieceCount * roadPieceBytes);
+  const tiles: Array<[number, number]> = [];
+  for (let index = 0; index < pieceCount; index++) {
+    const piece = offset + index * roadPieceBytes;
+    const idIndex = view.getUint16(piece, true);
+    const x = bytes[piece + 2];
+    const z = bytes[piece + 3];
+    const rotation = bytes[piece + 4] & 3;
+    tiles.push([x, z]);
+    if (twoTile[idIndex]) {
+      tiles.push(rotation % 2 === 0 ? [x + 1, z] : [x, z - 1]);
+    }
+  }
+  return tiles;
 }
 
 const chunkMagic = "VGCH";
@@ -83,6 +143,7 @@ export async function decodeMiniMapChunk(
   const view = new DataView(payload);
   let heights: Int16Array | undefined;
   let waterMask: Uint8Array | undefined;
+  let roadTiles: Array<[number, number]> = [];
   const requiredSections: number[] = [
     GAME_CONSTANTS.worldFormat.sectionHeights,
     GAME_CONSTANTS.worldFormat.sectionSurface,
@@ -140,6 +201,8 @@ export async function decodeMiniMapChunk(
         throw new Error("Invalid water mask in mini-map chunk.");
       }
       waterMask = bytes.slice(offset, offset + waterMaskBytes);
+    } else if (section === GAME_CONSTANTS.worldFormat.sectionRoads) {
+      roadTiles = decodeRoadTiles(bytes, view, offset, length);
     }
     offset += length;
   }
@@ -150,5 +213,5 @@ export async function decodeMiniMapChunk(
   ) {
     throw new Error("Mini-map chunk is missing required data.");
   }
-  return { heights, waterMask };
+  return { heights, waterMask, roadTiles };
 }

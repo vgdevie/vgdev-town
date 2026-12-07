@@ -817,6 +817,11 @@ fn find_route<S: ChunkSource>(
     };
     let start_node = start_z * width + start_x;
     let goal_node = goal_z * width + goal_x;
+    // Ground above both gates counts as a hill to go around.
+    let base_height = terrain
+        .tile(world, xs[start_x], zs[start_z])?
+        .height
+        .max(terrain.tile(world, xs[goal_x], zs[goal_z])?.height);
     let edge_direction = if horizontal { 0 } else { 2 };
     let state_count = width
         .checked_mul(height)
@@ -843,7 +848,17 @@ fn find_route<S: ChunkSource>(
         let z_index = node / width;
         if node == goal_node && previous_direction == edge_direction {
             let route = reconstruct(state, start_state, &parents, width, &xs, &zs)?;
-            return smooth_route(route, bounds, &xs, &zs, occupied).map(Some);
+            return smooth_route(
+                world,
+                terrain,
+                route,
+                bounds,
+                &xs,
+                &zs,
+                occupied,
+                base_height,
+            )
+            .map(Some);
         }
         let current = terrain.tile(world, xs[x_index], zs[z_index])?;
         for (direction, &(dx, dz)) in DIRECTIONS.iter().enumerate() {
@@ -864,41 +879,14 @@ fn find_route<S: ChunkSource>(
             let next_sample = terrain.tile(world, next_position.0, next_position.1)?;
             let next_node = next_z * width + next_x;
             let next_state = next_node * 9 + direction;
-            let step_cost = if dx == 0 || dz == 0 {
-                map_generator::REGIONAL_HIGHWAYS_CARDINAL_COST
-            } else {
-                map_generator::REGIONAL_HIGHWAYS_DIAGONAL_COST
-            };
-            let mut next_cost = cost
-                .saturating_add(step_cost as u32)
-                .saturating_add(
-                    current
-                        .height
-                        .abs_diff(next_sample.height)
-                        .saturating_mul(map_generator::REGIONAL_HIGHWAYS_HEIGHT_COST as u32),
-                )
-                .saturating_add(
-                    (next_sample.slope as u32)
-                        .saturating_mul(map_generator::REGIONAL_HIGHWAYS_SLOPE_COST as u32),
-                );
-            if next_sample.water {
-                next_cost =
-                    next_cost.saturating_add(map_generator::REGIONAL_HIGHWAYS_WATER_COST as u32);
-            }
+            let mut next_cost = cost.saturating_add(move_cost(
+                current,
+                next_sample,
+                dx != 0 && dz != 0,
+                base_height,
+            ));
             if previous_direction < DIRECTIONS.len() {
-                let difference = direction.abs_diff(previous_direction);
-                let turn = difference.min(DIRECTIONS.len() - difference);
-                match turn.cmp(&1) {
-                    Ordering::Less => {}
-                    Ordering::Equal => {
-                        next_cost = next_cost
-                            .saturating_add(map_generator::REGIONAL_HIGHWAYS_TURN45_COST as u32);
-                    }
-                    Ordering::Greater => {
-                        next_cost = next_cost
-                            .saturating_add(map_generator::REGIONAL_HIGHWAYS_TURN90_COST as u32);
-                    }
-                }
+                next_cost = next_cost.saturating_add(turn_cost(previous_direction, direction));
             }
             if next_cost >= distances[next_state] {
                 continue;
@@ -912,6 +900,51 @@ fn find_route<S: ChunkSource>(
     Ok(None)
 }
 
+fn move_cost(current: TileSample, next: TileSample, diagonal: bool, base_height: i32) -> u32 {
+    let step_cost = if diagonal {
+        map_generator::REGIONAL_HIGHWAYS_DIAGONAL_COST
+    } else {
+        map_generator::REGIONAL_HIGHWAYS_CARDINAL_COST
+    };
+    let climb = u32::try_from(next.height.saturating_sub(current.height)).unwrap_or(0);
+    let elevation = u32::try_from(next.height.saturating_sub(base_height)).unwrap_or(0);
+    let mut cost = (step_cost as u32)
+        .saturating_add(
+            current
+                .height
+                .abs_diff(next.height)
+                .saturating_mul(map_generator::REGIONAL_HIGHWAYS_HEIGHT_COST as u32),
+        )
+        .saturating_add(climb.saturating_mul(map_generator::REGIONAL_HIGHWAYS_CLIMB_COST as u32))
+        .saturating_add(
+            elevation.saturating_mul(map_generator::REGIONAL_HIGHWAYS_ELEVATION_COST as u32),
+        )
+        .saturating_add(
+            (next.slope as u32).saturating_mul(map_generator::REGIONAL_HIGHWAYS_SLOPE_COST as u32),
+        );
+    if next.water {
+        cost = cost.saturating_add(map_generator::REGIONAL_HIGHWAYS_WATER_COST as u32);
+    }
+    cost
+}
+
+fn turn_cost(previous_direction: usize, direction: usize) -> u32 {
+    let difference = direction.abs_diff(previous_direction);
+    let turn = difference.min(DIRECTIONS.len() - difference);
+    match turn.cmp(&1) {
+        Ordering::Less => 0,
+        Ordering::Equal => map_generator::REGIONAL_HIGHWAYS_TURN45_COST as u32,
+        Ordering::Greater => map_generator::REGIONAL_HIGHWAYS_TURN90_COST as u32,
+    }
+}
+
+fn direction_index(dx: isize, dz: isize) -> usize {
+    DIRECTIONS
+        .iter()
+        .position(|&direction| direction == (dx.signum(), dz.signum()))
+        .expect("route step is one of eight directions")
+}
+
 fn nearest_index(axis: &[i32], coordinate: i64) -> usize {
     axis.iter()
         .enumerate()
@@ -920,34 +953,62 @@ fn nearest_index(axis: &[i32], coordinate: i64) -> usize {
         .expect("finite route axis is non-empty")
 }
 
-fn smooth_route(
+fn grid_index(xs: &[i32], zs: &[i32], (x, z): (i32, i32)) -> Result<(usize, usize), WorldError> {
+    let x_index = xs
+        .binary_search(&x)
+        .map_err(|_| WorldError::InvalidEdit("regional route x is not on grid".into()))?;
+    let z_index = zs
+        .binary_search(&z)
+        .map_err(|_| WorldError::InvalidEdit("regional route z is not on grid".into()))?;
+    Ok((x_index, z_index))
+}
+
+/// Merges route nodes into straight segments. A shortcut is taken only when
+/// it is not more expensive than the A* detour it replaces, so smoothing
+/// never pulls the route back over a hill.
+#[allow(clippy::too_many_arguments)]
+fn smooth_route<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
     route: Vec<(i32, i32)>,
     bounds: WorldBounds,
     xs: &[i32],
     zs: &[i32],
     occupied: &[(i32, i32)],
+    base_height: i32,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
     let mut result = vec![*route
         .first()
         .ok_or_else(|| WorldError::InvalidEdit("regional route is empty".into()))?];
+    let mut move_prefix = vec![0u32];
+    let mut turn_prefix = vec![0u32, 0u32];
+    let mut directions = Vec::new();
+    for segment in route.windows(2) {
+        let (from_x, from_z) = grid_index(xs, zs, segment[0])?;
+        let (to_x, to_z) = grid_index(xs, zs, segment[1])?;
+        let dx = to_x as isize - from_x as isize;
+        let dz = to_z as isize - from_z as isize;
+        let direction = direction_index(dx, dz);
+        let cost = move_cost(
+            terrain.tile(world, segment[0].0, segment[0].1)?,
+            terrain.tile(world, segment[1].0, segment[1].1)?,
+            dx != 0 && dz != 0,
+            base_height,
+        );
+        move_prefix.push(move_prefix[move_prefix.len() - 1].saturating_add(cost));
+        if let Some(&previous) = directions.last() {
+            turn_prefix.push(
+                turn_prefix[turn_prefix.len() - 1].saturating_add(turn_cost(previous, direction)),
+            );
+        }
+        directions.push(direction);
+    }
     let mut current = 0;
     while current + 1 < route.len() {
-        let (x, z) = route[current];
-        let x_index = xs
-            .binary_search(&x)
-            .map_err(|_| WorldError::InvalidEdit("regional route x is not on grid".into()))?;
-        let z_index = zs
-            .binary_search(&z)
-            .map_err(|_| WorldError::InvalidEdit("regional route z is not on grid".into()))?;
+        let (x_index, z_index) = grid_index(xs, zs, route[current])?;
         let mut selected = current + 1;
         for candidate in (current + 2..route.len()).rev() {
-            let (candidate_x, candidate_z) = route[candidate];
-            let candidate_x_index = xs
-                .binary_search(&candidate_x)
-                .map_err(|_| WorldError::InvalidEdit("regional route x is not on grid".into()))?;
-            let candidate_z_index = zs
-                .binary_search(&candidate_z)
-                .map_err(|_| WorldError::InvalidEdit("regional route z is not on grid".into()))?;
+            let (candidate_x_index, candidate_z_index) = grid_index(xs, zs, route[candidate])?;
             let dx = candidate_x_index.abs_diff(x_index);
             let dz = candidate_z_index.abs_diff(z_index);
             if dx != 0 && dz != 0 && dx != dz {
@@ -956,6 +1017,12 @@ fn smooth_route(
             let steps = dx.max(dz);
             let step_x = (candidate_x_index as isize - x_index as isize).signum();
             let step_z = (candidate_z_index as isize - z_index as isize).signum();
+            // Turns at the shortcut ends are ignored: the detour's inner turns
+            // are compared against a turn-free straight segment.
+            let detour_cost = (move_prefix[candidate] - move_prefix[current])
+                .saturating_add(turn_prefix[candidate] - turn_prefix[current + 1]);
+            let mut shortcut_cost = 0u32;
+            let mut previous_sample = terrain.tile(world, route[current].0, route[current].1)?;
             let mut clear = true;
             for step in 1..=steps {
                 let point = (
@@ -963,6 +1030,18 @@ fn smooth_route(
                     zs[(z_index as isize + step_z * step as isize) as usize],
                 );
                 if inside_starter_zone(bounds, point) || occupied.contains(&point) {
+                    clear = false;
+                    break;
+                }
+                let sample = terrain.tile(world, point.0, point.1)?;
+                shortcut_cost = shortcut_cost.saturating_add(move_cost(
+                    previous_sample,
+                    sample,
+                    step_x != 0 && step_z != 0,
+                    base_height,
+                ));
+                previous_sample = sample;
+                if shortcut_cost > detour_cost {
                     clear = false;
                     break;
                 }
@@ -1307,6 +1386,93 @@ mod tests {
 
         fn roads_use_builtin_catalog(&self) -> bool {
             true
+        }
+    }
+
+    const HILL_CENTER: (i32, i32) = (0, 24);
+    const HILL_TOP_STEPS: i32 = 8;
+
+    fn hill_corner_height(x: i32, z: i32) -> i16 {
+        let distance = (x - HILL_CENTER.0).abs().max((z - HILL_CENTER.1).abs());
+        i16::try_from((HILL_TOP_STEPS - distance / 2).max(0)).unwrap()
+    }
+
+    /// Flat land with a stepped hill north of the starter zone, across the
+    /// straight line between the preferred horizontal gates.
+    struct HillSource(FlatSource);
+
+    impl ChunkSource for HillSource {
+        fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
+            let mut chunk = decode_chunk(&self.0.load(cx, cz)?)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            for z in 0..CHUNK_SIDE {
+                for x in 0..CHUNK_SIDE {
+                    let tile_x = cx * CHUNK_SIDE as i32 + x as i32;
+                    let tile_z = cz * CHUNK_SIDE as i32 + z as i32;
+                    let corner = (z * CHUNK_SIDE + x) * 4;
+                    chunk.heights[corner..corner + 4].copy_from_slice(&[
+                        hill_corner_height(tile_x, tile_z),
+                        hill_corner_height(tile_x + 1, tile_z),
+                        hill_corner_height(tile_x + 1, tile_z + 1),
+                        hill_corner_height(tile_x, tile_z + 1),
+                    ]);
+                }
+            }
+            encode_chunk(&chunk).map_err(|error| WorldError::InvalidChunk(error.to_string()))
+        }
+
+        fn roads_use_builtin_catalog(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn generated_highway_detours_around_a_large_hill() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        let mut world = ChunkWorld::new(bounds, HillSource(FlatSource::new().unwrap())).unwrap();
+        let mut terrain = TerrainCache::new();
+        let route = find_route(&mut world, &mut terrain, bounds, true, &[])
+            .unwrap()
+            .unwrap();
+        let start = route[0];
+        let end = *route.last().unwrap();
+        assert_eq!(start.0, bounds.min_x);
+        assert_eq!(end.0, bounds.max_x);
+        assert_eq!(
+            terrain.tile(&mut world, start.0, start.1).unwrap().height,
+            0
+        );
+        assert_eq!(terrain.tile(&mut world, end.0, end.1).unwrap().height, 0);
+        assert!(
+            terrain.tile(&mut world, 0, start.1).unwrap().height >= HILL_TOP_STEPS / 2,
+            "the straight line between the gates must cross the hill"
+        );
+        let mut highest = 0;
+        for segment in route.windows(2) {
+            let (from, to) = (segment[0], segment[1]);
+            let steps = (to.0 - from.0).abs().max((to.1 - from.1).abs());
+            for step in 0..=steps {
+                let x = from.0 + (to.0 - from.0).signum() * step;
+                let z = from.1 + (to.1 - from.1).signum() * step;
+                highest = highest.max(terrain.tile(&mut world, x, z).unwrap().height);
+            }
+        }
+        assert_eq!(highest, 0, "route {route:?} climbs the hill");
+
+        generate(&mut world, 42, 1).unwrap();
+        let roads = regional_roads(&world, 1);
+        assert!(!roads.is_empty());
+        for road in &roads {
+            assert_eq!(
+                terrain.tile(&mut world, road.x, road.z).unwrap().height,
+                0,
+                "highway piece {road:?} is on the hill"
+            );
         }
     }
 

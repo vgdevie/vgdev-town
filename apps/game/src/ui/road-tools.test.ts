@@ -144,6 +144,17 @@ describe("road tool segments", () => {
     expect(fixture.buildRoad).toHaveBeenCalledOnce();
     fixture.dispose();
   });
+  it("starts at the level chosen by the eyedropper", async () => {
+    const fixture = setupRoadTools();
+    fixture.tools.activate("highway");
+    fixture.tools.setLevel(2);
+    expect(fixture.onLevelChange).toHaveBeenLastCalledWith(2);
+    await fixture.tap(2, 2);
+    expect(fixture.requestRulers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ profile: "highway", startLevel: 2, endLevel: 2 }),
+    );
+    fixture.dispose();
+  });
   it("toggles constant height after choosing the start and refreshes rulers", async () => {
     const fixture = setupRoadTools();
     fixture.tools.activate("street");

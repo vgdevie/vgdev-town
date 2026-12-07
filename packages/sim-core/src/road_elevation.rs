@@ -784,9 +784,12 @@ fn apply_profile(
             bridge_indices.insert(position);
         }
     }
-    let has_unsupported_bridge = bridge_indices
-        .iter()
-        .any(|&position| !is_straight_piece(path, position));
+    // Ramps keep their 45° diagonals on bridge decks; slopes still need straight pieces.
+    let diagonal_bridges = profile == "ramp";
+    let has_unsupported_bridge = bridge_indices.iter().any(|&position| {
+        !(is_straight_piece(path, position)
+            || (diagonal_bridges && touches_diagonal_edge(path, position)))
+    });
     let has_unsupported_slope =
         start_entry.is_some_and(|entry| entry != levels[0] && !is_straight_piece(path, 0))
             || levels.windows(2).enumerate().any(|(position, pair)| {
@@ -906,6 +909,11 @@ fn apply_profile(
         bridges,
         used_shared_profile: shared.is_some(),
     }))
+}
+
+fn touches_diagonal_edge(path: &ExpandedPath, position: usize) -> bool {
+    (position > 0 && path.diagonal_edges[position - 1])
+        || path.diagonal_edges.get(position).copied().unwrap_or(false)
 }
 
 fn is_straight_piece(path: &ExpandedPath, position: usize) -> bool {

@@ -76,6 +76,10 @@ export class ChunkMeshSet {
     AbstractMesh,
     readonly RoadProfileId[]
   >();
+  private readonly roadLevelGroups = new WeakMap<
+    AbstractMesh,
+    readonly RoadLevelGroup[]
+  >();
   private readonly chunks = new Map<string, RenderedChunk>();
   private originX = 0;
   private originZ = 0;
@@ -411,6 +415,19 @@ export class ChunkMeshSet {
     return this.roadProfiles.get(mesh)?.[faceId];
   }
 
+  /** Highest road level (0…5) of the picked road or bridge triangle. */
+  roadLevel(mesh: AbstractMesh, faceId: number): number | undefined {
+    const index = faceId * 3;
+    const group = this.roadLevelGroups
+      .get(mesh)
+      ?.find(
+        (entry) =>
+          index >= entry.indexStart &&
+          index < entry.indexStart + entry.indexCount,
+      );
+    return group ? Math.floor(Math.log2(group.levelMask)) : undefined;
+  }
+
   isWater(tx: number, tz: number): boolean | undefined {
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const cx = Math.floor(tx / side);
@@ -624,6 +641,7 @@ export class ChunkMeshSet {
     this.setRoadSubMeshes(mesh, geometry.levelGroups);
     mesh.isPickable = true;
     this.roadProfiles.set(mesh, geometry.faceProfiles);
+    this.roadLevelGroups.set(mesh, geometry.levelGroups);
     chunk[layer] = {
       mesh,
       material,

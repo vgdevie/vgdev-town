@@ -343,7 +343,12 @@ export function buildBridgeGeometry(
         midX <= x + grid.metersPerTile &&
         midZ >= z &&
         midZ <= z + grid.metersPerTile &&
-        (road.rotMirror & 1 ? first[2] === second[2] : first[0] === second[0])
+        (first[0] !== second[0] && first[2] !== second[2]
+          ? /\/diag/.test(road.id)
+          : !/\/diag$/.test(road.id) &&
+            (road.rotMirror & 1
+              ? first[2] === second[2]
+              : first[0] === second[0]))
       );
     });
     if (!placement) continue;

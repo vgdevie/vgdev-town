@@ -474,6 +474,17 @@ function rasterizeDiagonal(piece: RoadPiece): Uint8Array {
   return texels;
 }
 
+function isHighwaySideJoin(piece: RoadPiece): boolean {
+  const junction = piece.mesh_hints.junction;
+  return (
+    piece.shape === "side_join" &&
+    typeof junction === "object" &&
+    junction !== null &&
+    "mainProfile" in junction &&
+    junction.mainProfile === "highway"
+  );
+}
+
 function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
   if (piece.shape === "diag") return rasterizeDiagonal(piece);
   const width = piece.footprint.widthTiles * tilePixels;
@@ -535,6 +546,8 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
     piece.shape,
   );
   const junction = piece.mesh_hints.junction;
+  // A side join keeps the highway's own lane markings; only the minor road ends.
+  const keepsLaneMarkings = isHighwaySideJoin(piece);
   if (
     typeof junction === "object" &&
     junction !== null &&
@@ -620,7 +633,10 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
       }
     }
   }
-  if (piece.mesh_hints.markings === "standard" && !isIntersection) {
+  if (
+    piece.mesh_hints.markings === "standard" &&
+    (!isIntersection || keepsLaneMarkings)
+  ) {
     for (let firstIndex = 0; firstIndex < segments.length; firstIndex++) {
       const first = segments[firstIndex];
       const dx = first.end.x - first.start.x;
@@ -859,7 +875,7 @@ function templateFor(placement: RoadRenderPlacement): RoadTemplate {
       connector.signature.profile.startsWith("street") ||
       connector.signature.profile.startsWith("transit"),
   );
-  const crosswalks = placement.crosswalks ?? hasUrbanRoad;
+  const crosswalks = !isHighwaySideJoin(piece) && (placement.crosswalks ?? hasUrbanRoad);
   const key = `${placement.id}:${variant}:${crosswalks}`;
   const cached = templates.get(key);
   if (cached) return cached;
@@ -1346,12 +1362,34 @@ export function buildRoadGeometry(
         const second = roadCenter(seam.second);
         const length = Math.hypot(...seam.normal);
         const profile = ROAD_PROFILES[piece.profile];
+        const nx = seam.normal[0] / length;
+        const nz = seam.normal[1] / length;
+        // The first and last tile of an auxiliary lane keep a separator cut at 45°:
+        // the nose of the gore or the end of the acceleration lane.
+        let wedge = 0;
+        if (seam.seamType === "aux_lane" && (seam.auxStart || seam.auxEnd)) {
+          const continues = (direction: number) =>
+            seams.some((other) => {
+              if (other.seamType !== "aux_lane" || other === seam) return false;
+              const center = roadCenter(other.second);
+              return (
+                Math.abs(center.x - (second.x - nz * direction * tilePixels)) <
+                  1 &&
+                Math.abs(center.z - (second.z + nx * direction * tilePixels)) < 1
+              );
+            });
+          const forward = continues(1);
+          const backward = continues(-1);
+          wedge = forward === backward ? 0 : forward ? -1 : 1;
+          if (!forward && !backward) wedge = seam.auxEnd ? 1 : -1;
+        }
         return {
           ...seam,
           x: (first.x + second.x) / 2,
           z: (first.z + second.z) / 2,
-          nx: seam.normal[0] / length,
-          nz: seam.normal[1] / length,
+          nx,
+          nz,
+          wedge,
           width: Math.max(
             profile.sidewalkPixelsPerSide,
             (profile.shoulderPixelsTotal + profile.barrierPixelsTotal) / 2,
@@ -1446,12 +1484,20 @@ export function buildRoadGeometry(
           const worldX = placement.x * tilePixels + point.x;
           const worldZ = (placement.z + 1) * tilePixels - point.z;
           for (const seam of ownSeams) {
-            const across = Math.abs(
-              (worldX - seam.x) * seam.nx + (worldZ - seam.z) * seam.nz,
-            );
+            const signedAcross =
+              (worldX - seam.x) * seam.nx + (worldZ - seam.z) * seam.nz;
+            const across = Math.abs(signedAcross);
             if (across > seam.width) continue;
             const along =
               (worldX - seam.x) * -seam.nz + (worldZ - seam.z) * seam.nx;
+            if (seam.wedge !== 0) {
+              const fromOutside = tilePixels / 2 - seam.wedge * along;
+              if (
+                signedAcross + seam.width >
+                fromOutside - (tilePixels / 2 - seam.width)
+              )
+                continue;
+            }
             const dash =
               ((Math.floor(along) %
                 (GAME_CONSTANTS.roads.meshMarkingDashPixels * 2)) +

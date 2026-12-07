@@ -270,6 +270,19 @@ async function handle(message: MeshRequest): Promise<void> {
       neighborTerrain,
     );
     geometry.vegetationSuppression = chunk.vegetationSuppression.slice();
+    // Roads and bridges (including the tiles under a bridge span) never carry trees.
+    for (let z = 0; z < side; z++) {
+      for (let x = 0; x < side; x++) {
+        if (
+          !roadTileCounts.has(
+            key(message.cx * side + x, message.cz * side + z),
+          )
+        )
+          continue;
+        const index = z * side + x;
+        geometry.vegetationSuppression[index >>> 3] |= 1 << (index % 8);
+      }
+    }
     const roads: RoadRenderPlacement[] = [];
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {

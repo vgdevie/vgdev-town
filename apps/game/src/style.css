@@ -262,22 +262,6 @@ body {
   color: #ef4b4b;
 }
 
-.demolish-marker {
-  position: absolute;
-  z-index: 13;
-  display: grid;
-  width: 1.5rem;
-  height: 1.5rem;
-  place-items: center;
-  transform: translate(-50%, -50%);
-  border: 2px solid #182623;
-  border-radius: 50%;
-  background: #f2a23a;
-  color: #182623;
-  font: bold 0.875rem sans-serif;
-  pointer-events: none;
-}
-
 .road-context-menu {
   position: absolute;
   inset-block-start: 5rem;

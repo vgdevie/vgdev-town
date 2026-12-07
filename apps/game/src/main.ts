@@ -838,7 +838,6 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     isStreaming &&
     (testScene === null || testScene === "chunk_streaming")
       ? createDemolitionTool(
-          applicationRoot,
           canvas,
           scene,
           meshes,
@@ -1134,7 +1133,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         );
         if (pick?.hit && pick.pickedMesh) {
           const profile = meshes.roadProfile(pick.pickedMesh, pick.faceId);
-          if (profile) buildTools.setCurrentTool(profile);
+          if (profile) {
+            buildTools.setCurrentTool(profile);
+            roadTools?.setLevel(
+              meshes.roadLevel(pick.pickedMesh, pick.faceId) ?? 0,
+            );
+          }
         }
         return;
       }

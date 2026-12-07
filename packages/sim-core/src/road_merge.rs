@@ -415,6 +415,48 @@ fn build_auxiliary_groups(
     Ok(groups)
 }
 
+// A road joining a highway from its outer side leaves the median untouched, so the
+// barrier is laid along the equivalent straight carriageway.
+fn barrier_placement(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+) -> Result<Option<PlacedRoad>, WorldError> {
+    let shape = definition(index, road)?;
+    if shape.shape != "side_join"
+        || shape.profile != "highway"
+        || footprint_tiles(index, road)?.len() != 1
+    {
+        return Ok(None);
+    }
+    let vertical = planner::intersection_has_axis(shape, "highway", true);
+    if vertical == planner::intersection_has_axis(shape, "highway", false) {
+        return Ok(None);
+    }
+    let Some(flow) = planner::one_way_flow_axis(road, shape, "highway", vertical) else {
+        return Ok(None);
+    };
+    for rotation in 0..4u8 {
+        for flags in [road.flags & !ONEWAY_REVERSE, road.flags | ONEWAY_REVERSE] {
+            let candidate = PlacedRoad {
+                id: "core:highway/straight".into(),
+                rot_mirror: rotation,
+                flags,
+                ..road.clone()
+            };
+            let Ok(straight) = definition(index, &candidate) else {
+                continue;
+            };
+            if planner::straight_axis(straight) == Some(vertical)
+                && planner::one_way_flow_axis(&candidate, straight, "highway", vertical)
+                    == Some(flow)
+            {
+                return Ok(Some(candidate));
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldError> {
     let index = catalog()?;
     let roads = roads.iter().cloned().collect::<BTreeSet<_>>();
@@ -423,6 +465,17 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
         .map(|road| merge_geometry(index, road))
         .collect::<Result<Vec<_>, _>>()?;
     let roads = roads.into_iter().collect::<Vec<_>>();
+    let barrier_roads = roads
+        .iter()
+        .map(|road| barrier_placement(index, road))
+        .collect::<Result<Vec<_>, _>>()?;
+    let barrier_geometries = barrier_roads
+        .iter()
+        .map(|road| {
+            road.as_ref()
+                .map_or(Ok(None), |road| merge_geometry(index, road))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut by_tile: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
     for (road_index, road) in roads.iter().enumerate() {
         by_tile
@@ -471,13 +524,21 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
                 && matches!(second_shape.shape.as_str(), "diag" | "diag_in")
                 && (first.x != second.x || first.z != second.z))
         {
-            if let (Some(first_geometry), Some(second_geometry)) =
-                (&geometries[first_index], &geometries[second_index])
-            {
+            let first_barrier = geometries[first_index]
+                .as_ref()
+                .or(barrier_geometries[first_index].as_ref());
+            let second_barrier = geometries[second_index]
+                .as_ref()
+                .or(barrier_geometries[second_index].as_ref());
+            if let (Some(first_geometry), Some(second_geometry)) = (first_barrier, second_barrier) {
                 if let Some(side) = opposing_separation_side(first_geometry, second_geometry) {
                     seams.push(RoadMergeSeam {
-                        first: first.clone(),
-                        second: second.clone(),
+                        first: barrier_roads[first_index]
+                            .clone()
+                            .unwrap_or_else(|| first.clone()),
+                        second: barrier_roads[second_index]
+                            .clone()
+                            .unwrap_or_else(|| second.clone()),
                         seam_type: RoadSeamType::MedianBarrier,
                         normal: seam_normal(first_geometry.direction, side),
                         aux_start: false,
@@ -702,6 +763,15 @@ mod tests {
             ),
         ];
         assert!(compute_road_merges(&roads).unwrap().seams.is_empty());
+
+        let outer_join = [
+            placed("core:highway/straight", 0, 0, 0, 0),
+            placed("core:highway/side_join_street_00", 1, 0, 0, ONEWAY_REVERSE),
+        ];
+        let merges = compute_road_merges(&outer_join).unwrap();
+        assert_eq!(merges.seams.len(), 1);
+        assert_eq!(merges.seams[0].seam_type, RoadSeamType::MedianBarrier);
+        assert_eq!(merges.seams[0].second.id, "core:highway/straight");
     }
 
     #[test]

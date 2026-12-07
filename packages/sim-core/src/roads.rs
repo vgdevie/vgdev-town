@@ -1431,10 +1431,17 @@ fn intersection_context<S: ChunkSource>(
     }
 }
 
+fn highway_side_join(shape: &RoadPiece) -> bool {
+    shape.shape == "side_join" && shape.profile == "highway"
+}
+
 fn intersection_crosswalk_default(cluster: &IntersectionCluster) -> Result<bool, WorldError> {
     let index = catalog()?;
     for road in &cluster.members {
         let shape = definition(index, road)?;
+        if highway_side_join(shape) {
+            continue;
+        }
         if shape.connectors.iter().any(|connector| {
             connector.signature.profile.starts_with("street")
                 || connector.signature.profile.starts_with("transit")
@@ -1784,6 +1791,10 @@ pub(crate) fn render_road_placements(
 
 fn road_crosswalks(road: &PlacedRoad, section: &RoadSection) -> Result<bool, WorldError> {
     let shape = definition(catalog()?, road)?;
+    // Joins onto a highway keep its lanes and never get pedestrian crossings.
+    if highway_side_join(shape) {
+        return Ok(false);
+    }
     let default = shape.connectors.iter().any(|connector| {
         connector.signature.profile.starts_with("street")
             || connector.signature.profile.starts_with("transit")
@@ -2052,8 +2063,14 @@ fn neighbors_for_tile_road(
                 .any(|connector| connector.side == other_side)
             {
                 other
-            } else if is_diagonal_road(&other.id) {
-                // Recalc never re-tiles diagonal pieces, so they cannot grow a missing side.
+            } else if is_diagonal_road(&other.id)
+                || !matches!(
+                    other_shape.shape.as_str(),
+                    "straight" | "dead_end" | "turn_90" | "t" | "x"
+                )
+            {
+                // Recalc never re-tiles diagonal pieces, slopes or bridge ramps, so they
+                // cannot grow a missing side.
                 continue;
             } else {
                 connector_candidate(index, other_profile, &other, other_side)

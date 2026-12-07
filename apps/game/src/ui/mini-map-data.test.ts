@@ -29,6 +29,44 @@ describe("decodeMiniMapChunk", () => {
     expect(chunk.waterMask[0] & 2).toBe(0);
   });
 
+  it("decodes road footprint tiles including two-tile junctions", async () => {
+    const ids = [
+      "core:street/straight",
+      "core:highway/diag_t_street_minor_straight_00",
+      "core:highway/side_join_street_00",
+    ];
+    const bytes: number[] = [GAME_CONSTANTS.worldFormat.roadsSectionVersion];
+    bytes.push(ids.length, 0);
+    for (const id of ids) bytes.push(id.length, ...[...id].map((c) => c.charCodeAt(0)));
+    const pieces = [
+      [0, 3, 4, 0],
+      [1, 5, 6, 0],
+      [1, 7, 8, 5],
+      [2, 9, 9, 1],
+    ];
+    bytes.push(pieces.length, 0);
+    for (const [id, x, z, rotation] of pieces) {
+      bytes.push(id, 0, x, z, rotation, 0, 0, 0, 0, 0, 0xff, 0xff);
+    }
+    bytes.push(0, 0);
+    const encoded = await encodeChunkFixture(
+      0,
+      0,
+      () => ({ corners: [0, 0, 0, 0], surface: 0, water: false }),
+      GAME_CONSTANTS.worldFormat.chunkVersion,
+      Uint8Array.from(bytes),
+    );
+
+    expect((await decodeMiniMapChunk(encoded)).roadTiles).toEqual([
+      [3, 4],
+      [5, 6],
+      [6, 6],
+      [7, 8],
+      [7, 7],
+      [9, 9],
+    ]);
+  });
+
   it("reads legacy chunks without the edge override section", async () => {
     const encoded = await encodeChunkFixture(
       0,

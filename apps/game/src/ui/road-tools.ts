@@ -104,6 +104,7 @@ export function createRoadTools(
   allowSinglePointerPan(): boolean;
   activate(profile: RoadProfileId): void;
   deactivate(): void;
+  setLevel(level: number): void;
   clearPreview(): void;
   setLocked(locked: boolean): void;
   getSubmenuRows(): ToolSubmenuRow[];
@@ -652,6 +653,15 @@ export function createRoadTools(
       pointerStart = undefined;
       clearPreview();
       rulerRevision++;
+    },
+    setLevel(level) {
+      if (!Number.isInteger(level) || level < 0 || level > ROAD_MAX_LEVEL)
+        throw new RangeError(`Unsupported road level: ${level}.`);
+      clearPreview();
+      startLevel = level;
+      endLevel = level;
+      onLevelChange(startLevel);
+      emitSubmenu();
     },
     clearPreview,
     setLocked(value) {

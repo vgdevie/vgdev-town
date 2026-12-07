@@ -94,6 +94,31 @@ export function createMiniMap(
   ) {
     image.data.set(background, offset);
   }
+  const terrain = Uint8ClampedArray.from(image.data);
+  const roadCounts = new Uint16Array(width * height);
+  const buildings = new Uint8Array(width * height);
+  const roadPixels = new Map<string, number[]>();
+  const roadColor = [176, 172, 160] as const;
+  const buildingColor = [214, 122, 92] as const;
+  const pixelOf = (tileX: number, tileZ: number): number | undefined =>
+    tileX < bounds.minX ||
+    tileX > bounds.maxX ||
+    tileZ < bounds.minZ ||
+    tileZ > bounds.maxZ
+      ? undefined
+      : ((bounds.maxZ - tileZ) * width + tileX - bounds.minX) * bytesPerPixel;
+  const paint = (pixel: number) => {
+    const tile = pixel / bytesPerPixel;
+    const color = buildings[tile]
+      ? buildingColor
+      : roadCounts[tile] > 0
+        ? roadColor
+        : terrain.subarray(pixel, pixel + 3);
+    image.data[pixel] = color[0];
+    image.data[pixel + 1] = color[1];
+    image.data[pixel + 2] = color[2];
+    image.data[pixel + 3] = 255;
+  };
 
   let drawRequest: number | undefined;
   let open = false;
@@ -214,7 +239,27 @@ export function createMiniMap(
       const scanResponse = scan !== undefined && !scan.received;
       if (scanResponse) scan.received = true;
       void decodeMiniMapChunk(encoded)
-        .then(({ heights, waterMask }) => {
+        .then(({ heights, waterMask, roadTiles }) => {
+          const chunkTiles = chunkKey(message.cx, message.cz);
+          const touched = new Set<number>();
+          for (const pixel of roadPixels.get(chunkTiles) ?? []) {
+            roadCounts[pixel / bytesPerPixel] -= 1;
+            touched.add(pixel);
+          }
+          const nextRoadPixels: number[] = [];
+          for (const [x, z] of roadTiles) {
+            const pixel = pixelOf(message.cx * side + x, message.cz * side + z);
+            if (pixel === undefined) continue;
+            roadCounts[pixel / bytesPerPixel] += 1;
+            nextRoadPixels.push(pixel);
+            touched.add(pixel);
+          }
+          if (nextRoadPixels.length) roadPixels.set(chunkTiles, nextRoadPixels);
+          else roadPixels.delete(chunkTiles);
+          const buildingMask =
+            message.buffers[1] instanceof ArrayBuffer
+              ? new Uint8Array(message.buffers[1])
+              : undefined;
           for (let z = 0; z < side; z++) {
             const tileZ = message.cz * side + z;
             if (tileZ < bounds.minZ || tileZ > bounds.maxZ) continue;
@@ -225,11 +270,16 @@ export function createMiniMap(
               const pixel =
                 ((bounds.maxZ - tileZ) * width + tileX - bounds.minX) *
                 bytesPerPixel;
+              buildings[pixel / bytesPerPixel] =
+                buildingMask && buildingMask.length * 8 >= side * side
+                  ? (buildingMask[tile >>> 3] >>> (tile % 8)) & 1
+                  : 0;
+              touched.add(pixel);
               const water = (waterMask[tile >>> 3] >>> (tile % 8)) & 1;
               if (water) {
-                image.data[pixel] = 57;
-                image.data[pixel + 1] = 127;
-                image.data[pixel + 2] = 156;
+                terrain[pixel] = 57;
+                terrain[pixel + 1] = 127;
+                terrain[pixel + 2] = 156;
               } else {
                 let elevationSteps = 0;
                 const firstCorner =
@@ -250,13 +300,13 @@ export function createMiniMap(
                     -Math.max(0, elevationMeters) /
                       GAME_CONSTANTS.grid.metersPerTile,
                   );
-                image.data[pixel] = Math.round(65 + 105 * relief);
-                image.data[pixel + 1] = Math.round(104 + 58 * relief);
-                image.data[pixel + 2] = Math.round(67 + 28 * relief);
+                terrain[pixel] = Math.round(65 + 105 * relief);
+                terrain[pixel + 1] = Math.round(104 + 58 * relief);
+                terrain[pixel + 2] = Math.round(67 + 28 * relief);
               }
-              image.data[pixel + 3] = 255;
             }
           }
+          for (const pixel of touched) paint(pixel);
           refresh();
         })
         .catch((error: unknown) => {

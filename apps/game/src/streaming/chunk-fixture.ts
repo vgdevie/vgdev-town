@@ -12,6 +12,7 @@ export async function encodeChunkFixture(
   cz: number,
   tileAt: (x: number, z: number) => FixtureTile,
   version: number = GAME_CONSTANTS.worldFormat.chunkVersion,
+  roadsSection: Uint8Array = new Uint8Array(),
 ): Promise<ArrayBuffer> {
   const { grid, terrain, worldFormat } = GAME_CONSTANTS;
   const side = grid.tilesPerChunkEdge;
@@ -26,7 +27,7 @@ export async function encodeChunkFixture(
     [worldFormat.sectionSurface, new Uint8Array(tileCount)],
     [worldFormat.sectionEdges, new Uint8Array(tileCount)],
     [worldFormat.sectionWater, new Uint8Array(Math.ceil(tileCount / 8))],
-    [worldFormat.sectionRoads, new Uint8Array()],
+    [worldFormat.sectionRoads, roadsSection],
     [worldFormat.sectionBuildings, new Uint8Array()],
     [worldFormat.sectionProps, new Uint8Array()],
   ];

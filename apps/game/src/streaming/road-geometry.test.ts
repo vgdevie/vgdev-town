@@ -853,6 +853,69 @@ describe("chunk road geometry", () => {
     ).toBe(GAME_CONSTANTS.roads.meshMarkingPaletteIndex);
   });
 
+  it("cuts the separator at 45 degrees on the first and last auxiliary lane tile", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const width = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const highways = [0, 1, 2].map((z) => road("core:highway/straight", { z }));
+    const ramps = [0, 1, 2].map((z) => road("core:ramp/straight", { x: 1, z }));
+    const seams = (ends: boolean): RoadRenderSeam[] =>
+      [0, 1, 2].map((z) => ({
+        first: highways[z],
+        second: ramps[z],
+        normal: [1, 0],
+        seamType: "aux_lane",
+        auxStart: ends && z === 0,
+        auxEnd: ends && z === 2,
+        gore: ends && z === 2,
+      }));
+    const plain = buildRoadGeometry([...highways, ...ramps], 0, 0, seams(false));
+    const wedged = buildRoadGeometry([...highways, ...ramps], 0, 0, seams(true));
+    const asphalt = GAME_CONSTANTS.roads.meshAsphaltPaletteIndex;
+    const keptPerRow = (z: number) => {
+      let kept = 0;
+      for (let x = tile - tile / 4; x < tile + tile / 4; x++) {
+        const index = z * width + x;
+        if (
+          plain.textureIndices[index] === asphalt &&
+          wedged.textureIndices[index] !== asphalt
+        )
+          kept++;
+      }
+      return kept;
+    };
+    const rows = Array.from({ length: tile * 3 }, (_, z) => keptPerRow(z));
+    expect(rows.slice(tile, tile * 2).every((kept) => kept === 0)).toBe(true);
+    for (const end of [rows.slice(0, tile), rows.slice(tile * 2)]) {
+      const counts = new Set(end.filter((kept) => kept > 0));
+      expect(counts.size).toBeGreaterThan(1);
+      expect(end.some((kept) => kept === 0)).toBe(true);
+    }
+  });
+
+  it("keeps highway lane markings and omits crosswalks at side joins", () => {
+    const join = ROAD_CATALOG.find(
+      (piece) => piece.id === "core:highway/side_join_street_00",
+    );
+    expect(join).toBeDefined();
+    const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const width = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const geometry = buildRoadGeometry(
+      [road(join!.id, { crosswalks: true })],
+      0,
+      0,
+    );
+    const straight = buildRoadGeometry([road("core:highway/straight")], 0, 0);
+    const markedRows = (texels: Uint8Array) =>
+      Array.from({ length: tile }, (_, z) =>
+        texels.subarray(z * width, z * width + tile / 2).includes(marking),
+      ).filter(Boolean).length;
+    expect(markedRows(straight.textureIndices)).toBeGreaterThan(tile / 4);
+    expect(markedRows(geometry.textureIndices)).toBe(
+      markedRows(straight.textureIndices),
+    );
+  });
+
   it("paints glued lanes from the shared even layout instead of the seam overlay", () => {
     const first = road("core:highway/straight");
     const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;

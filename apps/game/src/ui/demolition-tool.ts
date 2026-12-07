@@ -1,4 +1,7 @@
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Color3 } from "@babylonjs/core/Maths/math.color.js";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import {
   GAME_CONSTANTS,
@@ -23,7 +26,6 @@ function isWithinBounds(tile: TileCoordinate, bounds: WorldBounds): boolean {
 }
 
 export function createDemolitionTool(
-  container: HTMLElement,
   canvas: HTMLCanvasElement,
   scene: Scene,
   meshes: Pick<ChunkMeshSet, "isGround" | "tileOutline">,
@@ -43,23 +45,55 @@ export function createDemolitionTool(
     .startsWith("ru")
     ? UI_STRINGS.ru
     : UI_STRINGS.en;
-  const marker = document.createElement("span");
-  marker.className = "demolish-marker";
-  marker.textContent = "1";
-  marker.hidden = true;
-  marker.setAttribute("aria-hidden", "true");
-  container.append(marker);
-
+  const previewColor = Color3.FromHexString("#ef4b4b");
   let firstCorner: TileCoordinate | undefined;
+  let hoverTile: TileCoordinate | undefined;
+  let previewKey = "";
+  let preview: LinesMesh | undefined;
   let active = false;
   let locked = false;
   let pending = false;
   let pointerId: number | undefined;
   let pointerStart: { x: number; y: number } | undefined;
 
+  const clearPreview = () => {
+    preview?.dispose();
+    preview = undefined;
+    previewKey = "";
+  };
+  const renderPreview = () => {
+    if (!firstCorner) {
+      clearPreview();
+      return;
+    }
+    const other = hoverTile ?? firstCorner;
+    const minX = Math.min(firstCorner[0], other[0]);
+    const maxX = Math.max(firstCorner[0], other[0]);
+    const minZ = Math.min(firstCorner[1], other[1]);
+    const maxZ = Math.max(firstCorner[1], other[1]);
+    const key = `${minX},${minZ},${maxX},${maxZ}`;
+    if (key === previewKey && preview) return;
+    clearPreview();
+    previewKey = key;
+    const lines: Vector3[][] = [];
+    const area = (maxX - minX + 1) * (maxZ - minZ + 1);
+    if (area <= GAME_CONSTANTS.buildTools.demolishMaxTiles) {
+      for (let z = minZ; z <= maxZ; z++) {
+        for (let x = minX; x <= maxX; x++) {
+          const outline = meshes.tileOutline(x, z);
+          if (outline) lines.push(outline);
+        }
+      }
+    }
+    if (lines.length === 0) return;
+    preview = MeshBuilder.CreateLineSystem("demolish-preview", { lines }, scene);
+    preview.color = previewColor;
+    preview.isPickable = false;
+  };
   const clearCorner = () => {
     firstCorner = undefined;
-    marker.hidden = true;
+    hoverTile = undefined;
+    clearPreview();
   };
   const pickTile = (
     clientX: number,
@@ -77,49 +111,6 @@ export function createDemolitionTool(
       Math.floor((pick.pickedPoint.z + originZ) / meters),
     ];
     return isWithinBounds(tile, bounds) ? tile : undefined;
-  };
-  const renderMarker = () => {
-    if (!firstCorner) {
-      marker.hidden = true;
-      return;
-    }
-    const camera = scene.activeCamera;
-    if (!camera) {
-      marker.hidden = true;
-      return;
-    }
-    const outline = meshes.tileOutline(firstCorner[0], firstCorner[1]);
-    if (!outline) {
-      marker.hidden = true;
-      return;
-    }
-    const corners = outline.slice(0, -1);
-    const position = corners.reduce(
-      (center, point) => center.addInPlace(point),
-      Vector3.Zero(),
-    );
-    position.scaleInPlace(1 / corners.length);
-    const engine = scene.getEngine();
-    const width = engine.getRenderWidth();
-    const height = engine.getRenderHeight();
-    const point = Vector3.Project(
-      position,
-      Matrix.IdentityReadOnly,
-      scene.getTransformMatrix(),
-      camera.viewport.toGlobal(width, height),
-    );
-    marker.hidden =
-      point.z < 0 ||
-      point.z > 1 ||
-      point.x < 0 ||
-      point.x > width ||
-      point.y < 0 ||
-      point.y > height;
-    if (marker.hidden) return;
-    const canvasRect = canvas.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
-    marker.style.left = `${canvasRect.left - containerRect.left + (point.x * canvasRect.width) / width}px`;
-    marker.style.top = `${canvasRect.top - containerRect.top + (point.y * canvasRect.height) / height}px`;
   };
   const finishTap = async (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
@@ -147,7 +138,8 @@ export function createDemolitionTool(
     }
     if (!firstCorner) {
       firstCorner = tile;
-      renderMarker();
+      hoverTile = undefined;
+      renderPreview();
       onNotice(strings.demolishChooseSecondCorner);
       return;
     }
@@ -181,6 +173,13 @@ export function createDemolitionTool(
     canvas.setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent) => {
+    if (firstCorner && active && !locked && !pending) {
+      const tile = pickTile(event.clientX, event.clientY);
+      if (tile) {
+        hoverTile = tile;
+        renderPreview();
+      }
+    }
     if (event.pointerId !== pointerId || !pointerStart) return;
     if (
       Math.hypot(
@@ -208,7 +207,6 @@ export function createDemolitionTool(
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", finishTap);
   canvas.addEventListener("pointercancel", finishTap);
-  const markerObserver = scene.onBeforeRenderObservable.add(renderMarker);
 
   return {
     setActive(value) {
@@ -221,13 +219,11 @@ export function createDemolitionTool(
     },
     cancel,
     dispose() {
-      scene.onBeforeRenderObservable.remove(markerObserver);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", finishTap);
       canvas.removeEventListener("pointercancel", finishTap);
       cancel();
-      marker.remove();
     },
   };
 }

@@ -362,8 +362,13 @@ export const GAME_CONSTANTS = {
     regionalHighwaysWaterCost: 80,
     regionalHighwaysHeightCost: 12,
     regionalHighwaysSlopeCost: 8,
-    regionalHighwaysTurn45Cost: 80,
-    regionalHighwaysTurn90Cost: 1000,
+    // Extra cost per height step climbed, on top of the symmetric height cost.
+    regionalHighwaysClimbCost: 20,
+    // Cost per height step above the higher gate, for every route node:
+    // hills and mountains are bypassed whenever lower ground is available.
+    regionalHighwaysElevationCost: 30,
+    regionalHighwaysTurn45Cost: 20,
+    regionalHighwaysTurn90Cost: 400,
     regionalHighwaysTrackOffsetTiles: 1,
     regionalHighwaysMinCount: 1,
     regionalHighwaysMaxCount: 2,
