@@ -108,6 +108,7 @@
 | [M4-39](A-engine/M4-39.md) | Склейка съезда с шоссе и стык съезда на 90° | A | agent | M4-18, M4-11 | heavy | review |
 | [M4-40](A-engine/M4-40.md) | Постройка поверх по рангам, без меню долгого тапа | A | agent | M4-26 | standard | todo |
 | [M4-41](A-engine/M4-41.md) | Снос: переключатель «Под мостом» | A | agent | M4-28 | heavy | todo |
+| [M4-42](A-engine/M4-42.md) | Текстуры дорог и бетонные опоры мостов | A | agent | M4-07, M4-08, M4-37 | heavy | review |
 | [B-19](B-maps/B-19.md) | Магистрали на конечной карте | B | agent | B-06, M4-06, M4-17, M4-18, M4-21, M4-37, M4-38 | heavy | done |
 | [B-20](B-maps/B-20.md) | Генерация кольца тумана | B | agent | B-06, B-19 | heavy | done |
 | [M5-01](A-engine/M5-01.md) | Ядро агентов: SoA, IDM, движение по графу | A | agent | M4-09 | heavy | todo |

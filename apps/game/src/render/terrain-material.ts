@@ -383,6 +383,7 @@ export function createChunkTerrainMaterial(
 export function createWallMaterial(
   scene: Scene,
   art: TerrainArt,
+  concrete = false,
 ): { material: StandardMaterial; texture: RawTexture } {
   validateTerrainArt(art);
   const width = tilePixels;
@@ -391,8 +392,29 @@ export function createWallMaterial(
   const rock = surfaceTextureIndex(GAME_CONSTANTS.terrain.surfaceRock);
   for (let pixel = 0; pixel < width * height; pixel++) {
     const shade = art.textureIndices[rock][pixel];
-    const offset = (rock * paletteWidth + shade) * 4;
+    const offset = concrete
+      ? GAME_CONSTANTS.roads.bridgeConcretePaletteIndex * 4
+      : (rock * paletteWidth + shade) * 4;
     pixels.set(art.palette.subarray(offset, offset + 4), pixel * 4);
+    if (concrete) {
+      const style = GAME_CONSTANTS.roads;
+      const x = pixel % width;
+      const y = Math.floor(pixel / width);
+      const noise =
+        ((x * style.meshSurfaceNoiseXMultiplier +
+          y * style.meshSurfaceNoiseZMultiplier +
+          x * y) %
+          style.meshSurfaceNoiseModulus) -
+        Math.floor(style.meshSurfaceNoiseModulus / 2);
+      const gray = Math.round(
+        (pixels[pixel * 4] + pixels[pixel * 4 + 1] + pixels[pixel * 4 + 2]) / 3,
+      );
+      for (let channel = 0; channel < 3; channel++)
+        pixels[pixel * 4 + channel] = Math.max(
+          0,
+          Math.min(255, gray + noise * style.meshSurfaceNoiseAmplitude),
+        );
+    }
   }
   const texture = RawTexture.CreateRGBATexture(
     pixels,

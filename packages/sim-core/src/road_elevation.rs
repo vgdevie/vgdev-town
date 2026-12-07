@@ -930,7 +930,7 @@ fn apply_profile(
         planned[position] = road;
     }
 
-    let bridges = bridge_runs(&bridge_indices, &path.tiles);
+    let bridges = bridge_runs(&bridge_indices, &path.tiles, planned, index)?;
     Ok(Ok(RoadElevationPlan {
         terrain_targets,
         terrain_changes: Vec::new(),
@@ -987,7 +987,9 @@ fn uneven_diagonal_runs(
             let sample = sample(chunks, tile)?;
             water |= sample.water;
             heights.extend(sample.corners);
-            deck = deck.max(i32::from(*sample.corners.iter().max().expect("four corners")));
+            deck = deck.max(i32::from(
+                *sample.corners.iter().max().expect("four corners"),
+            ));
         }
         if water || heights.len() > 1 {
             runs.push(RaisedDiagonal {
@@ -1033,7 +1035,12 @@ fn straight_direction(path: &ExpandedPath, position: usize) -> Option<Direction>
         })
 }
 
-fn bridge_runs(bridge_indices: &BTreeSet<usize>, tiles: &[(i32, i32)]) -> Vec<BridgeRun> {
+fn bridge_runs(
+    bridge_indices: &BTreeSet<usize>,
+    tiles: &[(i32, i32)],
+    planned: &[PlacedRoad],
+    index: &CatalogIndex,
+) -> Result<Vec<BridgeRun>, WorldError> {
     let mut runs = Vec::new();
     let mut start = None;
     let mut previous = 0;
@@ -1049,18 +1056,27 @@ fn bridge_runs(bridge_indices: &BTreeSet<usize>, tiles: &[(i32, i32)]) -> Vec<Br
         runs.push((start, previous));
     }
     runs.into_iter()
-        .map(|(start, end)| BridgeRun {
-            tile_indices: (start..=end).collect(),
-            pier_indices: (start + 1..end)
-                .filter(|&position| {
-                    let tile = tiles[position];
-                    let previous = tiles[position - 1];
-                    super::super::bridge::is_pier_station(
-                        tile,
-                        (tile.0 - previous.0, tile.1 - previous.1),
-                    )
-                })
-                .collect(),
+        .map(|(start, end)| {
+            let mut pier_indices = Vec::new();
+            for position in start..=end {
+                let slope = definition(index, &planned[position])?.shape == "slope";
+                let station = position > start
+                    && position < end
+                    && super::super::bridge::is_pier_station(
+                        tiles[position],
+                        (
+                            tiles[position].0 - tiles[position - 1].0,
+                            tiles[position].1 - tiles[position - 1].1,
+                        ),
+                    );
+                if slope || station {
+                    pier_indices.push(position);
+                }
+            }
+            Ok(BridgeRun {
+                tile_indices: (start..=end).collect(),
+                pier_indices,
+            })
         })
         .collect()
 }

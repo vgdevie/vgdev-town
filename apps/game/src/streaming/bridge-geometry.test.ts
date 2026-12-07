@@ -161,56 +161,47 @@ it("keeps ramp slabs, rails and supports in both adjacent road levels", () => {
   );
 });
 
-it("fills dry bridge ramps down to the unchanged terrain without filling water", () => {
+it("keeps ramp approaches open underneath and uses the selected pier", () => {
   const ramp = { ...bridge, id: "core:street/slope" };
-  const terrain = { corners: [1, 1, 1, 1] as const, water: false };
-  const build = (water: boolean) =>
-    buildBridgeGeometry(
-      [ramp],
-      0,
-      0,
-      [],
-      empty,
-      [],
-      () => 1,
-      () => ({ ...terrain, water }),
-    );
-  const dry = build(false);
-  const wet = build(true);
-  expect(dry.structure.indices.length).toBeGreaterThan(
-    wet.structure.indices.length,
-  );
-  const addedHeights = Array.from(dry.structure.positions).filter(
-    (_, index) => index % 3 === 1,
-  );
-  expect(addedHeights).toContain(GAME_CONSTANTS.terrain.heightStepMeters);
-  expect(dry.structure.levelGroups.map((group) => group.levelMask)).toEqual([
-    (1 << 0) | (1 << 1),
-  ]);
-
-  const elevated = { ...ramp, baseHeight: 3 };
-  const crossing = { ...bridge, baseHeight: 0, flags: 0 };
-  const aboveRoad = buildBridgeGeometry(
-    [elevated, crossing],
+  const withoutPier = buildBridgeGeometry([ramp], 0, 0, [], empty, [], () => 0);
+  const withPier = buildBridgeGeometry(
+    [ramp],
     0,
     0,
     [],
-    empty,
+    {
+      piers: [
+        {
+          x: 0,
+          z: 0,
+          deckX: 0,
+          deckZ: 0,
+          topSteps: bridge.baseHeight + 0.5,
+          bottomSteps: 0,
+          column: true,
+          beam: false,
+        },
+      ],
+      abutments: [],
+    },
     [],
     () => 0,
-    () => ({ corners: [0, 0, 0, 0], water: false }),
   );
-  const aboveWater = buildBridgeGeometry(
-    [elevated, crossing],
-    0,
-    0,
-    [],
-    empty,
-    [],
-    () => 0,
-    () => ({ corners: [0, 0, 0, 0], water: true }),
+  expect(
+    withPier.structure.indices.length - withoutPier.structure.indices.length,
+  ).toBe(36);
+  const lowVertices = Array.from(withPier.structure.positions).filter(
+    (_, index) => index % 3 === 1 && withPier.structure.positions[index] === 0,
   );
-  expect(aboveRoad.structure.indices).toEqual(aboveWater.structure.indices);
+  expect(lowVertices.length).toBeGreaterThan(0);
+  const groundXs: number[] = [];
+  for (let index = 0; index < withPier.structure.positions.length; index += 3)
+    if (withPier.structure.positions[index + 1] === 0)
+      groundXs.push(withPier.structure.positions[index]);
+  expect(Math.max(...groundXs) - Math.min(...groundXs)).toBeCloseTo(
+    GAME_CONSTANTS.roads.bridgePierWidthPixels *
+      GAME_CONSTANTS.grid.metersPerPixel,
+  );
 });
 
 it("caps only open bridge connectors", () => {

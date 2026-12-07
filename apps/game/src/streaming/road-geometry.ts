@@ -268,6 +268,28 @@ const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
 const chunkSide = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 const templates = new Map<string, RoadTemplate>();
 
+function asphaltIndex(profile: RoadProfileId): number {
+  const style = GAME_CONSTANTS.roads;
+  if (profile === "dirt") return style.meshDirtPaletteIndex;
+  if (profile === "highway" || profile === "ramp")
+    return style.meshHighwayAsphaltPaletteIndex;
+  if (profile === "regional" || profile.startsWith("transit"))
+    return style.meshRegionalAsphaltPaletteIndex;
+  return style.meshAsphaltPaletteIndex;
+}
+
+function dashVisible(profile: RoadProfileId, along: number): boolean {
+  const style = GAME_CONSTANTS.roads;
+  const long = ROAD_PROFILES[profile].backwardLanes === 0;
+  const period = long
+    ? style.meshLongMarkingPeriodPixels
+    : style.meshMarkingDashPixels * 2;
+  const dash = long
+    ? style.meshLongMarkingDashPixels
+    : style.meshMarkingDashPixels;
+  return ((Math.floor(along) % period) + period) % period < dash;
+}
+
 interface RoadTemplate {
   piece: RoadPiece;
   texels: Uint8Array;
@@ -450,21 +472,21 @@ function rasterizeDiagonal(piece: RoadPiece): Uint8Array {
       const distance = Math.abs(
         ((x + 0.5 - start.x) * dz - (z + 0.5 - start.z) * dx) / length,
       );
-      let color: number =
-        piece.profile === "dirt"
-          ? style.meshDirtPaletteIndex
-          : style.meshAsphaltPaletteIndex;
+      let color: number = asphaltIndex(piece.profile);
       if (distance > (diagonalWidth - curbWidth * 2) / 2) {
         color =
           profile.sidewalkPixelsPerSide > 0 &&
           piece.mesh_hints.sidewalks !== false
-            ? style.meshSidewalkPaletteIndex
+            ? distance <=
+              (diagonalWidth - curbWidth * 2) / 2 + style.meshCurbWidthPixels
+              ? style.meshCurbPaletteIndex
+              : style.meshSidewalkPaletteIndex
             : style.meshShoulderPaletteIndex;
       } else if (
         piece.mesh_hints.markings === "standard" &&
         profile.forwardLanes + profile.backwardLanes > 1 &&
         distance <= style.meshMarkingWidthPixels / 2 &&
-        x % (style.meshMarkingDashPixels * 2) < style.meshMarkingDashPixels
+        dashVisible(piece.profile, x)
       ) {
         color = style.meshMarkingPaletteIndex;
       }
@@ -505,6 +527,30 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
         halfWidth: profile.laneWidthPixels / 2,
       }));
     });
+  if (piece.shape === "dead_end") {
+    const connector = piece.connectors[0];
+    if (!connector) throw new Error(`Road ${piece.id} has no connector.`);
+    const profile = ROAD_PROFILES[connector.signature.profile];
+    const start = connectorPoint(connector, piece);
+    const inward = {
+      north: { x: 0, z: 1 },
+      east: { x: -1, z: 0 },
+      south: { x: 0, z: -1 },
+      west: { x: 1, z: 0 },
+    }[connector.side];
+    const halfWidth =
+      (profile.laneWidthPixels *
+        (profile.forwardLanes + profile.backwardLanes)) /
+      2;
+    const length = tilePixels - halfWidth;
+    segments.splice(0, segments.length, {
+      type: "line",
+      start,
+      end: { x: start.x + inward.x * length, z: start.z + inward.z * length },
+      profile: connector.signature.profile,
+      halfWidth,
+    });
+  }
   if (
     segments.length === 0 &&
     (piece.shape === "dead_end" ||
@@ -522,7 +568,7 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
           south: { x: 0, z: -1 },
           west: { x: 1, z: 0 },
         }[connector.side];
-        const length = piece.shape === "dead_end" ? tilePixels : tilePixels / 2;
+        const length = tilePixels / 2;
         segments.push({
           type: "line",
           start,
@@ -697,15 +743,14 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
         }
       }
       const profile = ROAD_PROFILES[closest.profile];
-      let paletteIndex: number =
-        closest.profile === "dirt"
-          ? style.meshDirtPaletteIndex
-          : style.meshAsphaltPaletteIndex;
+      let paletteIndex: number = asphaltIndex(closest.profile);
       if (clearance > 0) {
         paletteIndex =
           profile.sidewalkPixelsPerSide > 0 &&
           piece.mesh_hints.sidewalks !== false
-            ? style.meshSidewalkPaletteIndex
+            ? clearance <= style.meshCurbWidthPixels
+              ? style.meshCurbPaletteIndex
+              : style.meshSidewalkPaletteIndex
             : style.meshShoulderPaletteIndex;
       }
       if (
@@ -723,8 +768,7 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
           const dz = divider.end.z - divider.start.z;
           const along = Math.abs(dx) >= Math.abs(dz) ? x : z;
           return (
-            along % (style.meshMarkingDashPixels * 2) <
-              style.meshMarkingDashPixels &&
+            dashVisible(piece.profile, along) &&
             segmentDistance(point, divider.start, divider.end) <=
               style.meshMarkingWidthPixels / 2
           );
@@ -838,9 +882,19 @@ function rasterizeLayout(
     for (let x = 0; x < width; x++) {
       const point = { x: x + 0.5, z: z + 0.5 };
       const paved = quads.some((quad) => insideConvex(point, quad));
-      let paletteIndex: number = paved
-        ? style.meshAsphaltPaletteIndex
-        : roadside;
+      let paletteIndex: number = paved ? asphaltIndex(piece.profile) : roadside;
+      if (
+        !paved &&
+        roadside === style.meshSidewalkPaletteIndex &&
+        quads.some((quad) =>
+          quad.some(
+            (start, index) =>
+              segmentDistance(point, start, quad[(index + 1) % quad.length]) <=
+              style.meshCurbWidthPixels,
+          ),
+        )
+      )
+        paletteIndex = style.meshCurbPaletteIndex;
       if (
         paved &&
         layout.dividers.some((divider) => {
@@ -849,10 +903,7 @@ function rasterizeLayout(
             Math.abs(divider.end.z - divider.start.z)
               ? x
               : z;
-          return (
-            along % (style.meshMarkingDashPixels * 2) <
-              style.meshMarkingDashPixels && onDivider(point, divider)
-          );
+          return dashVisible(piece.profile, along) && onDivider(point, divider);
         })
       )
         paletteIndex = style.meshMarkingPaletteIndex;
@@ -875,7 +926,8 @@ function templateFor(placement: RoadRenderPlacement): RoadTemplate {
       connector.signature.profile.startsWith("street") ||
       connector.signature.profile.startsWith("transit"),
   );
-  const crosswalks = !isHighwaySideJoin(piece) && (placement.crosswalks ?? hasUrbanRoad);
+  const crosswalks =
+    !isHighwaySideJoin(piece) && (placement.crosswalks ?? hasUrbanRoad);
   const key = `${placement.id}:${variant}:${crosswalks}`;
   const cached = templates.get(key);
   if (cached) return cached;
@@ -1381,7 +1433,8 @@ export function buildRoadGeometry(
               return (
                 Math.abs(center.x - (second.x - nz * direction * tilePixels)) <
                   1 &&
-                Math.abs(center.z - (second.z + nx * direction * tilePixels)) < 1
+                Math.abs(center.z - (second.z + nx * direction * tilePixels)) <
+                  1
               );
             });
           const forward = continues(1);
@@ -1526,16 +1579,24 @@ export function buildRoadGeometry(
             }
             const across = Math.abs(signedAcross);
             if (across > seam.width) continue;
-            const dash =
-              ((Math.floor(along) %
-                (GAME_CONSTANTS.roads.meshMarkingDashPixels * 2)) +
-                GAME_CONSTANTS.roads.meshMarkingDashPixels * 2) %
-                (GAME_CONSTANTS.roads.meshMarkingDashPixels * 2) <
-              GAME_CONSTANTS.roads.meshMarkingDashPixels;
+            const dash = dashVisible(
+              piece.profile,
+              Math.abs(seam.nx) > Math.abs(seam.nz) ? -worldZ : worldX,
+            );
             paletteIndex =
               across <= GAME_CONSTANTS.roads.meshMarkingWidthPixels / 2 && dash
                 ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
-                : GAME_CONSTANTS.roads.meshAsphaltPaletteIndex;
+                : asphaltIndex(piece.profile);
+          }
+          if (paletteIndex === GAME_CONSTANTS.roads.meshSidewalkPaletteIndex) {
+            const pxWorld = Math.floor(worldX);
+            const pzWorld = Math.floor(worldZ);
+            const sidewalk = GAME_CONSTANTS.roads;
+            if (
+              pxWorld % sidewalk.meshSidewalkJointSpacingPixels === 0 ||
+              pzWorld % sidewalk.meshSidewalkJointSpacingPixels === 0
+            )
+              paletteIndex = sidewalk.meshSidewalkJointPaletteIndex;
           }
           textureIndices[target] = paletteIndex;
         }

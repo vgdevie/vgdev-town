@@ -274,9 +274,7 @@ async function handle(message: MeshRequest): Promise<void> {
     for (let z = 0; z < side; z++) {
       for (let x = 0; x < side; x++) {
         if (
-          !roadTileCounts.has(
-            key(message.cx * side + x, message.cz * side + z),
-          )
+          !roadTileCounts.has(key(message.cx * side + x, message.cz * side + z))
         )
           continue;
         const index = z * side + x;
@@ -323,15 +321,6 @@ async function handle(message: MeshRequest): Promise<void> {
         ),
         layouts,
         terrainHeight,
-        (x, z) => {
-          const localX = x - message.cx * side;
-          const localZ = z - message.cz * side;
-          const corners = neighborTerrain(localX, localZ);
-          const metadata = metadataAt(localX, localZ);
-          return corners && metadata
-            ? { corners, water: metadata.isWater }
-            : undefined;
-        },
       );
       const { surface, structure } = geometry.bridges;
       bridgeBuffers.push(

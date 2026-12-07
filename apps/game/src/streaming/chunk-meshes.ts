@@ -88,6 +88,7 @@ export class ChunkMeshSet {
   private anisotropy: number = GAME_CONSTANTS.graphics.defaultAnisotropyLevel;
   private readonly waterArt: ReturnType<typeof createWaterMaterial>;
   private readonly wallArt: ReturnType<typeof createWallMaterial>;
+  private readonly concreteArt: ReturnType<typeof createWallMaterial>;
   private readonly mutedRoadWallArt: ReturnType<typeof createWallMaterial>;
   private readonly roadWallMaterial: MultiMaterial;
   private readonly roadWallGroups = new WeakMap<
@@ -114,11 +115,12 @@ export class ChunkMeshSet {
     template.setEnabled(false);
     this.waterArt = createWaterMaterial(scene, art);
     this.wallArt = createWallMaterial(scene, art);
-    this.mutedRoadWallArt = createWallMaterial(scene, art);
+    this.concreteArt = createWallMaterial(scene, art, true);
+    this.mutedRoadWallArt = createWallMaterial(scene, art, true);
     muteRoadMaterial(this.mutedRoadWallArt.material);
     this.roadWallMaterial = new MultiMaterial("road-walls", scene);
     this.roadWallMaterial.subMaterials = [
-      this.wallArt.material,
+      this.concreteArt.material,
       this.mutedRoadWallArt.material,
     ];
     this.treeTemplate = createTreeTemplate(scene);
@@ -392,6 +394,8 @@ export class ChunkMeshSet {
     this.roadWallMaterial.dispose();
     this.mutedRoadWallArt.material.dispose();
     this.mutedRoadWallArt.texture.dispose();
+    this.concreteArt.material.dispose();
+    this.concreteArt.texture.dispose();
     this.wallArt.material.dispose();
     this.wallArt.texture.dispose();
     this.treeLodTemplate.dispose();
@@ -634,6 +638,8 @@ export class ChunkMeshSet {
       this.art,
       this.textureFilter,
       this.anisotropy,
+      chunk.cx,
+      chunk.cz,
     );
     const material = new MultiMaterial(name, this.scene);
     material.subMaterials = [art.material, art.mutedMaterial];

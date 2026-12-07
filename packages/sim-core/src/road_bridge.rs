@@ -200,7 +200,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 .max()
                 .ok_or_else(|| WorldError::InvalidChunk("bridge has no connectors".into()))?;
             let top_steps = f64::from(road.base_height) + f64::from(low + high) / 2.0;
-            if ends.is_empty() && is_pier_station((road.x, road.z), direction) {
+            if shape.shape == "slope"
+                || (ends.is_empty() && is_pier_station((road.x, road.z), direction))
+            {
                 if let Some(((x, z), shared)) =
                     select_bridge_pier(self, index, &road, direction, &existing)?
                 {
@@ -255,7 +257,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                     });
                 }
             }
-            for sign in ends {
+            for sign in ends.into_iter().filter(|_| shape.shape != "slope") {
                 let dx = direction.0 * sign;
                 let dz = direction.1 * sign;
                 let edge_height = shape

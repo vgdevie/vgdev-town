@@ -62,6 +62,65 @@ export function setRoadLevelMaterialIndices(
   });
 }
 
+export function composeRoadTexture(
+  textureIndices: Uint8Array,
+  palette: Uint8Array,
+  cx: number,
+  cz: number,
+): Uint8Array {
+  const width =
+    GAME_CONSTANTS.grid.tilesPerChunkEdge *
+    GAME_CONSTANTS.grid.texturePixelsPerTile;
+  if (textureIndices.length !== width * width) {
+    throw new Error("Road texture dimensions do not match a chunk.");
+  }
+  if (palette.length !== GAME_CONSTANTS.palette.coreColorCount * 4)
+    throw new Error("Road palette dimensions are invalid.");
+  const pixels = new Uint8Array(width * width * 4);
+  for (let index = 0; index < textureIndices.length; index++) {
+    const paletteIndex = textureIndices[index];
+    if (paletteIndex >= GAME_CONSTANTS.palette.coreColorCount) {
+      throw new Error(`Unknown road palette index: ${paletteIndex}.`);
+    }
+    const paletteOffset = paletteIndex * 4;
+    pixels.set(palette.subarray(paletteOffset, paletteOffset + 4), index * 4);
+    const style = GAME_CONSTANTS.roads;
+    if (
+      paletteIndex === style.meshAsphaltPaletteIndex ||
+      paletteIndex === style.meshRegionalAsphaltPaletteIndex ||
+      paletteIndex === style.meshHighwayAsphaltPaletteIndex ||
+      paletteIndex === style.meshSidewalkPaletteIndex ||
+      paletteIndex === style.meshSidewalkJointPaletteIndex ||
+      paletteIndex === style.meshCurbPaletteIndex
+    ) {
+      const x = (index % width) + cx * width;
+      const z = Math.floor(index / width) + cz * width;
+      let hash =
+        Math.imul(x, GAME_CONSTANTS.terrain.surfaceTintHashTxMultiplier) ^
+        Math.imul(z, GAME_CONSTANTS.terrain.surfaceTintHashTzMultiplier);
+      hash = Math.imul(
+        hash ^ (hash >>> GAME_CONSTANTS.terrain.surfaceTintHashMixShift),
+        GAME_CONSTANTS.terrain.surfaceTintHashMixMultiplier,
+      );
+      const noise =
+        (((hash ^
+          (hash >>> GAME_CONSTANTS.terrain.surfaceTintHashFinalShift)) >>>
+          0) %
+          style.meshSurfaceNoiseModulus) -
+        Math.floor(style.meshSurfaceNoiseModulus / 2);
+      const gray = Math.round(
+        (pixels[index * 4] + pixels[index * 4 + 1] + pixels[index * 4 + 2]) / 3,
+      );
+      for (let channel = 0; channel < 3; channel++)
+        pixels[index * 4 + channel] = Math.max(
+          0,
+          Math.min(255, gray + noise * style.meshSurfaceNoiseAmplitude),
+        );
+    }
+  }
+  return pixels;
+}
+
 export function createRoadMaterial(
   scene: Scene,
   name: string,
@@ -69,6 +128,8 @@ export function createRoadMaterial(
   art: TerrainArt,
   filter: "pixel" | "smooth",
   anisotropy: number,
+  cx: number,
+  cz: number,
 ): {
   material: StandardMaterial;
   mutedMaterial: StandardMaterial;
@@ -77,21 +138,12 @@ export function createRoadMaterial(
   const width =
     GAME_CONSTANTS.grid.tilesPerChunkEdge *
     GAME_CONSTANTS.grid.texturePixelsPerTile;
-  if (geometry.textureIndices.length !== width * width) {
-    throw new Error("Road texture dimensions do not match a chunk.");
-  }
-  const pixels = new Uint8Array(width * width * 4);
-  for (let index = 0; index < geometry.textureIndices.length; index++) {
-    const paletteIndex = geometry.textureIndices[index];
-    if (paletteIndex >= GAME_CONSTANTS.palette.coreColorCount) {
-      throw new Error(`Unknown road palette index: ${paletteIndex}.`);
-    }
-    const paletteOffset = paletteIndex * 4;
-    pixels.set(
-      art.palette.subarray(paletteOffset, paletteOffset + 4),
-      index * 4,
-    );
-  }
+  const pixels = composeRoadTexture(
+    geometry.textureIndices,
+    art.palette,
+    cx,
+    cz,
+  );
   const texture = RawTexture.CreateRGBATexture(
     pixels,
     width,

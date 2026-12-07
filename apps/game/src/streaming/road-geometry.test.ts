@@ -76,7 +76,11 @@ describe("chunk road geometry", () => {
         used.has(
           profile === "dirt"
             ? GAME_CONSTANTS.roads.meshDirtPaletteIndex
-            : GAME_CONSTANTS.roads.meshAsphaltPaletteIndex,
+            : profile === "highway" || profile === "ramp"
+              ? GAME_CONSTANTS.roads.meshHighwayAsphaltPaletteIndex
+              : profile === "regional" || profile.startsWith("transit")
+                ? GAME_CONSTANTS.roads.meshRegionalAsphaltPaletteIndex
+                : GAME_CONSTANTS.roads.meshAsphaltPaletteIndex,
         ),
       ).toBe(true);
       expect(geometry.positions.every(Number.isFinite)).toBe(true);
@@ -603,6 +607,70 @@ describe("chunk road geometry", () => {
     }
   });
 
+  it("uses longer, sparser dashes on one-way streets and highways", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+    for (const profile of [
+      "street",
+      "regional",
+      "street_oneway",
+      "transit_oneway",
+      "highway",
+    ]) {
+      for (const rotMirror of [0, 1, 2, 3]) {
+        const { textureIndices } = buildRoadGeometry(
+          [road(`core:${profile}/straight`, { rotMirror })],
+          0,
+          0,
+        );
+        const pattern = Array.from({ length: tile }, (_, along) => {
+          const index =
+            rotMirror % 2 === 0
+              ? along * atlas + tile / 2 - 1
+              : (tile / 2 - 1) * atlas + along;
+          return textureIndices[index] === marking;
+        });
+        const long = profile === "highway" || profile.endsWith("_oneway");
+        expect(pattern.filter(Boolean)).toHaveLength(
+          long ? GAME_CONSTANTS.roads.meshLongMarkingDashPixels : tile / 2,
+        );
+        const doubled = [...pattern, ...pattern];
+        let run = 0;
+        let longest = 0;
+        for (const value of doubled) {
+          run = value ? run + 1 : 0;
+          longest = Math.max(longest, run);
+        }
+        expect(longest).toBe(
+          long
+            ? GAME_CONSTANTS.roads.meshLongMarkingDashPixels
+            : GAME_CONSTANTS.roads.meshMarkingDashPixels,
+        );
+      }
+    }
+  });
+
+  it("rounds the asphalt at dead ends and retains concrete joints and curbs", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const style = GAME_CONSTANTS.roads;
+    const { textureIndices } = buildRoadGeometry(
+      [road("core:street/dead_end")],
+      0,
+      0,
+    );
+    expect(textureIndices[(tile - 1) * atlas + tile / 2]).toBe(
+      style.meshAsphaltPaletteIndex,
+    );
+    expect(textureIndices[(tile - 1) * atlas + 6]).not.toBe(
+      style.meshAsphaltPaletteIndex,
+    );
+    expect(textureIndices[6]).toBe(style.meshAsphaltPaletteIndex);
+    expect(textureIndices).toContain(style.meshCurbPaletteIndex);
+    expect(textureIndices).toContain(style.meshSidewalkJointPaletteIndex);
+  });
+
   it("removes intersection lane markings and adds crosswalks by profile", () => {
     const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
     const city = buildRoadGeometry([road("core:street/x")], 0, 0);
@@ -722,14 +790,19 @@ describe("chunk road geometry", () => {
         for (const offset of [-14, -10, 0, 10, 14]) {
           const [px, pz] = rotate(x, x - 16 - offset, 1);
           const color = textureIndices[(pz + 8 * tile) * atlas + px + 8 * tile];
+          if (Math.abs(offset) === 14) {
+            expect([
+              style.meshSidewalkPaletteIndex,
+              style.meshSidewalkJointPaletteIndex,
+            ]).toContain(color);
+            continue;
+          }
           const expected =
-            Math.abs(offset) === 14
-              ? style.meshSidewalkPaletteIndex
-              : offset === 0 &&
-                  (px + 8 * tile) % (style.meshMarkingDashPixels * 2) <
-                    style.meshMarkingDashPixels
-                ? style.meshMarkingPaletteIndex
-                : style.meshAsphaltPaletteIndex;
+            offset === 0 &&
+            (px + 8 * tile) % (style.meshMarkingDashPixels * 2) <
+              style.meshMarkingDashPixels
+              ? style.meshMarkingPaletteIndex
+              : style.meshAsphaltPaletteIndex;
           expect(color, `rotation ${rotation}, x ${x}, offset ${offset}`).toBe(
             expected,
           );
@@ -845,12 +918,12 @@ describe("chunk road geometry", () => {
       GAME_CONSTANTS.roads.meshShoulderPaletteIndex,
     );
     expect(merged.textureIndices[shared]).toBe(
-      GAME_CONSTANTS.roads.meshAsphaltPaletteIndex,
+      GAME_CONSTANTS.roads.meshHighwayAsphaltPaletteIndex,
     );
     expect(merged.textureIndices[0]).toBe(separate.textureIndices[0]);
-    expect(
-      merged.textureIndices[GAME_CONSTANTS.grid.texturePixelsPerTile - 1],
-    ).toBe(GAME_CONSTANTS.roads.meshMarkingPaletteIndex);
+    expect(merged.textureIndices).toContain(
+      GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+    );
   });
 
   it("draws a 45-degree sidewalk on the first and last auxiliary lane tile", () => {
@@ -876,16 +949,21 @@ describe("chunk road geometry", () => {
           row * width + tile,
           row * width + tile * 2,
         );
-        const first = texels.indexOf(sidewalk);
+        const isSidewalk = (index: number) =>
+          index === sidewalk ||
+          index === GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex;
+        const first = texels.findIndex(isSidewalk);
         return {
-          count: texels.filter((index) => index === sidewalk).length,
+          count: texels.filter(isSidewalk).length,
           first,
         };
       });
     };
     const plain = sidewalkRows([...highways, ...ramps]);
     // A ramp has no sidewalk of its own, so the middle tile stays without one.
-    expect(plain.slice(tile, tile * 2).every((row) => row.count === 0)).toBe(true);
+    expect(plain.slice(tile, tile * 2).every((row) => row.count === 0)).toBe(
+      true,
+    );
     // Lane taper: the sidewalk widens at 45° to cover the whole closed edge.
     for (const end of [plain.slice(0, tile), plain.slice(tile * 2)]) {
       const counts = end.map((row) => row.count);
@@ -978,13 +1056,13 @@ describe("chunk road geometry", () => {
       roads.meshShoulderPaletteIndex,
     );
     expect(geometry.textureIndices[row + 6]).toBe(
-      roads.meshAsphaltPaletteIndex,
+      roads.meshHighwayAsphaltPaletteIndex,
     );
     expect(geometry.textureIndices[row + 18]).toBe(
       roads.meshMarkingPaletteIndex,
     );
     expect(geometry.textureIndices[row + 25]).toBe(
-      roads.meshAsphaltPaletteIndex,
+      roads.meshHighwayAsphaltPaletteIndex,
     );
     expect(geometry.textureIndices[row + tile - 1]).toBe(
       roads.meshMarkingPaletteIndex,
