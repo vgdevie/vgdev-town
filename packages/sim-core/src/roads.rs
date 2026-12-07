@@ -1283,6 +1283,10 @@ struct GlobalRoadPiece {
 }
 
 impl GlobalRoadPiece {
+    fn position(&self) -> (i32, i32) {
+        global_position(self.cx, self.cz, &self.piece)
+    }
+
     fn placed(&self) -> PlacedRoad {
         let (x, z) = global_position(self.cx, self.cz, &self.piece);
         PlacedRoad {
