@@ -94,22 +94,44 @@ describe("chunk road geometry", () => {
       1 << 1,
     ]);
 
-    const ramp = buildRoadGeometry(
-      [
-        road("core:street/slope", {
-          flags: GAME_CONSTANTS.roads.bridgeFlag,
-        }),
-      ],
+    const stepsPerLevel = GAME_CONSTANTS.terrain.bridgeLevelSteps;
+    for (const [baseHeight, lowLevel] of [
+      [0, 0],
+      [stepsPerLevel - 1, 0],
+      [stepsPerLevel, 1],
+      [stepsPerLevel * 2 - 1, 1],
+    ]) {
+      const ramp = buildRoadGeometry(
+        [
+          road("core:street/slope", {
+            baseHeight,
+            flags: GAME_CONSTANTS.roads.bridgeFlag,
+          }),
+        ],
+        0,
+        0,
+        [],
+        "bridge",
+        [],
+        () => 0,
+      );
+      expect(ramp.levelGroups.map(({ levelMask }) => levelMask)).toEqual([
+        (1 << lowLevel) | (1 << (lowLevel + 1)),
+      ]);
+      expect(ramp.levelGroups[0].indexCount).toBe(ramp.indices.length);
+    }
+
+    const groundSlope = buildRoadGeometry(
+      [road("core:street/slope", { baseHeight: 4 })],
       0,
       0,
       [],
-      "bridge",
+      "ground",
       [],
-      () => 0,
+      () => 5,
     );
-    expect(ramp.levelGroups.map(({ levelMask }) => levelMask)).toEqual([
-      1 << 0,
-      (1 << 0) | (1 << 1),
+    expect(groundSlope.levelGroups.map(({ levelMask }) => levelMask)).toEqual([
+      1,
     ]);
   });
 
@@ -190,7 +212,23 @@ describe("chunk road geometry", () => {
       0,
       [bridgeSeam],
       "bridge",
+      [],
+      () => 0,
     ).medianBarrier;
+    const bridgeBarrierNextChunk = buildRoadGeometry(
+      [bridgeSeam.first, bridgeSeam.second],
+      1,
+      0,
+      [bridgeSeam],
+      "bridge",
+      [],
+      () => 0,
+    ).medianBarrier;
+    for (const barrier of [bridgeBarrier, bridgeBarrierNextChunk]) {
+      expect(barrier.levelGroups.map(({ levelMask }) => levelMask)).toEqual([
+        1 << 1,
+      ]);
+    }
     const bridgeHeights = bridgeBarrier.positions.filter(
       (_, index) => index % 3 === 1,
     );

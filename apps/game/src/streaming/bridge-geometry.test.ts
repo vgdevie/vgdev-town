@@ -85,6 +85,51 @@ it("deforms the slab and rails with a ramp, and extends shared piers down to the
   ).toBe(true);
 });
 
+it("keeps ramp slabs, rails and supports in both adjacent road levels", () => {
+  const geometry = buildBridgeGeometry(
+    [{ ...bridge, id: "core:street/slope" }],
+    0,
+    0,
+    [],
+    {
+      piers: [
+        {
+          x: 0,
+          z: 0,
+          deckX: 0,
+          deckZ: 0,
+          topSteps: bridge.baseHeight + 0.5,
+          bottomSteps: 0,
+          column: true,
+          beam: false,
+        },
+      ],
+      abutments: [
+        {
+          x: 0,
+          z: 0,
+          dx: 0,
+          dz: 1,
+          groundSteps: 0,
+          deckSteps: bridge.baseHeight,
+        },
+      ],
+    },
+    [],
+    () => 0,
+  );
+  const rampMask = (1 << 1) | (1 << 2);
+  expect(geometry.surface.levelGroups.map((group) => group.levelMask)).toEqual([
+    rampMask,
+  ]);
+  expect(
+    geometry.structure.levelGroups.map((group) => group.levelMask),
+  ).toEqual([rampMask]);
+  expect(geometry.structure.levelGroups[0].indexCount).toBe(
+    geometry.structure.indices.length,
+  );
+});
+
 it("caps only open bridge connectors", () => {
   expect(
     findUnconnectedBridgeEnds([bridge]).map(({ connector }) => connector.side),

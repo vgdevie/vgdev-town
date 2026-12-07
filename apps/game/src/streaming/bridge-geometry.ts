@@ -7,13 +7,15 @@ import {
 } from "@vgdev/shared";
 import {
   buildRoadGeometry,
+  groupRoadWallGeometry,
   type RoadGeometry,
   type RoadRenderLaneLayout,
   type RoadRenderPlacement,
   type RoadRenderSeam,
+  type RoadWallGeometry,
+  roadLevelMaskForPlacement,
   roadPieceForPlacement,
 } from "./road-geometry";
-import type { WallGeometry } from "./wall-geometry";
 
 export interface BridgeRenderParts {
   piers: {
@@ -38,7 +40,7 @@ export interface BridgeRenderParts {
 
 export interface BridgeGeometry {
   surface: RoadGeometry;
-  structure: WallGeometry;
+  structure: RoadWallGeometry;
 }
 
 export interface UnconnectedBridgeEnd {
@@ -164,6 +166,8 @@ export function buildBridgeGeometry(
   const indices: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
+  const triangleMasks: number[] = [];
+  let activeLevelMask = 0;
   const { grid, terrain, roads } = GAME_CONSTANTS;
   const thickness = terrain.heightStepMeters * roads.bridgeSlabThicknessSteps;
   const railWidth = roads.bridgeRailWidthPixels * grid.metersPerPixel;
@@ -171,14 +175,18 @@ export function buildBridgeGeometry(
   const pierWidth = roads.bridgePierWidthPixels * grid.metersPerPixel;
   const beamHeight = roads.bridgeBeamHeightPixels * grid.metersPerPixel;
   const addFace = (points: readonly Point[]) => {
+    if (activeLevelMask === 0)
+      throw new Error("Bridge face is missing its road level.");
     const first = positions.length / 3;
     for (const [x, y, z] of points) {
       positions.push(x, y, z);
       uvs.push((x + z) / grid.metersPerTile, y / terrain.heightStepMeters);
       colors.push(...terrain.wallRetainingTint, 1);
     }
-    for (let index = 1; index < points.length - 1; index++)
+    for (let index = 1; index < points.length - 1; index++) {
       indices.push(first, first + index, first + index + 1);
+      triangleMasks.push(activeLevelMask);
+    }
   };
   const addBox = (min: Point, max: Point) => {
     const [x0, y0, z0] = min;
@@ -262,35 +270,49 @@ export function buildBridgeGeometry(
   };
   const edges = new Map<
     string,
-    { first: Point; second: Point; count: number }
+    { first: Point; second: Point; count: number; levelMask: number }
   >();
   const vertex = (index: number): Point => [
     surface.positions[index * 3],
     surface.positions[index * 3 + 1],
     surface.positions[index * 3 + 2],
   ];
-  for (let index = 0; index < surface.indices.length; index += 3) {
-    const points = [0, 1, 2].map((offset) =>
-      vertex(surface.indices[index + offset]),
-    );
-    addFace(
-      [points[2], points[1], points[0]].map(([x, y, z]): Point => [
-        x,
-        y - thickness,
-        z,
-      ]),
-    );
-    for (let edge = 0; edge < 3; edge++) {
-      const first = points[edge];
-      const second = points[(edge + 1) % 3];
-      const key = [first.join(","), second.join(",")].sort().join(":");
-      const existing = edges.get(key);
-      if (existing) existing.count++;
-      else edges.set(key, { first, second, count: 1 });
+  for (const group of surface.levelGroups) {
+    activeLevelMask = group.levelMask;
+    for (
+      let index = group.indexStart;
+      index < group.indexStart + group.indexCount;
+      index += 3
+    ) {
+      const points = [0, 1, 2].map((offset) =>
+        vertex(surface.indices[index + offset]),
+      );
+      addFace(
+        [points[2], points[1], points[0]].map(([x, y, z]): Point => [
+          x,
+          y - thickness,
+          z,
+        ]),
+      );
+      for (let edge = 0; edge < 3; edge++) {
+        const first = points[edge];
+        const second = points[(edge + 1) % 3];
+        const key = [first.join(","), second.join(",")].sort().join(":");
+        const existing = edges.get(key);
+        if (existing) existing.count++;
+        else
+          edges.set(key, {
+            first,
+            second,
+            count: 1,
+            levelMask: group.levelMask,
+          });
+      }
     }
   }
-  for (const { first, second, count } of edges.values()) {
+  for (const { first, second, count, levelMask } of edges.values()) {
     if (count !== 1) continue;
+    activeLevelMask = levelMask;
     addFace([
       second,
       first,
@@ -346,7 +368,7 @@ export function buildBridgeGeometry(
       (placement.baseHeight + connector.heightSteps) *
         terrain.heightStepMeters +
       roads.meshSurfaceOffsetMeters;
-    for (const { first, second, count } of edges.values()) {
+    for (const { first, second, count, levelMask } of edges.values()) {
       if (count !== 1) continue;
       const isNorthSouth =
         connector.side === "north" || connector.side === "south";
@@ -364,15 +386,48 @@ export function buildBridgeGeometry(
         Math.abs(first[1] - edgeHeight) <= roads.meshSurfaceOffsetMeters &&
         Math.abs(second[1] - edgeHeight) <= roads.meshSurfaceOffsetMeters
       ) {
+        activeLevelMask = levelMask;
         addRail(first, second);
       }
     }
   }
+  const supportLevelMask = (
+    x: number,
+    z: number,
+    steps: number,
+    middle: boolean,
+  ): number => {
+    const placement = placements.find((road) => {
+      if (!(road.flags & roads.bridgeFlag) || road.x !== x || road.z !== z)
+        return false;
+      const heights = roadPieceForPlacement(road).connectors.map(
+        (connector) => road.baseHeight + connector.heightSteps,
+      );
+      return middle
+        ? (Math.min(...heights) + Math.max(...heights)) / 2 === steps
+        : heights.includes(steps);
+    });
+    if (!placement)
+      throw new Error(`Bridge support at ${x},${z} has no matching deck.`);
+    const terrainSteps = terrainHeight?.(x, z);
+    if (terrainHeight && terrainSteps === undefined)
+      throw new Error(`Road level is missing terrain height at ${x},${z}.`);
+    return roadLevelMaskForPlacement(
+      placement,
+      terrainSteps ?? placement.baseHeight,
+    );
+  };
   const center = (x: number, z: number): [number, number] => [
     (x - cx * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,
     (z - cz * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,
   ];
   for (const pier of parts.piers) {
+    activeLevelMask = supportLevelMask(
+      pier.deckX,
+      pier.deckZ,
+      pier.topSteps,
+      true,
+    );
     const [x, z] = center(pier.x, pier.z);
     const [deckX, deckZ] = center(pier.deckX, pier.deckZ);
     const top =
@@ -403,6 +458,7 @@ export function buildBridgeGeometry(
       );
   }
   for (const end of parts.abutments) {
+    activeLevelMask = supportLevelMask(end.x, end.z, end.deckSteps, false);
     const [x, z] = center(end.x, end.z);
     const half = grid.metersPerTile / 2;
     const depth = roads.bridgeAbutmentDepthPixels * grid.metersPerPixel;
@@ -433,12 +489,15 @@ export function buildBridgeGeometry(
     throw new Error("Bridge geometry exceeds the chunk vertex limit.");
   return {
     surface,
-    structure: {
-      positions: Float32Array.from(positions),
-      normals: Float32Array.from(normals),
-      uvs: Float32Array.from(uvs),
-      colors: Float32Array.from(colors),
-      indices: Uint16Array.from(indices),
-    },
+    structure: groupRoadWallGeometry(
+      {
+        positions: Float32Array.from(positions),
+        normals: Float32Array.from(normals),
+        uvs: Float32Array.from(uvs),
+        colors: Float32Array.from(colors),
+        indices: Uint16Array.from(indices),
+      },
+      triangleMasks,
+    ),
   };
 }

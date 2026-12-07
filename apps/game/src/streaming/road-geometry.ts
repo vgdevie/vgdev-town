@@ -27,7 +27,7 @@ export interface RoadGeometry {
   textureIndices: Uint8Array;
   indices: Uint16Array;
   levelGroups: readonly RoadLevelGroup[];
-  medianBarrier: WallGeometry;
+  medianBarrier: RoadWallGeometry;
 }
 
 export interface RoadLevelGroup {
@@ -36,6 +36,79 @@ export interface RoadLevelGroup {
   verticesCount: number;
   indexStart: number;
   indexCount: number;
+}
+
+export interface RoadWallGeometry extends WallGeometry {
+  levelGroups: readonly RoadLevelGroup[];
+}
+
+export function groupRoadWallGeometry(
+  geometry: WallGeometry,
+  triangleMasks: readonly number[],
+): RoadWallGeometry {
+  if (triangleMasks.length * 3 !== geometry.indices.length) {
+    throw new Error("Road structure level masks do not match its triangles.");
+  }
+  if (geometry.positions.length / 3 > 2 ** (Uint16Array.BYTES_PER_ELEMENT * 8))
+    throw new Error("Road structure exceeds the chunk vertex limit.");
+  const grouped = new Map<number, number[]>();
+  for (let triangle = 0; triangle < triangleMasks.length; triangle++) {
+    const levelMask = triangleMasks[triangle];
+    if (!Number.isInteger(levelMask) || levelMask <= 0) {
+      throw new Error("Road structure has an invalid level mask.");
+    }
+    const indices = grouped.get(levelMask) ?? [];
+    indices.push(
+      geometry.indices[triangle * 3],
+      geometry.indices[triangle * 3 + 1],
+      geometry.indices[triangle * 3 + 2],
+    );
+    grouped.set(levelMask, indices);
+  }
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const levelGroups: RoadLevelGroup[] = [];
+  for (const [levelMask, group] of [...grouped.entries()].sort(
+    ([first], [second]) => first - second,
+  )) {
+    const verticesStart = positions.length / 3;
+    const indexStart = indices.length;
+    const vertices = new Map<number, number>();
+    for (const index of group) {
+      let next = vertices.get(index);
+      if (next === undefined) {
+        next = positions.length / 3;
+        vertices.set(index, next);
+        positions.push(
+          ...geometry.positions.subarray(index * 3, index * 3 + 3),
+        );
+        normals.push(...geometry.normals.subarray(index * 3, index * 3 + 3));
+        uvs.push(...geometry.uvs.subarray(index * 2, index * 2 + 2));
+        colors.push(...geometry.colors.subarray(index * 4, index * 4 + 4));
+      }
+      indices.push(next);
+    }
+    levelGroups.push({
+      levelMask,
+      verticesStart,
+      verticesCount: vertices.size,
+      indexStart,
+      indexCount: group.length,
+    });
+  }
+  if (positions.length / 3 > 2 ** (Uint16Array.BYTES_PER_ELEMENT * 8))
+    throw new Error("Road structure exceeds the chunk vertex limit.");
+  return {
+    positions: Float32Array.from(positions),
+    normals: Float32Array.from(normals),
+    uvs: Float32Array.from(uvs),
+    colors: Float32Array.from(colors),
+    indices: Uint16Array.from(indices),
+    levelGroups,
+  };
 }
 
 export interface RoadRenderSeam {
@@ -726,6 +799,29 @@ export function roadPieceForPlacement(
   return templateFor(placement).piece;
 }
 
+export function roadLevelMaskForPlacement(
+  placement: RoadRenderPlacement,
+  terrainSteps: number,
+): number {
+  const heights = roadPieceForPlacement(placement).connectors.map(
+    (connector) => placement.baseHeight + connector.heightSteps - terrainSteps,
+  );
+  if (heights.length === 0)
+    throw new Error(`Road ${placement.id} has no level connectors.`);
+  const stepsPerLevel = GAME_CONSTANTS.terrain.bridgeLevelSteps;
+  const low = Math.min(...heights) / stepsPerLevel;
+  const high = Math.max(...heights) / stepsPerLevel;
+  // Classify the whole ramp, not individual triangles that stop at half a level.
+  const ramp = low !== high;
+  const clamp = (level: number) => Math.max(0, Math.min(ROAD_MAX_LEVEL, level));
+  const lowestLevel = clamp(ramp ? Math.floor(low) : Math.round(low));
+  const highestLevel = clamp(ramp ? Math.ceil(high) : Math.round(high));
+  let mask = 0;
+  for (let level = lowestLevel; level <= highestLevel; level++)
+    mask |= 1 << level;
+  return mask;
+}
+
 function placementKey(road: RoadRenderPlacement): string {
   return `${road.id}:${road.x}:${road.z}:${road.rotMirror}:${road.baseHeight}:${road.flags}`;
 }
@@ -755,27 +851,19 @@ function roadCenter(road: RoadRenderPlacement): RoadPoint {
   };
 }
 
-function emptyWallGeometry(): WallGeometry {
-  return {
-    positions: new Float32Array(),
-    normals: new Float32Array(),
-    uvs: new Float32Array(),
-    colors: new Float32Array(),
-    indices: new Uint16Array(),
-  };
-}
-
 function buildMedianBarrierGeometry(
   seams: readonly RoadRenderSeam[],
   cx: number,
   cz: number,
   layer: "ground" | "bridge",
-): WallGeometry {
+  terrainHeight?: (x: number, z: number) => number | undefined,
+): RoadWallGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
+  const triangleMasks: number[] = [];
   const { grid, terrain, roads } = GAME_CONSTANTS;
   const tilePixels = grid.texturePixelsPerTile;
   const chunkMeters = grid.metersPerChunkEdge;
@@ -826,6 +914,7 @@ function buildMedianBarrierGeometry(
     normal: readonly [number, number, number],
     tint: readonly number[],
     uv: readonly (readonly [number, number])[],
+    levelMask: number,
   ) => {
     let polygon = points.map((point, index) => {
       const texCoord = uv[index];
@@ -844,8 +933,10 @@ function buildMedianBarrierGeometry(
       colors.push(tint[0] ?? 1, tint[1] ?? 1, tint[2] ?? 1, 1);
       uvs.push(...vertex.uv);
     }
-    for (let vertex = 1; vertex < polygon.length - 1; vertex++)
+    for (let vertex = 1; vertex < polygon.length - 1; vertex++) {
       indices.push(base, base + vertex, base + vertex + 1);
+      triangleMasks.push(levelMask);
+    }
   };
 
   const barrierSegments: {
@@ -853,6 +944,7 @@ function buildMedianBarrierGeometry(
     end: readonly [number, number];
     normal: readonly [number, number];
     bottom: number;
+    levelMask: number;
   }[] = [];
   for (const seam of seams) {
     if (
@@ -863,6 +955,16 @@ function buildMedianBarrierGeometry(
 
     const first = seam.first;
     const second = seam.second;
+    const terrainSteps = terrainHeight?.(first.x, first.z);
+    if (terrainHeight && terrainSteps === undefined) {
+      throw new Error(
+        `Road level is missing terrain height at ${first.x},${first.z}.`,
+      );
+    }
+    const levelMask = roadLevelMaskForPlacement(
+      first,
+      terrainSteps ?? first.baseHeight,
+    );
     const piece = templateFor(first).piece;
     const toWorld = (placement: RoadRenderPlacement, point: RoadPoint) => ({
       x: placement.x * tilePixels + point.x,
@@ -934,6 +1036,7 @@ function buildMedianBarrierGeometry(
         bottom:
           first.baseHeight * terrain.heightStepMeters +
           roads.meshSurfaceOffsetMeters,
+        levelMask,
       });
     }
   }
@@ -1037,6 +1140,7 @@ function buildMedianBarrierGeometry(
       [-normalX, 0, -normalZ],
       color,
       sideUvs,
+      segment.levelMask,
     );
     addQuad(
       [startPositive, startPositiveTop, endPositiveTop, endPositive],
@@ -1048,6 +1152,7 @@ function buildMedianBarrierGeometry(
         [length, top - bottom],
         [length, 0],
       ],
+      segment.levelMask,
     );
     if (startNeighbors.length === 0)
       addQuad(
@@ -1060,6 +1165,7 @@ function buildMedianBarrierGeometry(
           [halfWidth * 2, top - bottom],
           [halfWidth * 2, 0],
         ],
+        segment.levelMask,
       );
     if (endNeighbors.length === 0)
       addQuad(
@@ -1067,6 +1173,7 @@ function buildMedianBarrierGeometry(
         [tangentX, 0, tangentZ],
         color,
         sideUvs,
+        segment.levelMask,
       );
     addQuad(
       [startNegativeTop, endNegativeTop, endPositiveTop, startPositiveTop],
@@ -1078,18 +1185,20 @@ function buildMedianBarrierGeometry(
         [halfWidth * 2, length],
         [halfWidth * 2, 0],
       ],
+      segment.levelMask,
     );
   }
 
-  return positions.length === 0
-    ? emptyWallGeometry()
-    : {
-        positions: Float32Array.from(positions),
-        normals: Float32Array.from(normals),
-        uvs: Float32Array.from(uvs),
-        colors: Float32Array.from(colors),
-        indices: Uint16Array.from(indices),
-      };
+  return groupRoadWallGeometry(
+    {
+      positions: Float32Array.from(positions),
+      normals: Float32Array.from(normals),
+      uvs: Float32Array.from(uvs),
+      colors: Float32Array.from(colors),
+      indices: Uint16Array.from(indices),
+    },
+    triangleMasks,
+  );
 }
 
 export function buildRoadGeometry(
@@ -1176,7 +1285,6 @@ export function buildRoadGeometry(
       const maxTerrainSteps = terrainSteps ?? placement.baseHeight;
       const tilePositions: number[] = [];
       const tileUvs: number[] = [];
-      const relativeLevels: number[] = [];
       for (const point of tileVertices) {
         const x = (placement.x - chunkX + point.x / tilePixels) * tileMeters;
         const z =
@@ -1187,25 +1295,8 @@ export function buildRoadGeometry(
           x / GAME_CONSTANTS.grid.metersPerChunkEdge,
           z / GAME_CONSTANTS.grid.metersPerChunkEdge,
         );
-        relativeLevels.push(
-          (height -
-            maxTerrainSteps * GAME_CONSTANTS.terrain.heightStepMeters -
-            GAME_CONSTANTS.roads.meshSurfaceOffsetMeters) /
-            (GAME_CONSTANTS.terrain.heightStepMeters *
-              GAME_CONSTANTS.terrain.bridgeLevelSteps),
-        );
       }
-      const lowestLevel = Math.max(
-        0,
-        Math.min(ROAD_MAX_LEVEL, Math.round(Math.min(...relativeLevels))),
-      );
-      const highestLevel = Math.max(
-        0,
-        Math.min(ROAD_MAX_LEVEL, Math.round(Math.max(...relativeLevels))),
-      );
-      let levelMask = 0;
-      for (let level = lowestLevel; level <= highestLevel; level++)
-        levelMask |= 1 << level;
+      const levelMask = roadLevelMaskForPlacement(placement, maxTerrainSteps);
       const group = groupedGeometry.get(levelMask) ?? {
         positions: [],
         uvs: [],
@@ -1304,7 +1395,13 @@ export function buildRoadGeometry(
     textureIndices,
     indices: Uint16Array.from(indices),
     levelGroups,
-    medianBarrier: buildMedianBarrierGeometry(seams, cx, cz, layer),
+    medianBarrier: buildMedianBarrierGeometry(
+      seams,
+      cx,
+      cz,
+      layer,
+      terrainHeight,
+    ),
   };
 }
 

@@ -96,6 +96,7 @@ export function createRoadTools(
   buildRoad: (command: RoadBuildCommand) => Promise<void>,
   onError: (error: Error) => void,
   onNotice: (message: string) => void,
+  onLevelChange: (level: number) => void,
   onSubmenuChange: (rows: readonly ToolSubmenuRow[]) => void,
 ): {
   isActive(): boolean;
@@ -366,6 +367,7 @@ export function createRoadTools(
       if (revision !== rulerRevision || !active) return;
       startLevel = nextLevel;
       endLevel = nextLevel;
+      onLevelChange(startLevel);
       clearPreview();
     } catch (error) {
       pending = false;
@@ -573,6 +575,7 @@ export function createRoadTools(
       if (next < 0 || next > ROAD_MAX_LEVEL) return;
       startLevel = next;
       endLevel = next;
+      onLevelChange(startLevel);
       emitSubmenu();
     };
     return [
@@ -634,6 +637,7 @@ export function createRoadTools(
         throw new Error(`Unknown road profile: ${profile}`);
       selectedProfile = profile;
       active = true;
+      onLevelChange(startLevel);
       clearPreview();
       emitSubmenu();
     },
@@ -641,6 +645,7 @@ export function createRoadTools(
       active = false;
       startLevel = 0;
       endLevel = 0;
+      onLevelChange(0);
       cancelLongPress();
       pointerId = undefined;
       pointerStart = undefined;
@@ -654,6 +659,7 @@ export function createRoadTools(
     },
     getSubmenuRows,
     dispose() {
+      onLevelChange(0);
       scene.onBeforeRenderObservable.remove(labelObserver);
       cancelLongPress();
       canvas.removeEventListener("pointerdown", down);

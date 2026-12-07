@@ -361,6 +361,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene !== "road_surfaces" &&
     testScene !== "road_connections" &&
     testScene !== "road_median_diagonal" &&
+    testScene !== "road_levels" &&
     testScene !== "road_bridges" &&
     waterScene === undefined
   ) {
@@ -452,6 +453,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
     testScene === "road_surfaces" ||
     testScene === "road_connections" ||
     testScene === "road_median_diagonal" ||
+    testScene === "road_levels" ||
     testScene === "road_bridges" ||
     waterScene !== undefined;
   const isStreaming =
@@ -496,6 +498,9 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
             : treeDensityPercent,
         )
       : undefined;
+  if (testScene === "road_levels" && meshes) {
+    meshes.setSelectedRoadLevel(Number(parameters.get("level") ?? "0"));
+  }
   let unsubscribeChunkData: (() => void) | undefined;
   let miniMap: MiniMap | undefined;
   const reportMeshError = (error: Error) => {
@@ -663,7 +668,8 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           : testScene === "road_surfaces" ||
               testScene === "road_bridges" ||
               testScene === "road_connections" ||
-              testScene === "road_median_diagonal"
+              testScene === "road_median_diagonal" ||
+              testScene === "road_levels"
             ? await (
                 await import("./streaming/road-mesh-fixture")
               ).roadMeshFixture(
@@ -676,6 +682,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
                   : undefined,
                 testScene === "road_connections",
                 testScene === "road_median_diagonal",
+                testScene === "road_levels",
               )
             : await (
                 await import("./streaming/chunk-seams-fixture")
@@ -781,6 +788,7 @@ async function startGame(options?: NewWorldOptions): Promise<void> {
           (command) => requestRoadBuild(client, command),
           reportActionError,
           (notice) => overlay.showNotice(notice),
+          (level) => meshes.setSelectedRoadLevel(level),
           (rows) => buildTools?.setSubmenuRows(rows),
         )
       : undefined;

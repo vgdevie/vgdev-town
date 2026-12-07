@@ -4,16 +4,21 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { shiftedOrigin } from "./chunk-plan";
 import { ChunkMeshSet } from "./chunk-meshes";
 import { buildTerrainGeometry } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
 import { TerrainShadows } from "../render/terrain-shadows";
-import { buildRoadGeometry } from "./road-geometry";
+import {
+  buildRoadGeometry,
+  type RoadRenderPlacement,
+  type RoadRenderSeam,
+} from "./road-geometry";
 import { buildBridgeGeometry } from "./bridge-geometry";
 
 it("preserves projected positions when camera and meshes are rebased together", () => {
@@ -238,6 +243,135 @@ it("rebases road meshes, removes road-covered trees and disposes road resources"
   } finally {
     meshes.dispose();
     shadows.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("switches all road and bridge parts by level without rebuilding chunks", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const pixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const art = {
+    palette: new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4).fill(
+      255,
+    ),
+    textureIndices: Array.from(
+      { length: GAME_CONSTANTS.terrain.displaySurfaceSnow + 1 },
+      () => new Uint8Array(pixels * pixels),
+    ),
+  };
+  const meshes = new ChunkMeshSet(scene, new Mesh("template", scene), art);
+  const terrain = buildTerrainGeometry(
+    new Int16Array(side * side * GAME_CONSTANTS.terrain.cornersPerTile),
+    new Uint8Array(side * side),
+    0,
+    0,
+    () => undefined,
+    () => undefined,
+  );
+  const water = buildWaterGeometry(terrain, new Int32Array(), 0, 0, {
+    minX: 0,
+    minZ: 0,
+    maxX: side - 1,
+    maxZ: side - 1,
+  });
+  const steps = GAME_CONSTANTS.terrain.bridgeLevelSteps;
+  const placements: RoadRenderPlacement[] = [];
+  const seams: RoadRenderSeam[] = [];
+  for (const [x, baseHeight, flags] of [
+    [0, 0, 0],
+    [4, steps, GAME_CONSTANTS.roads.bridgeFlag],
+    [8, steps * 2, GAME_CONSTANTS.roads.bridgeFlag],
+  ]) {
+    const first = {
+      id: "core:highway/straight",
+      x,
+      z: 0,
+      rotMirror: 0,
+      baseHeight,
+      flags,
+    };
+    const second = { ...first, x: x + 1 };
+    placements.push(first, second);
+    seams.push({
+      first,
+      second,
+      normal: [1, 0],
+      seamType: "median_barrier",
+      auxStart: false,
+      auxEnd: false,
+      gore: false,
+    });
+  }
+  terrain.roads = buildRoadGeometry(
+    placements,
+    0,
+    0,
+    seams,
+    "ground",
+    [],
+    () => 0,
+  );
+  terrain.bridges = buildBridgeGeometry(
+    placements,
+    0,
+    0,
+    seams,
+    {
+      piers: [4, 8].map((x, index) => ({
+        x,
+        z: 0,
+        deckX: x,
+        deckZ: 0,
+        topSteps: steps * (index + 1),
+        bottomSteps: 0,
+        column: true,
+        beam: false,
+      })),
+      abutments: [],
+    },
+    [],
+    () => 0,
+  );
+  const rebuilds = vi.spyOn(meshes, "set");
+  try {
+    meshes.setSelectedRoadLevel(1);
+    meshes.set(0, 0, terrain, water);
+    const names = [
+      "roads",
+      "roadBarriers",
+      "bridgeSurface",
+      "bridgeBarriers",
+      "bridgeStructure",
+    ];
+    const rendered = names.map((name) => {
+      const mesh = scene.getMeshByName(`${name}-0,0`);
+      if (!(mesh instanceof Mesh)) throw new Error(`Missing ${name}.`);
+      if (!(mesh.material instanceof MultiMaterial))
+        throw new Error(`Missing ${name} level materials.`);
+      expect(mesh.material.subMaterials[1]?.alpha).toBe(
+        GAME_CONSTANTS.roads.roadOtherLevelOpacity,
+      );
+      return mesh;
+    });
+    const geometry = rendered.map((mesh) => mesh.geometry);
+    const indices = () =>
+      rendered.map((mesh) =>
+        mesh.subMeshes.map((subMesh) => subMesh.materialIndex),
+      );
+    expect(indices()).toEqual([[1], [1], [0, 1], [0, 1], [0, 1]]);
+
+    meshes.setSelectedRoadLevel(2);
+    expect(indices()).toEqual([[1], [1], [1, 0], [1, 0], [1, 0]]);
+    meshes.setSelectedRoadLevel(0);
+    expect(indices()).toEqual([[0], [0], [0, 0], [0, 0], [0, 0]]);
+    meshes.setSelectedRoadLevel(1);
+    expect(rendered.map((mesh) => mesh.geometry)).toEqual(geometry);
+    expect(rebuilds).toHaveBeenCalledTimes(1);
+  } finally {
+    meshes.dispose();
     scene.dispose();
     engine.dispose();
   }

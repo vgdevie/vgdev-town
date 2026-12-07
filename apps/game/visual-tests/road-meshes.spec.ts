@@ -53,3 +53,34 @@ for (const scene of [
     });
   }
 }
+
+for (const level of [0, 1, 2]) {
+  test(`road levels: selected ${level}`, async ({ page }) => {
+    test.setTimeout(120000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.goto(`/?test=road_levels&level=${level}&shadows=on`);
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 90000 },
+    );
+    await page.mouse.move(400, 300);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(500);
+    expect(errors).toEqual([]);
+    await expect(page.locator(".game-canvas")).toHaveScreenshot(
+      `road-level-${level}.png`,
+      {
+        animations: "disabled",
+        threshold: 0,
+        maxDiffPixels: 0,
+        timeout: 30000,
+      },
+    );
+    expect(errors).toEqual([]);
+  });
+}

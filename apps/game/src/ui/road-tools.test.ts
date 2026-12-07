@@ -52,6 +52,7 @@ function setupRoadTools() {
   );
   const buildRoad = vi.fn(async () => {});
   const onError = vi.fn();
+  const onLevelChange = vi.fn();
   const tools = createRoadTools(
     document.body,
     canvas,
@@ -63,6 +64,7 @@ function setupRoadTools() {
     buildRoad,
     onError,
     vi.fn(),
+    onLevelChange,
     vi.fn(),
   );
   const press = (id: string) => {
@@ -100,6 +102,7 @@ function setupRoadTools() {
     requestRulers,
     buildRoad,
     onError,
+    onLevelChange,
     press,
     tap,
     dispose,
@@ -191,9 +194,11 @@ describe("road tool segments", () => {
     );
     fixture.tools.activate("street");
     fixture.press("road-start-level-increase");
+    expect(fixture.onLevelChange).toHaveBeenLastCalledWith(1);
     await fixture.tap(2, 2);
     await fixture.tap(5, 2);
     fixture.tools.deactivate();
+    expect(fixture.onLevelChange).toHaveBeenLastCalledWith(0);
     finishBuild?.();
     await Promise.resolve();
     fixture.tools.activate("highway");
@@ -203,6 +208,20 @@ describe("road tool segments", () => {
         .find((row) => row.id === "road-start-level")?.value,
     ).toBe(0);
     expect(document.querySelector(".road-ruler__distance")).toBeNull();
+    fixture.dispose();
+  });
+
+  it("selects the final level only after a segment has been built", async () => {
+    const fixture = setupRoadTools();
+    fixture.tools.activate("street");
+    fixture.press("road-start-level-increase");
+    await fixture.tap(2, 2);
+    fixture.press("road-end-level-increase");
+    expect(fixture.onLevelChange).toHaveBeenLastCalledWith(1);
+    await fixture.tap(5, 2);
+    await vi.waitFor(() =>
+      expect(fixture.onLevelChange).toHaveBeenLastCalledWith(2),
+    );
     fixture.dispose();
   });
 });
