@@ -200,6 +200,177 @@ describe("chunk road geometry", () => {
     );
   });
 
+  it("extends diagonal and transition barriers to both tile corners in every rotation", () => {
+    const tile = GAME_CONSTANTS.grid.metersPerTile;
+    const normals = [
+      [1, -1],
+      [-1, -1],
+      [-1, 1],
+      [1, 1],
+      [-1, -1],
+      [-1, 1],
+      [1, 1],
+      [1, -1],
+    ] as const;
+    for (const shape of ["diag", "diag_in"]) {
+      for (const [rotation, normal] of normals.entries()) {
+        const first = road(`core:highway/${shape}`, {
+          x: 1,
+          z: 1,
+          rotMirror: rotation,
+        });
+        const second = road(`core:highway/${shape}`, {
+          x: 1,
+          z: 1,
+          rotMirror: (rotation & 4) | ((rotation + 2) % 4),
+        });
+        const barrier = buildRoadGeometry([first, second], 0, 0, [
+          {
+            first,
+            second,
+            normal,
+            seamType: "median_barrier",
+            auxStart: false,
+            auxEnd: false,
+            gore: false,
+          },
+        ]).medianBarrier;
+        const projections: number[] = [];
+        for (let index = 0; index < barrier.positions.length; index += 3) {
+          const x = barrier.positions[index] - tile * 1.5;
+          const z = barrier.positions[index + 2] - tile * 1.5;
+          projections.push((-normal[1] * x + normal[0] * z) / Math.SQRT2);
+        }
+        expect(
+          Math.min(...projections),
+          `${shape}, rotation ${rotation}`,
+        ).toBeCloseTo(-tile / Math.SQRT2);
+        expect(
+          Math.max(...projections),
+          `${shape}, rotation ${rotation}`,
+        ).toBeCloseTo(tile / Math.SQRT2);
+      }
+    }
+  });
+
+  it("joins straight and diagonal median barriers without a gap at the transition", () => {
+    const tile = GAME_CONSTANTS.grid.metersPerTile;
+    const straight = road("core:highway/straight", {
+      x: 5,
+      z: 0,
+      rotMirror: 1,
+    });
+    const straightOpposite = road("core:highway/straight", {
+      x: 5,
+      z: 1,
+      rotMirror: 1,
+    });
+    const diagonal = road("core:highway/diag", { x: 6, z: 0, rotMirror: 1 });
+    const diagonalOpposite = road("core:highway/diag_in", {
+      x: 6,
+      z: 0,
+      rotMirror: 3,
+    });
+    const seams: RoadRenderSeam[] = [
+      {
+        first: straight,
+        second: straightOpposite,
+        normal: [0, 1],
+        seamType: "median_barrier",
+        auxStart: false,
+        auxEnd: false,
+        gore: false,
+      },
+      {
+        first: diagonal,
+        second: diagonalOpposite,
+        normal: [-1, -1],
+        seamType: "median_barrier",
+        auxStart: false,
+        auxEnd: false,
+        gore: false,
+      },
+    ];
+    const barrier = buildRoadGeometry(
+      [straight, straightOpposite, diagonal, diagonalOpposite],
+      0,
+      0,
+      seams,
+    ).medianBarrier;
+    const halfWidth =
+      (GAME_CONSTANTS.roads.medianBarrierWidthPixels *
+        GAME_CONSTANTS.grid.metersPerPixel) /
+      2;
+    const point = [6 * tile + halfWidth / 4, tile + halfWidth / 2];
+    const cross = (a: number[], b: number[]) =>
+      (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
+    let covered = false;
+    for (let index = 0; index < barrier.indices.length; index += 3) {
+      const vertices = Array.from(barrier.indices.slice(index, index + 3));
+      if (!vertices.every((vertex) => barrier.normals[vertex * 3 + 1] === 1))
+        continue;
+      const points = vertices.map((vertex) => [
+        barrier.positions[vertex * 3],
+        barrier.positions[vertex * 3 + 2],
+      ]);
+      const sides = [
+        cross(points[0], points[1]),
+        cross(points[1], points[2]),
+        cross(points[2], points[0]),
+      ];
+      if (sides.every((side) => side >= 0) || sides.every((side) => side <= 0))
+        covered = true;
+    }
+    expect(covered).toBe(true);
+  });
+
+  it("keeps diagonal median barriers continuous across chunk corners", () => {
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const alongDiagonal = (positions: Float32Array) => {
+      const values: number[] = [];
+      for (let index = 0; index < positions.length; index += 3)
+        values.push(positions[index] + positions[index + 2]);
+      return values;
+    };
+    for (const firstTile of [-1, side - 1]) {
+      const seams: RoadRenderSeam[] = [firstTile, firstTile + 1].map(
+        (coordinate) => ({
+          first: road("core:highway/diag", { x: coordinate, z: coordinate }),
+          second: road("core:highway/diag_in", {
+            x: coordinate,
+            z: coordinate,
+            rotMirror: 2,
+          }),
+          normal: [1, -1],
+          seamType: "median_barrier",
+          auxStart: false,
+          auxEnd: false,
+          gore: false,
+        }),
+      );
+      const placements = seams.flatMap(({ first, second }) => [first, second]);
+      const chunk = Math.floor(firstTile / side);
+      const before = buildRoadGeometry(
+        placements,
+        chunk,
+        chunk,
+        seams,
+      ).medianBarrier;
+      const after = buildRoadGeometry(
+        placements,
+        chunk + 1,
+        chunk + 1,
+        seams,
+      ).medianBarrier;
+      expect(before.indices.length).toBeGreaterThan(0);
+      expect(after.indices.length).toBeGreaterThan(0);
+      expect(Math.max(...alongDiagonal(before.positions))).toBeCloseTo(
+        2 * GAME_CONSTANTS.grid.metersPerChunkEdge,
+      );
+      expect(Math.min(...alongDiagonal(after.positions))).toBeCloseTo(0);
+    }
+  });
+
   it("aligns both pixel columns of straight dashed markings in every rotation", () => {
     const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
     const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;

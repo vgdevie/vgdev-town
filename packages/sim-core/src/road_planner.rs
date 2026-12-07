@@ -5478,6 +5478,19 @@ mod tests {
             if reverse {
                 assert_eq!(glued_diagonals, 0);
                 assert!(changes.is_empty());
+                let barriers = merges
+                    .seams
+                    .iter()
+                    .filter(|seam| {
+                        seam.seam_type == super::super::road_merge::RoadSeamType::MedianBarrier
+                            && between(&seam.first, &seam.second)
+                            && !seam.first.id.ends_with("/straight")
+                    })
+                    .collect::<Vec<_>>();
+                assert!(barriers.len() >= 4, "{barriers:?}");
+                assert!(barriers.iter().all(|seam| {
+                    seam.first.x == seam.second.x && seam.first.z == seam.second.z
+                }));
             } else {
                 assert!(glued_diagonals >= 7, "{glued_diagonals}");
                 for forward in [true, false] {

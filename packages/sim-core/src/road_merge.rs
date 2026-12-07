@@ -443,6 +443,9 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
             && second_profile.id == "highway"
             && (first.flags & crate::constants::roads::BRIDGE_FLAG as u8)
                 == (second.flags & crate::constants::roads::BRIDGE_FLAG as u8)
+            && !(matches!(first_shape.shape.as_str(), "diag" | "diag_in")
+                && matches!(second_shape.shape.as_str(), "diag" | "diag_in")
+                && (first.x != second.x || first.z != second.z))
         {
             if let (Some(first_geometry), Some(second_geometry)) =
                 (&geometries[first_index], &geometries[second_index])
@@ -663,6 +666,21 @@ mod tests {
     }
 
     #[test]
+    fn highway_intersections_interrupt_median_barriers() {
+        let roads = [
+            placed("core:highway/straight", 0, 0, 0, 0),
+            placed(
+                "core:highway/side_join_highway_main_straight_00",
+                1,
+                0,
+                0,
+                ONEWAY_REVERSE,
+            ),
+        ];
+        assert!(compute_road_merges(&roads).unwrap().seams.is_empty());
+    }
+
+    #[test]
     fn parallel_diagonal_halves_in_one_tile_merge() {
         let roads = [
             placed("core:highway/diag", 0, 0, 0, 0),
@@ -671,6 +689,41 @@ mod tests {
         let merges = compute_road_merges(&roads).unwrap();
         assert_eq!(merges.seams.len(), 1);
         assert_eq!(merges.seams[0].seam_type, RoadSeamType::LaneDivider);
+    }
+
+    #[test]
+    fn opposing_diagonal_highways_and_transitions_have_median_barriers() {
+        for first_shape in ["diag", "diag_in"] {
+            for second_shape in ["diag", "diag_in"] {
+                for rotation in 0..8 {
+                    let first = placed(&format!("core:highway/{first_shape}"), 15, 15, rotation, 0);
+                    let second = placed(
+                        &format!("core:highway/{second_shape}"),
+                        15,
+                        15,
+                        (rotation & 4) | ((rotation + 2) % 4),
+                        0,
+                    );
+                    let merges = compute_road_merges(&[first, second]).unwrap();
+                    assert_eq!(
+                        merges.seams.len(),
+                        1,
+                        "{first_shape}, {second_shape}, rotation {rotation}"
+                    );
+                    assert_eq!(merges.seams[0].seam_type, RoadSeamType::MedianBarrier);
+                    assert!(merges.parallel_groups.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn diagonal_highways_touching_only_at_a_corner_do_not_create_a_barrier() {
+        let roads = [
+            placed("core:highway/diag", 0, 0, 1, 0),
+            placed("core:highway/diag_in", 1, 1, 3, 0),
+        ];
+        assert!(compute_road_merges(&roads).unwrap().seams.is_empty());
     }
 
     #[test]

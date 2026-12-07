@@ -5,13 +5,21 @@ export async function roadMeshFixture(
   bridges = false,
   onLanes?: (serialized: string) => void,
   connections = false,
+  diagonalMedians = false,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
   await init();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const world = new FlatWorld(-side, -side, side - 1, side - 1);
   try {
-    if (connections) {
+    if (diagonalMedians) {
+      for (const path of [
+        [-8, 4, -3, 4, 1, 0, 1, -5],
+        [2, -5, 2, 0, -3, 5, -8, 5],
+      ]) {
+        world.buildRoadPath(Int32Array.from(path), "highway", "follow", 0);
+      }
+    } else if (connections) {
       const arm = side / 4;
       const inset = side - arm;
       const highwayX = side / 2 + padding * 2;

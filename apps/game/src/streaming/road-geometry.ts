@@ -848,6 +848,12 @@ function buildMedianBarrierGeometry(
       indices.push(base, base + vertex, base + vertex + 1);
   };
 
+  const barrierSegments: {
+    start: readonly [number, number];
+    end: readonly [number, number];
+    normal: readonly [number, number];
+    bottom: number;
+  }[] = [];
   for (const seam of seams) {
     if (
       seam.seamType !== "median_barrier" ||
@@ -858,124 +864,192 @@ function buildMedianBarrierGeometry(
     const first = seam.first;
     const second = seam.second;
     const piece = templateFor(first).piece;
-    const lane = piece.lanes.find(
-      (lane) => lane.type === "drive" && lane.segments.length > 0,
-    );
-    if (!lane) throw new Error(`Missing highway lane in ${first.id}.`);
     const toWorld = (placement: RoadRenderPlacement, point: RoadPoint) => ({
       x: placement.x * tilePixels + point.x,
       z: (placement.z + 1) * tilePixels - point.z,
     });
-    const worldSegments = lane.segments.map((segment) => ({
-      start: toWorld(first, segment.start),
-      end: toWorld(first, segment.end),
-    }));
-    const segmentCenter = worldSegments.reduce(
-      (center, segment) => ({
-        x: center.x + (segment.start.x + segment.end.x) / 2,
-        z: center.z + (segment.start.z + segment.end.z) / 2,
-      }),
-      { x: 0, z: 0 },
-    );
-    segmentCenter.x /= worldSegments.length;
-    segmentCenter.z /= worldSegments.length;
-    const firstCenter = roadCenter(first);
-    const secondCenter = roadCenter(second);
-    const correctionX = firstCenter.x - segmentCenter.x;
-    const correctionZ = firstCenter.z - segmentCenter.z;
-    const offsetX = (secondCenter.x - firstCenter.x) / 2;
-    const offsetZ = (secondCenter.z - firstCenter.z) / 2;
+    const secondPiece = templateFor(second).piece;
+    const diagonal = (shape: string) => shape === "diag" || shape === "diag_in";
+    let worldSegments: { start: RoadPoint; end: RoadPoint }[];
+    if (
+      first.x === second.x &&
+      first.z === second.z &&
+      diagonal(piece.shape) &&
+      diagonal(secondPiece.shape)
+    ) {
+      const tangentX = -seam.normal[1];
+      const tangentZ = seam.normal[0];
+      if (Math.abs(tangentX) !== 1 || Math.abs(tangentZ) !== 1)
+        throw new Error("Diagonal median barrier has an invalid normal.");
+      const centerX = (first.x + 0.5) * tilePixels;
+      const centerZ = (first.z + 0.5) * tilePixels;
+      worldSegments = [
+        {
+          start: {
+            x: centerX - (tangentX * tilePixels) / 2,
+            z: centerZ - (tangentZ * tilePixels) / 2,
+          },
+          end: {
+            x: centerX + (tangentX * tilePixels) / 2,
+            z: centerZ + (tangentZ * tilePixels) / 2,
+          },
+        },
+      ];
+    } else {
+      const lane = piece.lanes.find(
+        (lane) => lane.type === "drive" && lane.segments.length > 0,
+      );
+      if (!lane) throw new Error(`Missing highway lane in ${first.id}.`);
+      const laneSegments = lane.segments.map((segment) => ({
+        start: toWorld(first, segment.start),
+        end: toWorld(first, segment.end),
+      }));
+      const segmentCenter = laneSegments.reduce(
+        (center, segment) => ({
+          x: center.x + (segment.start.x + segment.end.x) / 2,
+          z: center.z + (segment.start.z + segment.end.z) / 2,
+        }),
+        { x: 0, z: 0 },
+      );
+      segmentCenter.x /= laneSegments.length;
+      segmentCenter.z /= laneSegments.length;
+      const firstCenter = roadCenter(first);
+      const secondCenter = roadCenter(second);
+      const offsetX = (firstCenter.x + secondCenter.x) / 2 - segmentCenter.x;
+      const offsetZ = (firstCenter.z + secondCenter.z) / 2 - segmentCenter.z;
+      worldSegments = laneSegments.map(({ start, end }) => ({
+        start: { x: start.x + offsetX, z: start.z + offsetZ },
+        end: { x: end.x + offsetX, z: end.z + offsetZ },
+      }));
+    }
     const toLocalMeters = (point: RoadPoint): readonly [number, number] => [
       point.x * pixelMeters - cx * chunkMeters,
       point.z * pixelMeters - cz * chunkMeters,
     ];
     for (const { start: segmentStart, end: segmentEnd } of worldSegments) {
-      const start = toLocalMeters({
-        x: segmentStart.x + correctionX + offsetX,
-        z: segmentStart.z + correctionZ + offsetZ,
+      barrierSegments.push({
+        start: toLocalMeters(segmentStart),
+        end: toLocalMeters(segmentEnd),
+        normal: seam.normal,
+        bottom:
+          first.baseHeight * terrain.heightStepMeters +
+          roads.meshSurfaceOffsetMeters,
       });
-      const end = toLocalMeters({
-        x: segmentEnd.x + correctionX + offsetX,
-        z: segmentEnd.z + correctionZ + offsetZ,
-      });
-      const dx = end[0] - start[0];
-      const dz = end[1] - start[1];
-      const length = Math.hypot(dx, dz);
-      const normalLength = Math.hypot(...seam.normal);
-      if (length === 0 || normalLength === 0)
-        throw new Error("Median barrier has invalid dimensions.");
-      const tangentX = dx / length;
-      const tangentZ = dz / length;
-      const normalX = seam.normal[0] / normalLength;
-      const normalZ = seam.normal[1] / normalLength;
-      const halfWidth = (roads.medianBarrierWidthPixels * pixelMeters) / 2;
-      const bottom =
-        first.baseHeight * terrain.heightStepMeters +
-        roads.meshSurfaceOffsetMeters;
-      const top = bottom + roads.medianBarrierHeightPixels * pixelMeters;
-      const startNegative: readonly [number, number, number] = [
-        start[0] - normalX * halfWidth,
-        bottom,
-        start[1] - normalZ * halfWidth,
-      ];
-      const startPositive: readonly [number, number, number] = [
-        start[0] + normalX * halfWidth,
-        bottom,
-        start[1] + normalZ * halfWidth,
-      ];
-      const endNegative: readonly [number, number, number] = [
-        end[0] - normalX * halfWidth,
-        bottom,
-        end[1] - normalZ * halfWidth,
-      ];
-      const endPositive: readonly [number, number, number] = [
-        end[0] + normalX * halfWidth,
-        bottom,
-        end[1] + normalZ * halfWidth,
-      ];
-      const startNegativeTop: readonly [number, number, number] = [
-        startNegative[0],
-        top,
-        startNegative[2],
-      ];
-      const startPositiveTop: readonly [number, number, number] = [
-        startPositive[0],
-        top,
-        startPositive[2],
-      ];
-      const endNegativeTop: readonly [number, number, number] = [
-        endNegative[0],
-        top,
-        endNegative[2],
-      ];
-      const endPositiveTop: readonly [number, number, number] = [
-        endPositive[0],
-        top,
-        endPositive[2],
-      ];
-      const sideUvs = [
+    }
+  }
+
+  const endpointKey = (point: readonly [number, number], bottom: number) =>
+    `${point[0]}:${point[1]}:${bottom}`;
+  const endpoints = new Map<string, typeof barrierSegments>();
+  for (const segment of barrierSegments) {
+    for (const point of [segment.start, segment.end]) {
+      const key = endpointKey(point, segment.bottom);
+      const neighbors = endpoints.get(key) ?? [];
+      neighbors.push(segment);
+      endpoints.set(key, neighbors);
+    }
+  }
+  const halfWidth = (roads.medianBarrierWidthPixels * pixelMeters) / 2;
+  for (const segment of barrierSegments) {
+    const dx = segment.end[0] - segment.start[0];
+    const dz = segment.end[1] - segment.start[1];
+    const segmentLength = Math.hypot(dx, dz);
+    const normalLength = Math.hypot(...segment.normal);
+    if (segmentLength === 0 || normalLength === 0)
+      throw new Error("Median barrier has invalid dimensions.");
+    const tangentX = dx / segmentLength;
+    const tangentZ = dz / segmentLength;
+    const normalX = segment.normal[0] / normalLength;
+    const normalZ = segment.normal[1] / normalLength;
+    const neighborsAt = (point: readonly [number, number]) =>
+      (endpoints.get(endpointKey(point, segment.bottom)) ?? []).filter(
+        (other) => other !== segment,
+      );
+    const startNeighbors = neighborsAt(segment.start);
+    const endNeighbors = neighborsAt(segment.end);
+    const turns = (neighbors: typeof barrierSegments) =>
+      neighbors.some(
+        (other) =>
+          other.normal[0] * segment.normal[1] !==
+          other.normal[1] * segment.normal[0],
+      );
+    const startExtension = turns(startNeighbors) ? halfWidth : 0;
+    const endExtension = turns(endNeighbors) ? halfWidth : 0;
+    const start = [
+      segment.start[0] - tangentX * startExtension,
+      segment.start[1] - tangentZ * startExtension,
+    ];
+    const end = [
+      segment.end[0] + tangentX * endExtension,
+      segment.end[1] + tangentZ * endExtension,
+    ];
+    const length = segmentLength + startExtension + endExtension;
+    const bottom = segment.bottom;
+    const top = bottom + roads.medianBarrierHeightPixels * pixelMeters;
+    const startNegative: readonly [number, number, number] = [
+      start[0] - normalX * halfWidth,
+      bottom,
+      start[1] - normalZ * halfWidth,
+    ];
+    const startPositive: readonly [number, number, number] = [
+      start[0] + normalX * halfWidth,
+      bottom,
+      start[1] + normalZ * halfWidth,
+    ];
+    const endNegative: readonly [number, number, number] = [
+      end[0] - normalX * halfWidth,
+      bottom,
+      end[1] - normalZ * halfWidth,
+    ];
+    const endPositive: readonly [number, number, number] = [
+      end[0] + normalX * halfWidth,
+      bottom,
+      end[1] + normalZ * halfWidth,
+    ];
+    const startNegativeTop: readonly [number, number, number] = [
+      startNegative[0],
+      top,
+      startNegative[2],
+    ];
+    const startPositiveTop: readonly [number, number, number] = [
+      startPositive[0],
+      top,
+      startPositive[2],
+    ];
+    const endNegativeTop: readonly [number, number, number] = [
+      endNegative[0],
+      top,
+      endNegative[2],
+    ];
+    const endPositiveTop: readonly [number, number, number] = [
+      endPositive[0],
+      top,
+      endPositive[2],
+    ];
+    const sideUvs = [
+      [0, 0],
+      [length, 0],
+      [length, top - bottom],
+      [0, top - bottom],
+    ] as const;
+    addQuad(
+      [startNegative, endNegative, endNegativeTop, startNegativeTop],
+      [-normalX, 0, -normalZ],
+      color,
+      sideUvs,
+    );
+    addQuad(
+      [startPositive, startPositiveTop, endPositiveTop, endPositive],
+      [normalX, 0, normalZ],
+      color,
+      [
         [0, 0],
-        [length, 0],
-        [length, top - bottom],
         [0, top - bottom],
-      ] as const;
-      addQuad(
-        [startNegative, endNegative, endNegativeTop, startNegativeTop],
-        [-normalX, 0, -normalZ],
-        color,
-        sideUvs,
-      );
-      addQuad(
-        [startPositive, startPositiveTop, endPositiveTop, endPositive],
-        [normalX, 0, normalZ],
-        color,
-        [
-          [0, 0],
-          [0, top - bottom],
-          [length, top - bottom],
-          [length, 0],
-        ],
-      );
+        [length, top - bottom],
+        [length, 0],
+      ],
+    );
+    if (startNeighbors.length === 0)
       addQuad(
         [startNegative, startNegativeTop, startPositiveTop, startPositive],
         [-tangentX, 0, -tangentZ],
@@ -987,24 +1061,24 @@ function buildMedianBarrierGeometry(
           [halfWidth * 2, 0],
         ],
       );
+    if (endNeighbors.length === 0)
       addQuad(
         [endNegative, endPositive, endPositiveTop, endNegativeTop],
         [tangentX, 0, tangentZ],
         color,
         sideUvs,
       );
-      addQuad(
-        [startNegativeTop, endNegativeTop, endPositiveTop, startPositiveTop],
-        [0, 1, 0],
-        capColor,
-        [
-          [0, 0],
-          [0, length],
-          [halfWidth * 2, length],
-          [halfWidth * 2, 0],
-        ],
-      );
-    }
+    addQuad(
+      [startNegativeTop, endNegativeTop, endPositiveTop, startPositiveTop],
+      [0, 1, 0],
+      capColor,
+      [
+        [0, 0],
+        [0, length],
+        [halfWidth * 2, length],
+        [halfWidth * 2, 0],
+      ],
+    );
   }
 
   return positions.length === 0
