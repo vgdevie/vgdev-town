@@ -26,7 +26,7 @@ if (!Number.isInteger(paletteWidth)) {
   throw new Error("The shared palette size must divide evenly into its ramps.");
 }
 const surfaces = [
-  { name: "grass", hue: 101, saturation: 29, lightness: [30, 67] },
+  { name: "grass", hue: 92, saturation: 24, lightness: [22, 58] },
   { name: "dirt", hue: 27, saturation: 32, lightness: [30, 69] },
   { name: "sand", hue: 45, saturation: 33, lightness: [38, 76] },
   { name: "rock", hue: 42, saturation: 11, lightness: [29, 65] },
@@ -127,7 +127,7 @@ for (const surface of surfaces) {
 }
 for (let shade = 0; shade < paletteWidth; shade++) {
   const t = shade / (paletteWidth - 1);
-  palette.push([...hslToRgb(200 + 5 * t, 32, 24 + 44 * t), 255]);
+  palette.push([...hslToRgb(205 + 5 * t, 17, 18 + 46 * t), 255]);
 }
 
 const palettePixels = new Uint8Array(paletteSize * 4);
