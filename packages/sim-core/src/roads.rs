@@ -2177,27 +2177,42 @@ fn recalc_local_pieces(
         global.piece.rot_mirror = (global.piece.rot_mirror & !((1 << 3) - 1)) | rotation;
         if road_profile(&profile).is_some_and(|profile| profile.backward_lanes == 0) {
             let road = global.placed();
-            let adjacent = snapshot
-                .iter()
-                .filter_map(|piece| {
-                    let other = piece.placed();
-                    let (other_x, other_z) = global_position(piece.cx, piece.cz, &piece.piece);
-                    let direction = match (
-                        i64::from(other_x) - i64::from(x),
-                        i64::from(other_z) - i64::from(z),
-                    ) {
-                        (0, 1) => Some(NORTH),
-                        (1, 0) => Some(EAST),
-                        (0, -1) => Some(SOUTH),
-                        (-1, 0) => Some(WEST),
-                        _ => None,
+            // Slopes and bridge ramps have a different base height but still meet this
+            // piece at the connector, so adjacency is decided by the connector itself.
+            let mut adjacent = Vec::new();
+            for piece in &snapshot {
+                let other = piece.placed();
+                let (other_x, other_z) = global_position(piece.cx, piece.cz, &piece.piece);
+                let direction = match (
+                    i64::from(other_x) - i64::from(x),
+                    i64::from(other_z) - i64::from(z),
+                ) {
+                    (0, 1) => Some(NORTH),
+                    (1, 0) => Some(EAST),
+                    (0, -1) => Some(SOUTH),
+                    (-1, 0) => Some(WEST),
+                    _ => None,
+                };
+                if road_profile_id(&other.id) != Some(profile.as_str())
+                    || !direction.is_some_and(|direction| neighbors[direction])
+                {
+                    continue;
+                }
+                let mut meets = false;
+                for flags in [road.flags & !ONEWAY_REVERSE, road.flags | ONEWAY_REVERSE] {
+                    let candidate = PlacedRoad {
+                        flags,
+                        ..road.clone()
                     };
-                    (other.base_height == road.base_height
-                        && road_profile_id(&other.id) == Some(profile.as_str())
-                        && direction.is_some_and(|direction| neighbors[direction]))
-                    .then_some(other)
-                })
-                .collect::<Vec<_>>();
+                    if roads_connected(&candidate, &other)? {
+                        meets = true;
+                        break;
+                    }
+                }
+                if meets {
+                    adjacent.push(other);
+                }
+            }
             if !adjacent.is_empty() {
                 for reversed in [false, true] {
                     let mut candidate = road.clone();

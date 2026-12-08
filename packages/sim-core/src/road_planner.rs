@@ -3577,10 +3577,26 @@ fn prepare_path<S: ChunkSource>(
                 RoadSide::West => (-1, 0),
             };
             let neighbor = (tile.0 + dx, tile.1 + dz);
+            // Older saves may store a one-way dead end with an inverted direction flag
+            // next to a slope; the recalculation fixes the flag, so the join still counts.
+            let flag_variants = |road: &PlacedRoad| -> Result<Vec<PlacedRoad>, WorldError> {
+                let mut result = vec![road.clone()];
+                if definition(index, road)?.shape == "dead_end" {
+                    result.push(PlacedRoad {
+                        flags: road.flags ^ ONEWAY_REVERSE,
+                        ..road.clone()
+                    });
+                }
+                Ok(result)
+            };
             for here in original.iter().filter(|road| (road.x, road.z) == tile) {
                 for there in original.iter().filter(|road| (road.x, road.z) == neighbor) {
-                    if roads_connected(here, there)? {
-                        return Ok::<bool, WorldError>(true);
+                    for here in flag_variants(here)? {
+                        for there in flag_variants(there)? {
+                            if roads_connected(&here, &there)? {
+                                return Ok::<bool, WorldError>(true);
+                            }
+                        }
                     }
                 }
             }
@@ -7801,6 +7817,89 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn continuing_from_a_bridge_ramp_end_keeps_its_join_to_the_slope() {
+        for (direction, profile, turn, join) in [(0, 1), (1, 0), (0, -1), (-1, 0)]
+            .into_iter()
+            .flat_map(|direction| {
+                [
+                    ("ramp", 0),
+                    ("ramp", 1),
+                    ("ramp", -1),
+                    ("street_oneway", 1),
+                    ("highway", 0),
+                ]
+                .into_iter()
+                .flat_map(move |(profile, turn)| {
+                    [true, false]
+                        .into_iter()
+                        .map(move |join| (direction, profile, turn, join))
+                })
+            })
+        {
+            let case = format!("{direction:?} {profile} turn={turn} join={join}");
+            let mut world = make_world();
+            let tile = |distance: i32| (direction.0 * distance, direction.1 * distance);
+            let up = RoadLevelOptions {
+                start_level: 0,
+                end_level: 1,
+                constant_height: false,
+                join: true,
+            };
+            world
+                .build_road_path_levels(&[tile(0), tile(5)], profile, up)
+                .unwrap();
+            let slope_at = |world: &mut ChunkWorld<FlatSource>| {
+                world
+                    .road_pieces_at(tile(4).0, tile(4).1)
+                    .unwrap()
+                    .into_iter()
+                    .find(|road| road.id.ends_with("/slope"))
+                    .unwrap_or_else(|| panic!("{case}: no slope"))
+            };
+            let end_connected = |world: &mut ChunkWorld<FlatSource>| {
+                let slope = slope_at(world);
+                world
+                    .road_pieces_at(tile(5).0, tile(5).1)
+                    .unwrap()
+                    .iter()
+                    .any(|road| roads_connected(road, &slope).unwrap())
+            };
+            assert!(end_connected(&mut world), "{case}: first segment");
+            let next = match turn {
+                0 => direction,
+                1 => (direction.1, -direction.0),
+                _ => (-direction.1, direction.0),
+            };
+            let target = (tile(5).0 + next.0 * 4, tile(5).1 + next.1 * 4);
+            world
+                .build_road_path_levels(
+                    &[tile(5), target],
+                    profile,
+                    RoadLevelOptions {
+                        start_level: 1,
+                        end_level: 1,
+                        constant_height: false,
+                        join,
+                    },
+                )
+                .unwrap();
+            assert!(end_connected(&mut world), "{case}: continued segment");
+            let first_new = (tile(5).0 + next.0, tile(5).1 + next.1);
+            let after = world.road_pieces_at(first_new.0, first_new.1).unwrap();
+            assert!(
+                world
+                    .road_pieces_at(tile(5).0, tile(5).1)
+                    .unwrap()
+                    .iter()
+                    .any(|road| after
+                        .iter()
+                        .any(|other| roads_connected(road, other).unwrap())),
+                "{case}: new segment is not attached"
+            );
         }
     }
 }
