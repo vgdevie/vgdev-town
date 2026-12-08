@@ -301,6 +301,33 @@ async function handle(message: MeshRequest): Promise<void> {
       "ground",
       layouts,
       terrainHeight,
+      {
+        flatTerrainSteps: (x, z) => {
+          const terrainChunk = chunks.get(
+            key(Math.floor(x / side), Math.floor(z / side)),
+          );
+          if (!terrainChunk) return undefined;
+          const start =
+            ((z - Math.floor(z / side) * side) * side +
+              x -
+              Math.floor(x / side) * side) *
+            GAME_CONSTANTS.terrain.cornersPerTile;
+          const corners = terrainChunk.heights.subarray(
+            start,
+            start + GAME_CONSTANTS.terrain.cornersPerTile,
+          );
+          return corners.every((height) => height === corners[0])
+            ? corners[0]
+            : undefined;
+        },
+        blocked: (x, z) => {
+          const metadata = metadataAt(
+            x - message.cx * side,
+            z - message.cz * side,
+          );
+          return !metadata || metadata.hasBuilding || metadata.isWater;
+        },
+      },
     );
     const bridgeBuffers: Transferable[] = [];
     if (

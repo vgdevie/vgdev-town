@@ -132,6 +132,14 @@ export const GAME_CONSTANTS = {
     bridgeConcretePaletteIndex: 74,
     meshMarkingPaletteIndex: 79,
     meshDirtPaletteIndex: 23,
+    /** Индекс атласа дорог «нет покрытия»: пиксель прозрачен, виден рельеф. */
+    meshEmptyPaletteIndex: 0,
+    /** Катет фаски на стыках дорог (≈ ширина обочины): заливка внутренних углов и срез внешних. */
+    meshJunctionChamferPixels: 8,
+    /** Поле тайлов вокруг чанка, по которому ищутся углы стыков, чтобы соседние чанки совпадали. */
+    meshJunctionMarginTiles: 1,
+    /** Индекс вне палитры: пустой пиксель внутри отрисованного треугольника дороги — прозрачный. */
+    meshTransparentTextureIndex: 255,
     laneGraphCacheEntries: 16,
     /** |sin| угла между входом и выходом полосы, начиная с которого это поворот, а не прямо. */
     laneTurnMinSine: 0.5,

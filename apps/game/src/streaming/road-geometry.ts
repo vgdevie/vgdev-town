@@ -1383,6 +1383,7 @@ export function buildRoadGeometry(
   layer: "ground" | "bridge" = "ground",
   layouts: readonly RoadRenderLaneLayout[] = [],
   terrainHeight?: (x: number, z: number) => number | undefined,
+  junction?: RoadJunctionContext,
 ): RoadGeometry {
   const layoutByKey = new Map(
     layouts.map((layout) => [placementKey(layout.road), layout]),
@@ -1400,13 +1401,42 @@ export function buildRoadGeometry(
   const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
   const chunkX = cx * chunkSide;
   const chunkZ = cz * chunkSide;
+  const margin = GAME_CONSTANTS.roads.meshJunctionMarginTiles;
+  const extTiles = chunkSide + 2 * margin;
+  const extWidth = extTiles * tilePixels;
+  // Atlas of the chunk plus a margin of neighbouring tiles: junction corners near the
+  // chunk edge see the same pixels in both chunks and stay seamless.
+  const extAtlas = new Uint8Array(extWidth * extWidth);
+  const tiles: JunctionTiles = {
+    extTiles,
+    originX: chunkX - margin,
+    originZ: chunkZ - margin,
+    coverage: new Uint8Array(extTiles * extTiles),
+    otherRoad: new Uint8Array(extTiles * extTiles),
+    level: new Map(),
+    source: new Map(),
+    gore: new Uint8Array(extWidth * extWidth),
+  };
+  const extTile = (x: number, z: number) => {
+    const localX = x - tiles.originX;
+    const localZ = z - tiles.originZ;
+    return localX < 0 || localX >= extTiles || localZ < 0 || localZ >= extTiles
+      ? -1
+      : localZ * extTiles + localX;
+  };
 
   for (const placement of placements) {
     if (
       Boolean(placement.flags & GAME_CONSTANTS.roads.bridgeFlag) !==
       (layer === "bridge")
-    )
+    ) {
+      for (const [tileX, tileZ] of templateFor(placement).piece.footprint
+        .mask) {
+        const tile = extTile(placement.x + tileX, placement.z - tileZ);
+        if (tile >= 0) tiles.otherRoad[tile] = 1;
+      }
       continue;
+    }
     const ownKey = placementKey(placement);
     const taperTile = seams.some(
       (seam) =>
@@ -1470,6 +1500,24 @@ export function buildRoadGeometry(
       piece.footprint.mask.flatMap(([x, z]) =>
         (["n", "e", "s", "w"] as const).map((side) => [x, z, side] as const),
       );
+    const connectorHeights = new Set(
+      piece.connectors.map((connector) => connector.heightSteps),
+    );
+    const flatLevel =
+      connectorHeights.size === 1
+        ? placement.baseHeight + [...connectorHeights][0]
+        : null;
+    for (const [tileX, tileZ, side] of triangles) {
+      const tile = extTile(placement.x + tileX, placement.z - tileZ);
+      if (tile < 0) continue;
+      tiles.coverage[tile] |= triangleBits[side];
+      const known = tiles.level.get(tile);
+      tiles.level.set(
+        tile,
+        known === undefined || known === flatLevel ? flatLevel : null,
+      );
+      if (!tiles.source.has(tile)) tiles.source.set(tile, placement);
+    }
 
     for (const [tileX, tileZ, side] of triangles) {
       const globalX = placement.x + tileX;
@@ -1520,14 +1568,9 @@ export function buildRoadGeometry(
     }
     const sourceWidth = piece.footprint.widthTiles * tilePixels;
     for (const [tileX, tileZ] of piece.footprint.mask) {
-      const localX = placement.x + tileX - chunkX;
-      const localZ = placement.z - tileZ - chunkZ;
-      if (
-        localX < 0 ||
-        localX >= chunkSide ||
-        localZ < 0 ||
-        localZ >= chunkSide
-      )
+      const localX = placement.x + tileX - tiles.originX;
+      const localZ = placement.z - tileZ - tiles.originZ;
+      if (localX < 0 || localX >= extTiles || localZ < 0 || localZ >= extTiles)
         continue;
       for (let pz = 0; pz < tilePixels; pz++) {
         for (let px = 0; px < tilePixels; px++) {
@@ -1545,7 +1588,7 @@ export function buildRoadGeometry(
           )
             continue;
           const target =
-            (localZ * tilePixels + tilePixels - 1 - pz) * atlasWidth +
+            (localZ * tilePixels + tilePixels - 1 - pz) * extWidth +
             localX * tilePixels +
             px;
           let paletteIndex =
@@ -1582,6 +1625,7 @@ export function buildRoadGeometry(
                     edge || hatch
                       ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
                       : asphaltIndex(piece.profile);
+                  tiles.gore[target] = 1;
                   break;
                 }
                 if (
@@ -1632,18 +1676,104 @@ export function buildRoadGeometry(
           }
           if (paletteIndex === GAME_CONSTANTS.roads.meshShoulderPaletteIndex)
             paletteIndex = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
-          if (paletteIndex === GAME_CONSTANTS.roads.meshSidewalkPaletteIndex) {
-            const pxWorld = Math.floor(worldX);
-            const pzWorld = Math.floor(worldZ);
-            const sidewalk = GAME_CONSTANTS.roads;
-            if (
-              pxWorld % sidewalk.meshSidewalkJointSpacingPixels === 0 ||
-              pzWorld % sidewalk.meshSidewalkJointSpacingPixels === 0
-            )
-              paletteIndex = sidewalk.meshSidewalkJointPaletteIndex;
-          }
-          textureIndices[target] = paletteIndex;
+          if (paletteIndex === GAME_CONSTANTS.roads.meshSidewalkPaletteIndex)
+            paletteIndex = sidewalkIndex(
+              Math.floor(worldX),
+              Math.floor(worldZ),
+            );
+          extAtlas[target] = paletteIndex;
         }
+      }
+    }
+  }
+
+  const overlays =
+    layer === "ground"
+      ? applyJunctionCorners(extAtlas, tiles, junction)
+      : new Map<number, JunctionOverlay>();
+  const innerStart = margin * tilePixels;
+  for (let row = 0; row < atlasWidth; row++) {
+    const start = (row + innerStart) * extWidth + innerStart;
+    textureIndices.set(
+      extAtlas.subarray(start, start + atlasWidth),
+      row * atlasWidth,
+    );
+  }
+  const renderedTriangles: [number, number, RoadTriangle][] = [];
+  for (let localZ = 0; localZ < chunkSide; localZ++) {
+    for (let localX = 0; localX < chunkSide; localX++) {
+      const bits =
+        tiles.coverage[(localZ + margin) * extTiles + localX + margin];
+      for (const side of ["n", "e", "s", "w"] as const)
+        if (bits & triangleBits[side])
+          renderedTriangles.push([localX, localZ, side]);
+    }
+  }
+  for (const [tile, overlay] of overlays) {
+    const localX = (tile % extTiles) - margin;
+    const localZ = Math.floor(tile / extTiles) - margin;
+    if (localX < 0 || localX >= chunkSide || localZ < 0 || localZ >= chunkSide)
+      continue;
+    for (const side of ["n", "e", "s", "w"] as const) {
+      if (tiles.coverage[tile] & triangleBits[side]) continue;
+      let painted = false;
+      for (let pz = 0; pz < tilePixels && !painted; pz++) {
+        for (let px = 0; px < tilePixels && !painted; px++) {
+          painted =
+            inTriangle(px + 0.5, pz + 0.5, side) &&
+            textureIndices[
+              (localZ * tilePixels + tilePixels - 1 - pz) * atlasWidth +
+                localX * tilePixels +
+                px
+            ] !== GAME_CONSTANTS.roads.meshEmptyPaletteIndex;
+        }
+      }
+      if (!painted) continue;
+      renderedTriangles.push([localX, localZ, side]);
+      const levelMask = roadLevelMaskForPlacement(
+        overlay.placement,
+        overlay.level,
+      );
+      const group = groupedGeometry.get(levelMask) ?? {
+        positions: [],
+        uvs: [],
+        indices: [],
+        faceProfiles: [],
+      };
+      const firstIndex = group.positions.length / 3;
+      for (const point of triangleVertices[side]) {
+        const x = (localX + point.x / tilePixels) * tileMeters;
+        const z = (localZ + 1 - point.z / tilePixels) * tileMeters;
+        group.positions.push(
+          x,
+          overlay.level * GAME_CONSTANTS.terrain.heightStepMeters +
+            GAME_CONSTANTS.roads.meshSurfaceOffsetMeters,
+          z,
+        );
+        group.uvs.push(
+          x / GAME_CONSTANTS.grid.metersPerChunkEdge,
+          z / GAME_CONSTANTS.grid.metersPerChunkEdge,
+        );
+      }
+      group.indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
+      group.faceProfiles.push(roadPieceForPlacement(overlay.placement).profile);
+      groupedGeometry.set(levelMask, group);
+    }
+  }
+  for (const [localX, localZ, side] of renderedTriangles) {
+    for (let pz = 0; pz < tilePixels; pz++) {
+      for (let px = 0; px < tilePixels; px++) {
+        const index =
+          (localZ * tilePixels + tilePixels - 1 - pz) * atlasWidth +
+          localX * tilePixels +
+          px;
+        if (
+          textureIndices[index] ===
+            GAME_CONSTANTS.roads.meshEmptyPaletteIndex &&
+          inTriangle(px + 0.5, pz + 0.5, side)
+        )
+          textureIndices[index] =
+            GAME_CONSTANTS.roads.meshTransparentTextureIndex;
       }
     }
   }
@@ -1701,4 +1831,380 @@ function inTriangle(x: number, z: number, side: RoadTriangle): boolean {
     case "w":
       return x <= z && x <= tilePixels - z;
   }
+}
+
+/** Соседство тайла для декоративного наложения на стыках дорог (M4-46). */
+export interface RoadJunctionContext {
+  /** Высота тайла в шагах, если все его углы на одной высоте; иначе undefined. */
+  flatTerrainSteps(x: number, z: number): number | undefined;
+  /** На тайле здание или вода: наложение сюда не заходит. */
+  blocked(x: number, z: number): boolean;
+}
+
+interface JunctionTiles {
+  extTiles: number;
+  originX: number;
+  originZ: number;
+  /** Биты треугольников n/e/s/w, покрытых дорогами текущего слоя. */
+  coverage: Uint8Array;
+  /** Тайл занят дорогой другого слоя (мост над землёй или земля под мостом). */
+  otherRoad: Uint8Array;
+  /** Уровень ровной дороги текущего слоя на тайле; null — уклон или разные уровни. */
+  level: Map<number, number | null>;
+  source: Map<number, RoadRenderPlacement>;
+  /** Пиксели расширенного атласа, нарисованные как «gore». */
+  gore: Uint8Array;
+}
+
+interface JunctionOverlay {
+  level: number;
+  placement: RoadRenderPlacement;
+}
+
+const triangleBits: Record<RoadTriangle, number> = { n: 1, e: 2, s: 4, w: 8 };
+const junctionEmpty = 0;
+const junctionAsphalt = 1;
+const junctionConcrete = 2;
+const junctionMarking = 3;
+
+function junctionClass(index: number): number {
+  const roads = GAME_CONSTANTS.roads;
+  if (index === roads.meshEmptyPaletteIndex) return junctionEmpty;
+  if (index === roads.meshMarkingPaletteIndex) return junctionMarking;
+  if (
+    index === roads.meshSidewalkPaletteIndex ||
+    index === roads.meshSidewalkJointPaletteIndex ||
+    index === roads.meshCurbPaletteIndex ||
+    index === roads.meshShoulderPaletteIndex
+  )
+    return junctionConcrete;
+  return junctionAsphalt;
+}
+
+function sidewalkIndex(worldX: number, worldZ: number): number {
+  const roads = GAME_CONSTANTS.roads;
+  return worldX % roads.meshSidewalkJointSpacingPixels === 0 ||
+    worldZ % roads.meshSidewalkJointSpacingPixels === 0
+    ? roads.meshSidewalkJointPaletteIndex
+    : roads.meshSidewalkPaletteIndex;
+}
+
+/**
+ * Декоративное сглаживание стыков (спека 22): вогнутые прямые углы полотна заливаются
+ * асфальтовым треугольником, внешние углы бетона срезаются фаской 45°. Работает только
+ * по пикселям атласа; модель дорог, занятость и граф полос не меняются.
+ * Возвращает тайлы без своего покрытия, на которые зашло наложение.
+ */
+function applyJunctionCorners(
+  atlas: Uint8Array,
+  tiles: JunctionTiles,
+  context: RoadJunctionContext | undefined,
+): Map<number, JunctionOverlay> {
+  const roads = GAME_CONSTANTS.roads;
+  const chamfer = roads.meshJunctionChamferPixels;
+  const width = tiles.extTiles * tilePixels;
+  let minTileX = tiles.extTiles;
+  let minTileZ = tiles.extTiles;
+  let maxTileX = -1;
+  let maxTileZ = -1;
+  for (let tile = 0; tile < tiles.coverage.length; tile++) {
+    if (tiles.coverage[tile] === 0) continue;
+    const tileX = tile % tiles.extTiles;
+    const tileZ = Math.floor(tile / tiles.extTiles);
+    minTileX = Math.min(minTileX, tileX);
+    minTileZ = Math.min(minTileZ, tileZ);
+    maxTileX = Math.max(maxTileX, tileX);
+    maxTileZ = Math.max(maxTileZ, tileZ);
+  }
+  if (maxTileX < 0) return new Map();
+  // Все обращения к пикселям — не дальше тайла от покрытых тайлов: классы и суммы только в этой рамке.
+  const boxX = Math.max(0, minTileX - 1) * tilePixels;
+  const boxZ = Math.max(0, minTileZ - 1) * tilePixels;
+  const boxWidth =
+    (Math.min(tiles.extTiles - 1, maxTileX + 1) + 1) * tilePixels - boxX;
+  const boxHeight =
+    (Math.min(tiles.extTiles - 1, maxTileZ + 1) + 1) * tilePixels - boxZ;
+  const classes = new Uint8Array(atlas.length);
+  for (let row = boxZ; row < boxZ + boxHeight; row++)
+    for (let col = boxX; col < boxX + boxWidth; col++)
+      classes[row * width + col] = junctionClass(atlas[row * width + col]);
+  const stride = boxWidth + 1;
+  const sums = [junctionEmpty, junctionAsphalt, junctionConcrete].map(
+    (kind) => {
+      const table = new Int32Array(stride * (boxHeight + 1));
+      for (let row = 0; row < boxHeight; row++) {
+        let line = 0;
+        for (let col = 0; col < boxWidth; col++) {
+          if (classes[(row + boxZ) * width + col + boxX] === kind) line++;
+          table[(row + 1) * stride + col + 1] =
+            table[row * stride + col + 1] + line;
+        }
+      }
+      return table;
+    },
+  );
+  const blockCount = (
+    kind: number,
+    gx: number,
+    gz: number,
+    sx: number,
+    sz: number,
+  ) => {
+    const table = sums[kind];
+    const x0 = (sx > 0 ? gx : gx - chamfer) - boxX;
+    const z0 = (sz > 0 ? gz : gz - chamfer) - boxZ;
+    const x1 = x0 + chamfer;
+    const z1 = z0 + chamfer;
+    return (
+      table[z1 * stride + x1] -
+      table[z0 * stride + x1] -
+      table[z1 * stride + x0] +
+      table[z0 * stride + x0]
+    );
+  };
+  const offset = (grid: number, sign: number, distance: number) =>
+    sign > 0 ? grid + distance : grid - 1 - distance;
+  const pixelAt = (col: number, row: number) =>
+    col < 0 || col >= width || row < 0 || row >= width ? -1 : row * width + col;
+  const tileOf = (pixel: number) =>
+    Math.floor(Math.floor(pixel / width) / tilePixels) * tiles.extTiles +
+    Math.floor((pixel % width) / tilePixels);
+  const covered = (pixel: number) => {
+    const bits = tiles.coverage[tileOf(pixel)];
+    if (bits === 0) return false;
+    const px = ((pixel % width) % tilePixels) + 0.5;
+    const pz = tilePixels - 1 - (Math.floor(pixel / width) % tilePixels) + 0.5;
+    return (["n", "e", "s", "w"] as const).some(
+      (side) => (bits & triangleBits[side]) !== 0 && inTriangle(px, pz, side),
+    );
+  };
+  const globalTile = (tile: number) => ({
+    x: tiles.originX + (tile % tiles.extTiles),
+    z: tiles.originZ + Math.floor(tile / tiles.extTiles),
+  });
+  /** Можно ли рисовать пиксель стыка на уровне level; "overlay" — нужен свой квад. */
+  const permission = (pixel: number, level: number) => {
+    const tile = tileOf(pixel);
+    const own = tiles.level.get(tile);
+    if (own !== undefined && own !== level) return "denied";
+    if (covered(pixel)) return "own";
+    if (!context || tiles.otherRoad[tile]) return "denied";
+    const { x, z } = globalTile(tile);
+    return !context.blocked(x, z) && context.flatTerrainSteps(x, z) === level
+      ? "overlay"
+      : "denied";
+  };
+  const overlays = new Map<number, JunctionOverlay>();
+  const orientations = [
+    [1, 1],
+    [-1, 1],
+    [1, -1],
+    [-1, -1],
+  ] as const;
+  const area = chamfer * chamfer;
+  const reach = 2 * chamfer;
+  // Угол касается пикселя дороги, поэтому точки сетки ищутся только в замыкании покрытых тайлов.
+  const scanTiles: number[] = [];
+  for (let tile = 0; tile < tiles.coverage.length; tile++) {
+    const tileX = tile % tiles.extTiles;
+    const tileZ = Math.floor(tile / tiles.extTiles);
+    const near = (dx: number, dz: number) =>
+      tileX - dx >= 0 &&
+      tileZ - dz >= 0 &&
+      tiles.coverage[(tileZ - dz) * tiles.extTiles + tileX - dx] !== 0;
+    if (near(0, 0) || near(1, 0) || near(0, 1) || near(1, 1))
+      scanTiles.push(tile);
+  }
+
+  for (const scanTile of scanTiles) {
+    const startX = (scanTile % tiles.extTiles) * tilePixels;
+    const startZ = Math.floor(scanTile / tiles.extTiles) * tilePixels;
+    for (
+      let gz = Math.max(startZ, chamfer);
+      gz < Math.min(startZ + tilePixels, width - chamfer + 1);
+      gz++
+    ) {
+      for (
+        let gx = Math.max(startX, chamfer);
+        gx < Math.min(startX + tilePixels, width - chamfer + 1);
+        gx++
+      ) {
+        const first = classes[(gz - 1) * width + gx - 1];
+        if (
+          classes[(gz - 1) * width + gx] === first &&
+          classes[gz * width + gx - 1] === first &&
+          classes[gz * width + gx] === first
+        )
+          continue;
+        for (const [sx, sz] of orientations) {
+          const quadrant = (o1: number, o2: number) =>
+            pixelAt(offset(gx, sx, o1), offset(gz, sz, o2));
+          const sideX = (o1: number, o2: number) =>
+            pixelAt(offset(gx, -sx, o1), offset(gz, sz, o2));
+          const sideZ = (o1: number, o2: number) =>
+            pixelAt(offset(gx, sx, o1), offset(gz, -sz, o2));
+          const opposite = (o1: number, o2: number) =>
+            pixelAt(offset(gx, -sx, o1), offset(gz, -sz, o2));
+          const open = (kind: number, signX: number, signZ: number) =>
+            blockCount(kind, gx, gz, signX, signZ);
+          const paved = (signX: number, signZ: number) =>
+            open(junctionEmpty, signX, signZ) +
+              open(junctionConcrete, signX, signZ) ===
+            0;
+          const writes: { pixel: number; value: number }[] = [];
+          const overlayTiles = new Set<number>();
+          const admit = (pixel: number, level: number) => {
+            const access = permission(pixel, level);
+            if (access === "overlay") overlayTiles.add(tileOf(pixel));
+            return access !== "denied";
+          };
+
+          if (
+            open(junctionAsphalt, sx, sz) === 0 &&
+            open(junctionEmpty, sx, sz) + open(junctionConcrete, sx, sz) > 0 &&
+            paved(-sx, sz) &&
+            paved(sx, -sz) &&
+            paved(-sx, -sz)
+          ) {
+            const shoulder = [sideX(0, 0), sideZ(0, 0), opposite(0, 0)].find(
+              (pixel) => classes[pixel] === junctionAsphalt,
+            );
+            if (shoulder === undefined) continue;
+            const tile = tileOf(shoulder);
+            const level = tiles.level.get(tile);
+            const source = tiles.source.get(tile);
+            if (level === undefined || level === null || !source) continue;
+            for (let o1 = 0; o1 < chamfer; o1++) {
+              for (let o2 = 0; o2 < chamfer - o1; o2++) {
+                const pixel = quadrant(o1, o2);
+                if (
+                  classes[pixel] === junctionEmpty ||
+                  classes[pixel] === junctionConcrete
+                )
+                  writes.push({ pixel, value: atlas[shoulder] });
+              }
+            }
+            let gore = false;
+            for (let o1 = 0; o1 < chamfer && !gore; o1++) {
+              for (let o2 = 0; o2 < chamfer && !gore; o2++) {
+                gore =
+                  tiles.gore[sideX(o1, o2)] === 1 ||
+                  tiles.gore[sideZ(o1, o2)] === 1 ||
+                  tiles.gore[opposite(o1, o2)] === 1;
+              }
+            }
+            if (gore) {
+              for (let o1 = 0; o1 < chamfer; o1++)
+                writes.push({
+                  pixel: quadrant(o1, chamfer - 1 - o1),
+                  value: roads.meshMarkingPaletteIndex,
+                });
+            }
+            const alongX = quadrant(0, chamfer);
+            const alongZ = quadrant(chamfer, 0);
+            if (
+              alongX >= 0 &&
+              alongZ >= 0 &&
+              atlas[alongX] === roads.meshCurbPaletteIndex &&
+              atlas[alongZ] === roads.meshCurbPaletteIndex
+            ) {
+              for (let o1 = 0; o1 <= chamfer; o1++) {
+                const pixel = quadrant(o1, chamfer - o1);
+                if (pixel >= 0 && classes[pixel] !== junctionAsphalt)
+                  writes.push({ pixel, value: roads.meshCurbPaletteIndex });
+              }
+            }
+            if (!writes.every(({ pixel }) => admit(pixel, level))) continue;
+            const thickness = (first: (distance: number) => number) => {
+              let run = 0;
+              while (run < reach) {
+                const pixel = first(run);
+                if (pixel < 0 || classes[pixel] !== junctionConcrete) break;
+                run++;
+              }
+              return run;
+            };
+            const sidewalk = Math.min(
+              thickness((distance) => quadrant(distance, reach)),
+              thickness((distance) => quadrant(reach, distance)),
+            );
+            const outer = chamfer + Math.round(sidewalk * Math.SQRT2);
+            for (let o1 = 0; o1 < outer; o1++) {
+              for (let o2 = Math.max(0, chamfer - o1); o2 < outer - o1; o2++) {
+                const pixel = quadrant(o1, o2);
+                if (pixel < 0 || classes[pixel] !== junctionEmpty) continue;
+                if (!admit(pixel, level)) continue;
+                writes.push({
+                  pixel,
+                  value: sidewalkIndex(
+                    tiles.originX * tilePixels + (pixel % width),
+                    tiles.originZ * tilePixels + Math.floor(pixel / width),
+                  ),
+                });
+              }
+            }
+            for (const { pixel, value } of writes) atlas[pixel] = value;
+            for (const tile of overlayTiles)
+              if (!overlays.has(tile))
+                overlays.set(tile, { level, placement: source });
+            continue;
+          }
+
+          const corner = quadrant(0, 0);
+          // Обе кромки угла — сплошной бетон: открытый торец дороги (асфальт у края) не срезается.
+          const concreteEdges = () => {
+            for (let distance = 0; distance < reach; distance++) {
+              for (const pixel of [
+                quadrant(distance, 0),
+                quadrant(0, distance),
+              ])
+                if (pixel < 0 || classes[pixel] !== junctionConcrete)
+                  return false;
+            }
+            return true;
+          };
+          if (
+            context &&
+            classes[corner] === junctionConcrete &&
+            open(junctionEmpty, -sx, sz) === area &&
+            open(junctionEmpty, sx, -sz) === area &&
+            open(junctionEmpty, -sx, -sz) === area &&
+            concreteEdges()
+          ) {
+            const tile = tileOf(corner);
+            const level = tiles.level.get(tile);
+            if (level === undefined || level === null) continue;
+            let depth = 0;
+            while (depth < chamfer) {
+              let blocked = false;
+              for (let o1 = 0; o1 <= depth; o1++) {
+                const kind = classes[quadrant(o1, depth - o1)];
+                blocked ||=
+                  kind === junctionAsphalt || kind === junctionMarking;
+              }
+              if (blocked) break;
+              depth++;
+            }
+            for (let o1 = 0; o1 < depth; o1++) {
+              for (let o2 = 0; o2 < depth - o1; o2++) {
+                const pixel = quadrant(o1, o2);
+                if (classes[pixel] === junctionConcrete)
+                  writes.push({ pixel, value: roads.meshEmptyPaletteIndex });
+              }
+            }
+            const terrainReady = writes.every(({ pixel }) => {
+              const { x, z } = globalTile(tileOf(pixel));
+              return (
+                permission(pixel, level) === "own" &&
+                context.flatTerrainSteps(x, z) === level
+              );
+            });
+            if (!terrainReady) continue;
+            for (const { pixel, value } of writes) atlas[pixel] = value;
+          }
+        }
+      }
+    }
+  }
+  return overlays;
 }

@@ -54,6 +54,10 @@
     "bridgeConcretePaletteIndex": 74,
     "meshMarkingPaletteIndex": 79,
     "meshDirtPaletteIndex": 23,
+    "meshEmptyPaletteIndex": 0,
+    "meshJunctionChamferPixels": 8,
+    "meshJunctionMarginTiles": 1,
+    "meshTransparentTextureIndex": 255,
     "laneGraphCacheEntries": 16,
     "laneTurnMinSine": 0.5,
     "profiles": {

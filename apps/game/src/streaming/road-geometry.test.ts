@@ -5,6 +5,7 @@ import {
   parseRoadRenderLaneLayouts,
   parseRoadRenderPlacements,
   parseRoadRenderSeams,
+  type RoadJunctionContext,
   type RoadRenderPlacement,
   type RoadRenderSeam,
 } from "./road-geometry";
@@ -1242,5 +1243,106 @@ describe("chunk road geometry", () => {
         ]),
       ),
     ).toThrow();
+  });
+});
+
+describe("junction corner overlay", () => {
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const px = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const open: RoadJunctionContext = {
+    flatTerrainSteps: () => 0,
+    blocked: () => false,
+  };
+  // Street turn at (6, 6) joined by straights from +x and −z: its inner corner
+  // touches the empty diagonal tile (7, 5).
+  const turn = (dx = 0, dz = 0) => [
+    road("core:street/turn_90", { x: 6 + dx, z: 6 + dz }),
+    road("core:street/straight", { x: 7 + dx, z: 6 + dz, rotMirror: 1 }),
+    road("core:street/straight", { x: 6 + dx, z: 5 + dz }),
+  ];
+  const tilePixels = (indices: Uint8Array, localX: number, localZ: number) =>
+    Array.from({ length: px * px }, (_, i) => {
+      const row = localZ * px + Math.floor(i / px);
+      return indices[row * side * px + localX * px + (i % px)];
+    });
+  const build = (
+    placements: RoadRenderPlacement[],
+    junction?: RoadJunctionContext,
+    chunkX = 0,
+    chunkZ = 0,
+  ) =>
+    buildRoadGeometry(
+      placements,
+      chunkX,
+      chunkZ,
+      [],
+      "ground",
+      [],
+      () => 0,
+      junction,
+    );
+
+  it("extends the corner onto an open flat neighbour tile with its own triangles", () => {
+    const placements = turn();
+    const before = structuredClone(placements);
+    const plain = build(turn());
+    const smoothed = build(placements, open);
+    expect(placements).toEqual(before);
+    expect(smoothed.indices.length).toBe(plain.indices.length + 6);
+    expect(tilePixels(plain.textureIndices, 7, 5).every((v) => v === 0)).toBe(
+      true,
+    );
+    expect(tilePixels(smoothed.textureIndices, 7, 5)).toContain(
+      GAME_CONSTANTS.roads.meshSidewalkPaletteIndex,
+    );
+  });
+
+  it("never draws on a neighbour tile with a building, water, other terrain or another road", () => {
+    const cases: [string, RoadRenderPlacement[], RoadJunctionContext][] = [
+      ["blocked", turn(), { ...open, blocked: (x, z) => x === 7 && z === 5 }],
+      ["uneven", turn(), { ...open, flatTerrainSteps: () => undefined }],
+      ["other level", turn(), { ...open, flatTerrainSteps: () => 1 }],
+      [
+        "bridge road",
+        [
+          ...turn(),
+          road("core:street/straight", {
+            x: 7,
+            z: 5,
+            baseHeight: 2,
+            flags: GAME_CONSTANTS.roads.bridgeFlag,
+          }),
+        ],
+        open,
+      ],
+    ];
+    for (const [name, placements, junction] of cases) {
+      const plain = build(placements);
+      const smoothed = build(placements, junction);
+      expect(smoothed.indices.length, name).toBe(plain.indices.length);
+      expect(
+        tilePixels(smoothed.textureIndices, 7, 5).every((v) => v === 0),
+        name,
+      ).toBe(true);
+    }
+  });
+
+  it("draws identical pixels when the corner lands in a neighbouring chunk", () => {
+    const local = tilePixels(build(turn(), open).textureIndices, 7, 5);
+    // Turn at (15, 16) in chunk (0, 1); the open diagonal tile (16, 15) is in chunk (1, 0).
+    const placements = turn(9, 10);
+    const across = build(placements, open, 1, 0);
+    expect(across.indices.length).toBe(6);
+    expect(tilePixels(across.textureIndices, 0, 15)).toEqual(local);
+  });
+
+  it("marks only empty pixels inside drawn triangles as transparent", () => {
+    const transparent = GAME_CONSTANTS.roads.meshTransparentTextureIndex;
+    const { textureIndices } = build(turn(), open);
+    expect(textureIndices).toContain(transparent);
+    expect(tilePixels(textureIndices, 6, 6)).not.toContain(
+      GAME_CONSTANTS.roads.meshEmptyPaletteIndex,
+    );
+    expect(tilePixels(textureIndices, 2, 2).every((v) => v === 0)).toBe(true);
   });
 });

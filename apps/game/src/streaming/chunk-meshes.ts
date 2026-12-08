@@ -524,7 +524,11 @@ export class ChunkMeshSet {
         GAME_CONSTANTS.grid.texturePixelsPerTile;
       const x = Math.floor(tree.x * pixelsPerMeter);
       const z = Math.floor(tree.z * pixelsPerMeter);
-      return chunk.roads.textureIndices[z * width + x] === 0;
+      const index = chunk.roads.textureIndices[z * width + x];
+      return (
+        index === GAME_CONSTANTS.roads.meshEmptyPaletteIndex ||
+        index === GAME_CONSTANTS.roads.meshTransparentTextureIndex
+      );
     });
     if (placements.length === 0) return;
 

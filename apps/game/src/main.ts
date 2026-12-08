@@ -389,6 +389,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "road_highway_mountains" &&
     testScene !== "road_highway_median_ramp" &&
     testScene !== "road_auxiliary_lanes" &&
+    testScene !== "road_junction_corners" &&
     testScene !== "road_bridges" &&
     waterScene === undefined
   ) {
@@ -494,6 +495,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_highway_mountains" ||
     testScene === "road_highway_median_ramp" ||
     testScene === "road_auxiliary_lanes" ||
+    testScene === "road_junction_corners" ||
     testScene === "road_bridges" ||
     waterScene !== undefined;
   const isStreaming =
@@ -533,6 +535,15 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     if (!Number.isInteger(angle) || angle < 0 || angle > 2)
       throw new Error("Road bridge preview camera must be 0, 1, or 2.");
     camera.alpha += (angle * Math.PI) / 2;
+  }
+  if (testScene === "road_junction_corners") {
+    const [focusX, focusZ] = (parameters.get("focus") ?? "0,0")
+      .split(",")
+      .map(Number);
+    if (!Number.isInteger(focusX) || !Number.isInteger(focusZ))
+      throw new Error("Junction corner preview focus must be tile x,z.");
+    camera.target.x = focusX * GAME_CONSTANTS.grid.metersPerTile;
+    camera.target.z = focusZ * GAME_CONSTANTS.grid.metersPerTile;
   }
   scene.activeCamera = camera;
 
@@ -730,7 +741,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               testScene === "road_ramp_river" ||
               testScene === "road_highway_mountains" ||
               testScene === "road_highway_median_ramp" ||
-              testScene === "road_auxiliary_lanes"
+              testScene === "road_auxiliary_lanes" ||
+              testScene === "road_junction_corners"
             ? await (
                 await import("./streaming/road-mesh-fixture")
               ).roadMeshFixture(
@@ -748,6 +760,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                 testScene === "road_highway_mountains",
                 testScene === "road_highway_median_ramp",
                 testScene === "road_auxiliary_lanes",
+                testScene === "road_junction_corners",
               )
             : await (
                 await import("./streaming/chunk-seams-fixture")

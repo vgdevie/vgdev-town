@@ -74,6 +74,44 @@ for (const scene of [
   }
 }
 
+for (const [name, focus] of [
+  ["ramp-90", "-11,3"],
+  ["ramp-45", "-4,3"],
+  ["street-turn", "-6,-12"],
+  ["street-t", "2,-12"],
+  ["street-regional-t", "9,2"],
+  ["chunk-border-turn", "0,11"],
+] as const) {
+  test(`road junction corners: ${name}`, async ({ page }) => {
+    test.setTimeout(90000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.goto(`/?test=road_junction_corners&focus=${focus}`);
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 60000 },
+    );
+    await page.mouse.move(400, 300);
+    await page.mouse.wheel(0, -600);
+    await page.waitForTimeout(500);
+    expect(errors).toEqual([]);
+    await expect(page.locator(".game-canvas")).toHaveScreenshot(
+      `road-junction-${name}.png`,
+      {
+        animations: "disabled",
+        threshold: 0,
+        maxDiffPixels: 0,
+        timeout: 30000,
+      },
+    );
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const level of [0, 1, 2]) {
   test(`road levels: selected ${level}`, async ({ page }) => {
     test.setTimeout(120000);

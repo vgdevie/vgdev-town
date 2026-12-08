@@ -28,3 +28,25 @@ it("keeps asphalt noise fine, deterministic, and uniform across chunk boundaries
       GAME_CONSTANTS.roads.meshSurfaceNoiseAmplitude,
   );
 });
+
+it("renders the transparent junction marker with zero alpha and bled colour", () => {
+  const width =
+    GAME_CONSTANTS.grid.tilesPerChunkEdge *
+    GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const palette = new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4);
+  for (let i = 0; i < GAME_CONSTANTS.palette.coreColorCount; i++)
+    palette.set([i, i, i, 255], i * 4);
+  const indices = new Uint8Array(width * width);
+  const shoulder = GAME_CONSTANTS.roads.meshShoulderPaletteIndex;
+  indices.fill(GAME_CONSTANTS.roads.meshTransparentTextureIndex, 1, 4);
+  indices[4] = shoulder;
+  const pixels = composeRoadTexture(indices, palette, 0, 0);
+  expect(Array.from(pixels.subarray(0, 4))).toEqual([0, 0, 0, 255]);
+  for (let index = 1; index < 4; index++)
+    expect(Array.from(pixels.subarray(index * 4, index * 4 + 4))).toEqual([
+      shoulder,
+      shoulder,
+      shoulder,
+      0,
+    ]);
+});

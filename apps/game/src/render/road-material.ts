@@ -43,6 +43,7 @@ class MutedRoadPlugin extends MaterialPluginBase {
 export function muteRoadMaterial(material: StandardMaterial): void {
   material.alpha = GAME_CONSTANTS.roads.roadOtherLevelOpacity;
   material.transparencyMode = StandardMaterial.MATERIAL_ALPHABLEND;
+  material.useAlphaFromDiffuseTexture = true;
   new MutedRoadPlugin(material);
 }
 
@@ -77,14 +78,21 @@ export function composeRoadTexture(
   if (palette.length !== GAME_CONSTANTS.palette.coreColorCount * 4)
     throw new Error("Road palette dimensions are invalid.");
   const pixels = new Uint8Array(width * width * 4);
+  const style = GAME_CONSTANTS.roads;
+  const transparent: number[] = [];
   for (let index = 0; index < textureIndices.length; index++) {
     const paletteIndex = textureIndices[index];
+    if (paletteIndex === style.meshTransparentTextureIndex) {
+      const emptyOffset = style.meshEmptyPaletteIndex * 4;
+      pixels.set(palette.subarray(emptyOffset, emptyOffset + 3), index * 4);
+      transparent.push(index);
+      continue;
+    }
     if (paletteIndex >= GAME_CONSTANTS.palette.coreColorCount) {
       throw new Error(`Unknown road palette index: ${paletteIndex}.`);
     }
     const paletteOffset = paletteIndex * 4;
     pixels.set(palette.subarray(paletteOffset, paletteOffset + 4), index * 4);
-    const style = GAME_CONSTANTS.roads;
     if (
       paletteIndex === style.meshAsphaltPaletteIndex ||
       paletteIndex === style.meshRegionalAsphaltPaletteIndex ||
@@ -118,7 +126,73 @@ export function composeRoadTexture(
         );
     }
   }
+  bleedTransparentColors(textureIndices, pixels, transparent, width);
   return pixels;
+}
+
+// Прозрачные тексели стыков берут RGB ближайшего покрытия: иначе мипмапы
+// подмешивают цвет пустого индекса в кромки срезов и дают тёмные точки.
+function bleedTransparentColors(
+  textureIndices: Uint8Array,
+  pixels: Uint8Array,
+  transparent: readonly number[],
+  width: number,
+): void {
+  if (transparent.length === 0) return;
+  const style = GAME_CONSTANTS.roads;
+  const filled = new Uint8Array(textureIndices.length);
+  let queue: number[] = [];
+  for (const index of transparent) {
+    const x = index % width;
+    for (const neighbour of [
+      index - 1,
+      index + 1,
+      index - width,
+      index + width,
+    ]) {
+      if (
+        neighbour < 0 ||
+        neighbour >= textureIndices.length ||
+        Math.abs((neighbour % width) - x) > 1
+      )
+        continue;
+      const value = textureIndices[neighbour];
+      if (
+        value !== style.meshTransparentTextureIndex &&
+        value !== style.meshEmptyPaletteIndex
+      ) {
+        pixels.copyWithin(index * 4, neighbour * 4, neighbour * 4 + 3);
+        filled[index] = 1;
+        queue.push(index);
+        break;
+      }
+    }
+  }
+  while (queue.length > 0) {
+    const next: number[] = [];
+    for (const index of queue) {
+      const x = index % width;
+      for (const neighbour of [
+        index - 1,
+        index + 1,
+        index - width,
+        index + width,
+      ]) {
+        if (
+          neighbour < 0 ||
+          neighbour >= textureIndices.length ||
+          Math.abs((neighbour % width) - x) > 1 ||
+          filled[neighbour] ||
+          textureIndices[neighbour] !== style.meshTransparentTextureIndex
+        )
+          continue;
+        pixels.copyWithin(neighbour * 4, index * 4, index * 4 + 3);
+        filled[neighbour] = 1;
+        next.push(neighbour);
+      }
+    }
+    queue = next;
+  }
 }
 
 export function createRoadMaterial(
@@ -159,6 +233,10 @@ export function createRoadMaterial(
   texture.wrapU = Texture.CLAMP_ADDRESSMODE;
   texture.wrapV = Texture.CLAMP_ADDRESSMODE;
   texture.anisotropicFilteringLevel = anisotropy;
+  // Альфа-тест только там, где срезы и наложения стыков (M4-46): остальные чанки непрозрачны.
+  texture.hasAlpha = geometry.textureIndices.includes(
+    GAME_CONSTANTS.roads.meshTransparentTextureIndex,
+  );
   const createMaterial = (materialName: string) => {
     const material = new StandardMaterial(materialName, scene);
     material.diffuseTexture = texture;
