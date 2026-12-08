@@ -1390,11 +1390,6 @@ export function buildRoadGeometry(
   const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
   const chunkX = cx * chunkSide;
   const chunkZ = cz * chunkSide;
-  const occupiedTiles = new Set<string>();
-  for (const placement of placements) {
-    for (const [tileX, tileZ] of templateFor(placement).piece.footprint.mask)
-      occupiedTiles.add(`${placement.x + tileX},${placement.z - tileZ}`);
-  }
 
   for (const placement of placements) {
     if (
@@ -1421,10 +1416,7 @@ export function buildRoadGeometry(
         const profile = ROAD_PROFILES[piece.profile];
         const nx = seam.normal[0] / length;
         const nz = seam.normal[1] / length;
-        // The first and last tile of an auxiliary lane get a 45° sidewalk: a taper where the
-        // ramp lane begins or ends beside the highway, or a gore nose where the ramp leaves it.
         let closed = 0;
-        let nose = false;
         if (seam.seamType === "aux_lane" && (seam.auxStart || seam.auxEnd)) {
           const continues = (direction: number) =>
             seams.some((other) => {
@@ -1441,15 +1433,6 @@ export function buildRoadGeometry(
           const backward = continues(-1);
           closed = forward === backward ? 0 : forward ? -1 : 1;
           if (!forward && !backward) closed = seam.auxEnd ? 1 : -1;
-          const beyondX = second.x - nz * closed * tilePixels;
-          const beyondZ = second.z + nx * closed * tilePixels;
-          nose =
-            closed !== 0 &&
-            [0, 1].some((outward) =>
-              occupiedTiles.has(
-                `${Math.floor((beyondX + nx * outward * tilePixels) / tilePixels)},${Math.floor((beyondZ + nz * outward * tilePixels) / tilePixels)}`,
-              ),
-            );
         }
         return {
           ...seam,
@@ -1458,7 +1441,6 @@ export function buildRoadGeometry(
           nx,
           nz,
           closed,
-          nose,
           ownRamp: placementKey(seam.second) === ownKey,
           half: Math.hypot(second.x - first.x, second.z - first.z) / 2,
           width: Math.max(
@@ -1560,33 +1542,78 @@ export function buildRoadGeometry(
             const along =
               (worldX - seam.x) * -seam.nz + (worldZ - seam.z) * seam.nx;
             if (seam.closed !== 0) {
-              const ahead = along * seam.closed;
+              const distanceToEnd = along * seam.closed + seam.half;
+              const ahead = seam.gore ? distanceToEnd : distanceToEnd / 2;
               if (seam.ownRamp && signedAcross > 0) {
-                const sidewalk = seam.nose
-                  ? signedAcross <= Math.min(ahead, seam.width)
-                  : signedAcross > seam.half - ahead;
-                if (sidewalk) {
-                  paletteIndex = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
+                if (
+                  seam.gore &&
+                  ahead > 0 &&
+                  signedAcross <= Math.min(ahead, seam.width)
+                ) {
+                  const edge =
+                    signedAcross <=
+                      GAME_CONSTANTS.roads.meshMarkingWidthPixels ||
+                    Math.abs(ahead - signedAcross) <=
+                      GAME_CONSTANTS.roads.meshMarkingWidthPixels;
+                  const hatchSpacing =
+                    GAME_CONSTANTS.roads.meshMarkingDashPixels;
+                  const hatch =
+                    ((Math.floor(ahead + signedAcross) % hatchSpacing) +
+                      hatchSpacing) %
+                      hatchSpacing <
+                    GAME_CONSTANTS.roads.meshMarkingWidthPixels;
+                  paletteIndex =
+                    edge || hatch
+                      ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
+                      : asphaltIndex(piece.profile);
                   break;
                 }
-              } else if (
-                !seam.ownRamp &&
-                seam.nose &&
-                signedAcross <= 0 &&
-                ahead > 0
-              )
-                continue;
+                if (
+                  !seam.gore &&
+                  signedAcross > seam.half - ahead &&
+                  ahead > 0
+                ) {
+                  const taperEdge =
+                    Math.abs(signedAcross - (seam.half - ahead)) <=
+                    GAME_CONSTANTS.roads.meshMarkingWidthPixels;
+                  paletteIndex = taperEdge
+                    ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
+                    : GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
+                  break;
+                }
+              }
             }
             const across = Math.abs(signedAcross);
             if (across > seam.width) continue;
-            const dash = dashVisible(
-              piece.profile,
-              Math.abs(seam.nx) > Math.abs(seam.nz) ? -worldZ : worldX,
-            );
-            paletteIndex =
-              across <= GAME_CONSTANTS.roads.meshMarkingWidthPixels / 2 && dash
-                ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
-                : asphaltIndex(piece.profile);
+            if (seam.seamType === "aux_lane") {
+              if (seam.auxStart || seam.auxEnd) {
+                paletteIndex = asphaltIndex(piece.profile);
+              } else {
+                const period =
+                  (GAME_CONSTANTS.roads.meshAuxLaneDashTiles +
+                    GAME_CONSTANTS.roads.meshAuxLaneGapTiles) *
+                  tilePixels;
+                const dashAlong = worldX * -seam.nz + worldZ * seam.nx;
+                const dash =
+                  ((Math.floor(dashAlong) % period) + period) % period <
+                  GAME_CONSTANTS.roads.meshAuxLaneDashTiles * tilePixels;
+                paletteIndex =
+                  across <= GAME_CONSTANTS.roads.meshMarkingWidthPixels / 2 &&
+                  dash
+                    ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
+                    : asphaltIndex(piece.profile);
+              }
+            } else {
+              const dash = dashVisible(
+                piece.profile,
+                Math.abs(seam.nx) > Math.abs(seam.nz) ? -worldZ : worldX,
+              );
+              paletteIndex =
+                across <= GAME_CONSTANTS.roads.meshMarkingWidthPixels / 2 &&
+                dash
+                  ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
+                  : asphaltIndex(piece.profile);
+            }
           }
           if (paletteIndex === GAME_CONSTANTS.roads.meshShoulderPaletteIndex)
             paletteIndex = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;

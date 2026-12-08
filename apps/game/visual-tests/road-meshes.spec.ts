@@ -9,6 +9,7 @@ for (const scene of [
   "road_ramp_river",
   "road_highway_mountains",
   "road_highway_median_ramp",
+  "road_auxiliary_lanes",
 ]) {
   for (const camera of scene === "road_bridges" ? [0, 1, 2] : [0]) {
     test(`${scene} chunk meshes, camera ${camera}`, async ({ page }) => {
@@ -56,9 +57,11 @@ for (const scene of [
                   ? "road-highway-mountains.png"
                   : scene === "road_highway_median_ramp"
                     ? "road-highway-median-ramp.png"
-                    : scene === "road_lanes"
-                      ? "road-lanes.png"
-                      : "road-surfaces.png",
+                    : scene === "road_auxiliary_lanes"
+                      ? "road-auxiliary-lanes.png"
+                      : scene === "road_lanes"
+                        ? "road-lanes.png"
+                        : "road-surfaces.png",
         {
           animations: "disabled",
           threshold: 0,

@@ -1041,6 +1041,16 @@ pub fn build_lane_graph_with_controls(
     }
     lanes.retain(|lane| !restricted.contains(&lane.lane.id));
     let merges = compute_road_merges(&roads)?;
+    let taper_roads = merges
+        .auxiliary_lanes
+        .iter()
+        .flat_map(|group| &group.seam_indices)
+        .filter_map(|&index| {
+            let seam = &merges.seams[index];
+            ((seam.aux_start || seam.aux_end) && !seam.gore).then_some(&seam.second)
+        })
+        .collect::<BTreeSet<_>>();
+    lanes.retain(|lane| !taper_roads.contains(&lane.road));
     let mut graph = LaneGraph {
         lanes: lanes.iter().map(|lane| lane.lane.clone()).collect(),
         ..LaneGraph::default()

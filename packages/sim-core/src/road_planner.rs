@@ -6022,8 +6022,35 @@ mod tests {
                             );
                         }
                         let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();
+                        let taper_roads = group
+                            .seam_indices
+                            .iter()
+                            .map(|&index| &merges.seams[index])
+                            .filter(|seam| (seam.aux_start || seam.aux_end) && !seam.gore)
+                            .map(|seam| &seam.second)
+                            .collect::<BTreeSet<_>>();
+                        let mut lane_changes = 0;
                         for ramp in &group.ramp_pieces {
                             let prefix = super::super::road_graph::lane_id_prefix(ramp);
+                            let taper = taper_roads.contains(ramp);
+                            assert_eq!(
+                                graph.lanes.iter().any(|lane| lane.id.starts_with(&prefix)),
+                                !taper,
+                                "taper lane endpoint: {length} {diagonal} {entry} {ramp:?}"
+                            );
+                            if taper {
+                                assert!(
+                                    !graph.connections.iter().any(|connection| {
+                                        connection.kind
+                                            == super::super::road_graph::GraphConnectionKind::LaneChange
+                                            && (connection.from_lane.starts_with(&prefix)
+                                                || connection.to_lane.starts_with(&prefix))
+                                    }),
+                                    "taper tile must not have a ramp lane change: {length} {diagonal} {entry} {ramp:?}"
+                                );
+                                continue;
+                            }
+                            lane_changes += 1;
                             assert!(
                                 graph.connections.iter().any(|connection| {
                                     connection.kind
@@ -6049,6 +6076,11 @@ mod tests {
                                 "wrong lane-change direction: {length} {diagonal} {entry} {ramp:?}"
                             );
                         }
+                        assert_eq!(
+                            lane_changes,
+                            if length == 1 { 1 } else { length - 1 },
+                            "lane changes must stop at taper start: {length} {diagonal} {entry}"
+                        );
                         let branch = roads
                             .iter()
                             .find(|road| {

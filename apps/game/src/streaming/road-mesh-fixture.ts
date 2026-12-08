@@ -10,6 +10,7 @@ export async function roadMeshFixture(
   riverRamp = false,
   mountainHighway = false,
   highwayRampBarrier = false,
+  auxiliaryLanes = false,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
   await init();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
@@ -34,6 +35,42 @@ export async function roadMeshFixture(
       world.buildRoadPath(
         Int32Array.from([8, -2, -8, -2]),
         "highway",
+        "follow",
+        0,
+      );
+    } else if (auxiliaryLanes) {
+      for (const [x, length, entry, diagonal] of [
+        [-13, 2, false, false],
+        [-8, 2, true, false],
+        [-3, 5, false, true],
+        [2, 5, true, true],
+        [7, 10, false, false],
+        [12, 10, true, true],
+      ] as const) {
+        world.buildRoadPath(
+          Int32Array.from([x, -3, x, length + 5]),
+          "highway",
+          "follow",
+          0,
+        );
+        const path = entry
+          ? diagonal
+            ? [x + 3, -3, x + 1, -1, x + 1, length]
+            : [x + 3, -1, x + 1, -1, x + 1, length]
+          : diagonal
+            ? [x + 1, 0, x + 1, length, x + 3, length + 2]
+            : [x + 1, 0, x + 1, length + 1, x + 3, length + 1];
+        world.buildRoadPath(Int32Array.from(path), "ramp", "follow", 0);
+      }
+      world.buildRoadPath(
+        Int32Array.from([0, -15, 5, -10]),
+        "highway",
+        "follow",
+        0,
+      );
+      world.buildRoadPath(
+        Int32Array.from([1, -16, 6, -11, 9, -11]),
+        "ramp",
         "follow",
         0,
       );

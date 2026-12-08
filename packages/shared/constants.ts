@@ -112,6 +112,8 @@ export const GAME_CONSTANTS = {
     meshMarkingDashPixels: 4,
     meshLongMarkingDashPixels: 10,
     meshLongMarkingPeriodPixels: 32,
+    meshAuxLaneDashTiles: 1,
+    meshAuxLaneGapTiles: 1,
     medianBarrierWidthPixels: 2,
     medianBarrierHeightPixels: 4,
     meshAsphaltPaletteIndex: 70,

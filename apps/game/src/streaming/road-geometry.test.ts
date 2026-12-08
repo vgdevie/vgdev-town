@@ -953,26 +953,30 @@ describe("chunk road geometry", () => {
     );
   });
 
-  it("draws a 45-degree sidewalk on the first and last auxiliary lane tile", () => {
+  it("renders auxiliary-lane dashes, an asphalt gore, and a single-tile taper", () => {
     const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
     const width = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const sidewalk = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;
-    const highways = [0, 1, 2].map((z) => road("core:highway/straight", { z }));
-    const ramps = [0, 1, 2].map((z) => road("core:ramp/straight", { x: 1, z }));
-    const seams: RoadRenderSeam[] = [0, 1, 2].map((z) => ({
+    const highways = [0, 1, 2, 3, 4].map((z) =>
+      road("core:highway/straight", { z }),
+    );
+    const ramps = [0, 1, 2, 3, 4].map((z) =>
+      road("core:ramp/straight", { x: 1, z }),
+    );
+    const seams: RoadRenderSeam[] = [0, 1, 2, 3, 4].map((z) => ({
       first: highways[z],
       second: ramps[z],
       normal: [1, 0],
       seamType: "aux_lane",
       auxStart: z === 0,
-      auxEnd: z === 2,
-      gore: z === 2,
+      auxEnd: z === 4,
+      gore: z === 4,
     }));
     const separate = buildRoadGeometry([...highways, ...ramps], 0, 0);
     // Count only concrete introduced by the seam, not the ramp's own shoulders.
     const sidewalkRows = (placements: RoadRenderPlacement[]) => {
       const geometry = buildRoadGeometry(placements, 0, 0, seams);
-      return Array.from({ length: tile * 3 }, (_, row) => {
+      return Array.from({ length: tile * 5 }, (_, row) => {
         const texels = geometry.textureIndices.subarray(
           row * width + tile,
           row * width + tile * 2,
@@ -990,44 +994,108 @@ describe("chunk road geometry", () => {
         return introduced.reduce((sum, value) => sum + value, 0);
       });
     };
+    const merged = buildRoadGeometry([...highways, ...ramps], 0, 0, seams);
+    const concrete = (index: number) =>
+      index === sidewalk ||
+      index === GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex;
     const plain = sidewalkRows([...highways, ...ramps]);
-    expect(plain.slice(tile, tile * 2).every((count) => count === 0)).toBe(
+    expect(plain.slice(tile, tile * 4).every((count) => count === 0)).toBe(
       true,
     );
-    // Lane taper covers the original driving surface at the closed edge.
-    for (const end of [plain.slice(0, tile), plain.slice(tile * 2)]) {
-      expect(Math.max(...end)).toBeGreaterThanOrEqual(
-        ROAD_PROFILES.ramp.laneWidthPixels - 1,
-      );
-      expect(Math.min(...end)).toBeLessThanOrEqual(1);
-      for (let row = 1; row < end.length; row++)
-        expect(Math.abs(end[row] - end[row - 1])).toBeLessThanOrEqual(1);
+    const taper = plain.slice(0, tile);
+    expect(Math.max(...taper)).toBeGreaterThan(1);
+    expect(Math.max(...taper) - Math.min(...taper)).toBeGreaterThan(3);
+    for (let row = 1; row < taper.length; row++) {
+      expect(taper[row]).toBeLessThanOrEqual(taper[row - 1]);
+      expect(Math.abs(taper[row] - taper[row - 1])).toBeLessThanOrEqual(1);
     }
-    // Gore nose: the ramp continues past the last tile, so the sidewalk starts at the seam.
-    const nose = buildRoadGeometry(
-      [...highways, ...ramps, road("core:ramp/straight", { x: 1, z: 3 })],
-      0,
-      0,
-      seams,
+
+    const gorePixels = Array.from({ length: tile }, (_, row) =>
+      merged.textureIndices.subarray(
+        (tile * 4 + row) * width + tile,
+        (tile * 4 + row) * width + tile * 2,
+      ),
+    ).flatMap((pixels) => Array.from(pixels));
+    const goreBaseline = Array.from({ length: tile }, (_, row) =>
+      separate.textureIndices.subarray(
+        (tile * 4 + row) * width + tile,
+        (tile * 4 + row) * width + tile * 2,
+      ),
+    ).flatMap((pixels) => Array.from(pixels));
+    const goreConcrete = gorePixels.filter(
+      (pixel, index) => concrete(pixel) && !concrete(goreBaseline[index]),
     );
-    const shoulder = ROAD_PROFILES.ramp.shoulderPixelsTotal / 2;
-    const noseCounts = Array.from(
+    expect(goreConcrete).toHaveLength(0);
+    const rampSegments = ROAD_CATALOG.find((piece) => piece.id === ramps[4].id)!
+      .lanes.filter((lane) => lane.type === "drive")
+      .flatMap((lane) => lane.segments);
+    const highwaySegments = ROAD_CATALOG.find(
+      (piece) => piece.id === highways[4].id,
+    )!
+      .lanes.filter((lane) => lane.type === "drive")
+      .flatMap((lane) => lane.segments);
+    const laneCenterX = (
+      placement: RoadRenderPlacement,
+      segments: typeof rampSegments,
+    ) =>
+      placement.x * tile +
+      segments.reduce(
+        (sum, segment) => sum + (segment.start.x + segment.end.x) / 2,
+        0,
+      ) /
+        segments.length;
+    const goreSeamX =
+      (laneCenterX(ramps[4], rampSegments) +
+        laneCenterX(highways[4], highwaySegments)) /
+      2;
+    const goreWidth = Math.max(
+      ROAD_PROFILES.ramp.sidewalkPixelsPerSide,
+      (ROAD_PROFILES.ramp.shoulderPixelsTotal +
+        ROAD_PROFILES.ramp.barrierPixelsTotal) /
+        2,
+    );
+    const goreWedge = Array.from(
+      { length: tile / 2 },
+      (_, row) => tile * 4 + tile / 2 + row,
+    )
+      .flatMap((row) =>
+        Array.from(
+          {
+            length: Math.ceil(goreSeamX + goreWidth) - Math.floor(goreSeamX),
+          },
+          (_, offset) => {
+            const x = Math.floor(goreSeamX) + offset;
+            const signedAcross = x + 0.5 - goreSeamX;
+            return signedAcross > 0 && signedAcross <= goreWidth
+              ? merged.textureIndices[row * width + x]
+              : undefined;
+          },
+        ),
+      )
+      .filter((index) => index !== undefined);
+    expect(goreWedge.length).toBeGreaterThan(0);
+    expect(goreWedge.some(concrete)).toBe(false);
+    const goreMarks = Array.from(
       { length: tile },
       (_, row) =>
-        nose.textureIndices
+        merged.textureIndices
           .subarray(
-            (row + tile * 2) * width + tile,
-            (row + tile * 2) * width + tile + shoulder,
+            (tile * 4 + row) * width + tile,
+            (tile * 4 + row) * width + tile * 2,
           )
           .filter(
-            (index) =>
-              index === sidewalk ||
-              index === GAME_CONSTANTS.roads.meshSidewalkJointPaletteIndex,
+            (index) => index === GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
           ).length,
     );
-    expect(Math.max(...noseCounts)).toBeLessThanOrEqual(shoulder);
-    expect(new Set(noseCounts).size).toBeGreaterThan(2);
-    expect(noseCounts.some((count) => count === 0)).toBe(true);
+    expect(Math.max(...goreMarks)).toBeGreaterThan(0);
+
+    const sample = (z: number) => merged.textureIndices[z * width + tile];
+    expect(sample(Math.floor(tile * 2 + tile / 3))).toBe(
+      GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+    );
+    expect(sample(Math.floor(tile * 3 + tile / 3))).not.toBe(
+      GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+    );
   });
 
   it("keeps highway lane markings and omits crosswalks at side joins", () => {
