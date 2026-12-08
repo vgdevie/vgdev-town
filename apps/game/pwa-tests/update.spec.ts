@@ -39,7 +39,7 @@ test.beforeEach(async ({ page }) => {
   await release(page, "A");
 });
 
-test("hosting configuration marks only emitted hashed files immutable", async ({
+test("hosting configuration marks only emitted hashed files immutable @pwa", async ({
   page,
 }) => {
   const manifest = await page.request.get("/manifest.webmanifest");
@@ -62,7 +62,7 @@ test("hosting configuration marks only emitted hashed files immutable", async ({
   }
 });
 
-test("update controls are available from the menu before starting a game", async ({
+test("update controls are available from the menu before starting a game @pwa", async ({
   page,
 }) => {
   await page.goto("/");
@@ -80,7 +80,7 @@ test("update controls are available from the menu before starting a game", async
   await expect(page.locator("#new-map")).toBeVisible();
 });
 
-test("a ready update is announced during play", async ({ page }) => {
+test("a ready update is announced during play @pwa", async ({ page }) => {
   await ready(page);
   await release(page, "B");
   await page.evaluate(async () => {
@@ -100,7 +100,7 @@ test("a ready update is announced during play", async ({ page }) => {
   );
 });
 
-test("A remains active until confirmation; other clients block activation", async ({
+test("A remains active until confirmation; other clients block activation @pwa", async ({
   page,
   context,
 }) => {
@@ -163,7 +163,9 @@ test("A remains active until confirmation; other clients block activation", asyn
   expect(navigations).toBe(2);
 });
 
-test("native build does not register a service worker", async ({ page }) => {
+test("native build does not register a service worker @pwa", async ({
+  page,
+}) => {
   await release(page, "native");
   await page.goto("/");
   await page.locator("#new-map").click();
@@ -181,7 +183,9 @@ test("native build does not register a service worker", async ({ page }) => {
   expect((await page.request.get("/sw.js")).status()).toBe(404);
 });
 
-test("rollback is detected as another distinct build", async ({ page }) => {
+test("rollback is detected as another distinct build @pwa", async ({
+  page,
+}) => {
   await ready(page);
   await openSettings(page);
   const build = page.locator(".pwa-panel details p").first();
@@ -207,7 +211,7 @@ test("rollback is detected as another distinct build", async ({ page }) => {
   await expect(build).not.toHaveText(second, { timeout: 30000 });
 });
 
-test("cached shell and WASM start offline", async ({ page, context }) => {
+test("cached shell and WASM start offline @pwa", async ({ page, context }) => {
   await ready(page);
   const missing = await page.evaluate(
     async () => (await fetch("/chunks/not-found")).status,
@@ -232,7 +236,7 @@ test("cached shell and WASM start offline", async ({ page, context }) => {
   });
 });
 
-test("water preview loads from an installed PWA while offline", async ({
+test("water preview loads from an installed PWA while offline @pwa", async ({
   page,
   context,
 }) => {
@@ -256,7 +260,7 @@ test("water preview loads from an installed PWA while offline", async ({
     .toBe(false);
 });
 
-test("incomplete new WASM precache leaves the old app usable", async ({
+test("incomplete new WASM precache leaves the old app usable @pwa", async ({
   page,
 }) => {
   await ready(page);
@@ -284,7 +288,7 @@ test("incomplete new WASM precache leaves the old app usable", async ({
   );
 });
 
-test("corrupted WASM with a valid MIME type does not replace the old version", async ({
+test("corrupted WASM with a valid MIME type does not replace the old version @pwa", async ({
   page,
 }) => {
   await ready(page);

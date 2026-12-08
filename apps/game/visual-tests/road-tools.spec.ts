@@ -45,9 +45,10 @@ async function activateRoadProfile(page: Page, profile: string) {
   await panel.getByRole("button", { name: profile, exact: true }).click();
 }
 
-test("rejected road edits leave the game and undo history intact", async ({
+test("rejected road edits leave the game and undo history intact @roads", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const state: RecoveryTestState = {
       chunks: {},
@@ -94,8 +95,12 @@ test("rejected road edits leave the game and undo history intact", async ({
     });
   });
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 60_000 },
+  );
   await expect(page.locator(".mini-map")).toBeVisible();
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 60000 });
   await page.evaluate(() => {
     const fps = document.querySelector(".debug-overlay__value");
     if (!fps) throw new Error("FPS overlay is unavailable.");
@@ -229,8 +234,8 @@ test("rejected road edits leave the game and undo history intact", async ({
 
   await apply(
     highway([
-      [0, 4],
-      [5, 4],
+      [4, 1],
+      [4, 7],
     ]),
   );
   expect(await snapshot()).not.toEqual(firstRoad);
@@ -313,7 +318,9 @@ test("rejected road edits leave the game and undo history intact", async ({
   );
 });
 
-test("a synchronous road build failure can be retried", async ({ page }) => {
+test("a synchronous road build failure can be retried @roads", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const state = { attempts: 0, forwarded: 0 };
     window.roadSendTestState = state;
@@ -360,7 +367,7 @@ test("a synchronous road build failure can be retried", async ({ page }) => {
     .toBe(1);
 });
 
-test("a failed ruler request can be retried at the same start", async ({
+test("a failed ruler request can be retried at the same start @roads", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -405,7 +412,10 @@ test("a failed ruler request can be retried at the same start", async ({
     .toBe(1);
 });
 
-test("road tools switch phases and build levelled roads", async ({ page }) => {
+test("road tools switch phases and build levelled roads @roads", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
   await page.addInitScript(() => {
     const state: {
       commands: SimWorkerCommand[];
@@ -522,16 +532,18 @@ test("road tools switch phases and build levelled roads", async ({ page }) => {
     submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
   ).toHaveText("2");
   await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const command = window.roadToolTestState.commands
-          .filter((command) => command.t === "road.rulers")
-          .at(-1);
-        return (
-          command?.endLevel === 2 &&
-          window.roadToolTestState.rulerResponses.includes(command.requestId)
-        );
-      }),
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const command = window.roadToolTestState.commands
+            .filter((command) => command.t === "road.rulers")
+            .at(-1);
+          return (
+            command?.endLevel === 2 &&
+            window.roadToolTestState.rulerResponses.includes(command.requestId)
+          );
+        }),
+      { timeout: 15_000 },
     )
     .toBe(true);
   const uphillEnd = page

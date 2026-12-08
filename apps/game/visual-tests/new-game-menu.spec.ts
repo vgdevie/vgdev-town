@@ -41,7 +41,7 @@ async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   );
 }
 
-test("new game menu renders and validates seed", async ({ page }) => {
+test("new game menu renders and validates seed @ui", async ({ page }) => {
   await page.goto("/");
 
   const menu = page.locator("#new-game-menu");
@@ -71,7 +71,7 @@ test("new game menu renders and validates seed", async ({ page }) => {
   });
 });
 
-test("natural color correction is optional and persists across reloads", async ({
+test("natural color correction is optional and persists across reloads @ui", async ({
   page,
 }) => {
   await page.goto("/");
@@ -90,7 +90,7 @@ test("natural color correction is optional and persists across reloads", async (
   await expect(correction).not.toBeChecked();
 });
 
-test("the disabled islands preset cannot start a new world", async ({
+test("the disabled islands preset cannot start a new world @ui", async ({
   page,
 }) => {
   await page.goto("/?map=128&preset=islands&seed=42");
@@ -98,12 +98,12 @@ test("the disabled islands preset cannot start a new world", async ({
     "data-world-status",
     "error",
   );
-  await expect(page.locator(".debug-overlay--error")).toContainText(
+  await expect(page.getByRole("alert")).toContainText(
     "Preset is not available for new worlds: islands",
   );
 });
 
-test("an existing islands save still opens", async ({ page }) => {
+test("an existing islands save still opens @ui", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
   await expect(page.locator("#new-game-menu")).toBeVisible();
@@ -116,7 +116,7 @@ test("an existing islands save still opens", async ({ page }) => {
   );
 });
 
-test("an older highway autosave is preserved and not loaded", async ({
+test("an older highway autosave is preserved and not loaded @ui", async ({
   page,
 }) => {
   await page.goto("/");
@@ -150,7 +150,7 @@ test("an older highway autosave is preserved and not loaded", async ({
   expect(saved).toBe("vgdev-town-generator-b14-2026-11-28");
 });
 
-test("a new highway autosave reloads with its saved chunks", async ({
+test("a new highway autosave reloads with its saved chunks @ui", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -195,7 +195,7 @@ test("a new highway autosave reloads with its saved chunks", async ({
   ).toBeGreaterThan(0);
 });
 
-test("startup WASM failure returns to the menu with an error", async ({
+test("startup WASM failure returns to the menu with an error @ui", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -220,12 +220,12 @@ test("startup WASM failure returns to the menu with an error", async ({
   await page.locator("#create-world").click();
   await expect(page.locator(".world-loading")).toBeHidden();
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await expect(page.locator(".debug-overlay--error")).toContainText(
+  await expect(page.getByRole("alert")).toContainText(
     "WASM_PANIC: startup failure",
   );
 });
 
-test("phone menu fits the viewport and prevents pinch zoom", async ({
+test("phone menu fits the viewport and prevents pinch zoom @ui", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 720 });
@@ -260,7 +260,7 @@ test("phone menu fits the viewport and prevents pinch zoom", async ({
 });
 
 for (const size of [256, 512]) {
-  test(`creates a ${size} map and navigates using the mini-map`, async ({
+  test(`creates a ${size} map and navigates using the mini-map @ui`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -309,7 +309,7 @@ for (const size of [256, 512]) {
   });
 }
 
-test("autosaved city opens automatically and survives returning to menu", async ({
+test("autosaved city opens automatically and survives returning to menu @ui", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -360,7 +360,7 @@ test("autosaved city opens automatically and survives returning to menu", async 
   ).toEqual([{ kind: "home", size: 1 }]);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(
-    "Tools › Debug",
+    "Tools",
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();

@@ -12,16 +12,12 @@ import {
   mirrorRoadPiece,
   rotateRoadPiece,
 } from "@vgdev/shared";
-import type { RoadPiece, RoadPoint, RoadPreviewResult } from "@vgdev/shared";
+import type { RoadPiece, RoadPoint } from "@vgdev/shared";
+import type { RoadPathPreviewExample } from "../test-scenes/road-previews";
 
 interface PreviewLayout {
   widthMeters: number;
   heightMeters: number;
-}
-
-export interface RoadPathPreviewExample {
-  label: string;
-  result: RoadPreviewResult;
 }
 
 interface PreviewRoad {
@@ -60,6 +56,20 @@ function previewRoad(value: unknown): PreviewRoad {
     rotMirror: value.rotMirror,
     flags: value.flags,
   };
+}
+
+const catalogById = new Map(ROAD_CATALOG.map((piece) => [piece.id, piece]));
+
+export function resolveRoadPreviewPiece(value: unknown) {
+  const road = previewRoad(value);
+  const original = catalogById.get(road.id);
+  if (!original) throw new Error(`Unknown preview road piece: ${road.id}`);
+  const mirrored = (road.rotMirror & (1 << 2)) !== 0;
+  const piece = rotateRoadPiece(
+    mirrored ? mirrorRoadPiece(original) : original,
+    road.rotMirror & 3,
+  );
+  return { road, piece };
 }
 
 function sampleLane(lane: RoadPiece["lanes"][number]): RoadPoint[] {
@@ -183,14 +193,11 @@ function addLane(
   arrowLine.color = laneColor(lane.type);
 }
 
-function addRoadPiece(
-  scene: Scene,
+export function roadPreviewSurface(
   piece: RoadPiece,
   pieceX: number,
   pieceZ: number,
-  roadMaterial: StandardMaterial,
-  reversed = false,
-): void {
+) {
   const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
   const triangles =
     piece.footprint.triangles ??
@@ -229,10 +236,26 @@ function addRoadPiece(
     }
     indices.push(firstIndex, firstIndex + 1, firstIndex + 2);
   }
-  const surface = new Mesh(`road-${piece.id}-surface`, scene);
-  const vertexData = new VertexData();
   const normals: number[] = [];
   VertexData.ComputeNormals(positions, indices, normals);
+  return { positions, indices, normals };
+}
+
+function addRoadPiece(
+  scene: Scene,
+  piece: RoadPiece,
+  pieceX: number,
+  pieceZ: number,
+  roadMaterial: StandardMaterial,
+  reversed = false,
+): void {
+  const { positions, indices, normals } = roadPreviewSurface(
+    piece,
+    pieceX,
+    pieceZ,
+  );
+  const surface = new Mesh(`road-${piece.id}-surface`, scene);
+  const vertexData = new VertexData();
   vertexData.positions = positions;
   vertexData.indices = indices;
   vertexData.normals = normals;
@@ -301,22 +324,12 @@ export function createRoadPathPreview(
   const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const prepared = examples.map(({ label, result }) => {
-    if (result.status !== "green" || result.pieces.length === 0) {
+    if (result.status === "red" || result.pieces.length === 0) {
       throw new Error(
         `Road preview ${label} failed: ${JSON.stringify(result)}`,
       );
     }
-    const roads = result.pieces.map((value) => {
-      const road = previewRoad(value);
-      const original = ROAD_CATALOG.find((piece) => piece.id === road.id);
-      if (!original) throw new Error(`Unknown preview road piece: ${road.id}`);
-      const mirrored = (road.rotMirror & (1 << 2)) !== 0;
-      const piece = rotateRoadPiece(
-        mirrored ? mirrorRoadPiece(original) : original,
-        road.rotMirror & 3,
-      );
-      return { road, piece };
-    });
+    const roads = result.pieces.map(resolveRoadPreviewPiece);
     const tiles = roads.flatMap(({ road, piece }) =>
       piece.footprint.mask.map(([dx, dz]) => [road.x + dx, road.z - dz]),
     );

@@ -1,0 +1,152 @@
+export interface TestScene {
+  id: string;
+  description: string;
+  area: string;
+  defaultCamera: string;
+  viewport?: { width: number; height: number };
+}
+
+export const ROAD_PREVIEW_VIEWPORT = { width: 1600, height: 900 };
+
+export const TEST_SCENES: readonly TestScene[] = [
+  {
+    id: "grid_basic",
+    description: "Basic generated world and editable terrain",
+    area: "chunks",
+    defaultCamera: "0",
+  },
+  {
+    id: "chunk_seams",
+    description: "Terrain continuity at chunk borders",
+    area: "chunks",
+    defaultCamera: "0",
+  },
+  {
+    id: "surface_smoothing",
+    description: "Rounded terrain surface boundaries",
+    area: "terrain",
+    defaultCamera: "0",
+  },
+  {
+    id: "chunk_streaming",
+    description: "Streaming terrain, roads, and build tools",
+    area: "chunks",
+    defaultCamera: "0",
+  },
+  {
+    id: "fog_ring",
+    description: "Playable boundary and fog ring",
+    area: "chunks",
+    defaultCamera: "0",
+  },
+  {
+    id: "cliff_corners",
+    description: "Terrain cliff corner geometry",
+    area: "terrain",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_catalog",
+    description: "Road piece catalog reference",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_paths",
+    description: "Road path planning references",
+    area: "roads",
+    defaultCamera: "0",
+    viewport: ROAD_PREVIEW_VIEWPORT,
+  },
+  {
+    id: "road_diagonal_intersections",
+    description: "Diagonal road intersection references",
+    area: "roads",
+    defaultCamera: "0",
+    viewport: ROAD_PREVIEW_VIEWPORT,
+  },
+  {
+    id: "road_surfaces",
+    description: "Road surface mesh reference",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_connections",
+    description: "Road connection and merge geometry",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_median_diagonal",
+    description: "Highway median on diagonal roads",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_levels",
+    description: "Roads at multiple elevation levels",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_ramp_river",
+    description: "Road ramps beside a river",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_highway_mountains",
+    description: "Highway through mountain terrain",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_highway_median_ramp",
+    description: "Highway median and ramp geometry",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_auxiliary_lanes",
+    description: "Acceleration and deceleration lanes",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_junction_corners",
+    description: "Road junction corner details",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "road_bridges",
+    description: "Bridge geometry and shadows",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
+    id: "water_river_3drops",
+    description: "River with three water drops",
+    area: "water",
+    defaultCamera: "0",
+  },
+  {
+    id: "water_depths",
+    description: "Water surface depth levels",
+    area: "water",
+    defaultCamera: "0",
+  },
+  {
+    id: "water_slope_seam",
+    description: "Water flow across a slope seam",
+    area: "water",
+    defaultCamera: "0",
+  },
+  {
+    id: "quay",
+    description: "Water-facing quay and parapet",
+    area: "walls",
+    defaultCamera: "0",
+  },
+];

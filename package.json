@@ -7,13 +7,26 @@
     "pnpm": "9.15.9"
   },
   "scripts": {
-    "dev": "pnpm build:wasm && pnpm --filter @vgdev/game dev",
+    "dev": "node tools/testing/wasm-stamp.mjs && pnpm --filter @vgdev/game dev",
     "build": "pnpm build:wasm && pnpm --filter @vgdev/game build",
     "build:capacitor": "pnpm build:wasm && pnpm --filter @vgdev/game build:capacitor",
-    "build:wasm": "wasm-pack build packages/sim-core --target web --out-dir pkg --release && wasm-pack build packages/map-core --target web --out-dir pkg --release",
+    "build:wasm": "wasm-pack build packages/sim-core --target web --out-dir pkg --release && wasm-pack build packages/map-core --target web --out-dir pkg --release && node tools/testing/wasm-stamp.mjs --record",
     "codegen": "node packages/shared/scripts/generate-rust-constants.mjs",
     "codegen:check": "node packages/shared/scripts/generate-rust-constants.mjs --check",
-    "test": "pnpm test:typescript && pnpm test:road-catalog && pnpm test:building-description && cargo test --workspace",
+    "task": "node tools/tasks/cli.mjs",
+    "scene": "node tools/testing/scene.mjs",
+    "codemap": "node tools/docs/codemap.mjs",
+    "spec": "node tools/docs/spec.mjs",
+    "adr:index": "node tools/docs/decisions.mjs",
+    "docs:archive-questions": "node tools/docs/archive-questions.mjs",
+    "check:fast": "node tools/testing/check-fast.mjs",
+    "test:affected": "node tools/testing/test-affected.mjs",
+    "test:lint-tags": "node tools/testing/lint-tags.mjs",
+    "test": "pnpm test:typescript && pnpm test:road-catalog && pnpm test:building-description && pnpm test:tasks && pnpm test:testing-tools && cargo test --workspace",
+    "test:tasks": "node --test tools/tasks/*.test.mjs",
+    "test:testing-tools": "node --test tools/testing/*.test.mjs",
+    "road-goldens:update": "node tools/testing/road-goldens.mjs --update",
+    "test:road-goldens": "node tools/testing/road-goldens.mjs",
     "test:building-description": "node --test tools/building-description/validate.test.mjs",
     "test:typescript": "pnpm --filter @vgdev/game test",
     "test:road-catalog": "node --test tools/road-catalog/validate.test.mjs",
@@ -26,7 +39,7 @@
     "lint": "pnpm lint:typescript && cargo clippy --workspace --all-targets -- -D warnings",
     "lint:typescript": "eslint apps/game packages/shared --max-warnings=0",
     "format:check": "pnpm format:check:typescript && cargo fmt --all -- --check",
-    "format:check:typescript": "prettier --check package.json pnpm-workspace.yaml eslint.config.mjs .github/workflows/ci.yml apps/game/index.html apps/game/package.json apps/game/src apps/game/pwa apps/game/pwa-tests apps/game/visual-tests apps/game/tsconfig.json apps/game/vite.config.ts apps/game/playwright.config.ts apps/game/pwa-playwright.config.ts packages/shared/package.json packages/shared/constants.ts packages/shared/building-validation-codes.json packages/shared/schemas packages/shared/scripts packages/shared/src tools/building-description"
+    "format:check:typescript": "prettier --check package.json pnpm-workspace.yaml eslint.config.mjs .github/workflows/ci.yml .github/workflows/visual-tests.yml .claude/settings.json apps/game/AGENTS.md apps/game/index.html apps/game/package.json apps/game/src apps/game/pwa apps/game/pwa-tests apps/game/visual-tests apps/game/tsconfig.json apps/game/vite.config.ts apps/game/playwright.config.ts apps/game/pwa-playwright.config.ts packages/shared/package.json packages/shared/constants.ts packages/shared/building-validation-codes.json packages/shared/schemas packages/shared/scripts packages/shared/src tools/building-description tools/tasks tools/testing tools/docs"
   },
   "devDependencies": {
     "eslint": "10.15.0",

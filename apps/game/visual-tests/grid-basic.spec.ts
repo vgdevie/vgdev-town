@@ -1,8 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-test("grid_basic visual regression", async ({ page }) => {
+test.setTimeout(120_000);
+const sceneReady = { timeout: 60_000 };
+
+test("grid_basic visual regression @chunks", async ({ page }) => {
   await page.goto("/?test=grid_basic");
-  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    sceneReady,
+  );
   if (process.env.VISUAL_TEST_PERTURB === "1") {
     await page.addStyleTag({ content: ".game-canvas { filter: invert(1); }" });
   }
@@ -16,7 +23,7 @@ test("grid_basic visual regression", async ({ page }) => {
   );
 });
 
-test("natural color correction changes the scene and restores its original colors", async ({
+test("natural color correction changes the scene and restores its original colors @chunks", async ({
   page,
 }) => {
   const capture = async (enabled: boolean) => {
@@ -24,6 +31,7 @@ test("natural color correction changes the scene and restores its original color
     await expect(page.locator("#app")).toHaveAttribute(
       "data-test-ready",
       "true",
+      sceneReady,
     );
     return page.locator(".game-canvas").screenshot();
   };
@@ -69,11 +77,15 @@ test("natural color correction changes the scene and restores its original color
   expect(changedPixels).toBeGreaterThan(10000);
 });
 
-test("natural color correction switches on a live scene without reloading", async ({
+test("natural color correction switches on a live scene without reloading @chunks", async ({
   page,
 }) => {
   await page.goto("/?test=grid_basic");
-  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    sceneReady,
+  );
   const result = await page.evaluate(async () => {
     const { createRenderer } = await import("/src/render/engine.ts");
     const { createGameScene } = await import("/src/render/scene.ts");

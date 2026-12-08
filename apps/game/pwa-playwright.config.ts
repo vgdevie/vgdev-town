@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./pwa-tests",
   testMatch: "**/*.spec.ts",
+  outputDir: "./pwa-test-results",
   workers: 1,
   retries: 0,
   reporter: [["html", { outputFolder: "pwa-report", open: "never" }]],

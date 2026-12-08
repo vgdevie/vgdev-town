@@ -1,3 +1,5 @@
+//! Builds deterministic lane graphs, road connections, and conflict zones.
+// spec: 23#граф полос
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -1136,6 +1138,68 @@ impl IntersectionControl for Signal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+
+    fn golden_digest(graph: &LaneGraph) -> String {
+        let bytes = serde_json::to_vec(graph).unwrap();
+        let hash = bytes.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+        format!("{hash:016x}")
+    }
+
+    #[test]
+    fn road_graph_goldens() {
+        let cases = [
+            (
+                "straight-chain",
+                vec![
+                    road("core:street/straight", 0, 0, 0),
+                    road("core:street/straight", 0, 1, 0),
+                    road("core:street/straight", 0, 2, 0),
+                ],
+            ),
+            ("diagonal-crossing", vec![road("core:street/x", 0, 0, 0)]),
+            ("auxiliary-lane-weaving", {
+                let mut roads = (0..3)
+                    .map(|z| road("core:highway/straight", 0, z, 0))
+                    .collect::<Vec<_>>();
+                roads.extend((-1..=3).map(|z| road("core:ramp/straight", 1, z, 0)));
+                roads
+            }),
+        ];
+        let actual = cases
+            .into_iter()
+            .map(|(name, roads)| {
+                let graph = build_lane_graph(&roads).unwrap();
+                (name.to_owned(), golden_digest(&graph))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/road_graph_goldens.json");
+        let existing: BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../tests/road_graph_goldens.json")).unwrap();
+
+        if std::env::var("UPDATE_ROAD_GOLDENS").as_deref() == Ok("1") {
+            for (name, digest) in &actual {
+                if existing.get(name) != Some(digest) {
+                    println!(
+                        "{name}: {} -> {digest}",
+                        existing.get(name).map_or("<missing>", String::as_str)
+                    );
+                }
+            }
+            for name in existing.keys().filter(|name| !actual.contains_key(*name)) {
+                println!("{name}: removed");
+            }
+            std::fs::write(
+                path,
+                format!("{}\n", serde_json::to_string_pretty(&actual).unwrap()),
+            )
+            .unwrap();
+        } else {
+            assert_eq!(actual, existing, "road graph golden hashes changed");
+        }
+    }
 
     fn road(id: &str, x: i32, z: i32, rotation: u8) -> PlacedRoad {
         PlacedRoad {

@@ -1,3 +1,5 @@
+//! Generates deterministic terrain and hydrology from a world seed.
+// spec: 13#генерация карты
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;

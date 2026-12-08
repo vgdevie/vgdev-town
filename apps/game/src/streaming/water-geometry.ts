@@ -1,3 +1,5 @@
+/** Builds chunk-local water surfaces, depths, and shoreline geometry. */
+// spec: 12#вода по тайлам
 import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
 import type { NeighborTile, TerrainGeometry } from "./terrain-geometry";
 

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node tools/testing/check-fast-hook.mjs",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

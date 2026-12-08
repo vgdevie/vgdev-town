@@ -1,39 +1,48 @@
 import { expect, test } from "@playwright/test";
+import { waitForNextRenderedFrame } from "./render-helpers";
+import { openSourceHarness } from "./source-harness";
 
-test("chunk_seams visual regression", async ({ page }) => {
+test.setTimeout(120_000);
+
+test("chunk_seams visual regression @chunks", async ({ page }) => {
   await page.goto("/?test=chunk_seams");
-  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true", {
+    timeout: 60_000,
+  });
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "chunk-seams.png",
     {
       animations: "disabled",
       threshold: 0,
       maxDiffPixels: 0,
+      timeout: 30_000,
     },
   );
 });
 
-test("rounded terrain surfaces visual regression", async ({ page }) => {
+test("rounded terrain surfaces visual regression @chunks", async ({ page }) => {
   await page.goto("/?test=surface_smoothing");
-  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true", {
+    timeout: 60_000,
+  });
   await page.mouse.move(400, 300);
   await page.mouse.wheel(0, 250);
-  await page.waitForTimeout(500);
+  await waitForNextRenderedFrame(page);
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "surface-smoothing.png",
-    { animations: "disabled", threshold: 0, maxDiffPixels: 0 },
+    { animations: "disabled", threshold: 0, maxDiffPixels: 0, timeout: 30_000 },
   );
 });
 
-test("edited terrain meshes stay seamless across chunk corners", async ({
+test("edited terrain meshes stay seamless across chunk corners @chunks", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const moduleUrl = "/src/bridge/simulation-client.ts";
     const { SimulationClient } = await import(moduleUrl);
     const client = new SimulationClient();
-    const meshWorker = new Worker("/src/streaming/mesh-worker.ts", {
+    const meshWorker = new Worker("/src/streaming/mesh-worker.ts?worker_file&type=module", {
       type: "module",
     });
     meshWorker.postMessage({

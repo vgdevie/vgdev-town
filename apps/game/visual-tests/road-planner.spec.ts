@@ -1,14 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { SimWorkerCommand, WorkerToMainMessage } from "@vgdev/shared";
+import { openSourceHarness } from "./source-harness";
 
-test("real worker previews, builds, undoes and restores roads", async ({
+test("real worker previews, builds, undoes and restores roads @roads", async ({
   page,
 }) => {
-  // This integration owns its Worker; do not start a second game and asset graph.
-  await page.route("**/src/main.ts*", (route) =>
-    route.fulfill({ contentType: "application/javascript", body: "" }),
-  );
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const worker = new Worker(
       "/src/bridge/sim-worker.ts?worker_file&type=module",

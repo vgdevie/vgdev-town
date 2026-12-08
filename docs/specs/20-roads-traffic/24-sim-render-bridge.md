@@ -1,9 +1,5 @@
 # 24. Протокол Worker ↔ главный поток
 
-Изменено 2026-11-29: команды дорог, предпросмотра, чертежей и отладочных оверлеев (M4-02).
-
-Изменено 2026-12-01 (ADR 0017): `road.aux` и `road.upgrade` удалены (склейка и смена типа повторным протягиванием); `profile` — один из `dirt | street | street_oneway | regional | transit | transit_oneway | highway | ramp`; `path` — последовательность тайлов, соседних по стороне или по диагонали (диагональный шаг = участок 45°). Команды зданий `building.place`/`building.remove` уточнены (M1-12).
-
 ## Главный → Worker (JSON, редко)
 
 Команды мира ниже передаются внутри
@@ -21,8 +17,10 @@
 { t: "demolish.area", min, max, layer? }            // layer: upper | lower; ответ: demolish.result
 { t: "debug.marker.place", tile, kind, size }       // kind: home | work | shop | depot; size 1…4
 { t: "debug.marker.remove", tile }
-{ t: "road.remove", tiles, underBridge? }
-{ t: "road.setOneway", tiles, reversed, underBridge? }
+{ t: "road.remove", tiles, underBridge?, triangle? }
+{ t: "road.setOneway", tiles, reversed, underBridge?, triangle? }
+{ t: "intersection.get", tile, requestId }         // ответ: intersection.info
+{ t: "intersection.set", tile, crosswalks }        // ответ: world.delta
 { t: "blueprint.save", area, name }                 // ответ: blueprint.saved
 { t: "template.place", id, origin, rotation }
 { t: "debug.lanes", enabled, area }                 // оверлей полос
@@ -40,73 +38,70 @@
 `edge.override.edge` — `north | east | south | west`; `wallType` —
 `auto | retaining_wall | cliff | quay`. `auto` удаляет ручную запись, после
 чего тип вновь выбирается по контексту. Общую грань адресуют с любой стороны;
-ядро сохраняет её по единственному каноническому владельцу (спека 13).
+ядро сохраняет её по единственному каноническому владельцу ([формат чанка](../10-world/13b-world-format.md)).
 
 `building.place.rotation` — индекс четверти оборота `0…3`, как в спеке 16;
 значения в градусах не принимаются.
 
-Изменено 2026-12-05 (ADR 0018, M4-25): `heightMode` и `level` в `road.preview`/`road.build`
-заменены на `startLevel` и `endLevel` (целые 0…`ROAD_MAX_LEVEL`), `constantHeight`
+`road.preview` и `road.build` принимают `path` из последовательных тайлов,
+соседних по стороне или диагонали, и `profile` из каталога `ROAD_PROFILES`.
+`startLevel` и `endLevel` — целые 0…`ROAD_MAX_LEVEL`; `constantHeight`
 (bool; при `true` требуется `endLevel = startLevel`) и `join` (bool, стыковка
-концов). Семантика — `21`, «Уровни…» и «Стыковка». Старые поля принимаются
-одну версию протокола и переводятся: `follow` → уровень 0 без постоянной высоты,
-`hold` → постоянная высота, `fixed`+`level` → уровень без постоянной высоты.
+концов). Семантика — `21`, «Уровни…» и «Стыковка». Для совместимости
+`heightMode` и `level` преобразуются так: `follow` → уровень 0 без постоянной
+высоты, `hold` → постоянная высота на уровне 0, `fixed` + `level` → оба конца
+на заданном уровне без постоянной высоты. Во всех трёх случаях `join: true`.
+
 `road.rulers` возвращает `{ t: "road.rulers.result", requestId, startOk, reason?,
 directions: [{ dx, dz, tiles: [{ tile, class: "flat" | "changed" | "blocked",
-reason? }] }] }` — 8 направлений до `ROAD_RULER_MAX_TILES`; `changed` —
-участок до тайла содержит склон, рампу, насыпь, выемку или мост; список
-направления обрывается на первом непроходимом тайле. `demolish.area` —
-одна атомарная операция отмены; ответ `{ t: "demolish.result", removed:
-{ roadPieces, buildings, props, markers, edgeOverrides } }` или `error` с
-кодом. `debug.marker.*` — метки поездок (`25`), операции отмены.
-Новые коды причин: `start_level_mismatch`, `ramp_too_short`,
-`ramp_not_straight`, `level_out_of_range`; сноса: `demolish_area_too_large`,
-`demolish_regional_gate`, `demolish_last_connection`, `chunk_not_loaded`.
+reason? }] }] }` — 8 направлений до `ROAD_RULER_MAX_TILES` (30 тайлов); `changed` —
+участок до тайла содержит склон, рампу, насыпь, выемку, мост или
+предупреждение. Недоступный конец возвращается как `blocked` и не
+прерывает проверку остальных концов в границах карты.
 
-В текущей версии `road.preview` и `road.build` используют `path`, `profile`,
-`startLevel`, `endLevel`, `constantHeight` и `join`; профиль берётся из каталога
-`ROAD_PROFILES`. Старые `heightMode` и `level` принимаются только для
-совместимости с предыдущей версией согласно преобразованиям выше. Изменено
-2026-11-29 (ADR 0016, M4-15): поле `radius` удалено —
-повороты только резкие 90° (диагонали 45° — ADR 0017). Область чертежа и
-отладочного слоя использует формат `TerrainEditArea`. `debug.traffic.layers`
-содержит `load`, `selected_vehicle_route` и/или `counters`.
+`demolish.area` — одна атомарная операция отмены; ответ `{ t: "demolish.result",
+removed: { roadPieces, buildings, props, markers, edgeOverrides } }` или
+`error` с кодом. Для каждого тайла `layer: "upper"` (по умолчанию) выбирает
+объекты с наибольшей верхней отметкой; `"lower"` — с наименьшей нижней.
+Дорога на единственном ярусе сносится в обоих режимах. `removed.roadPieces`
+считает только снесённые куски выбранного яруса. Правило ядра `TileLayer`
+общее с `underBridge`, в будущем — и для ЛЭП, ЖД-мостов и монорельса.
 
-Изменено 2026-11-30 (Q43, M4-16): необязательное булево `underBridge` в
+`debug.marker.*` — метки поездок (`25`), поддерживают отмену. Область
+чертежа и отладочного слоя имеет формат `TerrainEditArea`.
+`debug.traffic.layers` содержит `load`, `selected_vehicle_route` и/или `counters`.
+
+Необязательное булево `underBridge` в
 `road.remove` и `road.setOneway` выбирает нижнюю дорогу на каждом тайле;
 отсутствие поля или `false` выбирает верхнюю. Если дорога одна, оба режима
 выбирают её. Многотайловый кусок обрабатывается целиком.
-Изменено 2026-12-01 (ADR 0017): если на тайле на одной высоте две половины
+Если на тайле на одной высоте две половины
 диагоналей, `road.remove`/`road.setOneway` принимают необязательное поле
 `triangle: n | e | s | w` (треугольник тайла под пальцем); без него
-действие применяется к обеим половинам.
+действие применяется к обеим половинам. `road.setOneway` не вызывается
+из интерфейса: игрок разворачивает дорогу постройкой поверх.
 
-Коды причин `preview` — `ROAD_PREVIEW_REASON_CODES` в `packages/shared`:
-`outside_world`, `footprint_occupied`, `connector_mismatch`,
-`height_mismatch`, `grade_too_steep`, `intersection_not_allowed`,
-`terrain_not_supported_yet`, `terrain_above_road`,
-`insufficient_bridge_clearance`, `bridge_span_too_long`,
-`highway_crossing_not_allowed` (изменено 2026-12-07: больше не выдаётся, заменён жёлтым `highway_at_grade`),
-`diagonal_requires_flat`, `diagonal_intersection_not_allowed`,
-`merge_left_not_allowed`, `short_merge_lane`, `unsupported_piece`
-(`short_merge_lane` — жёлтое); `auxiliary_lane_no_space`
-и `invalid_profile_transition` удалены в ADR 0017.
-UI показывает локализованный текст по коду причины; Worker передаёт только код.
-Изменено для M1-13: `highway_opposite_join` и `fog_ring_locked` принимаются
-валидатором как в предпросмотре, так и в линейках; недопустимое направление
-не должно превращать весь корректный ответ WASM в `WORKER_COMMAND_FAILED`.
+`intersection.get` возвращает `{ t: "intersection.info", requestId,
+crosswalks, default }`. `intersection.set` меняет переходы всего
+перекрёстка или кластера за одну операцию отмены; тайл без перекрёстка
+даёт `not_an_intersection`.
+
+Источник кодов `preview` — `ROAD_PREVIEW_REASON_CODES` в `packages/shared`.
+`short_merge_lane` и `highway_at_grade` — предупреждения, не отказы.
+`highway_opposite_join` и `fog_ring_locked` валидны и для предпросмотра,
+и для линейки. Worker передаёт код, UI локализует текст.
 
 ## Worker → главный
 
 - `{ t: "chunk.data", worldId, cx, cz, kinds, buffers }` — transferable ArrayBuffer'ы для сборки мешей.
-- Изменено для M1-12: `buffers[0]` содержит закодированный чанк,
+- `buffers[0]` содержит закодированный чанк,
   `buffers[1]` — 256-битную маску занятости зданиями (бит `z * 16 + x`,
   младший бит первым). Если версия секции зданий неизвестна, чанк всё равно
   передаётся и сохраняется, но маска отсутствует, `buildingMaskError` равен
   `unsupported_buildings_version`, а Worker сообщает одноимённую ошибку;
   меш с неизвестной занятостью не строится.
 - `{ t: "world.delta", worldId, chunks: [[cx, cz, kinds]] }` — что пересобрать после изменения.
-- Изменено 2026-12-05 (M4-31, Q80): `{ t: "world.history", worldId,
+- `{ t: "world.history", worldId,
 history: { canUndo, canRedo } }` сообщает доступность по фактическим стекам
   ядра после её изменения, в том числе при пустом списке изменённых чанков.
   Сообщение отправляется до данных и дельты; если состояние не изменилось,
@@ -115,15 +110,12 @@ history: { canUndo, canRedo } }` сообщает доступность по ф
   Клиент игнорирует состояние старого мира и отключает историю, пока мир не готов.
 - `kinds` включает `buildings` для каждого чанка, затронутого постановкой,
   удалением и undo/redo здания; соседние меши пересобирает очередь рендера.
-- Изменено 2026-12-06 (M4-33): маска подавления деревьев входит в кодированный
-  чанк v3 и считывается Mesh Worker; изменения маски и их undo/redo требуют
-  пересборки затронутого чанка с видом `terrain`. Отдельной команды Worker
-  для маски нет: область сноса объединит её с остальными правками в M4-28.
-- Изменено 2026-12-06 (M4-34): ручные пропсы хранятся в секции чанка v4;
-  изменения и undo/redo передают вид `props` для затронутых чанков. Отдельной
-  команды удаления нет: M4-28 объединит подготовку с остальными правками.
+- Маска подавления деревьев входит в кодированный чанк (v3+) и считывается
+  Mesh Worker. Изменение маски при сносе и undo/redo пересобирает `terrain`.
+  Ручные пропсы хранятся в секции чанка v4; их изменения передают `props`
+  для затронутых чанков. Отдельных команд удаления нет.
 - `{ t: "preview", result }` — ответ инструменту: `{ status: green|yellow|red, reasons: [{ code, tiles }], pieces, terrainChanges, bridges }`; коды причин — перечисление в `packages/shared` (тексты — в UI).
-- Изменено 2026-12-05 (M4-32, Q81): ожидаемый отказ операции ядра приходит
+- Ожидаемый отказ операции ядра приходит
   как `{ t: "error", worldId, code: "COMMAND_REJECTED", message,
 reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTION_CODES` в
   `packages/shared`; `tiles` при наличии содержит глобальные координаты тайлов
@@ -134,14 +126,13 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
   UI локализует известный код, не разбирая `message`. Неизвестные ошибки и
   некорректные причины сохраняют исходную диагностику; сбой источника остаётся
   `CHUNK_SOURCE_FAILED`, паника — `WASM_PANIC`.
-- Изменено 2026-11-30 (M4-04): `road.preview` и `road.build` используют один
+- `road.preview` и `road.build` используют один
   детерминированный планировщик. При неизменном мире и одинаковой команде
   постройка применяет показанные куски, включая пересчитанные примыкания;
   при постройке план проверяется заново по текущему состоянию. Элементы
   `pieces` содержат `id`, глобальные тайлы `x`/`z`, `rotMirror`, `baseHeight`,
-  `flags`, `regionalId`, `overridesIndex`. До M4-05/M4-06 рельеф не меняется,
-  вода и неровная площадка дают `terrain_not_supported_yet`, а
-  `terrainChanges` и `bridges` пусты.
+  `flags`, `regionalId`, `overridesIndex`. План включает правки рельефа
+  (`terrainChanges`) и мосты (`bridges`), если они нужны.
 - `{ t: "blueprint.saved", id }`.
 - `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", data }` — отладочные данные (transferable).
 - Ещё не реализованные дорожные команды проверяются Worker и отвечают ошибкой
@@ -209,13 +200,4 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
   внутри карты. Ответ — `chunk.data` только для резидентных у клиента
   изменённых чанков и один `world.delta` со всеми изменёнными чанками.
   Область вне карты даёт `CHUNK_OUTSIDE_WORLD`, сбой источника —
-  `CHUNK_SOURCE_FAILED` без частичных изменений. Изменено: раньше область
-  редактирования должна была быть резидентной, а история хранилась в Worker.
-
-## Изменено 2026-12-07 (ADR 0019)
-- `demolish.area { min, max, layer? }`: `layer` — `upper` (по умолчанию) или `lower`. На тайлах с двумя ярусами дорог `upper` сносит верхний (мост), `lower` — нижнюю дорогу; на тайлах с одним ярусом сносится он. Здания, пропсы, метки и стены — как раньше. Правило ярусов общее для будущих ЛЭП, ЖД-мостов, монорельса.
-  - Уточнено (M4-41): ярус выбирается отдельно на каждом тайле области; верхний ярус — объекты с наибольшей верхней отметкой, нижний — с наименьшей нижней. Общий механизм — `sim-core/src/layers.rs` (`TileLayer`), его же используют `road.remove`/`road.setOneway` с `underBridge`. `removed.roadPieces` считает только снесённые куски выбранного яруса.
-- `intersection.set { tile, crosswalks }` — включить/выключить пешеходные переходы перекрёстка, занимающего тайл (для кластера — всего кластера); одна операция отмены. Ответ — `world.delta`; тайл без перекрёстка — ошибка `not_an_intersection`.
-- `intersection.get { tile, requestId }` → `intersection.info { requestId, crosswalks, default }` — для окна перекрёстка.
-- Новые коды: `highway_at_grade` (жёлтое), `not_an_intersection`. `ROAD_RULER_MAX_TILES` = 30.
-- `road.setOneway` из интерфейса не вызывается (разворот — постройкой поверх); команда остаётся в протоколе для тестов.
+  `CHUNK_SOURCE_FAILED` без частичных изменений.

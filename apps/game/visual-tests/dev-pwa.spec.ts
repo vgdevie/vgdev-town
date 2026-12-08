@@ -1,12 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("development mode does not register a service worker", async ({
+test("development mode does not register a service worker @pwa", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".debug-overlay__value").first()).toHaveText(
-    /WebGL2|WebGPU/,
-  );
+  await expect(page.locator("#new-game-menu")).toBeVisible();
   expect(
     await page.evaluate(
       async () => (await navigator.serviceWorker.getRegistrations()).length,

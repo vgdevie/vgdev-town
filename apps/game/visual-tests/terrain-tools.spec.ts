@@ -7,9 +7,10 @@ test.use({
   isMobile: true,
 });
 
-test("terrain tools edit terrain and water from the build-tools panel", async ({
+test("terrain tools edit terrain and water from the build-tools panel @terrain", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {

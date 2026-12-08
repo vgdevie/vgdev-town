@@ -1,0 +1,114 @@
+{
+  "roads": {
+    "paths": [
+      "packages/sim-core/src/road*.rs",
+      "apps/game/src/streaming/road-*.ts",
+      "apps/game/src/render/road-*.ts",
+      "apps/game/src/bridge/road-*.ts",
+      "apps/game/src/test-scenes/road-*.ts",
+      "assets/roads/**",
+      "tools/road-catalog/**"
+    ],
+    "playwright": "@roads",
+    "vitest": ["roads"],
+    "cargo": ["sim-core"]
+  },
+  "traffic": {
+    "paths": [
+      "packages/sim-core/src/traffic.rs",
+      "apps/game/src/render/lane-overlay.ts",
+      "apps/game/src/render/trip-marker-overlay.ts"
+    ],
+    "playwright": "@traffic",
+    "vitest": ["traffic"],
+    "cargo": ["sim-core"]
+  },
+  "terrain": {
+    "paths": [
+      "packages/sim-core/src/terrain*.rs",
+      "packages/map-core/src/{normalizer,relief,mountains}.rs",
+      "apps/game/src/streaming/terrain-*.ts",
+      "apps/game/src/render/terrain-*.ts",
+      "tools/map-import/**"
+    ],
+    "playwright": "@terrain",
+    "vitest": ["terrain"],
+    "cargo": ["sim-core", "map-core"]
+  },
+  "water": {
+    "paths": [
+      "packages/sim-core/src/water.rs",
+      "packages/map-core/src/hydrology.rs",
+      "apps/game/src/streaming/water-*.ts",
+      "apps/game/src/render/water-*.ts"
+    ],
+    "playwright": "@water",
+    "vitest": ["water"],
+    "cargo": ["sim-core"]
+  },
+  "walls": {
+    "paths": [
+      "packages/sim-core/src/layers.rs",
+      "packages/sim-core/src/world.rs",
+      "apps/game/src/streaming/wall-*.ts",
+      "apps/game/src/streaming/bridge-geometry.ts"
+    ],
+    "playwright": "@walls",
+    "vitest": ["walls"],
+    "cargo": ["sim-core"]
+  },
+  "chunks": {
+    "paths": [
+      "packages/sim-core/src/world.rs",
+      "packages/map-core/src/*.rs",
+      "apps/game/src/streaming/chunk-*.ts",
+      "apps/game/src/streaming/mesh-*.ts"
+    ],
+    "playwright": "@chunks",
+    "vitest": ["chunks"],
+    "cargo": ["sim-core", "map-core"]
+  },
+  "ui": {
+    "paths": [
+      "apps/game/src/ui/**",
+      "apps/game/src/camera/**",
+      "apps/game/src/style.css"
+    ],
+    "playwright": "@ui",
+    "vitest": ["ui"],
+    "cargo": []
+  },
+  "buildings": {
+    "paths": [
+      "packages/shared/schemas/building-**",
+      "packages/sim-core/src/buildings.rs",
+      "apps/game/src/buildings/**",
+      "tools/building-description/**",
+      "assets/buildings/**"
+    ],
+    "playwright": "@buildings",
+    "vitest": ["buildings"],
+    "cargo": []
+  },
+  "worldgen": {
+    "paths": [
+      "packages/map-core/src/{generator,hydrology,mountains,relief}.rs",
+      "packages/sim-core/src/regional_highways.rs",
+      "apps/game/src/worldgen/**"
+    ],
+    "playwright": "@worldgen",
+    "vitest": ["worldgen"],
+    "cargo": ["map-core", "sim-core"]
+  },
+  "pwa": {
+    "paths": [
+      "apps/game/pwa/**",
+      "apps/game/pwa-playwright.config.ts",
+      "apps/game/src/pwa/**",
+      "apps/game/pwa-tests/**"
+    ],
+    "playwright": "@pwa",
+    "vitest": ["pwa"],
+    "cargo": []
+  }
+}

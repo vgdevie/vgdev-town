@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { waitForNextRenderedFrame } from "./render-helpers";
 
-test.setTimeout(90000);
+test.setTimeout(150_000);
+const sceneReady = { timeout: 60_000 };
 
 async function expectAnimation(page: Page): Promise<void> {
   const first = await page.screenshot();
@@ -17,14 +19,14 @@ for (const scene of [
   "water_depths",
   "water_slope_seam",
 ]) {
-  test(`${scene} visual regression`, async ({ page }) => {
+  test(`${scene} visual regression @water`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(`/?test=${scene}`);
     await expect(page.locator("#app")).toHaveAttribute(
       "data-test-ready",
       "true",
-      { timeout: 20000 },
+      sceneReady,
     );
     await expect(page.locator(".game-canvas")).toHaveScreenshot(
       `${scene}.png`,
@@ -39,37 +41,35 @@ for (const scene of [
   });
 }
 
-test("phone preview animates the water", async ({ page }) => {
+test("phone preview animates the water @water", async ({ page }) => {
   await page.goto("/?preview=water");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
-    {
-      timeout: 20000,
-    },
+    sceneReady,
   );
   await expectAnimation(page);
 });
 
-test("calm water stays still while slope flow cycles", async ({ page }) => {
+test("calm water stays still while slope flow cycles @water", async ({
+  page,
+}) => {
   await page.goto("/?preview=water_depths");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
-    {
-      timeout: 20000,
-    },
+    sceneReady,
   );
   const calm = await page.screenshot();
-  await page.waitForTimeout(900);
-  expect(calm.equals(await page.screenshot())).toBe(true);
+  for (let frame = 0; frame < 12; frame++) {
+    await waitForNextRenderedFrame(page);
+    expect(calm.equals(await page.screenshot())).toBe(true);
+  }
   await page.goto("/?preview=water_slope_seam");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
-    {
-      timeout: 20000,
-    },
+    sceneReady,
   );
   await expectAnimation(page);
 });

@@ -121,7 +121,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("main menu is on the left and legacy panels are opt-in", async ({
+test("main menu is on the left and legacy panels are opt-in @ui", async ({
   page,
 }) => {
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
@@ -141,7 +141,7 @@ test("main menu is on the left and legacy panels are opt-in", async ({
   await expect(page.locator(".terrain-tools")).toBeHidden();
 });
 
-test("tree navigation selects a street and the graph is an independent toggle", async ({
+test("tree navigation selects a street and the graph is an independent toggle @ui", async ({
   page,
 }) => {
   await page.goto("/?test=chunk_streaming");
@@ -252,7 +252,7 @@ test("tree navigation selects a street and the graph is an independent toggle", 
   ]);
 });
 
-test("a failed graph toggle retains its real state and reports the error", async ({
+test("a failed graph toggle retains its real state and reports the error @ui", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -299,7 +299,7 @@ test("a failed graph toggle retains its real state and reports the error", async
   );
 });
 
-test("portrait panel takes half the screen and closing gestures never reach the world", async ({
+test("portrait panel takes half the screen and closing gestures never reach the world @ui", async ({
   page,
   context,
 }) => {
@@ -392,7 +392,7 @@ test("portrait panel takes half the screen and closing gestures never reach the 
   );
 });
 
-test("reset cancels an unfinished road and unavailable history explains why", async ({
+test("reset cancels an unfinished road and unavailable history explains why @ui", async ({
   page,
 }) => {
   await page.goto("/?test=chunk_streaming");
@@ -426,7 +426,7 @@ test("reset cancels an unfinished road and unavailable history explains why", as
   await notice.getByRole("alert").click();
   await expect(notice).toBeHidden();
 
-  await page.touchscreen.tap(400, 400);
+  await page.locator(".game-canvas").tap({ position: { x: 400, y: 400 } });
   await expect(
     page.locator('.tool-submenu [data-row="road-end-level"]'),
   ).toBeVisible();
@@ -461,7 +461,7 @@ test("reset cancels an unfinished road and unavailable history explains why", as
   ).toBe(false);
 });
 
-test("history follows the core across tools and rejects without changing the world", async ({
+test("history follows the core across tools and rejects without changing the world @ui", async ({
   page,
 }) => {
   await page.addInitScript(observeHistoryWorker);
@@ -701,7 +701,7 @@ test("history follows the core across tools and rejects without changing the wor
 test.describe("Russian rejection notices", () => {
   test.use({ locale: "ru-RU" });
 
-  test("localizes a real WASM road rejection", async ({ page }) => {
+  test("localizes a real WASM road rejection @ui", async ({ page }) => {
     await page.addInitScript(observeHistoryWorker);
     await page.goto("/?test=chunk_streaming");
     await expect(page.locator("#app")).toHaveAttribute(
@@ -738,7 +738,7 @@ test.describe("Russian rejection notices", () => {
   });
 });
 
-test("build tools switch between terrain and road inputs without stale selection", async ({
+test("build tools switch between terrain and road inputs without stale selection @ui", async ({
   page,
 }) => {
   await page.goto("/?test=chunk_streaming");
@@ -798,7 +798,7 @@ test("build tools switch between terrain and road inputs without stale selection
   ).toBe(false);
 });
 
-test("debug tools place, size and remove trip markers and toggle road graph", async ({
+test("debug tools place, size and remove trip markers and toggle road graph @ui", async ({
   page,
 }) => {
   await page.addInitScript(observeHistoryWorker);
@@ -897,7 +897,7 @@ test("debug tools place, size and remove trip markers and toggle road graph", as
 test.describe("Russian locale", () => {
   test.use({ locale: "ru-RU" });
 
-  test("the tool tree uses localized labels", async ({ page }) => {
+  test("the tool tree uses localized labels @ui", async ({ page }) => {
     await page.goto("/?test=chunk_streaming");
     await expect(page.locator("#app")).toHaveAttribute(
       "data-test-ready",

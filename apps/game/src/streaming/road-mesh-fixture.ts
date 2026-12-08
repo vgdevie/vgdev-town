@@ -1,24 +1,28 @@
 import init, { FlatWorld } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
 
+export type RoadMeshScene =
+  | "road_surfaces"
+  | "road_bridges"
+  | "road_connections"
+  | "road_median_diagonal"
+  | "road_levels"
+  | "road_ramp_river"
+  | "road_highway_mountains"
+  | "road_highway_median_ramp"
+  | "road_auxiliary_lanes"
+  | "road_junction_corners";
+
 export async function roadMeshFixture(
-  bridges = false,
+  scene: RoadMeshScene,
   onLanes?: (serialized: string) => void,
-  connections = false,
-  diagonalMedians = false,
-  levels = false,
-  riverRamp = false,
-  mountainHighway = false,
-  highwayRampBarrier = false,
-  auxiliaryLanes = false,
-  junctionCorners = false,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
   await init();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const world = new FlatWorld(-side, -side, side - 1, side - 1);
   try {
-    if (junctionCorners) {
+    if (scene === "road_junction_corners") {
       for (const [profile, path] of [
         ["highway", [-13, -3, -13, 8]],
         ["ramp", [-12, 0, -12, 3, -10, 3]],
@@ -33,7 +37,7 @@ export async function roadMeshFixture(
       ] as const) {
         world.buildRoadPath(Int32Array.from(path), profile, "follow", 0);
       }
-    } else if (highwayRampBarrier) {
+    } else if (scene === "road_highway_median_ramp") {
       world.paintWater(
         Int32Array.from(
           Array.from({ length: side * 2 }, (_, index) =>
@@ -54,7 +58,7 @@ export async function roadMeshFixture(
         "follow",
         0,
       );
-    } else if (auxiliaryLanes) {
+    } else if (scene === "road_auxiliary_lanes") {
       for (const [x, length, entry, diagonal] of [
         [-13, 2, false, false],
         [-8, 2, true, false],
@@ -90,7 +94,7 @@ export async function roadMeshFixture(
         "follow",
         0,
       );
-    } else if (mountainHighway) {
+    } else if (scene === "road_highway_mountains") {
       for (const halfWidth of [8, 5, 2]) {
         world.editTerrain(0, -halfWidth, -side, halfWidth, side - 1, 1, false);
       }
@@ -106,7 +110,7 @@ export async function roadMeshFixture(
         "follow",
         0,
       );
-    } else if (riverRamp) {
+    } else if (scene === "road_ramp_river") {
       world.editTerrain(0, -side, -side, side - 1, side - 1, 1, false);
       world.editTerrain(1, -1, -side, 0, side - 1, 1, true);
       world.paintWater(
@@ -125,7 +129,7 @@ export async function roadMeshFixture(
         false,
         true,
       );
-    } else if (levels) {
+    } else if (scene === "road_levels") {
       for (const [z, level] of [
         [-8, 0],
         [-2, 1],
@@ -161,14 +165,14 @@ export async function roadMeshFixture(
         false,
         true,
       );
-    } else if (diagonalMedians) {
+    } else if (scene === "road_median_diagonal") {
       for (const path of [
         [-8, 4, -3, 4, 1, 0, 1, -5],
         [2, -5, 2, 0, -3, 5, -8, 5],
       ]) {
         world.buildRoadPath(Int32Array.from(path), "highway", "follow", 0);
       }
-    } else if (connections) {
+    } else if (scene === "road_connections") {
       const arm = side / 4;
       const inset = side - arm;
       const highwayX = side / 2 + padding * 2;
@@ -198,6 +202,7 @@ export async function roadMeshFixture(
         "",
       );
     } else {
+      const bridges = scene === "road_bridges";
       if (bridges) {
         world.paintWater(
           Int32Array.from(

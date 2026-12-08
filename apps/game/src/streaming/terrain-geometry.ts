@@ -1,3 +1,5 @@
+/** Builds deterministic terrain meshes and tile-aligned textures for chunks. */
+// spec: 10#рельефная сетка
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {

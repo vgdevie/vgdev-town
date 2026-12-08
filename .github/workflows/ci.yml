@@ -14,10 +14,6 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
-env:
-  # Temporarily disabled; set to "true" to run checks before deployment.
-  CI_CHECKS_ENABLED: "false"
-
 jobs:
   deploy:
     runs-on: ubuntu-24.04
@@ -65,71 +61,35 @@ jobs:
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Report disabled checks
-        if: ${{ env.CI_CHECKS_ENABLED != 'true' }}
-        run: echo "::warning::CI checks are temporarily disabled; this deployment is not tested."
+      - name: Check task metadata
+        run: pnpm task check
 
       - name: Check generated Rust constants
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm codegen:check
-
-      - name: Lint
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        run: pnpm lint
-
-      - name: Check formatting
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        run: pnpm format:check
-
-      - name: Test
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        run: pnpm test
 
       - name: Build WASM
         run: pnpm build:wasm
 
       - name: Check TypeScript
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
         run: pnpm --filter @vgdev/game exec tsc --noEmit
+
+      - name: Lint TypeScript
+        run: pnpm lint:typescript
+
+      - name: Lint tooling scripts
+        run: pnpm exec eslint tools/docs tools/tasks tools/testing --max-warnings=0
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Check road geometry and lane graph goldens
+        run: pnpm test:road-goldens
+
+      - name: Check Playwright tags
+        run: pnpm test:lint-tags
 
       - name: Build web app
         run: pnpm --filter @vgdev/game exec vite build
-
-      - name: Install Playwright Chromium
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        run: pnpm --filter @vgdev/game exec playwright install --with-deps chromium
-
-      - name: Visual regression tests
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        run: pnpm test:visual
-
-      - name: Production PWA integration tests
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        run: pnpm test:pwa
-
-      - name: Upload tested PWA artifact
-        if: ${{ env.CI_CHECKS_ENABLED == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: pwa-dist
-          path: apps/game/dist/
-          if-no-files-found: error
-
-      - name: Upload Playwright report
-        if: ${{ always() && env.CI_CHECKS_ENABLED == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: apps/game/playwright-report/
-          if-no-files-found: warn
-
-      - name: Upload PWA report
-        if: ${{ always() && env.CI_CHECKS_ENABLED == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: pwa-report
-          path: apps/game/pwa-report/
-          if-no-files-found: warn
 
       - name: Deploy to Azure Static Web Apps
         uses: Azure/static-web-apps-deploy@v1

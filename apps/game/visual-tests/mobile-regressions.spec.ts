@@ -8,7 +8,7 @@ test.use({
 });
 test.setTimeout(120000);
 
-test("inspection is silent, the panel resets, and the eyedropper selects a built road", async ({
+test("inspection is silent, the panel resets, and the eyedropper selects a built road @ui", async ({
   page,
 }) => {
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
@@ -43,7 +43,7 @@ test("inspection is silent, the panel resets, and the eyedropper selects a built
   ).toBe("rgba(0, 0, 0, 0)");
 });
 
-test("WebGL context loss restores the world without a menu round-trip", async ({
+test("WebGL context loss restores the world without a menu round-trip @ui", async ({
   page,
 }) => {
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
@@ -95,7 +95,7 @@ test("WebGL context loss restores the world without a menu round-trip", async ({
 });
 
 for (const loseSimulation of [false, true]) {
-  test(`a lost context is replaced using ${loseSimulation ? "the last autosave" : "the live world"}`, async ({
+  test(`a lost context is replaced using ${loseSimulation ? "the last autosave" : "the live world"} @ui`, async ({
     page,
   }) => {
     if (loseSimulation) {
@@ -104,7 +104,7 @@ for (const loseSimulation of [false, true]) {
         window.Worker = class extends NativeWorker {
           constructor(url: string | URL, options?: WorkerOptions) {
             super(url, options);
-            if (String(url).includes("sim-worker")) {
+            if (options?.name === "sim-worker") {
               window.addEventListener(
                 "test-simulation-loss",
                 () => {
@@ -152,6 +152,12 @@ for (const loseSimulation of [false, true]) {
       if (!extension) throw new Error("Context-loss test requires WebGL2.");
       extension.loseContext();
     });
+    if (loseSimulation) {
+      await expect(page.getByRole("alert")).toHaveText(
+        "World restored from the last autosave.",
+        { timeout: 60_000 },
+      );
+    }
     await expect
       .poll(() => previousCanvas?.evaluate((element) => element.isConnected), {
         timeout: 30000,
@@ -162,9 +168,6 @@ for (const loseSimulation of [false, true]) {
       "data-world-status",
       "ready",
     );
-    if (loseSimulation) {
-      await expect(page.locator(".game-error")).toContainText("last autosave");
-    }
     await page.getByRole("button", { name: "Tools", exact: true }).click();
     await panel
       .getByRole("button", { name: "Eyedropper", exact: true })

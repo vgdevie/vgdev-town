@@ -1,3 +1,5 @@
+/** Plans deterministic chunk requests and tracks the resident chunk window. */
+// spec: 14#стриминг чанков
 import {
   GAME_CONSTANTS,
   type ChunkCoordinate,

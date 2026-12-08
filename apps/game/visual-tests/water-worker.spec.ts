@@ -1,14 +1,15 @@
 import { expect, test } from "@playwright/test";
+import { openSourceHarness } from "./source-harness";
 
-test("water edits and history rebuild both sides of a chunk seam", async ({
+test("water edits and history rebuild both sides of a chunk seam @water", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const moduleUrl = "/src/bridge/simulation-client.ts";
     const { SimulationClient } = await import(moduleUrl);
     const client = new SimulationClient();
-    const worker = new Worker("/src/streaming/mesh-worker.ts", {
+    const worker = new Worker("/src/streaming/mesh-worker.ts?worker_file&type=module", {
       type: "module",
     });
     const chunks: [number, number][] = [];

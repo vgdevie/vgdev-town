@@ -1,15 +1,19 @@
 import { expect, test } from "@playwright/test";
+import { ROAD_PREVIEW_VIEWPORT } from "../src/test-scenes/registry";
 
-test("road catalog preview visual reference", async ({ page }) => {
-  test.setTimeout(240_000);
-  await page.goto("/?test=road_catalog");
+test("planned paths for every profile visual reference @roads", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize(ROAD_PREVIEW_VIEWPORT);
+  await page.goto("/?test=road_paths");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
-    { timeout: 180_000 },
+    { timeout: 90_000 },
   );
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
-    "road-catalog.png",
+    "road-paths.png",
     {
       animations: "disabled",
       threshold: 0,
@@ -18,42 +22,3 @@ test("road catalog preview visual reference", async ({ page }) => {
     },
   );
 });
-
-test("planned paths for every profile visual reference", async ({ page }) => {
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto("/?test=road_paths");
-  await expect(page.locator("#app")).toHaveAttribute(
-    "data-test-ready",
-    "true",
-    { timeout: 20_000 },
-  );
-  await expect(page.locator(".game-canvas")).toHaveScreenshot(
-    "road-paths.png",
-    {
-      animations: "disabled",
-      threshold: 0,
-      maxDiffPixels: 0,
-    },
-  );
-});
-
-for (const camera of [0, 1, 2]) {
-  test(`diagonal junctions visual reference camera ${camera}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await page.goto(`/?test=road_diagonal_intersections&camera=${camera}`);
-    await expect(page.locator("#app")).toHaveAttribute(
-      "data-test-ready",
-      "true",
-    );
-    await expect(page.locator(".game-canvas")).toHaveScreenshot(
-      `road-diagonal-${camera}.png`,
-      {
-        animations: "disabled",
-        threshold: 0,
-        maxDiffPixels: 0,
-      },
-    );
-  });
-}

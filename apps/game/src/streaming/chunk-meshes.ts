@@ -1,3 +1,5 @@
+/** Coordinates terrain, water, road, and prop meshes for loaded chunks. */
+// spec: 14#загрузка и выгрузка чанков
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import {

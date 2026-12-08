@@ -21,6 +21,7 @@ import { startPwaUi } from "./pwa/pwa-ui";
 import { GraphicsController } from "./render/graphics";
 import { attachFogRing } from "./render/fog-ring";
 import { clampCameraTarget } from "./camera/camera-math";
+/** Starts the game client, simulation worker, and rendering lifecycle. */
 import {
   DEFAULT_GRAPHICS_SETTINGS,
   loadGraphicsSettings,
@@ -32,8 +33,8 @@ import { loadTerrainArt } from "./render/terrain-material";
 import {
   createRoadCatalogPreview,
   createRoadPathPreview,
-  type RoadPathPreviewExample,
 } from "./render/road-catalog-preview";
+import { roadPathExamples } from "./test-scenes/road-previews";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
@@ -64,6 +65,7 @@ import { createDebugTools, nextWallType } from "./ui/debug-tools";
 import { createIntersectionPanel } from "./ui/intersection-panel";
 import { attachRenderRecovery } from "./render/render-recovery";
 import { enableInstalledFullscreen } from "./pwa/fullscreen";
+import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -115,6 +117,16 @@ function terrainToolFor(tool: ActiveToolId | null): TerrainTool {
     default:
       return "navigate";
   }
+}
+
+function applyTestRotation(camera: ArcRotateCamera): void {
+  const value = parameters.get("rotate");
+  if (value === null || !isTestMode) return;
+  const degrees = Number(value);
+  if (![0, 90, 180, 270].includes(degrees)) {
+    throw new Error("Test scene rotation must be 0, 90, 180, or 270.");
+  }
+  camera.alpha += (degrees * Math.PI) / 180;
 }
 
 function generatedWorldParameters(options?: WorldStartOptions): {
@@ -538,12 +550,16 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       throw new Error("Road bridge preview camera must be 0, 1, or 2.");
     camera.alpha += (angle * Math.PI) / 2;
   }
-  if (testScene === "road_junction_corners") {
+  applyTestRotation(camera);
+  if (
+    testScene === "road_junction_corners" ||
+    (testScene === "fog_ring" && parameters.has("focus"))
+  ) {
     const [focusX, focusZ] = (parameters.get("focus") ?? "0,0")
       .split(",")
       .map(Number);
     if (!Number.isInteger(focusX) || !Number.isInteger(focusZ))
-      throw new Error("Junction corner preview focus must be tile x,z.");
+      throw new Error(`Scene ${testScene} focus must be tile x,z.`);
     camera.target.x = focusX * GAME_CONSTANTS.grid.metersPerTile;
     camera.target.z = focusZ * GAME_CONSTANTS.grid.metersPerTile;
   }
@@ -748,21 +764,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             ? await (
                 await import("./streaming/road-mesh-fixture")
               ).roadMeshFixture(
-                testScene === "road_bridges",
+                testScene,
                 laneOverlay && laneGraphVisible
                   ? (serialized) =>
                       laneOverlay?.update([
                         new TextEncoder().encode(serialized).buffer,
                       ])
                   : undefined,
-                testScene === "road_connections",
-                testScene === "road_median_diagonal",
-                testScene === "road_levels",
-                testScene === "road_ramp_river",
-                testScene === "road_highway_mountains",
-                testScene === "road_highway_median_ramp",
-                testScene === "road_auxiliary_lanes",
-                testScene === "road_junction_corners",
               )
             : await (
                 await import("./streaming/chunk-seams-fixture")
@@ -1395,6 +1403,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     detachRecovery();
     disposeBeforeRecovery?.();
   };
+  let renderedFrame = 0;
   renderer.engine.runRenderLoop(() => {
     if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
       meshes.setTreeLodViewHeight(camera.orthoTop - camera.orthoBottom);
@@ -1490,6 +1499,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
     shadows.update(camera);
     scene.render();
+    if (isTestMode || waterPreview) {
+      applicationRoot.dataset.renderFrame = String(++renderedFrame);
+    }
     const now = performance.now();
     if (
       now - lastOverlayUpdate <
@@ -1609,212 +1621,50 @@ function requestDemolishArea(
   });
 }
 
-async function roadPathExamples(diagonalOnly = false): Promise<{
-  examples: RoadPathPreviewExample[];
-  columns: number;
-}> {
+async function loadRoadPathExamples(diagonalOnly: boolean) {
   const client = new SimulationClient();
   simulationClient = client;
   const halfMap = GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge / 2;
-  await client.initializeWorld({
-    bounds: {
-      minX: -halfMap,
-      minZ: -halfMap,
-      maxX: halfMap - 1,
-      maxZ: halfMap - 1,
-    },
-    source: { kind: "flat" },
-  });
-  if (diagonalOnly) {
-    const scenarios = [
-      {
-        label: "diag_t · regional × street",
-        straightProfile: "regional",
-        diagonalProfile: "street",
-        straightPath: [
-          [-3, 0],
-          [3, 0],
-        ],
-        diagonalPath: [
-          [-3, -3],
-          [0, 0],
-        ],
+  try {
+    await client.initializeWorld({
+      bounds: {
+        minX: -halfMap,
+        minZ: -halfMap,
+        maxX: halfMap - 1,
+        maxZ: halfMap - 1,
       },
-      {
-        label: "diag_x · street × transit",
-        straightProfile: "street",
-        diagonalProfile: "transit",
-        straightPath: [
-          [-3, 12],
-          [3, 12],
-        ],
-        diagonalPath: [
-          [-3, 9],
-          [3, 15],
-        ],
-      },
-      {
-        label: "side_join · highway × street",
-        straightProfile: "highway",
-        diagonalProfile: "street",
-        straightPath: [
-          [-3, 24],
-          [3, 24],
-        ],
-        diagonalPath: [
-          [-3, 21],
-          [0, 24],
-        ],
-      },
-    ] as const;
-    const examples: RoadPathPreviewExample[] = [];
-    for (const scenario of scenarios) {
-      const straight = await requestRoadPreview(client, {
-        t: "road.preview",
-        path: scenario.straightPath,
-        profile: scenario.straightProfile,
-        heightMode: "follow",
-        level: 0,
-      });
-      if (straight.status !== "green") {
-        throw new Error(
-          `Road preview ${scenario.label} straight path failed: ${JSON.stringify(straight)}`,
-        );
-      }
-      await requestRoadBuild(client, {
-        t: "road.build",
-        path: scenario.straightPath,
-        profile: scenario.straightProfile,
-        heightMode: "follow",
-        level: 0,
-      });
-      const diagonal = await requestRoadPreview(client, {
-        t: "road.preview",
-        path: scenario.diagonalPath,
-        profile: scenario.diagonalProfile,
-        heightMode: "follow",
-        level: 0,
-      });
-      if (diagonal.status !== "green") {
-        throw new Error(
-          `Road preview ${scenario.label} diagonal path failed: ${JSON.stringify(diagonal)}`,
-        );
-      }
-      examples.push({
-        label: scenario.label,
-        result: {
-          ...diagonal,
-          pieces: [...straight.pieces, ...diagonal.pieces],
-        },
-      });
-    }
+      source: { kind: "flat" },
+    });
+    return await roadPathExamples(
+      diagonalOnly,
+      (path, profile) =>
+        requestRoadPreview(client, {
+          t: "road.preview",
+          path,
+          profile,
+          heightMode: "follow",
+          level: 0,
+        }),
+      (path, profile) =>
+        requestRoadBuild(client, {
+          t: "road.build",
+          path,
+          profile,
+          heightMode: "follow",
+          level: 0,
+        }),
+    );
+  } finally {
     client.dispose();
     simulationClient = undefined;
-    return { examples, columns: examples.length };
   }
-  const arm =
-    Math.max(...Object.values(ROAD_PROFILES).map((p) => p.widthTiles)) * 2 + 2;
-  const paths = [
-    {
-      name: "straight",
-      path: [
-        [0, -arm],
-        [0, arm],
-      ],
-    },
-    {
-      name: "L",
-      path: [
-        [0, -arm],
-        [0, 0],
-        [arm, 0],
-      ],
-    },
-    {
-      name: "S",
-      path: [
-        [0, -arm],
-        [0, 0],
-        [arm, 0],
-        [arm, arm],
-      ],
-    },
-    {
-      name: "diagonal",
-      path: [
-        [0, 0],
-        [arm, arm],
-      ],
-    },
-    {
-      name: "diagonal transition",
-      path: [
-        [0, -arm],
-        [0, 0],
-        [arm, arm],
-        [arm, arm * 2],
-      ],
-    },
-    {
-      name: "two 45 turns",
-      path: [
-        [0, 0],
-        [arm, arm],
-        [arm * 2, 0],
-      ],
-    },
-  ] as const;
-  const examples: RoadPathPreviewExample[] = [];
-  const profiles = Object.keys(ROAD_PROFILES).filter(
-    (id): id is RoadProfileId => Object.hasOwn(ROAD_PROFILES, id),
-  );
-  for (const { name, path } of paths) {
-    for (const profile of profiles) {
-      const result = await requestRoadPreview(client, {
-        t: "road.preview",
-        path,
-        profile,
-        heightMode: "follow",
-        level: 0,
-      });
-      examples.push({ label: `${profile} / ${name}`, result });
-    }
-  }
-  examples.push({
-    label: "street / parallel diagonals",
-    result: {
-      status: "green",
-      reasons: [],
-      pieces: Array.from({ length: arm }, (_, offset) => [
-        {
-          id: "core:street/diag",
-          x: offset,
-          z: offset,
-          rotMirror: 0,
-          flags: 0,
-        },
-        {
-          id: "core:street/diag",
-          x: offset,
-          z: offset,
-          rotMirror: 2,
-          flags: 0,
-        },
-      ]).flat(),
-      terrainChanges: [],
-      bridges: [],
-    },
-  });
-  client.dispose();
-  simulationClient = undefined;
-  return { examples, columns: profiles.length };
 }
 
 async function startRoadCatalogPreview(
   paths: boolean,
   diagonalOnly = false,
 ): Promise<void> {
-  const examples = paths ? await roadPathExamples(diagonalOnly) : undefined;
+  const examples = paths ? await loadRoadPathExamples(diagonalOnly) : undefined;
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   canvas.hidden = false;
@@ -1838,6 +1688,7 @@ async function startRoadCatalogPreview(
   }
   camera.alpha =
     -Math.PI / 2 + (diagonalOnly ? cameraAngle * (Math.PI / 4) : 0);
+  applyTestRotation(camera);
   const pitchRadians = (GAME_CONSTANTS.camera.pitchDegrees * Math.PI) / 180;
   camera.beta = diagonalOnly ? Math.PI / 2 - pitchRadians : 0.001;
   camera.lowerBetaLimit = camera.beta;
@@ -1869,7 +1720,13 @@ async function startRoadCatalogPreview(
   window.addEventListener("resize", resize);
   disposeStreaming = () => window.removeEventListener("resize", resize);
   applicationRoot.dataset.worldStatus = "ready";
-  renderer.engine.runRenderLoop(() => scene.render());
+  let renderedFrame = 0;
+  renderer.engine.runRenderLoop(() => {
+    scene.render();
+    if (isTestMode || waterPreview) {
+      applicationRoot.dataset.renderFrame = String(++renderedFrame);
+    }
+  });
   scene.executeWhenReady(() => {
     applicationRoot.dataset.testReady = "true";
   });

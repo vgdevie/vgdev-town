@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { openSourceHarness } from "./source-harness";
 
-test("terrain undo restores only the latest operation across chunks", async ({
+test("terrain undo restores only the latest operation across chunks @terrain", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const moduleUrl = "/src/bridge/simulation-client.ts";
     const { SimulationClient } = await import(moduleUrl);
@@ -97,10 +98,10 @@ test("terrain undo restores only the latest operation across chunks", async ({
   });
 });
 
-test("world bounds and modified chunks survive release in the real Worker", async ({
+test("world bounds and modified chunks survive release in the real Worker @terrain", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const moduleUrl = "/src/bridge/simulation-client.ts";
     const { SimulationClient } = await import(moduleUrl);

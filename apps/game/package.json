@@ -8,8 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "build:capacitor": "tsc --noEmit && vite build --mode capacitor",
     "test": "vitest run --passWithNoTests",
-    "test:visual": "playwright test",
-    "test:pwa": "node pwa-tests/prepare.mjs && playwright test --config pwa-playwright.config.ts"
+    "test:visual": "node ../../tools/testing/wasm-stamp.mjs && playwright test",
+    "test:pwa": "node ../../tools/testing/wasm-stamp.mjs && vite build && node pwa-tests/prepare.mjs && playwright test --config pwa-playwright.config.ts"
   },
   "dependencies": {
     "@babylonjs/core": "8.56.2",

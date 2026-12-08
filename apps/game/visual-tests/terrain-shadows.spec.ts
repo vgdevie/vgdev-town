@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { waitForNextRenderedFrame } from "./render-helpers";
 
-test("the quay fixture renders its water-facing wall and parapet", async ({
+test("the quay fixture renders its water-facing wall and parapet @terrain", async ({
   page,
 }, testInfo) => {
   test.setTimeout(60000);
@@ -25,7 +26,7 @@ test("the quay fixture renders its water-facing wall and parapet", async ({
   expect(errors).toEqual([]);
 });
 
-test("sharp cliffs are textured and hard shadows darken the surrounding terrain", async ({
+test("sharp cliffs are textured and hard shadows darken the surrounding terrain @terrain", async ({
   page,
 }, testInfo) => {
   test.setTimeout(60000);
@@ -125,7 +126,7 @@ test("sharp cliffs are textured and hard shadows darken the surrounding terrain"
   expect(counts.rockColors).toBeGreaterThan(3);
 });
 
-test("terrain shadows shade smooth hill slopes and keep flat ground", async ({
+test("terrain shadows shade smooth hill slopes and keep flat ground @terrain", async ({
   page,
 }) => {
   test.setTimeout(60000);
@@ -183,7 +184,7 @@ test("terrain shadows shade smooth hill slopes and keep flat ground", async ({
   expect(counts.cornerChanged).toBe(0);
 });
 
-test("bridge shadow shapes stay close across quality levels while zooming", async ({
+test("bridge shadow shapes stay close across quality levels while zooming @terrain", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -205,10 +206,10 @@ test("bridge shadow shapes stay close across quality levels while zooming", asyn
     await page.mouse.up();
     await page.mouse.move(400, 300);
     await page.mouse.wheel(0, -760);
-    await page.waitForTimeout(500);
+    await waitForNextRenderedFrame(page);
     const near = (await page.locator("canvas").screenshot()).toString("base64");
     await page.mouse.wheel(0, 1000);
-    await page.waitForTimeout(500);
+    await waitForNextRenderedFrame(page);
     const far = (await page.locator("canvas").screenshot()).toString("base64");
     return { near, far };
   };
@@ -269,7 +270,9 @@ test("bridge shadow shapes stay close across quality levels while zooming", asyn
   );
 });
 
-test("shadow graphics settings are saved without reload", async ({ page }) => {
+test("shadow graphics settings are saved without reload @terrain", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const graphics = page.getByRole("region", { name: "Graphics (technical)" });

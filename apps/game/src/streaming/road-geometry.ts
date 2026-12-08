@@ -1,3 +1,6 @@
+/** Builds chunk-local road meshes, junction seams, markings, and barriers. */
+// spec: 22#меши дорог и фаски
+// spec: 22#gore и сужение
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import {
   GAME_CONSTANTS,

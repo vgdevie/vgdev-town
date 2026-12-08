@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS } from "../../../packages/shared/constants";
+import { openSourceHarness } from "./source-harness";
 
-test("camera starts diagonally, compass points north, and touch taps focus", async ({
+test("camera starts diagonally, compass points north, and touch taps focus @ui", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
-  await expect(page.locator("#app")).toHaveAttribute("data-test-ready", "true");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const { attachCameraControls, createCamera } =
       await import("/src/camera/camera-controller.ts");

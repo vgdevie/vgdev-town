@@ -1,0 +1,1010 @@
+[
+  {
+    "id": "B-01",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-01", "M0-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-02",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-01"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-03",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-01", "B-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-04",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-01", "B-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-05",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["B-06", "M1-07", "M0-07"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-06",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["B-04", "M1-06"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-07",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-06", "B-05", "M1-06"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-08",
+    "status": "review",
+    "owner": "agent+human",
+    "deps": ["B-05"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-09",
+    "status": "review",
+    "owner": "agent+human",
+    "deps": ["B-07", "B-08"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-10",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-05", "B-06", "M1-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-11",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-07", "B-10", "M1-06"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-12",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-05", "M1-03", "M1-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-13",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-06", "B-10", "B-11"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-14",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-06", "B-10", "B-11", "B-13", "M1-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-15",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-06", "B-10", "B-11", "B-13", "B-14"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-16",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M1-07", "B-15"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-17",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M1-04", "B-14", "B-16"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-18",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M1-07", "B-16"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "B-19",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-06", "M4-06", "M4-17", "M4-18", "M4-21", "M4-37", "M4-38"],
+    "complexity": "heavy",
+    "complexity_reason": "8-направленная прокладка по рельефу через общий код дорог, выравнивание под диагонали, детерминизм и правка контракта мира"
+  },
+  {
+    "id": "B-20",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-06", "B-19"],
+    "complexity": "heavy",
+    "complexity_reason": "расширение области генерации и гидрологии с детерминизмом и без сохранения кольца"
+  },
+  {
+    "id": "B-21",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["B-19", "B-20"],
+    "complexity": "heavy",
+    "complexity_reason": "поиск и проверка маршрута двух проезжих частей по рельефу"
+  },
+  {
+    "id": "C-01",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-01", "M0-02"],
+    "complexity": "heavy",
+    "complexity_reason": "JSON Schema с условными правилами, грамматика фасадов, evidence-файл и стабильный CLI"
+  },
+  {
+    "id": "C-02",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["C-01"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "C-03",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["C-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "C-04",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["M0-07", "C-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "C-05",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["C-01", "C-02", "C-03"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "C-06",
+    "status": "todo",
+    "owner": "human",
+    "deps": ["C-03"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "C-07",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["C-01", "C-02", "C-03", "C-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "C-08",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["C-07", "C-05"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "E-01",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["B-01", "B-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "E-02",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["B-03", "B-08", "E-01"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "E-03",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["B-05", "B-09", "B-11"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-01",
+    "status": "done",
+    "owner": "agent",
+    "deps": [],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-02",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-01"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-03",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-01", "M0-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-04",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-01", "M0-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-05",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-03", "M0-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-07",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-03"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-09",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["M0-03", "M0-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-10",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["M0-04", "M0-07"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M0-11",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["M0-03", "M0-05"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-01",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-04", "M0-05", "B-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-02",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M1-01", "M1-09"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-03",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M1-01", "M0-07"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-04",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["M1-03"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-05",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M1-02", "M1-03", "M1-06", "M1-11", "M4-03", "M1-12"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-06",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M1-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-07",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["M1-06", "M1-04"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-08",
+    "status": "done",
+    "owner": "agent+human",
+    "deps": ["M1-02", "M1-06"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-09",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-05", "M1-01", "B-02"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-10",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["B-12", "M0-03"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M1-11",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-02", "M1-01", "M1-09"],
+    "complexity": "heavy",
+    "complexity_reason": "версионирование формата чанков и совместимость существующих миров"
+  },
+  {
+    "id": "M1-12",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-02", "M1-09", "M4-02"],
+    "complexity": "heavy",
+    "complexity_reason": "новый контракт секции `buildings`, многочанковая занятость и команды Worker с undo"
+  },
+  {
+    "id": "M1-13",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-20", "M1-04"],
+    "complexity": "heavy",
+    "complexity_reason": "новые правила стриминга и запрета правок в ядре плюс рендер тумана и ограничение камеры"
+  },
+  {
+    "id": "M3-01",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": [],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M3-02",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M3-01"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M3-03",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M3-01"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M3-04",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M3-03"],
+    "complexity": "standard",
+    "complexity_reason": "Оценка не была задана до введения обязательного поля сложности."
+  },
+  {
+    "id": "M4-01",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M0-02", "M1-01"],
+    "complexity": "heavy",
+    "complexity_reason": "замена всего набора профилей и схемы footprint, от которой зависят M4-02…M4-04 и M4-17…M4-20"
+  },
+  {
+    "id": "M4-02",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-01", "B-02", "M1-09"],
+    "complexity": "standard",
+    "complexity_reason": "правки контракта по готовой спеке, без нового формата"
+  },
+  {
+    "id": "M4-03",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-01", "M4-02", "M4-16"],
+    "complexity": "heavy",
+    "complexity_reason": "смена модели занятости ядра на треугольники с многоуровневостью"
+  },
+  {
+    "id": "M4-04",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-03", "M4-15"],
+    "complexity": "heavy",
+    "complexity_reason": "переработка планировщика и правил пересечений"
+  },
+  {
+    "id": "M4-05",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-04", "M1-05"],
+    "complexity": "heavy",
+    "complexity_reason": "согласование профиля высоты дороги с рельефом, стенами и откосами модуля 11 без щелей"
+  },
+  {
+    "id": "M4-06",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-05"],
+    "complexity": "heavy",
+    "complexity_reason": "логика высоты пути, расстановка опор с ограничениями и многоуровневые пересечения"
+  },
+  {
+    "id": "M4-07",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-19", "M4-17", "M1-03"],
+    "complexity": "standard",
+    "complexity_reason": "генерация мешей по данным каталога и швам склейки"
+  },
+  {
+    "id": "M4-08",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-06", "M4-07"],
+    "complexity": "standard",
+    "complexity_reason": "геометрия по данным мостов из M4-06"
+  },
+  {
+    "id": "M4-09",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-18", "M4-19", "M4-15"],
+    "complexity": "heavy",
+    "complexity_reason": "инкрементальная сборка графа по регионам с порталами, связями `lane_change` и кластерами"
+  },
+  {
+    "id": "M4-10",
+    "status": "cancelled",
+    "owner": "agent",
+    "deps": [],
+    "complexity": "standard",
+    "complexity_reason": "отменена"
+  },
+  {
+    "id": "M4-11",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-06", "M4-18", "M4-19"],
+    "complexity": "heavy",
+    "complexity_reason": "ядро ручных развязок: съезды, полосы разгона через склейку, переходы уровней, проверки направлений"
+  },
+  {
+    "id": "M4-12",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-11"],
+    "complexity": "standard",
+    "complexity_reason": "сериализация области и постановка с теми же проверками"
+  },
+  {
+    "id": "M4-13",
+    "status": "review",
+    "owner": "agent+human",
+    "deps": ["M4-17", "M4-18", "M4-06"],
+    "complexity": "standard",
+    "complexity_reason": "интерфейс по готовой спеке поверх команд ядра"
+  },
+  {
+    "id": "M4-14",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M4-12", "M4-13", "M4-21", "M3-03", "M4-30"],
+    "complexity": "standard",
+    "complexity_reason": "сценарии, замеры и отчёт по готовым инструментам"
+  },
+  {
+    "id": "M4-15",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-03"],
+    "complexity": "standard",
+    "complexity_reason": "правка генератора каталога, схемы, констант и протокола по готовой спеке; новых алгоритмов нет"
+  },
+  {
+    "id": "M4-16",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-02"],
+    "complexity": "standard",
+    "complexity_reason": "обратно совместимое расширение команд и выбор дороги"
+  },
+  {
+    "id": "M4-17",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-04"],
+    "complexity": "heavy",
+    "complexity_reason": "геометрия половин тайлов, переходы на 45° и 8-направленный планировщик с ограничением «только на ровном»"
+  },
+  {
+    "id": "M4-18",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-04", "M4-17"],
+    "complexity": "heavy",
+    "complexity_reason": "вычисляемые группы склейки на прямых и диагоналях с инкрементальным пересчётом и влиянием на меши и граф"
+  },
+  {
+    "id": "M4-19",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-04", "M4-18"],
+    "complexity": "heavy",
+    "complexity_reason": "генерация перекрёстков для всех пар типов с сохранением разъёма главной, правила шоссе и кластеры перекрёстков"
+  },
+  {
+    "id": "M4-20",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-17", "M4-19"],
+    "complexity": "heavy",
+    "complexity_reason": "самая сложная геометрия набора: пересечение под 45° с половинами тайлов и приоритетами"
+  },
+  {
+    "id": "M4-21",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-18"],
+    "complexity": "standard",
+    "complexity_reason": "производная геометрия на границе встречных шоссе"
+  },
+  {
+    "id": "M4-22",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-13"],
+    "complexity": "standard",
+    "complexity_reason": "UI по готовой спеке и макетам, без изменений ядра"
+  },
+  {
+    "id": "M4-23",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-22"],
+    "complexity": "standard",
+    "complexity_reason": "общий каркас подменю поверх существующих undo/redo ядра"
+  },
+  {
+    "id": "M4-24",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-23"],
+    "complexity": "standard",
+    "complexity_reason": "перенос существующих команд рельефа и воды в новый интерфейс"
+  },
+  {
+    "id": "M4-25",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-06", "M4-11", "M4-17"],
+    "complexity": "heavy",
+    "complexity_reason": "новая семантика высоты пути с рампой в конце, правило старта по уровню, флаг стыковки и запрос линеек — правка контракта протокола"
+  },
+  {
+    "id": "M4-26",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-23", "M4-25"],
+    "complexity": "standard",
+    "complexity_reason": "интерфейс поверх команд M4-25 по спеке и макетам"
+  },
+  {
+    "id": "M4-27",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-25", "M4-07", "M4-08"],
+    "complexity": "standard",
+    "complexity_reason": "параметр материала и уровень куска в данных меша"
+  },
+  {
+    "id": "M4-28",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-23", "M1-12", "M4-33", "M4-34", "M4-29", "B-19"],
+    "complexity": "heavy",
+    "complexity_reason": "атомарная операция ядра через дороги, здания, пропсы, метки и стены с правилами магистралей и одним шагом отмены"
+  },
+  {
+    "id": "M4-29",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-23"],
+    "complexity": "heavy",
+    "complexity_reason": "новое поле в контракте `world.json` и команды меток с отменой"
+  },
+  {
+    "id": "M4-30",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M4-24", "M4-26", "M4-27", "M4-28", "M4-29", "M3-01"],
+    "complexity": "standard",
+    "complexity_reason": "сценарии и ручная проверка готового интерфейса"
+  },
+  {
+    "id": "M4-31",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-23"],
+    "complexity": "heavy",
+    "complexity_reason": "изменение Worker-контракта и WASM API истории Rust-ядра"
+  },
+  {
+    "id": "M4-32",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-23"],
+    "complexity": "heavy",
+    "complexity_reason": "структурирование ошибок ядра и изменение Worker-контракта"
+  },
+  {
+    "id": "M4-33",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["B-02", "B-12", "M1-11"],
+    "complexity": "heavy",
+    "complexity_reason": "изменение формата чанка, история ядра и чанковая отрисовка"
+  },
+  {
+    "id": "M4-34",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["B-02"],
+    "complexity": "heavy",
+    "complexity_reason": "версионируемый формат пропсов, совместимость и подготовка атомарного удаления"
+  },
+  {
+    "id": "M4-35",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-19", "M4-23"],
+    "complexity": "heavy",
+    "complexity_reason": "новый ключ `overrides.crosswalks`, команды `intersection.get/set`, меши переходов и UI окна"
+  },
+  {
+    "id": "M4-36",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-19", "M4-20"],
+    "complexity": "heavy",
+    "complexity_reason": "куски и правила перекрёстков для шоссе, граф полос и приоритеты, смена кода причины"
+  },
+  {
+    "id": "M4-37",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-25", "M4-06"],
+    "complexity": "heavy",
+    "complexity_reason": "новая геометрия рампы без изменения рельефа, минимальная высота автомоста и правила линейки"
+  },
+  {
+    "id": "M4-38",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-18", "M4-25"],
+    "complexity": "heavy",
+    "complexity_reason": "согласованный профиль высоты по группе тайлов в планировщике, генераторе и мешах"
+  },
+  {
+    "id": "M4-39",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-18", "M4-11"],
+    "complexity": "heavy",
+    "complexity_reason": "исправление правил склейки и стыка в ядре с влиянием на граф полос"
+  },
+  {
+    "id": "M4-40",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-26"],
+    "complexity": "standard",
+    "complexity_reason": "правила замены по таблице рангов поверх существующего планировщика и удаление меню"
+  },
+  {
+    "id": "M4-41",
+    "status": "done",
+    "owner": "agent",
+    "deps": ["M4-28"],
+    "complexity": "heavy",
+    "complexity_reason": "параметр яруса в контракте `demolish.area` и выбор яруса в атомарной операции"
+  },
+  {
+    "id": "M4-42",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-07", "M4-08", "M4-37"],
+    "complexity": "heavy",
+    "complexity_reason": "процедурные текстуры и геометрия мостов с чанковыми швами"
+  },
+  {
+    "id": "M4-43",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-39", "M4-42"],
+    "complexity": "heavy",
+    "complexity_reason": "геометрия и разметка склейки съезда с шоссе в мешах, согласованная с графом полос"
+  },
+  {
+    "id": "M4-44",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-42"],
+    "complexity": "standard",
+    "complexity_reason": "замена текстуры обочин на уже существующую бетонную без изменения геометрии"
+  },
+  {
+    "id": "M4-45",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-43"],
+    "complexity": "heavy",
+    "complexity_reason": "границы склейки в ядре, граф полос и разметка сужения в мешах"
+  },
+  {
+    "id": "M4-46",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-43", "M4-44"],
+    "complexity": "heavy",
+    "complexity_reason": "декоративное наложение по тайловому слою с проверкой соседей и пересборкой через границы чанков"
+  },
+  {
+    "id": "M5-01",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M4-09"],
+    "complexity": "heavy",
+    "complexity_reason": "горячий цикл на 20 тыс. агентов без аллокаций, детерминизм и интеграция с графом по регионам"
+  },
+  {
+    "id": "M5-02",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M5-01"],
+    "complexity": "heavy",
+    "complexity_reason": "резервирование зон и кластеров без взаимных блокировок — источник застреваний S5"
+  },
+  {
+    "id": "M5-03",
+    "status": "review",
+    "owner": "agent",
+    "deps": ["M5-01", "M4-11"],
+    "complexity": "heavy",
+    "complexity_reason": "упрощённые MOBIL и gap acceptance, от которых зависит работа ручных развязок"
+  },
+  {
+    "id": "M5-04",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["M4-09", "M5-01"],
+    "complexity": "heavy",
+    "complexity_reason": "иерархический поиск с кэшем, инвалидацией по регионам и бюджетом на тик"
+  },
+  {
+    "id": "M5-05",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["M5-04"],
+    "complexity": "standard",
+    "complexity_reason": "сглаженные замеры скорости по сегментам и обновление весов по описанной схеме"
+  },
+  {
+    "id": "M5-06",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["M5-04", "B-19", "M4-29"],
+    "complexity": "standard",
+    "complexity_reason": "модуль по готовой спеке 25: профили, кривая суток, гравитационный выбор цели"
+  },
+  {
+    "id": "M5-07",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["M5-02", "M5-03"],
+    "complexity": "standard",
+    "complexity_reason": "таймеры и API по описанию; использует уже готовые механизмы"
+  },
+  {
+    "id": "M5-08",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["M5-01", "M0-03"],
+    "complexity": "standard",
+    "complexity_reason": "thin instances и LOD по спеке 34"
+  },
+  {
+    "id": "M5-09",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M5-05", "M5-06", "M5-08"],
+    "complexity": "standard",
+    "complexity_reason": "UI-слой поверх готовых отладочных данных"
+  },
+  {
+    "id": "M5-10",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["M5-07", "M5-08", "M5-09", "M4-14"],
+    "complexity": "standard",
+    "complexity_reason": "сценарии и замеры по готовой системе"
+  },
+  {
+    "id": "T-01",
+    "status": "todo",
+    "owner": "agent",
+    "deps": [],
+    "complexity": "heavy",
+    "complexity_reason": "миграция всех 114 файлов задач и смена формата, на который опираются все агенты; ошибка ломает доску"
+  },
+  {
+    "id": "T-02",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-01"],
+    "complexity": "standard",
+    "complexity_reason": "утилита по готовой спецификации поверх формата T-01"
+  },
+  {
+    "id": "T-03",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-02"],
+    "complexity": "standard",
+    "complexity_reason": "тексты команд поверх готового CLI"
+  },
+  {
+    "id": "T-04",
+    "status": "todo",
+    "owner": "agent",
+    "deps": [],
+    "complexity": "heavy",
+    "complexity_reason": "анализ зависимостей кода по областям и выбор тестов по diff — ошибка карты пропускает регрессии"
+  },
+  {
+    "id": "T-05",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-04"],
+    "complexity": "standard",
+    "complexity_reason": "настройка конфигов и скриптов известными средствами"
+  },
+  {
+    "id": "T-06",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-05"],
+    "complexity": "standard",
+    "complexity_reason": "CLI-обёртка над существующим Playwright-рендером"
+  },
+  {
+    "id": "T-07",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-04"],
+    "complexity": "heavy",
+    "complexity_reason": "стабильные golden-хэши мешей и графа требуют детерминизма и выбора того, что хэшировать"
+  },
+  {
+    "id": "T-08",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-06"],
+    "complexity": "standard",
+    "complexity_reason": "генерация справочников по коду и спекам без изменения логики"
+  },
+  {
+    "id": "T-09",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["T-08"],
+    "complexity": "heavy",
+    "complexity_reason": "переписывание контрактных спек без потери действующих правил; требует сверки с кодом и ADR"
+  },
+  {
+    "id": "T-10",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-02", "T-04", "T-06"],
+    "complexity": "standard",
+    "complexity_reason": "тексты рецептов поверх готовых команд"
+  },
+  {
+    "id": "T-11",
+    "status": "todo",
+    "owner": "agent",
+    "deps": ["T-04", "T-05"],
+    "complexity": "standard",
+    "complexity_reason": "настройка workflow и хука по готовым командам"
+  },
+  {
+    "id": "T-12",
+    "status": "todo",
+    "owner": "agent+human",
+    "deps": ["T-03", "T-10"],
+    "complexity": "standard",
+    "complexity_reason": "проверка процесса на реальных задачах"
+  }
+]

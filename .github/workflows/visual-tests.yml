@@ -1,0 +1,58 @@
+name: Scheduled visual tests
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@1.85.0
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install WASM build tools
+        run: |
+          cargo install wasm-pack --version 0.13.1 --locked
+          cargo install wasm-bindgen-cli --version 0.2.100 --locked
+
+      - name: Build WASM and web app
+        run: |
+          pnpm build:wasm
+          pnpm --filter @vgdev/game exec vite build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @vgdev/game exec playwright install --with-deps chromium
+
+      - name: Run visual tests
+        run: pnpm test:visual
+
+      - name: Upload Playwright reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-test-report
+          path: |
+            apps/game/playwright-report/
+            apps/game/test-results/
+          if-no-files-found: warn

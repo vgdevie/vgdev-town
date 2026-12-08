@@ -1,15 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
+import { openSourceHarness } from "./source-harness";
 
-test("mesh worker transfers persistent vegetation suppression", async ({
+test("mesh worker transfers persistent vegetation suppression @walls", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const masks = await page.evaluate(
     async ({ side, maskBytes, v2 }) => {
       const url = "/src/streaming/chunk-fixture.ts";
       const { encodeChunkFixture } = await import(url);
-      const worker = new Worker("/src/streaming/mesh-worker.ts", {
+      const worker = new Worker("/src/streaming/mesh-worker.ts?worker_file&type=module", {
         type: "module",
       });
       const bounds = { minX: 0, minZ: 0, maxX: side - 1, maxZ: side - 1 };
@@ -77,15 +78,15 @@ test("mesh worker transfers persistent vegetation suppression", async ({
   expect(masks[3].every((value) => value === 0)).toBe(true);
 });
 
-test("road changes rebuild wall context across a chunk seam", async ({
+test("road changes rebuild wall context across a chunk seam @walls", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const moduleUrl = "/src/bridge/simulation-client.ts";
     const { SimulationClient } = await import(moduleUrl);
     const client = new SimulationClient();
-    const worker = new Worker("/src/streaming/mesh-worker.ts", {
+    const worker = new Worker("/src/streaming/mesh-worker.ts?worker_file&type=module", {
       type: "module",
     });
     const chunks: [number, number][] = [];
@@ -305,10 +306,10 @@ test("road changes rebuild wall context across a chunk seam", async ({
   expect(result.buildingRemoved).toEqual(result.cliff);
 });
 
-test("building masks and history survive chunk reload and export", async ({
+test("building masks and history survive chunk reload and export @walls", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const moduleUrl = "/src/bridge/simulation-client.ts";
     const { SimulationClient } = await import(moduleUrl);
@@ -420,7 +421,7 @@ test("building masks and history survive chunk reload and export", async ({
       );
       await client.initializeWorld({
         bounds,
-        source: { ...source, savedChunks: saved },
+        source: { ...source, savedChunks: saved.chunks },
       });
       await load(true);
       const imported = [-1, 0, 1].flatMap((z) =>
@@ -431,7 +432,7 @@ test("building masks and history survive chunk reload and export", async ({
         savedMask,
         reloaded,
         imported,
-        savedCount: saved.length,
+        savedCount: saved.chunks.length,
       };
     } finally {
       client.dispose();
@@ -458,10 +459,10 @@ test("building masks and history survive chunk reload and export", async ({
   expect(result.imported).toEqual(result.savedMask);
 });
 
-test("building edits automatically rebuild the neighboring wall mesh", async ({
+test("building edits automatically rebuild the neighboring wall mesh @walls", async ({
   page,
 }) => {
-  await page.goto("/?test=grid_basic");
+  await openSourceHarness(page);
   const result = await page.evaluate(async () => {
     const clientUrl = "/src/bridge/simulation-client.ts";
     const queueUrl = "/src/streaming/terrain-mesh-queue.ts";

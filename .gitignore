@@ -14,6 +14,7 @@ pkg/
 /apps/game/.pwa-test-c/
 /apps/game/.pwa-test-native/
 /apps/game/pwa-report/
+/apps/game/pwa-test-results/
 android/app/build/
 .env*
 
