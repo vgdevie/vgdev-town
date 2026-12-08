@@ -284,6 +284,7 @@ pub mod traffic {
     pub const TURN_COSINE_TOLERANCE: f64 = 0.05;
     pub const TRUCK_SLOW_ROAD_SPEED_MULTIPLIER: f64 = 0.8;
     pub const DEBUG_ROUTE_LENGTH_LANES: i32 = 8;
+    pub const INTERSECTION_WAIT_TIMEOUT_TICKS: i32 = 50;
     pub const RANDOM_MULTIPLIER: i32 = 1664525;
     pub const RANDOM_INCREMENT: i32 = 1013904223;
     pub mod idm {

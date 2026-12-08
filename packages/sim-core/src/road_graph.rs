@@ -1080,7 +1080,13 @@ pub fn build_lane_graph_with_controls(
 }
 
 pub trait IntersectionControl {
-    fn can_reserve(&self, maneuver: &Maneuver, active_conflicts: &BTreeSet<String>) -> bool;
+    fn can_reserve(
+        &self,
+        maneuver: &Maneuver,
+        active_conflict_owners: &[usize],
+        owner: usize,
+        _tick: u64,
+    ) -> bool;
     fn on_enter(&mut self, _maneuver: &Maneuver) {}
     fn on_exit(&mut self, _maneuver: &Maneuver) {}
 }
@@ -1088,7 +1094,7 @@ pub trait IntersectionControl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Maneuver {
     pub id: String,
-    pub conflict_ids: BTreeSet<String>,
+    pub conflict_ids: Vec<usize>,
     pub priority: i32,
     pub wait_ticks: u64,
 }
@@ -1097,8 +1103,33 @@ pub struct Maneuver {
 pub struct Priority;
 
 impl IntersectionControl for Priority {
-    fn can_reserve(&self, maneuver: &Maneuver, active_conflicts: &BTreeSet<String>) -> bool {
-        maneuver.conflict_ids.is_disjoint(active_conflicts)
+    fn can_reserve(
+        &self,
+        maneuver: &Maneuver,
+        active_conflict_owners: &[usize],
+        owner: usize,
+        _tick: u64,
+    ) -> bool {
+        maneuver.conflict_ids.iter().all(|zone| {
+            active_conflict_owners
+                .get(*zone)
+                .is_some_and(|active_owner| *active_owner == usize::MAX || *active_owner == owner)
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Signal;
+
+impl IntersectionControl for Signal {
+    fn can_reserve(
+        &self,
+        maneuver: &Maneuver,
+        active_conflict_owners: &[usize],
+        owner: usize,
+        tick: u64,
+    ) -> bool {
+        Priority.can_reserve(maneuver, active_conflict_owners, owner, tick)
     }
 }
 
@@ -1648,11 +1679,25 @@ mod tests {
     fn priority_control_reserves_only_unoccupied_conflicts() {
         let maneuver = Maneuver {
             id: "m".into(),
-            conflict_ids: BTreeSet::from(["crossing".into()]),
+            conflict_ids: vec![0],
             priority: 1,
             wait_ticks: 0,
         };
-        assert!(Priority.can_reserve(&maneuver, &BTreeSet::new()));
-        assert!(!Priority.can_reserve(&maneuver, &BTreeSet::from(["crossing".into()])));
+        assert!(Priority.can_reserve(&maneuver, &[usize::MAX], 0, 0));
+        assert!(!Priority.can_reserve(&maneuver, &[1], 0, 0));
+    }
+
+    #[test]
+    fn signal_stub_implements_the_intersection_control_contract() {
+        let maneuver = Maneuver {
+            id: "m".into(),
+            conflict_ids: vec![0],
+            priority: 1,
+            wait_ticks: 0,
+        };
+        assert!(Signal.can_reserve(&maneuver, &[usize::MAX], 0, 0));
+        assert!(!Signal.can_reserve(&maneuver, &[1], 0, 0));
+        Signal.on_enter(&maneuver);
+        Signal.on_exit(&maneuver);
     }
 }

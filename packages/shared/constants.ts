@@ -284,6 +284,7 @@ export const GAME_CONSTANTS = {
     turnCosineTolerance: 0.05,
     truckSlowRoadSpeedMultiplier: 0.8,
     debugRouteLengthLanes: 8,
+    intersectionWaitTimeoutTicks: 50,
     randomMultiplier: 1664525,
     randomIncrement: 1013904223,
     idm: {

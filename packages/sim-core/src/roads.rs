@@ -27,7 +27,7 @@ pub(crate) use road_graph::lane_id_prefix;
 pub use road_graph::{
     build_lane_graph, build_lane_graph_with_controls, ConflictZone, GraphConnection,
     GraphConnectionKind, GraphLane, GraphPoint, IntersectionControl, IntersectionNode, LaneGraph,
-    LanePortal, LaneRegion, Maneuver, Priority,
+    LanePortal, LaneRegion, Maneuver, Priority, Signal,
 };
 
 #[path = "road_merge.rs"]

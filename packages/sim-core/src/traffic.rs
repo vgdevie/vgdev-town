@@ -5,7 +5,10 @@ use wasm_bindgen::prelude::*;
 
 use crate::constants::{roads, traffic as traffic_constants};
 use crate::road_catalog::RoadLaneType;
-use crate::roads::{GraphConnectionKind, GraphLane, GraphPoint, LaneGraph};
+use crate::roads::{
+    GraphConnectionKind, GraphLane, GraphPoint, IntersectionControl, LaneGraph, Maneuver, Priority,
+    Signal,
+};
 
 const NO_AGENT: usize = usize::MAX;
 const NO_ZONE: usize = usize::MAX;
@@ -137,6 +140,7 @@ impl std::error::Error for TrafficError {}
 struct SimLane {
     profile: String,
     region: [i32; 2],
+    priority: i32,
     speed_limit_meters_per_second: f64,
     drivable: bool,
     closed: bool,
@@ -146,10 +150,23 @@ struct SimLane {
     length_meters: f64,
 }
 
-#[derive(Clone, Copy)]
-struct ConflictEvent {
-    distance_meters: f64,
-    zone: usize,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum IntersectionControlKind {
+    Priority,
+    Signal,
+}
+
+struct SimManeuver {
+    lane: usize,
+    cluster_id: String,
+    zones: Vec<usize>,
+    maneuver: Maneuver,
+    entry_distance: f64,
+    exit_distance: f64,
+    incoming: [f64; 2],
+    approach: [f64; 2],
+    left_turn: bool,
+    control: IntersectionControlKind,
 }
 
 #[derive(Clone, Copy)]
@@ -174,9 +191,12 @@ impl FrameBuffer {
 
 pub struct TrafficSimulation {
     lanes: Vec<SimLane>,
+    maneuvers: Vec<SimManeuver>,
+    lane_maneuvers: Vec<Vec<usize>>,
     next_lanes: Vec<Vec<u32>>,
-    conflict_events: Vec<Vec<ConflictEvent>>,
     conflict_owners: Vec<usize>,
+    conflict_pairs: Vec<[usize; 2]>,
+    conflict_points: Vec<GraphPoint>,
     active_regions: BTreeSet<[i32; 2]>,
     flow_level: Box<dyn FlowLevel>,
     capacity: usize,
@@ -192,7 +212,9 @@ pub struct TrafficSimulation {
     target_lane: Vec<u32>,
     state: Vec<AgentState>,
     stuck_time: Vec<f64>,
-    active_zone: Vec<usize>,
+    active_maneuver: Vec<usize>,
+    maneuver_clearance_remaining: Vec<f64>,
+    wait_ticks: Vec<u64>,
     vehicle_ids: Vec<u64>,
     routes: Vec<Vec<u32>>,
     free_slots: Vec<usize>,
@@ -200,6 +222,7 @@ pub struct TrafficSimulation {
     spawn_needs_rescan: Vec<bool>,
     sorted_agents: Vec<usize>,
     leader_by_lane: Vec<usize>,
+    tail_by_lane: Vec<usize>,
     leader_of_agent: Vec<usize>,
     follower_of_agent: Vec<usize>,
     frames: [FrameBuffer; 2],
@@ -228,6 +251,18 @@ impl TrafficSimulation {
             return Err(TrafficError::InvalidAgentCapacity);
         }
 
+        let cluster_controls = graph
+            .intersections
+            .iter()
+            .map(|intersection| {
+                let control = if intersection.control == "signal" {
+                    IntersectionControlKind::Signal
+                } else {
+                    IntersectionControlKind::Priority
+                };
+                (intersection.id.clone(), control)
+            })
+            .collect::<BTreeMap<_, _>>();
         let mut lane_indices = BTreeMap::new();
         let mut lanes = Vec::with_capacity(graph.lanes.len());
         let mut active_regions = BTreeSet::new();
@@ -272,37 +307,85 @@ impl TrafficSimulation {
             choices.dedup();
         }
 
-        let mut conflict_events = vec![Vec::new(); lanes.len()];
         let mut conflict_owners = Vec::with_capacity(graph.conflicts.len());
+        let mut conflict_pairs = Vec::with_capacity(graph.conflicts.len());
+        let mut zone_points = Vec::with_capacity(graph.conflicts.len());
+        let mut maneuver_groups = vec![BTreeMap::<String, Vec<usize>>::new(); lanes.len()];
         for (zone, conflict) in graph.conflicts.iter().enumerate() {
             conflict_owners.push(NO_AGENT);
-            for lane_id in [&conflict.first_lane, &conflict.second_lane] {
-                let Some(&lane_index) = lane_indices.get(lane_id) else {
-                    continue;
-                };
-                let distance_meters =
-                    closest_distance_along_lane(&lanes[lane_index], conflict.point);
-                conflict_events[lane_index].push(ConflictEvent {
-                    distance_meters,
-                    zone,
-                });
+            zone_points.push(conflict.point);
+            let first = lane_indices.get(&conflict.first_lane).copied();
+            let second = lane_indices.get(&conflict.second_lane).copied();
+            conflict_pairs.push([first.unwrap_or(NO_AGENT), second.unwrap_or(NO_AGENT)]);
+            for lane_index in [first, second].into_iter().flatten() {
+                maneuver_groups[lane_index]
+                    .entry(conflict.cluster_id.clone())
+                    .or_default()
+                    .push(zone);
             }
         }
-        for events in &mut conflict_events {
-            events.sort_unstable_by(|first, second| {
-                first
-                    .distance_meters
-                    .total_cmp(&second.distance_meters)
-                    .then_with(|| first.zone.cmp(&second.zone))
-            });
+
+        let mut maneuvers = Vec::new();
+        let mut lane_maneuvers = vec![Vec::new(); lanes.len()];
+        for (lane_index, groups) in maneuver_groups.into_iter().enumerate() {
+            for (cluster_id, mut zones) in groups {
+                zones.sort_unstable_by(|first, second| {
+                    let first_distance =
+                        closest_distance_along_lane(&lanes[lane_index], zone_points[*first]);
+                    let second_distance =
+                        closest_distance_along_lane(&lanes[lane_index], zone_points[*second]);
+                    first_distance
+                        .total_cmp(&second_distance)
+                        .then_with(|| first.cmp(second))
+                });
+                zones.dedup();
+                let entry_distance = zones
+                    .iter()
+                    .map(|zone| closest_distance_along_lane(&lanes[lane_index], zone_points[*zone]))
+                    .fold(f64::INFINITY, f64::min);
+                let exit_distance = zones
+                    .iter()
+                    .map(|zone| closest_distance_along_lane(&lanes[lane_index], zone_points[*zone]))
+                    .fold(0.0, f64::max);
+                let incoming = direction_at_distance(&lanes[lane_index], entry_distance);
+                let outgoing = direction_after_distance(&lanes[lane_index], exit_distance);
+                let turn_sine = incoming[0] * outgoing[1] - incoming[1] * outgoing[0];
+                let maneuver_index = maneuvers.len();
+                let priority = lanes[lane_index].priority;
+                let maneuver = Maneuver {
+                    id: format!("{cluster_id}:{lane_index}"),
+                    conflict_ids: zones.clone(),
+                    priority,
+                    wait_ticks: 0,
+                };
+                maneuvers.push(SimManeuver {
+                    lane: lane_index,
+                    cluster_id: cluster_id.clone(),
+                    zones,
+                    maneuver,
+                    entry_distance,
+                    exit_distance,
+                    incoming,
+                    approach: [lanes[lane_index].points[0].x, lanes[lane_index].points[0].z],
+                    left_turn: turn_sine >= roads::LANE_TURN_MIN_SINE,
+                    control: cluster_controls
+                        .get(&cluster_id)
+                        .copied()
+                        .unwrap_or(IntersectionControlKind::Priority),
+                });
+                lane_maneuvers[lane_index].push(maneuver_index);
+            }
         }
 
         let lane_count = lanes.len();
         let mut simulation = Self {
             lanes,
+            maneuvers,
+            lane_maneuvers,
             next_lanes,
-            conflict_events,
             conflict_owners,
+            conflict_pairs,
+            conflict_points: zone_points,
             active_regions,
             flow_level,
             capacity,
@@ -318,7 +401,9 @@ impl TrafficSimulation {
             target_lane: vec![NO_LANE; capacity],
             state: vec![AgentState::Driving; capacity],
             stuck_time: vec![0.0; capacity],
-            active_zone: vec![NO_ZONE; capacity],
+            active_maneuver: vec![NO_ZONE; capacity],
+            maneuver_clearance_remaining: vec![0.0; capacity],
+            wait_ticks: vec![0; capacity],
             vehicle_ids: vec![0; capacity],
             routes: (0..capacity).map(|_| Vec::new()).collect(),
             free_slots: (0..capacity).rev().collect(),
@@ -326,6 +411,7 @@ impl TrafficSimulation {
             spawn_needs_rescan: vec![false; lane_count],
             sorted_agents: Vec::with_capacity(capacity),
             leader_by_lane: vec![NO_AGENT; lane_count],
+            tail_by_lane: vec![NO_AGENT; lane_count],
             leader_of_agent: vec![NO_AGENT; capacity],
             follower_of_agent: vec![NO_AGENT; capacity],
             frames: [
@@ -461,6 +547,7 @@ impl TrafficSimulation {
                 .then_with(|| first.cmp(second))
         });
         self.leader_by_lane.fill(NO_AGENT);
+        self.tail_by_lane.fill(NO_AGENT);
         self.leader_of_agent.fill(NO_AGENT);
         self.follower_of_agent.fill(NO_AGENT);
         let mut previous_lane = NO_LANE;
@@ -474,6 +561,7 @@ impl TrafficSimulation {
                 self.leader_of_agent[slot] = previous_agent;
                 self.follower_of_agent[previous_agent] = slot;
             }
+            self.tail_by_lane[lane_id as usize] = slot;
             previous_agent = slot;
         }
 
@@ -544,7 +632,11 @@ impl TrafficSimulation {
         self.active_regions.hash(&mut hasher);
         self.free_slots.hash(&mut hasher);
         self.conflict_owners.hash(&mut hasher);
-        self.active_zone.hash(&mut hasher);
+        self.active_maneuver.hash(&mut hasher);
+        for clearance in &self.maneuver_clearance_remaining {
+            clearance.to_bits().hash(&mut hasher);
+        }
+        self.wait_ticks.hash(&mut hasher);
         for position in &self.spawn_positions {
             position.to_bits().hash(&mut hasher);
         }
@@ -664,7 +756,9 @@ impl TrafficSimulation {
         self.target_lane[slot] = NO_LANE;
         self.state[slot] = AgentState::Driving;
         self.stuck_time[slot] = 0.0;
-        self.active_zone[slot] = NO_ZONE;
+        self.active_maneuver[slot] = NO_ZONE;
+        self.maneuver_clearance_remaining[slot] = 0.0;
+        self.wait_ticks[slot] = 0;
         self.vehicle_ids[slot] = self.next_vehicle_id;
         self.next_vehicle_id += 1;
         self.routes[slot] = route;
@@ -681,7 +775,7 @@ impl TrafficSimulation {
         delta_seconds: f64,
     ) -> Result<(), TrafficError> {
         let lane = self.lane_id[slot] as usize;
-        if self.lanes[lane].closed {
+        if self.lanes[lane].closed && self.active_maneuver[slot] == NO_ZONE {
             self.speed[slot] = 0.0;
             self.accel[slot] = 0.0;
             self.state[slot] = AgentState::WaitingForConflict;
@@ -696,16 +790,14 @@ impl TrafficSimulation {
         self.accel[slot] = acceleration;
         self.state[slot] = AgentState::Driving;
 
-        if let Some(event) = self.next_conflict_event(slot, lane, position, position + distance) {
-            match self.conflict_owners[event.zone] {
-                NO_AGENT => {
-                    self.conflict_owners[event.zone] = slot;
-                    self.active_zone[slot] = event.zone;
+        if self.active_maneuver[slot] == NO_ZONE {
+            if let Some(maneuver) =
+                self.next_maneuver_event(slot, lane, position, position + distance)
+            {
+                if self.try_reserve_maneuver(slot, maneuver) {
                     self.speed[slot] = next_speed;
-                }
-                owner if owner == slot => self.speed[slot] = next_speed,
-                _ => {
-                    let stop_position = (event.distance_meters
+                } else {
+                    let stop_position = (self.maneuvers[maneuver].entry_distance
                         - self.vehicle_type[slot].length_meters() / 2.0
                         - f64::from(traffic_constants::idm::MINIMUM_GAP_METERS))
                     .max(position);
@@ -713,7 +805,10 @@ impl TrafficSimulation {
                     self.speed[slot] = 0.0;
                     self.accel[slot] = -next_speed / delta_seconds;
                     self.state[slot] = AgentState::WaitingForConflict;
+                    self.wait_ticks[slot] = self.wait_ticks[slot].saturating_add(1);
                 }
+            } else {
+                self.speed[slot] = next_speed;
             }
         } else {
             self.speed[slot] = next_speed;
@@ -731,7 +826,7 @@ impl TrafficSimulation {
                 return Ok(());
             };
             let next_lane_index = next_lane as usize;
-            if self.lanes[next_lane_index].closed {
+            if self.lanes[next_lane_index].closed && self.active_maneuver[slot] == NO_ZONE {
                 self.pos_on_lane[slot] = self.lanes[current_lane].length_meters;
                 self.speed[slot] = 0.0;
                 self.state[slot] = AgentState::WaitingForConflict;
@@ -750,7 +845,6 @@ impl TrafficSimulation {
             self.target_lane[slot] = NO_LANE;
             self.pos_on_lane[slot] = position;
             self.register_agent_on_lane(slot, next_lane_index);
-            self.release_agent_zone(slot);
             remaining_transitions -= 1;
         }
 
@@ -760,8 +854,9 @@ impl TrafficSimulation {
                 self.stuck_time[slot] += delta_seconds;
             } else {
                 self.stuck_time[slot] = 0.0;
+                self.wait_ticks[slot] = 0;
             }
-            self.release_passed_zone(slot);
+            self.advance_maneuver_clearance(slot, distance);
         }
         Ok(())
     }
@@ -811,6 +906,25 @@ impl TrafficSimulation {
                 break;
             }
         }
+        if self.active_maneuver[slot] == NO_ZONE {
+            let stop_line_offset = vehicle_type.length_meters() / 2.0
+                + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+            if let Some(maneuver) = self.lane_maneuvers[lane_index]
+                .iter()
+                .map(|index| &self.maneuvers[*index])
+                .filter(|maneuver| {
+                    maneuver.entry_distance - stop_line_offset >= self.pos_on_lane[slot]
+                })
+                .min_by(|first, second| first.entry_distance.total_cmp(&second.entry_distance))
+            {
+                let distance_to_stop =
+                    maneuver.entry_distance - stop_line_offset - self.pos_on_lane[slot];
+                let comfortable_deceleration = f64::from(
+                    traffic_constants::idm::COMFORTABLE_DECELERATION_METERS_PER_SECOND_SQUARED,
+                );
+                desired = desired.min((2.0 * comfortable_deceleration * distance_to_stop).sqrt());
+            }
+        }
         desired
     }
 
@@ -853,6 +967,7 @@ impl TrafficSimulation {
         }
         if front == NO_AGENT {
             self.leader_by_lane[lane] = slot;
+            self.tail_by_lane[lane] = slot;
             self.leader_of_agent[slot] = NO_AGENT;
             self.follower_of_agent[slot] = NO_AGENT;
             return;
@@ -884,6 +999,9 @@ impl TrafficSimulation {
         self.leader_of_agent[slot] = previous;
         self.follower_of_agent[slot] = current;
         self.follower_of_agent[previous] = slot;
+        if current == NO_AGENT {
+            self.tail_by_lane[lane] = slot;
+        }
         if current != NO_AGENT {
             self.leader_of_agent[current] = slot;
         }
@@ -927,41 +1045,204 @@ impl TrafficSimulation {
             * (1.0 - free_road_term - interaction_term)
     }
 
-    fn next_conflict_event(
-        &self,
-        slot: usize,
-        lane: usize,
-        start: f64,
-        end: f64,
-    ) -> Option<ConflictEvent> {
-        let half_length = self.vehicle_type[slot].length_meters() / 2.0;
-        self.conflict_events[lane].iter().copied().find(|event| {
-            event.distance_meters + half_length >= start
-                && event.distance_meters - half_length <= end
+    fn next_maneuver_event(&self, slot: usize, lane: usize, start: f64, end: f64) -> Option<usize> {
+        let stop_line_offset = self.vehicle_type[slot].length_meters() / 2.0
+            + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+        self.lane_maneuvers[lane].iter().copied().find(|maneuver| {
+            let stop_line = self.maneuvers[*maneuver].entry_distance - stop_line_offset;
+            stop_line >= start && stop_line <= end
         })
     }
 
-    fn release_passed_zone(&mut self, slot: usize) {
-        let zone = self.active_zone[slot];
-        if zone == NO_ZONE {
+    fn try_reserve_maneuver(&mut self, slot: usize, maneuver_index: usize) -> bool {
+        let maneuver = &self.maneuvers[maneuver_index];
+        let available = match maneuver.control {
+            IntersectionControlKind::Priority => {
+                Priority.can_reserve(&maneuver.maneuver, &self.conflict_owners, slot, self.tick)
+            }
+            IntersectionControlKind::Signal => {
+                Signal.can_reserve(&maneuver.maneuver, &self.conflict_owners, slot, self.tick)
+            }
+        };
+        if !available
+            || !self.has_precedence(slot, maneuver_index)
+            || !self.has_exit_space(slot, maneuver_index)
+        {
+            return false;
+        }
+
+        for &zone in &maneuver.zones {
+            self.conflict_owners[zone] = slot;
+        }
+        self.active_maneuver[slot] = maneuver_index;
+        self.maneuver_clearance_remaining[slot] = (maneuver.exit_distance
+            + self.vehicle_type[slot].length_meters() / 2.0
+            - self.pos_on_lane[slot])
+            .max(0.0);
+        self.wait_ticks[slot] = 0;
+        match maneuver.control {
+            IntersectionControlKind::Priority => Priority.on_enter(&maneuver.maneuver),
+            IntersectionControlKind::Signal => Signal.on_enter(&maneuver.maneuver),
+        }
+        true
+    }
+
+    fn has_precedence(&self, slot: usize, maneuver_index: usize) -> bool {
+        let maneuver = &self.maneuvers[maneuver_index];
+        for &zone in &maneuver.zones {
+            let pair = self.conflict_pairs[zone];
+            let other_lane = if pair[0] == maneuver.lane {
+                pair[1]
+            } else if pair[1] == maneuver.lane {
+                pair[0]
+            } else {
+                continue;
+            };
+            if other_lane >= self.lanes.len() {
+                continue;
+            }
+            let other_maneuver = self.lane_maneuvers[other_lane]
+                .iter()
+                .copied()
+                .find(|candidate| self.maneuvers[*candidate].zones.contains(&zone));
+            let Some(other_maneuver) = other_maneuver else {
+                continue;
+            };
+            let mut other_slot = self.leader_by_lane[other_lane];
+            while other_slot != NO_AGENT {
+                if other_slot != slot
+                    && self.active[other_slot]
+                    && self.lane_id[other_slot] as usize == other_lane
+                    && self.competing_request_is_ready(other_slot, other_maneuver)
+                    && self.requester_yields(slot, maneuver_index, other_slot, other_maneuver, zone)
+                {
+                    return false;
+                }
+                other_slot = self.follower_of_agent[other_slot];
+            }
+        }
+        true
+    }
+
+    fn competing_request_is_ready(&self, slot: usize, maneuver_index: usize) -> bool {
+        if self.state[slot] == AgentState::WaitingForConflict {
+            return true;
+        }
+        let maneuver = &self.maneuvers[maneuver_index];
+        let distance = (maneuver.entry_distance
+            - self.vehicle_type[slot].length_meters() / 2.0
+            - f64::from(traffic_constants::idm::MINIMUM_GAP_METERS)
+            - self.pos_on_lane[slot])
+            .max(0.0);
+        let movement = (self.speed[slot] * traffic_constants::SIMULATION_STEP_SECONDS)
+            .max(f64::from(traffic_constants::idm::MINIMUM_GAP_METERS));
+        distance <= movement
+    }
+
+    fn requester_yields(
+        &self,
+        first_slot: usize,
+        first_maneuver: usize,
+        second_slot: usize,
+        second_maneuver: usize,
+        zone: usize,
+    ) -> bool {
+        let first = &self.maneuvers[first_maneuver];
+        let second = &self.maneuvers[second_maneuver];
+        let first_wait = self.wait_ticks[first_slot];
+        let second_wait = self.wait_ticks[second_slot];
+        let timeout = traffic_constants::INTERSECTION_WAIT_TIMEOUT_TICKS as u64;
+        if first_wait >= timeout || second_wait >= timeout {
+            if first_wait != second_wait {
+                return first_wait < second_wait;
+            }
+            if first.maneuver.priority != second.maneuver.priority {
+                return first.maneuver.priority < second.maneuver.priority;
+            }
+            return first_slot > second_slot;
+        }
+        if first.maneuver.priority != second.maneuver.priority {
+            return first.maneuver.priority < second.maneuver.priority;
+        }
+
+        let center = self.conflict_points[zone];
+        let first_right = is_to_the_right(first, second, center);
+        let second_right = is_to_the_right(second, first, center);
+        if first_right != second_right {
+            return first_right;
+        }
+
+        let oncoming = first.incoming[0] * second.incoming[0]
+            + first.incoming[1] * second.incoming[1]
+            < -roads::LANE_TURN_MIN_SINE;
+        if oncoming && first.left_turn != second.left_turn {
+            return first.left_turn;
+        }
+        if first_wait != second_wait {
+            return first_wait < second_wait;
+        }
+        first_slot > second_slot
+    }
+
+    fn has_exit_space(&self, slot: usize, maneuver_index: usize) -> bool {
+        let maneuver = &self.maneuvers[maneuver_index];
+        let route = &self.routes[slot];
+        let step = self.route_step[slot] as usize;
+        for &next_lane in route.iter().skip(step + 1) {
+            let next_lane = next_lane as usize;
+            let same_cluster = self.lane_maneuvers[next_lane]
+                .iter()
+                .any(|candidate| self.maneuvers[*candidate].cluster_id == maneuver.cluster_id);
+            if same_cluster {
+                continue;
+            }
+            let mut tail = self.tail_by_lane[next_lane];
+            while tail != NO_AGENT
+                && (!self.active[tail] || self.lane_id[tail] as usize != next_lane)
+            {
+                tail = self.leader_of_agent[tail];
+            }
+            if tail == NO_AGENT {
+                return true;
+            }
+            let required_space = (self.vehicle_type[slot].length_meters()
+                + self.vehicle_type[tail].length_meters())
+                / 2.0
+                + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+            return self.pos_on_lane[tail] >= required_space;
+        }
+        true
+    }
+
+    fn advance_maneuver_clearance(&mut self, slot: usize, distance: f64) {
+        let maneuver_index = self.active_maneuver[slot];
+        if maneuver_index == NO_ZONE {
             return;
         }
-        let lane = self.lane_id[slot] as usize;
-        let half_length = self.vehicle_type[slot].length_meters() / 2.0;
-        let passed = self.conflict_events[lane].iter().any(|event| {
-            event.zone == zone && self.pos_on_lane[slot] > event.distance_meters + half_length
-        });
-        if passed {
-            self.release_agent_zone(slot);
+        self.maneuver_clearance_remaining[slot] -= distance;
+        if self.maneuver_clearance_remaining[slot] <= 0.0 {
+            self.release_agent_maneuver(slot);
         }
     }
 
-    fn release_agent_zone(&mut self, slot: usize) {
-        let zone = self.active_zone[slot];
-        if zone != NO_ZONE && self.conflict_owners[zone] == slot {
-            self.conflict_owners[zone] = NO_AGENT;
+    fn release_agent_maneuver(&mut self, slot: usize) {
+        let maneuver_index = self.active_maneuver[slot];
+        if maneuver_index == NO_ZONE {
+            return;
         }
-        self.active_zone[slot] = NO_ZONE;
+        let maneuver = &self.maneuvers[maneuver_index];
+        for &zone in &maneuver.zones {
+            if self.conflict_owners[zone] == slot {
+                self.conflict_owners[zone] = NO_AGENT;
+            }
+        }
+        match maneuver.control {
+            IntersectionControlKind::Priority => Priority.on_exit(&maneuver.maneuver),
+            IntersectionControlKind::Signal => Signal.on_exit(&maneuver.maneuver),
+        }
+        self.active_maneuver[slot] = NO_ZONE;
+        self.maneuver_clearance_remaining[slot] = 0.0;
+        self.wait_ticks[slot] = 0;
     }
 
     fn remove_agent(&mut self, slot: usize, deposit: bool) -> Result<(), TrafficError> {
@@ -973,7 +1254,7 @@ impl TrafficSimulation {
         }
         let lane = self.lane_id[slot] as usize;
         self.spawn_needs_rescan[lane] = true;
-        self.release_agent_zone(slot);
+        self.release_agent_maneuver(slot);
         self.active[slot] = false;
         self.lane_id[slot] = NO_LANE;
         self.target_lane[slot] = NO_LANE;
@@ -1056,6 +1337,7 @@ fn build_sim_lane(lane: GraphLane) -> SimLane {
     SimLane {
         profile: lane.profile,
         region: lane.region,
+        priority: lane.priority,
         speed_limit_meters_per_second: lane.speed_kmh
             * traffic_constants::METERS_PER_SECOND_PER_KMH,
         drivable: matches!(lane.lane_type, RoadLaneType::Drive | RoadLaneType::Aux),
@@ -1065,6 +1347,53 @@ fn build_sim_lane(lane: GraphLane) -> SimLane {
         turn_distances,
         length_meters,
     }
+}
+
+fn direction_at_distance(lane: &SimLane, distance: f64) -> [f64; 2] {
+    let index = lane
+        .distances
+        .partition_point(|point_distance| *point_distance < distance)
+        .saturating_sub(1)
+        .min(lane.points.len() - 2);
+    let start = lane.points[index];
+    let end = lane.points[index + 1];
+    let dx = end.x - start.x;
+    let dz = end.z - start.z;
+    let length = dx.hypot(dz);
+    if length <= f64::EPSILON {
+        [0.0, 0.0]
+    } else {
+        [dx / length, dz / length]
+    }
+}
+
+fn direction_after_distance(lane: &SimLane, distance: f64) -> [f64; 2] {
+    let index = lane
+        .distances
+        .partition_point(|point_distance| *point_distance <= distance)
+        .saturating_sub(1)
+        .min(lane.points.len() - 2);
+    let start = lane.points[index];
+    let end = lane.points[index + 1];
+    let dx = end.x - start.x;
+    let dz = end.z - start.z;
+    let length = dx.hypot(dz);
+    if length <= f64::EPSILON {
+        [0.0, 0.0]
+    } else {
+        [dx / length, dz / length]
+    }
+}
+
+fn is_to_the_right(first: &SimManeuver, second: &SimManeuver, center: GraphPoint) -> bool {
+    let right = [first.incoming[1], -first.incoming[0]];
+    let first_offset = [first.approach[0] - center.x, first.approach[1] - center.z];
+    let second_offset = [second.approach[0] - center.x, second.approach[1] - center.z];
+    let relative = [
+        second_offset[0] - first_offset[0],
+        second_offset[1] - first_offset[1],
+    ];
+    relative[0] * right[0] + relative[1] * right[1] > f64::EPSILON
 }
 
 fn closest_distance_along_lane(lane: &SimLane, point: GraphPoint) -> f64 {
@@ -1224,7 +1553,7 @@ impl WasmTrafficSimulation {
 mod tests {
     use super::*;
     use crate::road_catalog::RoadLaneType;
-    use crate::roads::{GraphConnection, GraphConnectionKind};
+    use crate::roads::{ConflictZone, GraphConnection, GraphConnectionKind};
 
     fn lane(id: &str, points: Vec<GraphPoint>, region: [i32; 2]) -> GraphLane {
         GraphLane {
@@ -1428,7 +1757,257 @@ mod tests {
             }
             simulation.tick().unwrap();
         }
-        assert_eq!(simulation.conflict_owners[0], 0);
-        assert_eq!(simulation.state[1], AgentState::WaitingForConflict);
+        assert_eq!(simulation.conflict_owners[0], 1);
+        assert_eq!(simulation.state[0], AgentState::WaitingForConflict);
+    }
+
+    #[test]
+    fn maneuver_reserves_all_conflict_zones_atomically() {
+        let first = lane("first", vec![point(0.0, 0.0), point(100.0, 0.0)], [0, 0]);
+        let second = lane(
+            "second",
+            vec![point(10.0, -10.0), point(10.0, 10.0)],
+            [0, 0],
+        );
+        let third = lane("third", vec![point(20.0, -10.0), point(20.0, 10.0)], [0, 0]);
+        let conflicts = [("second", point(10.0, 0.0)), ("third", point(20.0, 0.0))]
+            .into_iter()
+            .map(|(lane_id, point)| ConflictZone {
+                cluster_id: "cluster".into(),
+                first_lane: "first".into(),
+                second_lane: lane_id.into(),
+                point,
+            })
+            .collect();
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![first, second, third],
+                conflicts,
+                ..LaneGraph::default()
+            },
+            1,
+            1,
+        )
+        .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        assert_eq!(simulation.maneuvers[0].zones, vec![0, 1]);
+
+        simulation.conflict_owners[1] = 7;
+        assert!(!simulation.try_reserve_maneuver(0, 0));
+        assert_eq!(simulation.conflict_owners, vec![NO_AGENT, 7]);
+
+        simulation.conflict_owners[1] = NO_AGENT;
+        assert!(simulation.try_reserve_maneuver(0, 0));
+        assert_eq!(simulation.conflict_owners, vec![0, 0]);
+        let clearance = simulation.maneuver_clearance_remaining[0];
+        simulation.advance_maneuver_clearance(0, clearance + f64::EPSILON);
+        assert_eq!(simulation.conflict_owners, vec![NO_AGENT; 2]);
+    }
+
+    #[test]
+    fn main_road_priority_precedes_conflicting_minor_road() {
+        let mut minor = lane("minor", vec![point(0.0, 10.0), point(100.0, 10.0)], [0, 0]);
+        minor.priority = 1;
+        let mut main = lane("main", vec![point(10.0, 0.0), point(10.0, 100.0)], [0, 0]);
+        main.priority = 5;
+        let conflict = ConflictZone {
+            cluster_id: "crossing".into(),
+            first_lane: "minor".into(),
+            second_lane: "main".into(),
+            point: point(10.0, 10.0),
+        };
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![minor, main],
+                conflicts: vec![conflict],
+                ..LaneGraph::default()
+            },
+            1,
+            2,
+        )
+        .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 1));
+        simulation.pos_on_lane = vec![7.0, 7.0];
+        simulation.state.fill(AgentState::WaitingForConflict);
+        simulation.leader_by_lane = vec![0, 1];
+
+        assert!(!simulation.has_precedence(0, 0));
+        assert!(simulation.has_precedence(1, 1));
+    }
+
+    #[test]
+    fn left_turn_yields_to_oncoming_straight_traffic() {
+        let left = lane(
+            "left",
+            vec![point(0.0, 0.0), point(10.0, 0.0), point(10.0, 20.0)],
+            [0, 0],
+        );
+        let straight = lane(
+            "straight",
+            vec![point(20.0, 0.0), point(10.0, 0.0), point(0.0, 0.0)],
+            [0, 0],
+        );
+        let conflict = ConflictZone {
+            cluster_id: "crossing".into(),
+            first_lane: "left".into(),
+            second_lane: "straight".into(),
+            point: point(10.0, 0.0),
+        };
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![left, straight],
+                conflicts: vec![conflict],
+                ..LaneGraph::default()
+            },
+            1,
+            2,
+        )
+        .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 1));
+        simulation.pos_on_lane = vec![8.0, 8.0];
+        simulation.state.fill(AgentState::WaitingForConflict);
+        simulation.leader_by_lane = vec![0, 1];
+        assert!(simulation.maneuvers[0].left_turn);
+        assert!(!simulation.maneuvers[1].left_turn);
+
+        assert!(!simulation.has_precedence(0, 0));
+        assert!(simulation.has_precedence(1, 1));
+    }
+
+    #[test]
+    fn blocked_cluster_exit_prevents_entry() {
+        let incoming = lane(
+            "incoming",
+            vec![point(0.0, 10.0), point(100.0, 10.0)],
+            [0, 0],
+        );
+        let crossing = lane(
+            "crossing",
+            vec![point(10.0, 0.0), point(10.0, 100.0)],
+            [0, 0],
+        );
+        let exit = lane("exit", vec![point(100.0, 10.0), point(200.0, 10.0)], [0, 0]);
+        let conflict = ConflictZone {
+            cluster_id: "cluster".into(),
+            first_lane: "incoming".into(),
+            second_lane: "crossing".into(),
+            point: point(10.0, 10.0),
+        };
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![incoming, crossing, exit],
+                connections: vec![GraphConnection {
+                    from_lane: "incoming".into(),
+                    to_lane: "exit".into(),
+                    kind: GraphConnectionKind::Continue,
+                }],
+                conflicts: vec![conflict],
+                ..LaneGraph::default()
+            },
+            1,
+            2,
+        )
+        .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 2));
+        simulation.routes[0] = vec![0, 2];
+        simulation.tail_by_lane[2] = 1;
+        assert!(!simulation.has_exit_space(0, 0));
+
+        simulation.pos_on_lane[1] = 20.0;
+        assert!(simulation.has_exit_space(0, 0));
+    }
+
+    #[test]
+    fn four_way_left_turn_deadlock_breaks_within_reservation_timeout() {
+        let lanes = vec![
+            lane(
+                "west",
+                vec![point(-10.0, 0.0), point(0.0, 0.0), point(0.0, 10.0)],
+                [0, 0],
+            ),
+            lane(
+                "east",
+                vec![point(10.0, 0.0), point(0.0, 0.0), point(0.0, -10.0)],
+                [0, 0],
+            ),
+            lane(
+                "south",
+                vec![point(0.0, -10.0), point(0.0, 0.0), point(-10.0, 0.0)],
+                [0, 0],
+            ),
+            lane(
+                "north",
+                vec![point(0.0, 10.0), point(0.0, 0.0), point(10.0, 0.0)],
+                [0, 0],
+            ),
+        ];
+        let mut conflicts = Vec::new();
+        for first in 0..lanes.len() {
+            for second in first + 1..lanes.len() {
+                conflicts.push(ConflictZone {
+                    cluster_id: "four-way".into(),
+                    first_lane: lanes[first].id.clone(),
+                    second_lane: lanes[second].id.clone(),
+                    point: point(0.0, 0.0),
+                });
+            }
+        }
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes,
+                conflicts,
+                ..LaneGraph::default()
+            },
+            1,
+            4,
+        )
+        .unwrap();
+        for lane_index in 0..4 {
+            assert!(simulation.spawn_on_lane(VehicleType::CarA, lane_index));
+            let maneuver = simulation.lane_maneuvers[lane_index][0];
+            simulation.pos_on_lane[lane_index] = simulation.maneuvers[maneuver].entry_distance
+                - simulation.vehicle_type[lane_index].length_meters() / 2.0
+                - f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+            simulation.state[lane_index] = AgentState::WaitingForConflict;
+        }
+
+        assert!(simulation
+            .maneuvers
+            .iter()
+            .all(|maneuver| maneuver.left_turn));
+        let mut resolved_tick = None;
+        for tick in 0..=traffic_constants::INTERSECTION_WAIT_TIMEOUT_TICKS as u64 {
+            simulation.tick().unwrap();
+            if simulation
+                .conflict_owners
+                .iter()
+                .any(|owner| *owner != NO_AGENT)
+            {
+                resolved_tick = Some(tick + 1);
+                break;
+            }
+        }
+        assert!(
+            resolved_tick.is_some(),
+            "waits={:?}, positions={:?}, states={:?}, owners={:?}",
+            simulation.wait_ticks,
+            simulation.pos_on_lane,
+            simulation.state,
+            simulation.conflict_owners
+        );
+        let resolved_tick = resolved_tick.unwrap();
+        assert!(resolved_tick <= traffic_constants::INTERSECTION_WAIT_TIMEOUT_TICKS as u64 + 1);
+
+        for _ in 0..1000 {
+            simulation.tick().unwrap();
+        }
+        assert_eq!(simulation.active_count(), 0);
+        assert!(simulation
+            .conflict_owners
+            .iter()
+            .all(|owner| *owner == NO_AGENT));
     }
 }
