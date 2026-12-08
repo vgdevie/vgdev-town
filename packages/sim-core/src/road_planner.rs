@@ -5967,6 +5967,137 @@ mod tests {
     }
 
     #[test]
+    fn auxiliary_ramp_paths_merge_on_parallel_tiles() {
+        for length in [1, 2, 5, 10] {
+            for diagonal in [false, true] {
+                for entry in [false, true] {
+                    for rotation in 0..4 {
+                        let mut world = make_world();
+                        let rotate = |(x, z): (i32, i32)| match rotation {
+                            0 => (x, z),
+                            1 => (z, -x),
+                            2 => (-x, -z),
+                            _ => (-z, x),
+                        };
+                        world
+                            .build_road_path(
+                                &[rotate((0, -3)), rotate((0, length + 5))],
+                                "highway",
+                                RoadHeightMode::Follow,
+                                0.0,
+                            )
+                            .unwrap();
+                        let path = if entry && diagonal {
+                            let extra = i32::from(rotation % 2 == 1);
+                            vec![(4, -3), (1, 0), (1, length + extra)]
+                        } else if entry {
+                            vec![(4, -1), (1, -1), (1, length)]
+                        } else if diagonal {
+                            vec![(1, 0), (1, length), (4, length + 3)]
+                        } else {
+                            vec![(1, 0), (1, length + 1), (4, length + 1)]
+                        };
+                        let path = path.into_iter().map(rotate).collect::<Vec<_>>();
+                        world
+                            .build_road_path(&path, "ramp", RoadHeightMode::Follow, 0.0)
+                            .unwrap();
+                        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+                        let merges = compute_road_merges(&roads).unwrap();
+                        assert_eq!(
+                            merges.auxiliary_lanes.len(),
+                            1,
+                            "{length} {diagonal} {entry}"
+                        );
+                        let group = &merges.auxiliary_lanes[0];
+                        assert_eq!(
+                            group.length_tiles, length as usize,
+                            "{length} {diagonal} {entry} {roads:?}"
+                        );
+                        for &index in &group.seam_indices {
+                            let seam = &merges.seams[index];
+                            assert_eq!(
+                                seam.gore,
+                                if entry { seam.aux_start } else { seam.aux_end },
+                                "{length} {diagonal} {entry} {seam:?}"
+                            );
+                        }
+                        let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();
+                        for ramp in &group.ramp_pieces {
+                            let prefix = super::super::road_graph::lane_id_prefix(ramp);
+                            assert!(
+                                graph.connections.iter().any(|connection| {
+                                    connection.kind
+                                        == super::super::road_graph::GraphConnectionKind::LaneChange
+                                        && if entry {
+                                            connection.from_lane.starts_with(&prefix)
+                                        } else {
+                                            connection.to_lane.starts_with(&prefix)
+                                        }
+                                }),
+                                "{length} {diagonal} {entry} {ramp:?}"
+                            );
+                            assert!(
+                                !graph.connections.iter().any(|connection| {
+                                    connection.kind
+                                        == super::super::road_graph::GraphConnectionKind::LaneChange
+                                        && if entry {
+                                            connection.to_lane.starts_with(&prefix)
+                                        } else {
+                                            connection.from_lane.starts_with(&prefix)
+                                        }
+                                }),
+                                "wrong lane-change direction: {length} {diagonal} {entry} {ramp:?}"
+                            );
+                        }
+                        let branch = roads
+                            .iter()
+                            .find(|road| {
+                                road.id
+                                    == if diagonal {
+                                        "core:ramp/diag_in"
+                                    } else {
+                                        "core:ramp/turn_90"
+                                    }
+                            })
+                            .unwrap();
+                        let highway = group
+                            .seam_indices
+                            .iter()
+                            .map(|&index| &merges.seams[index])
+                            .find(|seam| if entry { seam.aux_end } else { seam.aux_start })
+                            .unwrap();
+                        let branch_prefix = super::super::road_graph::lane_id_prefix(branch);
+                        let highway_prefix =
+                            super::super::road_graph::lane_id_prefix(&highway.first);
+                        let (from, to) = if entry {
+                            (&branch_prefix, &highway_prefix)
+                        } else {
+                            (&highway_prefix, &branch_prefix)
+                        };
+                        let mut reached = graph
+                            .lanes
+                            .iter()
+                            .filter(|lane| lane.id.starts_with(from))
+                            .map(|lane| lane.id.as_str())
+                            .collect::<BTreeSet<_>>();
+                        for _ in 0..graph.lanes.len() {
+                            for connection in &graph.connections {
+                                if reached.contains(connection.from_lane.as_str()) {
+                                    reached.insert(connection.to_lane.as_str());
+                                }
+                            }
+                        }
+                        assert!(
+                            reached.iter().any(|id| id.starts_with(to)),
+                            "unreachable branch: {length} {diagonal} {entry} {rotation}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn built_highway_ramp_transition_connects_both_highway_lanes() {
         for (direction, reverse, highway_first) in [(0, 1), (1, 0), (0, -1), (-1, 0)]
             .into_iter()

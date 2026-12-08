@@ -299,7 +299,15 @@ fn build_parallel_groups(seams: &[RoadMergeSeam]) -> Vec<ParallelRoadGroup> {
 
 fn build_auxiliary_groups(
     seams: &mut [RoadMergeSeam],
+    roads: &[PlacedRoad],
 ) -> Result<Vec<AuxiliaryLaneGroup>, WorldError> {
+    let mut roads_by_tile = BTreeMap::<(i32, i32), Vec<&PlacedRoad>>::new();
+    for road in roads {
+        roads_by_tile
+            .entry((road.x, road.z))
+            .or_default()
+            .push(road);
+    }
     let candidates = seams
         .iter()
         .enumerate()
@@ -396,12 +404,59 @@ fn build_auxiliary_groups(
                 .total_cmp(&second.0)
                 .then_with(|| first.1.cmp(&second.1))
         });
-        if let Some((_, seam_index)) = progress.first() {
-            seams[*seam_index].aux_start = true;
-        }
-        if let Some((_, seam_index)) = progress.last() {
-            seams[*seam_index].aux_end = true;
-            seams[*seam_index].gore = true;
+        for (start, boundary) in [(true, progress.first()), (false, progress.last())] {
+            let Some((_, seam_index)) = boundary else {
+                continue;
+            };
+            let ramp = &seams[*seam_index].second;
+            let geometry = merge_geometry(index, ramp)?.ok_or_else(|| {
+                WorldError::InvalidEdit(format!("road {} cannot form an auxiliary lane", ramp.id))
+            })?;
+            let shape = definition(index, ramp)?;
+            let mut gore = false;
+            let radius = crate::constants::roads::ROAD_MERGE_RECALC_RADIUS_TILES;
+            for dx in -radius..=radius {
+                for dz in -radius..=radius {
+                    let (Some(x), Some(z)) = (ramp.x.checked_add(dx), ramp.z.checked_add(dz))
+                    else {
+                        continue;
+                    };
+                    for other in roads_by_tile.get(&(x, z)).into_iter().flatten() {
+                        if ramp_pieces.contains(other) {
+                            continue;
+                        }
+                        let other_shape = definition(index, other)?;
+                        if other_shape.shape == "dead_end" {
+                            continue;
+                        }
+                        for connector in &shape.connectors {
+                            let point = connector_position(ramp, shape, connector);
+                            let progress = (point.0 - geometry.center.0)
+                                * f64::from(geometry.direction.x)
+                                + (point.1 - geometry.center.1) * f64::from(geometry.direction.z);
+                            if (start && progress >= 0.0) || (!start && progress <= 0.0) {
+                                continue;
+                            }
+                            gore |= other_shape.connectors.iter().any(|other_connector| {
+                                connectors_match(
+                                    ramp,
+                                    shape,
+                                    connector,
+                                    other,
+                                    other_shape,
+                                    other_connector,
+                                )
+                            });
+                        }
+                    }
+                }
+            }
+            if start {
+                seams[*seam_index].aux_start = true;
+            } else {
+                seams[*seam_index].aux_end = true;
+            }
+            seams[*seam_index].gore |= gore;
         }
         let length_tiles = ramp_pieces.len();
         groups.push(AuxiliaryLaneGroup {
@@ -615,7 +670,7 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
             _ => {}
         }
     }
-    let auxiliary_lanes = build_auxiliary_groups(&mut seams)?;
+    let auxiliary_lanes = build_auxiliary_groups(&mut seams, &roads)?;
     let parallel_groups = build_parallel_groups(&seams);
     Ok(RoadMergeMap {
         seams,
@@ -846,14 +901,8 @@ mod tests {
             assert_eq!(group.short, expected_short);
             assert_eq!(group.seam_indices.len(), length as usize);
             assert_eq!(merges.seams.iter().filter(|seam| seam.aux_start).count(), 1);
-            assert_eq!(
-                merges
-                    .seams
-                    .iter()
-                    .filter(|seam| seam.aux_end && seam.gore)
-                    .count(),
-                1
-            );
+            assert_eq!(merges.seams.iter().filter(|seam| seam.aux_end).count(), 1);
+            assert!(merges.seams.iter().all(|seam| !seam.gore));
         }
     }
 
