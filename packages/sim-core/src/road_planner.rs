@@ -1860,6 +1860,12 @@ fn insert_intersections(
                     && position > 0
                     && position + 1 < planned.len())
                     || (old_shape.profile != "highway" && shapes[0].shape == "side_join")
+                    // Diagonal side joins belong to diagonal paths; here a straight
+                    // highway would take one over the end tile instead of a turn.
+                    || shapes[0]
+                        .connectors
+                        .iter()
+                        .any(|connector| connector.id.starts_with("diagonal_"))
                 {
                     continue;
                 }
@@ -7901,5 +7907,85 @@ mod tests {
                 "{case}: new segment is not attached"
             );
         }
+    }
+
+    #[test]
+    fn turning_from_a_highway_end_keeps_the_end_and_forms_a_corner() {
+        for (direction, turn, join, level) in [(0, 1), (1, 0), (0, -1), (-1, 0)]
+            .into_iter()
+            .flat_map(|direction| {
+                [(1, true), (1, false), (-1, true), (-1, false)]
+                    .into_iter()
+                    .flat_map(move |(turn, join)| {
+                        [0, 1]
+                            .into_iter()
+                            .map(move |level| (direction, turn, join, level))
+                    })
+            })
+        {
+            let case = format!("{direction:?} turn={turn} join={join} level={level}");
+            let mut world = make_world();
+            let tile = |distance: i32| (direction.0 * distance, direction.1 * distance);
+            let options = |start_level| RoadLevelOptions {
+                start_level,
+                end_level: level,
+                constant_height: false,
+                join,
+            };
+            world
+                .build_road_path_levels(&[tile(0), tile(5)], "highway", options(0))
+                .unwrap();
+            let before = world.road_pieces_at(tile(4).0, tile(4).1).unwrap();
+            let next = if turn == 1 {
+                (direction.1, -direction.0)
+            } else {
+                (-direction.1, direction.0)
+            };
+            let first_new = (tile(5).0 + next.0, tile(5).1 + next.1);
+            world
+                .build_road_path_levels(
+                    &[tile(5), (tile(5).0 + next.0 * 4, tile(5).1 + next.1 * 4)],
+                    "highway",
+                    options(level),
+                )
+                .unwrap();
+            assert_eq!(
+                world.road_pieces_at(tile(4).0, tile(4).1).unwrap(),
+                before,
+                "{case}: the existing road changed"
+            );
+            let end = world.road_pieces_at(tile(5).0, tile(5).1).unwrap();
+            assert!(
+                end.iter().any(|road| road.id == "core:highway/turn_90"),
+                "{case}: {end:?}"
+            );
+            for neighbor in [tile(4), first_new] {
+                let pieces = world.road_pieces_at(neighbor.0, neighbor.1).unwrap();
+                assert!(
+                    end.iter().any(|road| pieces
+                        .iter()
+                        .any(|other| roads_connected(road, other).unwrap())),
+                    "{case}: {neighbor:?} is not attached"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn highway_branching_from_the_middle_of_a_highway_forms_a_t() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, -5), (0, 5)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(&[(0, 0), (5, 0)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let junction = world.road_pieces_at(0, 0).unwrap();
+        assert!(
+            junction
+                .iter()
+                .any(|road| definition(catalog().unwrap(), road).unwrap().shape == "t"),
+            "{junction:?}"
+        );
     }
 }
