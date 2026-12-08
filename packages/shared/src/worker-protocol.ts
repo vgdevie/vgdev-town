@@ -118,11 +118,15 @@ export type TerrainEditArea =
       max: TileCoordinate;
     };
 
+export type DemolishLayer = "upper" | "lower";
+
 export type SimWorkerCommand =
   | {
       t: "demolish.area";
       min: TileCoordinate;
       max: TileCoordinate;
+      /** Ярус на двухъярусных тайлах; по умолчанию `upper`. */
+      layer?: DemolishLayer;
     }
   | {
       t: "terrain.edit";
@@ -568,7 +572,10 @@ export function isDemolishAreaCommand(
     isTileCoordinate(value.min) &&
     isTileCoordinate(value.max) &&
     value.min[0] <= value.max[0] &&
-    value.min[1] <= value.max[1]
+    value.min[1] <= value.max[1] &&
+    (value.layer === undefined ||
+      value.layer === "upper" ||
+      value.layer === "lower")
   );
 }
 

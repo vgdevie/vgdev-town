@@ -846,6 +846,7 @@ async function handleMessage(input: unknown): Promise<void> {
           input.min[1],
           input.max[0],
           input.max[1],
+          input.layer ?? "upper",
         ),
       ),
     ) as unknown;

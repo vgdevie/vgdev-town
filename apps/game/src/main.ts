@@ -972,7 +972,30 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               return;
             }
             if (tool === "demolish") {
-              buildTools?.setSubmenuRows([]);
+              const updateDemolishSubmenu = () => {
+                const underBridge = demolitionTool?.isUnderBridge() ?? false;
+                buildTools?.setSubmenuRows([
+                  {
+                    id: "demolish-under-bridge",
+                    label: uiStrings.demolishUnderBridge,
+                    buttons: [
+                      {
+                        id: "demolish-under-bridge-toggle",
+                        label: underBridge
+                          ? uiStrings.demolishUnderBridgeDisable
+                          : uiStrings.demolishUnderBridgeEnable,
+                        icon: underBridge ? "close" : "plus",
+                        active: underBridge,
+                        onPress: () => {
+                          demolitionTool?.setUnderBridge(!underBridge);
+                          updateDemolishSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                ]);
+              };
+              updateDemolishSubmenu();
               roadTools?.deactivate();
               tools?.setTool("navigate");
               return;

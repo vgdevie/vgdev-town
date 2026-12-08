@@ -4,8 +4,8 @@ use serde::Serialize;
 use world_format::{decode_chunk, encode_chunk, EdgeSide, CHUNK_SIDE};
 
 use crate::buildings::PlacedBuilding;
+use crate::layers::TileLayer;
 use crate::props::remove_manual_props_in_chunk;
-use crate::roads::PlacedRoad;
 use crate::terrain_edit::ChunkEdit;
 use crate::world::{BuildingErrorCode, ChunkSource, ChunkWorld, EditRejection, WorldError};
 
@@ -31,6 +31,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         &mut self,
         min: (i32, i32),
         max: (i32, i32),
+        layer: TileLayer,
     ) -> Result<DemolitionResult, WorldError> {
         let bounds = self.bounds();
         if min.0 > max.0 || min.1 > max.1 {
@@ -70,9 +71,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
             let mut changed_chunks = BTreeSet::new();
             let mut removed = DemolitionCounts::default();
 
-            let roads_before = collect_roads(world, &tiles)?;
-            changed_chunks.extend(world.remove_all_roads(&tiles)?);
-            removed.road_pieces = roads_before.len();
+            let (road_chunks, road_pieces) = world.remove_roads_in_layer(&tiles, layer)?;
+            changed_chunks.extend(road_chunks);
+            removed.road_pieces = road_pieces;
 
             let buildings = collect_buildings(world, &tiles)?;
             for building in &buildings {
@@ -125,17 +126,6 @@ fn chunk_of(tile: (i32, i32)) -> (i32, i32) {
         tile.0.div_euclid(CHUNK_SIDE as i32),
         tile.1.div_euclid(CHUNK_SIDE as i32),
     )
-}
-
-fn collect_roads<S: ChunkSource>(
-    world: &mut ChunkWorld<S>,
-    tiles: &[(i32, i32)],
-) -> Result<BTreeSet<PlacedRoad>, WorldError> {
-    let mut roads = BTreeSet::new();
-    for &(x, z) in tiles {
-        roads.extend(world.road_pieces_at(x, z)?);
-    }
-    Ok(roads)
 }
 
 fn collect_buildings<S: ChunkSource>(
@@ -258,6 +248,7 @@ fn remove_edge_overrides<S: ChunkSource>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::roads::PlacedRoad;
     use crate::world::{FlatSource, WorldBounds};
     use world_format::{
         decode_manual_props, encode_manual_props, EdgeOverride, EdgeWallType, ManualProp,
@@ -327,7 +318,9 @@ mod tests {
         let chunks_before =
             [(0, 0), (1, 0)].map(|(cx, cz)| (cx, cz, world.get(cx, cz).unwrap().to_vec()));
         let markers_before = world.trip_markers();
-        let result = world.demolish_area((15, 0), (18, 3)).unwrap();
+        let result = world
+            .demolish_area((15, 0), (18, 3), TileLayer::Upper)
+            .unwrap();
         assert!(result.removed.road_pieces > 0);
         assert_eq!(result.removed.buildings, 1);
         assert_eq!(result.removed.props, 1);
@@ -364,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn area_removal_deletes_connected_highways_and_every_bridge_level() {
+    fn area_removal_deletes_connected_highways_and_the_selected_bridge_level() {
         let mut world = world();
         world.get(0, 0).unwrap();
         world.get(1, 0).unwrap();
@@ -403,19 +396,114 @@ mod tests {
         world.clear_history();
 
         assert_eq!(world.road_pieces_at(16, 6).unwrap().len(), 2);
-        let result = world.demolish_area((15, 3), (16, 6)).unwrap();
+        let result = world
+            .demolish_area((15, 3), (16, 6), TileLayer::Upper)
+            .unwrap();
 
-        assert_eq!(result.removed.road_pieces, 4);
+        assert_eq!(result.removed.road_pieces, 3);
         assert_eq!(world.road_pieces_at(14, 3).unwrap().len(), 1);
         assert!(world.road_pieces_at(15, 3).unwrap().is_empty());
         assert!(world.road_pieces_at(16, 3).unwrap().is_empty());
-        assert!(world.road_pieces_at(16, 6).unwrap().is_empty());
+        let remaining = world.road_pieces_at(16, 6).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].base_height, 2);
         assert!(world.can_undo());
         world.undo().unwrap();
         assert_eq!(world.road_pieces_at(16, 6).unwrap().len(), 2);
         assert_eq!(world.road_pieces_at(15, 3).unwrap().len(), 1);
         world.redo().unwrap();
+        assert_eq!(world.road_pieces_at(16, 6).unwrap().len(), 1);
+
+        let result = world
+            .demolish_area((16, 6), (16, 6), TileLayer::Lower)
+            .unwrap();
+        assert_eq!(result.removed.road_pieces, 1);
         assert!(world.road_pieces_at(16, 6).unwrap().is_empty());
+    }
+
+    #[test]
+    fn under_bridge_layer_selects_the_bridge_or_the_street_below_and_keeps_outside_ramps() {
+        use crate::roads::RoadLevelOptions;
+        let ground = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        let bridge = RoadLevelOptions {
+            start_level: 1,
+            ..ground
+        };
+        let mut world = world();
+        world.get(0, 0).unwrap();
+        world.get(1, 0).unwrap();
+        world
+            .build_road_path_levels(&[(2, 4), (12, 4)], "street", ground)
+            .unwrap();
+        world
+            .build_road_path_levels(&[(7, 1), (7, 12)], "street", bridge)
+            .unwrap();
+        world.clear_history();
+        let pieces = |world: &mut ChunkWorld<FlatSource>, x, z| {
+            let mut heights = world
+                .road_pieces_at(x, z)
+                .unwrap()
+                .into_iter()
+                .map(|road| road.base_height)
+                .collect::<Vec<_>>();
+            heights.sort();
+            heights
+        };
+        let ramps = (1..=12)
+            .flat_map(|z| world.road_pieces_at(7, z).unwrap())
+            .filter(|road| road.id.ends_with("/slope"))
+            .collect::<Vec<_>>();
+        assert!(!ramps.is_empty());
+        let crossing = pieces(&mut world, 7, 4);
+        assert_eq!(crossing.len(), 2);
+        assert_eq!(crossing[0], 0);
+        let bridge_height = crossing[1];
+        assert!(bridge_height > 0);
+        let before = [(0, 0), (1, 0)].map(|(cx, cz)| world.get(cx, cz).unwrap().to_vec());
+
+        let upper = world
+            .demolish_area((7, 4), (7, 4), TileLayer::Upper)
+            .unwrap();
+        assert_eq!(upper.removed.road_pieces, 1);
+        assert_eq!(pieces(&mut world, 7, 4), [0]);
+        assert_eq!(pieces(&mut world, 7, 5), [bridge_height]);
+        for ramp in &ramps {
+            assert!(world.road_pieces_at(ramp.x, ramp.z).unwrap().contains(ramp));
+        }
+        world.undo().unwrap();
+        for (bytes, (cx, cz)) in before.iter().zip([(0, 0), (1, 0)]) {
+            assert_eq!(world.get(cx, cz).unwrap(), bytes);
+        }
+
+        let lower = world
+            .demolish_area((7, 4), (7, 4), TileLayer::Lower)
+            .unwrap();
+        assert_eq!(lower.removed.road_pieces, 1);
+        assert_eq!(pieces(&mut world, 7, 4), [bridge_height]);
+        assert_eq!(pieces(&mut world, 6, 4), [0]);
+        world.undo().unwrap();
+
+        let mixed = world
+            .demolish_area((6, 3), (8, 5), TileLayer::Lower)
+            .unwrap();
+        assert_eq!(mixed.removed.road_pieces, 5);
+        assert_eq!(pieces(&mut world, 7, 4), [bridge_height]);
+        for tile in [(6, 4), (8, 4), (7, 3), (7, 5)] {
+            assert!(pieces(&mut world, tile.0, tile.1).is_empty(), "{tile:?}");
+        }
+        assert_eq!(pieces(&mut world, 5, 4), [0]);
+        for ramp in &ramps {
+            assert!(world.road_pieces_at(ramp.x, ramp.z).unwrap().contains(ramp));
+        }
+        world.undo().unwrap();
+        for (bytes, (cx, cz)) in before.iter().zip([(0, 0), (1, 0)]) {
+            assert_eq!(world.get(cx, cz).unwrap(), bytes);
+        }
     }
 
     #[test]
@@ -436,7 +524,7 @@ mod tests {
         active.clear_history();
         let before = active.modified_chunks();
         assert!(matches!(
-            active.demolish_area((0, 0), (0, 0)),
+            active.demolish_area((0, 0), (0, 0), TileLayer::Upper),
             Err(WorldError::EditRejected(EditRejection::RegionalGate))
         ));
         assert_eq!(active.modified_chunks(), before);
@@ -444,7 +532,7 @@ mod tests {
 
         let mut unloaded = world();
         assert!(matches!(
-            unloaded.demolish_area((0, 0), (0, 0)),
+            unloaded.demolish_area((0, 0), (0, 0), TileLayer::Upper),
             Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded))
         ));
     }
@@ -462,7 +550,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            world.demolish_area((0, 0), (64, 63)),
+            world.demolish_area((0, 0), (64, 63), TileLayer::Upper),
             Err(WorldError::EditRejected(
                 EditRejection::DemolishAreaTooLarge
             ))

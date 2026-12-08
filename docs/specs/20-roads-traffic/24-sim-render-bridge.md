@@ -18,7 +18,7 @@
 { t: "road.preview", path, profile, startLevel, endLevel, constantHeight, join }   // ответ: preview
 { t: "road.build", path, profile, startLevel, endLevel, constantHeight, join }
 { t: "road.rulers", requestId, start, profile, startLevel, endLevel, constantHeight, join }   // ответ: road.rulers.result
-{ t: "demolish.area", min, max }                    // ответ: demolish.result
+{ t: "demolish.area", min, max, layer? }            // layer: upper | lower; ответ: demolish.result
 { t: "debug.marker.place", tile, kind, size }       // kind: home | work | shop | depot; size 1…4
 { t: "debug.marker.remove", tile }
 { t: "road.remove", tiles, underBridge? }
@@ -209,6 +209,7 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
 
 ## Изменено 2026-12-07 (ADR 0019)
 - `demolish.area { min, max, layer? }`: `layer` — `upper` (по умолчанию) или `lower`. На тайлах с двумя ярусами дорог `upper` сносит верхний (мост), `lower` — нижнюю дорогу; на тайлах с одним ярусом сносится он. Здания, пропсы, метки и стены — как раньше. Правило ярусов общее для будущих ЛЭП, ЖД-мостов, монорельса.
+  - Уточнено (M4-41): ярус выбирается отдельно на каждом тайле области; верхний ярус — объекты с наибольшей верхней отметкой, нижний — с наименьшей нижней. Общий механизм — `sim-core/src/layers.rs` (`TileLayer`), его же используют `road.remove`/`road.setOneway` с `underBridge`. `removed.roadPieces` считает только снесённые куски выбранного яруса.
 - `intersection.set { tile, crosswalks }` — включить/выключить пешеходные переходы перекрёстка, занимающего тайл (для кластера — всего кластера); одна операция отмены. Ответ — `world.delta`; тайл без перекрёстка — ошибка `not_an_intersection`.
 - `intersection.get { tile, requestId }` → `intersection.info { requestId, crosswalks, default }` — для окна перекрёстка.
 - Новые коды: `highway_at_grade` (жёлтое), `not_an_intersection`. `ROAD_RULER_MAX_TILES` = 30.

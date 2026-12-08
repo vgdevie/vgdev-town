@@ -7,6 +7,7 @@ use world_format::{
     RoadPieceInstance, RoadSection, CHUNK_SIDE,
 };
 
+use crate::layers::TileLayer;
 #[cfg(test)]
 use crate::road_catalog::RoadCatalog;
 use crate::road_catalog::{
@@ -1201,17 +1202,21 @@ impl<S: ChunkSource> ChunkWorld<S> {
             RoadSelection::from_under_bridge(under_bridge),
             triangle,
         )
+        .map(|(changed, _)| changed)
     }
 
-    pub(crate) fn remove_all_roads(
+    /// Сносит дороги выбранного яруса на тайлах; возвращает изменённые чанки и
+    /// число снесённых кусков.
+    pub(crate) fn remove_roads_in_layer(
         &mut self,
         tiles: &[(i32, i32)],
-    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        layer: TileLayer,
+    ) -> Result<(Vec<(i32, i32)>, usize), WorldError> {
         if tiles.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
         self.require_road_catalog()?;
-        remove_roads_with_connection_guard(self, tiles, RoadSelection::All, None)
+        remove_roads_with_connection_guard(self, tiles, RoadSelection::Layer(layer), None)
     }
 
     pub fn set_road_oneway(
@@ -1550,16 +1555,13 @@ fn select_road_pieces(
             None => tile_occupancy.triangles.iter().flatten().copied().collect(),
         };
         match selection {
-            RoadSelection::All => {
-                selected.extend(candidates.into_iter().map(|piece| pieces[piece].placed()));
-            }
             RoadSelection::Height(height) => {
                 selected.extend(candidates.into_iter().filter_map(|piece| {
                     let road = pieces[piece].placed();
                     (road.base_height == height).then_some(road)
                 }));
             }
-            RoadSelection::Upper | RoadSelection::Lower => {
+            RoadSelection::Layer(layer) => {
                 let layers = candidates
                     .iter()
                     .map(|&piece| {
@@ -1567,25 +1569,7 @@ fn select_road_pieces(
                         Ok((road_height_range(index, &road)?, road))
                     })
                     .collect::<Result<Vec<_>, WorldError>>()?;
-                let target_level = match selection {
-                    RoadSelection::Upper => layers
-                        .iter()
-                        .max_by_key(|(range, _)| range.1)
-                        .map(|(range, _)| *range),
-                    RoadSelection::Lower => layers
-                        .iter()
-                        .min_by_key(|(range, _)| range.0)
-                        .map(|(range, _)| *range),
-                    RoadSelection::All | RoadSelection::Height(_) => unreachable!(),
-                };
-                if let Some(target_level) = target_level {
-                    selected.extend(
-                        layers
-                            .into_iter()
-                            .filter(|(level, _)| *level == target_level)
-                            .map(|(_, road)| road),
-                    );
-                }
+                selected.extend(layer.select(layers));
             }
         }
     }
@@ -1594,19 +1578,13 @@ fn select_road_pieces(
 
 #[derive(Clone, Copy)]
 enum RoadSelection {
-    Upper,
-    Lower,
-    All,
+    Layer(TileLayer),
     Height(i16),
 }
 
 impl RoadSelection {
     fn from_under_bridge(under_bridge: bool) -> Self {
-        if under_bridge {
-            Self::Lower
-        } else {
-            Self::Upper
-        }
+        Self::Layer(TileLayer::from_under_bridge(under_bridge))
     }
 }
 
@@ -2580,9 +2558,9 @@ fn remove_roads_with_connection_guard<S: ChunkSource>(
     tiles: &[(i32, i32)],
     selection: RoadSelection,
     triangle: Option<RoadTriangle>,
-) -> Result<Vec<(i32, i32)>, WorldError> {
+) -> Result<(Vec<(i32, i32)>, usize), WorldError> {
     if tiles.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     for &(x, z) in tiles {
         world.require_editable_tile(x, z)?;
@@ -2604,7 +2582,7 @@ fn apply_removal_patch<S: ChunkSource>(
     tiles: &[(i32, i32)],
     selection: RoadSelection,
     triangle: Option<RoadTriangle>,
-) -> Result<Vec<(i32, i32)>, WorldError> {
+) -> Result<(Vec<(i32, i32)>, usize), WorldError> {
     let bounds = world.bounds();
     for &(x, z) in tiles {
         if !bounds.contains_tile(x, z) {
@@ -2641,7 +2619,7 @@ fn apply_removal_patch<S: ChunkSource>(
         }
     }
     if removed_tiles.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     let affected = affected_tiles(&removed_tiles.into_iter().collect::<Vec<_>>());
     let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
@@ -2660,7 +2638,8 @@ fn apply_removal_patch<S: ChunkSource>(
         RecalcMode::PreserveParallel,
     )?;
     validate_local_intersections(index, &original_chunks, &retained, &affected)?;
-    commit_road_changes(world, &original_chunks, &retained, &keys)
+    let changed = commit_road_changes(world, &original_chunks, &retained, &keys)?;
+    Ok((changed, selected.len()))
 }
 
 fn apply_oneway_patch<S: ChunkSource>(

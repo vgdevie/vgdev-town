@@ -121,10 +121,25 @@ it("previews a red tile grid and demolishes the rectangle selected by two taps",
       t: "demolish.area",
       min: [0, 1],
       max: [2, 3],
+      layer: "upper",
     }),
   );
   expect(scene.getMeshByName("demolish-preview")).toBeNull();
   expect(onNotice).toHaveBeenLastCalledWith("Снесено: 9 тайлов.");
+  expect(tool.isUnderBridge()).toBe(false);
+  tool.setUnderBridge(true);
+  tap(25, 15);
+  tap(25, 15);
+  await vi.waitFor(() =>
+    expect(demolish).toHaveBeenLastCalledWith({
+      t: "demolish.area",
+      min: [2, 1],
+      max: [2, 1],
+      layer: "lower",
+    }),
+  );
+  tool.setActive(false);
+  expect(tool.isUnderBridge()).toBe(false);
   tool.dispose();
   scene.dispose();
   engine.dispose();

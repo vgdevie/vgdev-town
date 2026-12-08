@@ -4272,10 +4272,14 @@ mod tests {
                 before
             );
 
-            world.demolish_area(end, end).unwrap();
+            world
+                .demolish_area(end, end, crate::layers::TileLayer::Upper)
+                .unwrap();
             let remaining = stored_roads(&world);
             assert!(slopes.iter().all(|road| remaining.contains(*road)));
-            world.demolish_area((2, 2), (2, length)).unwrap();
+            world
+                .demolish_area((2, 2), (2, length), crate::layers::TileLayer::Upper)
+                .unwrap();
             assert_eq!(
                 decode_chunk(world.get(0, 0).unwrap()).unwrap().heights,
                 before

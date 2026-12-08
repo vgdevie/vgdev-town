@@ -37,6 +37,8 @@ export function createDemolitionTool(
 ): {
   setActive(active: boolean): void;
   setLocked(locked: boolean): void;
+  isUnderBridge(): boolean;
+  setUnderBridge(underBridge: boolean): void;
   cancel(): void;
   dispose(): void;
 } {
@@ -53,6 +55,7 @@ export function createDemolitionTool(
   let active = false;
   let locked = false;
   let pending = false;
+  let underBridge = false;
   let pointerId: number | undefined;
   let pointerStart: { x: number; y: number } | undefined;
 
@@ -86,7 +89,11 @@ export function createDemolitionTool(
       }
     }
     if (lines.length === 0) return;
-    preview = MeshBuilder.CreateLineSystem("demolish-preview", { lines }, scene);
+    preview = MeshBuilder.CreateLineSystem(
+      "demolish-preview",
+      { lines },
+      scene,
+    );
     preview.color = previewColor;
     preview.isPickable = false;
   };
@@ -154,7 +161,12 @@ export function createDemolitionTool(
     clearCorner();
     pending = true;
     try {
-      await demolish({ t: "demolish.area", min, max });
+      await demolish({
+        t: "demolish.area",
+        min,
+        max,
+        layer: underBridge ? "lower" : "upper",
+      });
       onNotice(
         strings.demolishComplete((max[0] - min[0] + 1) * (max[1] - min[1] + 1)),
       );
@@ -211,11 +223,18 @@ export function createDemolitionTool(
   return {
     setActive(value) {
       active = value;
-      if (!active) cancel();
+      if (!active) {
+        underBridge = false;
+        cancel();
+      }
     },
     setLocked(value) {
       locked = value;
       if (locked) cancel();
+    },
+    isUnderBridge: () => underBridge,
+    setUnderBridge(value) {
+      underBridge = value;
     },
     cancel,
     dispose() {

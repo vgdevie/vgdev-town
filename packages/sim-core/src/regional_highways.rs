@@ -1656,7 +1656,7 @@ mod tests {
         ));
         assert_eq!(world.modified_chunks(), before);
         assert_eq!(world.can_undo(), can_undo);
-        let result = world.demolish_area((0, 20), (0, 20));
+        let result = world.demolish_area((0, 20), (0, 20), crate::layers::TileLayer::Upper);
         assert!(
             matches!(
                 &result,

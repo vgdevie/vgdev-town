@@ -65,6 +65,8 @@ it("validates bounded area demolition commands and results", () => {
       max: [-1, 5],
     }),
   ).toBe(false);
+  expect(isDemolishAreaCommand({ ...command, layer: "lower" })).toBe(true);
+  expect(isDemolishAreaCommand({ ...command, layer: "middle" })).toBe(false);
   expect(
     isDemolishResultMessage({
       t: "demolish.result",

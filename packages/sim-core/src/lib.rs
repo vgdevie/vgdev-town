@@ -5,6 +5,7 @@ use wasm_bindgen::prelude::*;
 pub mod buildings;
 pub mod constants;
 mod demolition;
+pub mod layers;
 pub mod markers;
 pub mod props;
 pub mod regional_highways;
@@ -157,9 +158,12 @@ fn demolish_area<S: ChunkSource>(
     min_z: i32,
     max_x: i32,
     max_z: i32,
+    layer: &str,
 ) -> Result<String, JsValue> {
+    let layer = layers::TileLayer::parse(layer)
+        .ok_or_else(|| JsValue::from_str(&format!("unknown demolition layer: {layer}")))?;
     let result = world
-        .demolish_area((min_x, min_z), (max_x, max_z))
+        .demolish_area((min_x, min_z), (max_x, max_z), layer)
         .map_err(wasm_world_error)?;
     serde_json::to_string(&result).map_err(|error| JsValue::from_str(&error.to_string()))
 }
@@ -527,8 +531,9 @@ impl FlatWorld {
         min_z: i32,
         max_x: i32,
         max_z: i32,
+        layer: &str,
     ) -> Result<String, JsValue> {
-        demolish_area(&mut self.world, min_x, min_z, max_x, max_z)
+        demolish_area(&mut self.world, min_x, min_z, max_x, max_z, layer)
     }
 
     #[wasm_bindgen(js_name = buildingOccupancyMask)]
@@ -1002,8 +1007,9 @@ impl GeneratedWorld {
         min_z: i32,
         max_x: i32,
         max_z: i32,
+        layer: &str,
     ) -> Result<String, JsValue> {
-        demolish_area(&mut self.world, min_x, min_z, max_x, max_z)
+        demolish_area(&mut self.world, min_x, min_z, max_x, max_z, layer)
     }
 
     #[wasm_bindgen(js_name = buildingOccupancyMask)]

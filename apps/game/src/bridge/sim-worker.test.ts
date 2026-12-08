@@ -19,6 +19,7 @@ const source = vi.hoisted(() => ({
     minZ: number;
     maxX: number;
     maxZ: number;
+    layer: string;
   }[],
   onewayCalls: [] as {
     tiles: number[];
@@ -300,8 +301,14 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.removeCalls.push({ tiles: [...tiles], underBridge, triangle });
       return new Int32Array();
     }
-    demolishArea(minX: number, minZ: number, maxX: number, maxZ: number) {
-      source.demolitionCalls.push({ minX, minZ, maxX, maxZ });
+    demolishArea(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      layer: string,
+    ) {
+      source.demolitionCalls.push({ minX, minZ, maxX, maxZ, layer });
       return JSON.stringify({
         changedChunks: [
           [0, 0],
@@ -453,8 +460,14 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     releaseChunk(cx: number, cz: number) {
       this.chunks.delete(`${cx},${cz}`);
     }
-    demolishArea(minX: number, minZ: number, maxX: number, maxZ: number) {
-      source.demolitionCalls.push({ minX, minZ, maxX, maxZ });
+    demolishArea(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      layer: string,
+    ) {
+      source.demolitionCalls.push({ minX, minZ, maxX, maxZ, layer });
       return JSON.stringify({
         changedChunks: [[0, 0]],
         removed: {
@@ -577,7 +590,7 @@ it("routes area demolition through WASM and publishes result and chunk delta", a
     ),
   );
   expect(source.demolitionCalls).toEqual([
-    { minX: 15, minZ: 2, maxX: 18, maxZ: 5 },
+    { minX: 15, minZ: 2, maxX: 18, maxZ: 5, layer: "upper" },
   ]);
   expect(messages).toContainEqual({
     t: "demolish.result",
@@ -598,6 +611,16 @@ it("routes area demolition through WASM and publishes result and chunk delta", a
       [1, 0, ["terrain", "roads", "buildings", "props"]],
     ],
   });
+  command({ t: "demolish.area", min: [16, 3], max: [16, 3], layer: "lower" });
+  await vi.waitFor(() =>
+    expect(source.demolitionCalls.at(-1)).toEqual({
+      minX: 16,
+      minZ: 3,
+      maxX: 16,
+      maxZ: 3,
+      layer: "lower",
+    }),
+  );
 });
 
 it("routes intersection settings through WASM and publishes road deltas", async () => {
