@@ -1,5 +1,6 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
+import { ColorCurves } from "@babylonjs/core/Materials/colorCurves.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { FxaaPostProcess } from "@babylonjs/core/PostProcesses/fxaaPostProcess.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
@@ -25,6 +26,10 @@ export class GraphicsController {
   private fxaa: FxaaPostProcess | undefined;
   private rotating = false;
   private readonly defaultAnisotropy: number[];
+  private readonly naturalColorCurves = new ColorCurves();
+  private colorCorrectionActive = false;
+  private previousColorCurves: ColorCurves | null = null;
+  private previousColorCurvesEnabled = false;
 
   constructor(
     private readonly targets: GraphicsTargets,
@@ -35,6 +40,12 @@ export class GraphicsController {
     this.defaultAnisotropy = targets.textures.map(
       (texture) => texture.anisotropicFilteringLevel,
     );
+    const curves = GAME_CONSTANTS.graphics.naturalColorCurves;
+    this.naturalColorCurves.globalSaturation = -curves.saturationReduction;
+    this.naturalColorCurves.highlightsHue = curves.highlightsHue;
+    this.naturalColorCurves.highlightsDensity = curves.highlightsDensity;
+    this.naturalColorCurves.shadowsHue = curves.shadowsHue;
+    this.naturalColorCurves.shadowsDensity = curves.shadowsDensity;
     this.apply(settings);
   }
 
@@ -42,6 +53,7 @@ export class GraphicsController {
     this.settings = settings;
     this.updateScaling();
     this.updateFxaa();
+    this.updateColorCorrection();
     this.targets.textures.forEach((texture, index) => {
       if (settings.textureFilter === "smooth") {
         texture.updateSamplingMode(Texture.TRILINEAR_SAMPLINGMODE);
@@ -99,5 +111,22 @@ export class GraphicsController {
       this.fxaa.dispose(this.targets.camera);
       this.fxaa = undefined;
     }
+  }
+
+  private updateColorCorrection(): void {
+    const enabled = this.settings.naturalColorCorrection;
+    if (enabled === this.colorCorrectionActive) return;
+    const processing =
+      this.targets.camera.getScene().imageProcessingConfiguration;
+    if (enabled) {
+      this.previousColorCurves = processing.colorCurves;
+      this.previousColorCurvesEnabled = processing.colorCurvesEnabled;
+      processing.colorCurves = this.naturalColorCurves;
+      processing.colorCurvesEnabled = true;
+    } else {
+      processing.colorCurves = this.previousColorCurves;
+      processing.colorCurvesEnabled = this.previousColorCurvesEnabled;
+    }
+    this.colorCorrectionActive = enabled;
   }
 }

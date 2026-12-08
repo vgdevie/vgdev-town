@@ -71,6 +71,25 @@ test("new game menu renders and validates seed", async ({ page }) => {
   });
 });
 
+test("natural color correction is optional and persists across reloads", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("#settings").click();
+  const correction = page.getByLabel("Natural color correction");
+  await expect(correction).not.toBeChecked();
+  await correction.check();
+  await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
+
+  await page.reload();
+  await page.locator("#settings").click();
+  await expect(correction).toBeChecked();
+  await correction.uncheck();
+  await page.reload();
+  await page.locator("#settings").click();
+  await expect(correction).not.toBeChecked();
+});
+
 test("the disabled islands preset cannot start a new world", async ({
   page,
 }) => {

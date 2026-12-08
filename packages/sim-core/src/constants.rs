@@ -547,6 +547,13 @@ pub mod graphics {
     pub const RENDER_SCALE_OPTIONS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
     pub const ROTATION_SUPERSAMPLING_FACTOR: i32 = 2;
     pub const MAX_RENDER_PIXEL_RATIO: i32 = 3;
+    pub mod natural_color_curves {
+        pub const SATURATION_REDUCTION: i32 = 10;
+        pub const HIGHLIGHTS_HUE: i32 = 45;
+        pub const HIGHLIGHTS_DENSITY: i32 = 25;
+        pub const SHADOWS_HUE: i32 = 210;
+        pub const SHADOWS_DENSITY: i32 = 25;
+    }
     pub const ANISOTROPY_LEVELS: [i32; 5] = [1, 2, 4, 8, 16];
     pub const DEFAULT_ANISOTROPY_LEVEL: i32 = 4;
     pub const MSAA_SAMPLES: i32 = 4;

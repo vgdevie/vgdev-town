@@ -64,6 +64,19 @@ describe("parseGraphicsSettings", () => {
     );
   });
 
+  it("preserves the color correction preference and rejects non-booleans", () => {
+    expect(parseGraphicsSettings({}).settings.naturalColorCorrection).toBe(
+      false,
+    );
+    expect(
+      parseGraphicsSettings({ naturalColorCorrection: true }).settings
+        .naturalColorCorrection,
+    ).toBe(true);
+    const invalid = parseGraphicsSettings({ naturalColorCorrection: "on" });
+    expect(invalid.invalidKeys).toEqual(["naturalColorCorrection"]);
+    expect(invalid.settings.naturalColorCorrection).toBe(false);
+  });
+
   it("accepts bounded integer decoration density only", () => {
     const density = GAME_CONSTANTS.vegetation.densityMaxPercent;
     expect(
@@ -129,6 +142,9 @@ describe("needsReload", () => {
   it("is true only for engine-creation settings", () => {
     const active = { ...DEFAULT_GRAPHICS_SETTINGS };
     expect(needsReload(active, { ...active, fxaa: !active.fxaa })).toBe(false);
+    expect(
+      needsReload(active, { ...active, naturalColorCorrection: true }),
+    ).toBe(false);
     expect(needsReload(active, { ...active, shadows: !active.shadows })).toBe(
       false,
     );

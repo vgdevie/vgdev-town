@@ -266,6 +266,7 @@ const graphicsSettings: GraphicsSettings = isTestMode
       ...DEFAULT_GRAPHICS_SETTINGS,
       shadows: parameters.get("shadows") === "on",
       shadowMapSize: testShadowMapSize,
+      naturalColorCorrection: parameters.get("colorCorrection") === "on",
     }
   : loadGraphicsSettings(localStorage);
 let graphicsPanel: GraphicsPanel | undefined;

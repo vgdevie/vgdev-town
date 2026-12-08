@@ -546,6 +546,13 @@ export const GAME_CONSTANTS = {
     renderScaleOptions: [0.5, 0.75, 1, 1.5, 2],
     rotationSupersamplingFactor: 2,
     maxRenderPixelRatio: 3,
+    naturalColorCurves: {
+      saturationReduction: 10,
+      highlightsHue: 45,
+      highlightsDensity: 25,
+      shadowsHue: 210,
+      shadowsDensity: 25,
+    },
     anisotropyLevels: [1, 2, 4, 8, 16],
     defaultAnisotropyLevel: 4,
     msaaSamples: 4,

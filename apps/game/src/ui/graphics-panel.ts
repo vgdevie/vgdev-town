@@ -129,6 +129,7 @@ export function createGraphicsPanel(
   );
   addCheckbox("rotationSupersampling", strings.graphicsRotationSupersampling);
   addCheckbox("fxaa", strings.graphicsFxaa);
+  addCheckbox("naturalColorCorrection", strings.graphicsNaturalColorCorrection);
   addSelect(
     "textureFilter",
     strings.graphicsTextureFilter,
