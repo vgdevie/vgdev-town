@@ -285,6 +285,12 @@ pub mod traffic {
     pub const TRUCK_SLOW_ROAD_SPEED_MULTIPLIER: f64 = 0.8;
     pub const DEBUG_ROUTE_LENGTH_LANES: i32 = 8;
     pub const INTERSECTION_WAIT_TIMEOUT_TICKS: i32 = 50;
+    pub const LANE_PREP_CITY_METERS: i32 = 50;
+    pub const LANE_PREP_HIGHWAY_METERS: i32 = 150;
+    pub const LANE_CHANGE_SAFE_DECELERATION: i32 = 4;
+    pub const MERGE_GAP_SECONDS: i32 = 1;
+    pub const MERGE_END_GAP_SECONDS: f64 = 1.5;
+    pub const MERGE_BRAKING_DISTANCE_METERS: i32 = 20;
     pub const RANDOM_MULTIPLIER: i32 = 1664525;
     pub const RANDOM_INCREMENT: i32 = 1013904223;
     pub mod idm {

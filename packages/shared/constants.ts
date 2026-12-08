@@ -285,6 +285,12 @@ export const GAME_CONSTANTS = {
     truckSlowRoadSpeedMultiplier: 0.8,
     debugRouteLengthLanes: 8,
     intersectionWaitTimeoutTicks: 50,
+    lanePrepCityMeters: 50,
+    lanePrepHighwayMeters: 150,
+    laneChangeSafeDeceleration: 4,
+    mergeGapSeconds: 1,
+    mergeEndGapSeconds: 1.5,
+    mergeBrakingDistanceMeters: 20,
     randomMultiplier: 1664525,
     randomIncrement: 1013904223,
     idm: {

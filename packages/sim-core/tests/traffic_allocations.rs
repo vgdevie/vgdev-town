@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use sim_core::constants::traffic::DEFAULT_AGENT_CAPACITY;
 use sim_core::road_catalog::RoadLaneType;
-use sim_core::roads::{GraphLane, GraphPoint, LaneGraph};
+use sim_core::roads::{GraphConnection, GraphConnectionKind, GraphLane, GraphPoint, LaneGraph};
 use sim_core::traffic::TrafficSimulation;
 
 struct CountingAllocator;
@@ -62,6 +62,29 @@ fn traffic_tick_does_not_allocate() {
         }],
         ..LaneGraph::default()
     };
+    let mut highway = graph.lanes[0].clone();
+    highway.profile = "highway".into();
+    let mut ramp = highway.clone();
+    ramp.profile = "ramp".into();
+    ramp.id = "ramp".into();
+    for point in &mut ramp.points {
+        point.z += 4.0;
+    }
+    let mut merge = TrafficSimulation::new(
+        LaneGraph {
+            connections: vec![GraphConnection {
+                from_lane: ramp.id.clone(),
+                to_lane: highway.id.clone(),
+                kind: GraphConnectionKind::LaneChange,
+            }],
+            lanes: vec![highway, ramp],
+            ..LaneGraph::default()
+        },
+        0,
+        1,
+    )
+    .unwrap();
+    assert_eq!(merge.spawn_random(1), 1);
     let mut simulation = TrafficSimulation::new(graph, 7, DEFAULT_AGENT_CAPACITY as usize).unwrap();
     assert_eq!(
         simulation.spawn_random(DEFAULT_AGENT_CAPACITY as usize),
@@ -71,8 +94,11 @@ fn traffic_tick_does_not_allocate() {
     ALLOCATIONS.store(0, Ordering::Relaxed);
     COUNTING.store(true, Ordering::Relaxed);
     let tick_result = simulation.tick();
+    let merge_result = merge.tick();
     COUNTING.store(false, Ordering::Relaxed);
 
     assert!(tick_result.is_ok());
+    assert!(merge_result.is_ok());
+    assert_eq!(merge.merge_metrics().completed, 1);
     assert_eq!(ALLOCATIONS.load(Ordering::Relaxed), 0);
 }

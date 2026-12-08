@@ -118,7 +118,7 @@
 | [B-21](B-maps/B-21.md) | Магистрали в обход возвышенностей | B | agent | B-19, B-20 | heavy | review |
 | [M5-01](A-engine/M5-01.md) | Ядро агентов: SoA, IDM, движение по графу | A | agent | M4-09 | heavy | review |
 | [M5-02](A-engine/M5-02.md) | Перекрёстки: конфликтные зоны, приоритет, кластеры | A | agent | M5-01 | heavy | review |
-| [M5-03](A-engine/M5-03.md) | Выбор полосы, перестроение и слияние | A | agent | M5-01, M4-11 | heavy | todo |
+| [M5-03](A-engine/M5-03.md) | Выбор полосы, перестроение и слияние | A | agent | M5-01, M4-11 | heavy | review |
 | [M5-04](A-engine/M5-04.md) | Маршрутизация по времени, иерархия и разброс водителей | A | agent | M4-09, M5-01 | heavy | todo |
 | [M5-05](A-engine/M5-05.md) | Обратная связь загрузки и оверлей загруженности | A | agent | M5-04 | standard | todo |
 | [M5-06](A-engine/M5-06.md) | Генерация поездок, часы пик и внешние связи | A | agent | M5-04, B-19, M4-29 | standard | todo |
