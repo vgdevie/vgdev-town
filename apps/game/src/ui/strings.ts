@@ -110,7 +110,7 @@ export const UI_STRINGS = {
     redo: "Redo",
     roadsTitle: "Roads",
     roadToolHint:
-      "Tap a tile, then tap a numbered tile to build. Two fingers move the camera. Long-press a road for options.",
+      "Tap a tile, then tap a numbered tile to build. Two fingers move the camera.",
     roadProfiles: {
       dirt: "Dirt road",
       street: "Street",
@@ -138,8 +138,6 @@ export const UI_STRINGS = {
     roadCancelSegment: "Cancel segment",
     roadStartLevelMismatch:
       "This tile has a level {level} road. Select level {level}.",
-    roadEditLevelUnavailable:
-      "Editing an exact road level requires a Worker protocol update.",
     roadChooseEnd: "Choose a direction and length on the ruler.",
     roadChooseFarther: "Choose a farther tile.",
     roadUnavailable: "Tile is not available or outside the map.",
@@ -148,10 +146,6 @@ export const UI_STRINGS = {
     roadPreviewReady: "Road can be built.",
     roadPreviewWarning: "Road can be built with changes or warnings.",
     roadPreviewInvalid: "Road cannot be built.",
-    roadContextMenu: "Road options",
-    roadDelete: "Delete road",
-    roadDirectionForward: "Set direction forward",
-    roadDirectionReverse: "Set direction reverse",
     roadChangeType: "Change type from this tile",
     roadReasons: {
       outside_world: "Outside the map",
@@ -343,7 +337,7 @@ export const UI_STRINGS = {
     redo: "Вернуть",
     roadsTitle: "Дороги",
     roadToolHint:
-      "Нажмите на тайл, затем на пронумерованный тайл линейки. Два пальца — камера. Удерживайте дорогу для меню.",
+      "Нажмите на тайл, затем на пронумерованный тайл линейки. Два пальца — камера.",
     roadProfiles: {
       dirt: "Грунтовая",
       street: "Улица",
@@ -371,8 +365,6 @@ export const UI_STRINGS = {
     roadCancelSegment: "Отменить сегмент",
     roadStartLevelMismatch:
       "Здесь дорога уровня {level} — выберите уровень {level}.",
-    roadEditLevelUnavailable:
-      "Выбор точного уровня дороги требует изменения контракта Worker.",
     roadChooseEnd: "Выберите направление и длину по линейке.",
     roadChooseFarther: "Выберите более дальний тайл.",
     roadUnavailable: "Тайл недоступен или находится за границей карты.",
@@ -382,10 +374,6 @@ export const UI_STRINGS = {
     roadPreviewWarning:
       "Дорогу можно построить с изменениями или предупреждениями.",
     roadPreviewInvalid: "Дорогу построить нельзя.",
-    roadContextMenu: "Действия с дорогой",
-    roadDelete: "Удалить дорогу",
-    roadDirectionForward: "Задать прямое направление",
-    roadDirectionReverse: "Задать обратное направление",
     roadChangeType: "Сменить тип от этого тайла",
     roadReasons: {
       outside_world: "За границей карты",

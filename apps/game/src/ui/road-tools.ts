@@ -14,7 +14,6 @@ import {
   type WorldBounds,
 } from "@vgdev/shared";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
-import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 import type { ToolSubmenuRow } from "./tools/submenu";
 
@@ -63,19 +62,6 @@ export function roadPathFromTiles(
 
 function tileKey([x, z]: TileCoordinate): string {
   return `${x},${z}`;
-}
-
-function createButton(
-  label: string,
-  onClick: () => void,
-  className?: string,
-): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = label;
-  if (className) button.className = className;
-  button.addEventListener("click", onClick);
-  return button;
 }
 
 function roadReason(
@@ -133,9 +119,7 @@ export function createRoadTools(
   let lineMeshes: LinesMesh[] = [];
   let rulerLabels: { element: HTMLElement; position: Vector3 }[] = [];
   let pointerId: number | undefined;
-  let pointerStart: { x: number; y: number } | undefined;
-  let longPressTimer: number | undefined;
-  let longPressHandled = false;
+  let pointerStart: { x: number; y: number; time: number } | undefined;
 
   const emitSubmenu = () => {
     if (active) onSubmenuChange(getSubmenuRows());
@@ -401,49 +385,14 @@ export function createRoadTools(
     }
     return GAME_CONSTANTS.water.surfaceOffsetMeters;
   };
-  const blockedEdit = () => onNotice(strings.roadEditLevelUnavailable);
-  const openContextMenu = (tile: TileCoordinate) => {
-    ruler.replaceChildren();
-    const menu = document.createElement("div");
-    menu.className = "road-context-menu";
-    menu.setAttribute("role", "group");
-    menu.setAttribute("aria-label", strings.roadContextMenu);
-    for (const [label, icon] of [
-      [strings.roadDelete, "close"],
-      [strings.roadDirectionForward, "plus"],
-      [strings.roadDirectionReverse, "minus"],
-    ] as const) {
-      const button = createButton(
-        label,
-        blockedEdit,
-        "road-context-menu__button",
-      );
-      button.setAttribute("aria-disabled", "true");
-      button.title = strings.roadEditLevelUnavailable;
-      button.prepend(createIcon(icon));
-      menu.append(button);
-    }
-    menu.dataset.tile = tileKey(tile);
-    ruler.append(menu);
-  };
-  const cancelLongPress = () => {
-    if (longPressTimer !== undefined) window.clearTimeout(longPressTimer);
-    longPressTimer = undefined;
-  };
   const down = (event: PointerEvent) => {
     if (!active || locked || pending || event.button > 0) return;
     pointerId = event.pointerId;
-    pointerStart = { x: event.clientX, y: event.clientY };
-    longPressHandled = false;
-    cancelLongPress();
-    longPressTimer = window.setTimeout(() => {
-      if (pointerId !== event.pointerId || !pointerStart) return;
-      const tile = pickTile(event.clientX, event.clientY);
-      if (tile) {
-        longPressHandled = true;
-        openContextMenu(tile);
-      }
-    }, GAME_CONSTANTS.camera.touchTapMaxDurationMs);
+    pointerStart = {
+      x: event.clientX,
+      y: event.clientY,
+      time: event.timeStamp,
+    };
     canvas.setPointerCapture(event.pointerId);
   };
   const move = (event: PointerEvent) => {
@@ -454,14 +403,12 @@ export function createRoadTools(
         event.clientY - pointerStart.y,
       ) > GAME_CONSTANTS.camera.touchTapMaxMovementPixels
     ) {
-      cancelLongPress();
       pointerId = undefined;
       pointerStart = undefined;
     }
   };
   const finish = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
-    cancelLongPress();
     const start = pointerStart;
     pointerId = undefined;
     pointerStart = undefined;
@@ -472,7 +419,8 @@ export function createRoadTools(
       locked ||
       !active ||
       !start ||
-      longPressHandled ||
+      event.timeStamp - start.time >
+        GAME_CONSTANTS.camera.touchTapMaxDurationMs ||
       Math.hypot(event.clientX - start.x, event.clientY - start.y) >
         GAME_CONSTANTS.camera.touchTapMaxMovementPixels
     )
@@ -480,16 +428,6 @@ export function createRoadTools(
     const tile = pickTile(event.clientX, event.clientY);
     if (tile) void buildAt(tile);
     else onNotice(strings.roadUnavailable);
-  };
-  const contextMenu = (event: MouseEvent) => {
-    if (!active || locked) return;
-    const tile = pickTile(event.clientX, event.clientY);
-    if (!tile) return;
-    event.preventDefault();
-    cancelLongPress();
-    pointerId = undefined;
-    pointerStart = undefined;
-    openContextMenu(tile);
   };
 
   const getSubmenuRows = (): ToolSubmenuRow[] => {
@@ -628,7 +566,6 @@ export function createRoadTools(
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", finish);
   canvas.addEventListener("pointercancel", finish);
-  canvas.addEventListener("contextmenu", contextMenu);
 
   return {
     isActive: () => active,
@@ -648,7 +585,6 @@ export function createRoadTools(
       startLevel = 0;
       endLevel = 0;
       onLevelChange(0);
-      cancelLongPress();
       pointerId = undefined;
       pointerStart = undefined;
       clearPreview();
@@ -672,12 +608,10 @@ export function createRoadTools(
     dispose() {
       onLevelChange(0);
       scene.onBeforeRenderObservable.remove(labelObserver);
-      cancelLongPress();
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", finish);
       canvas.removeEventListener("pointercancel", finish);
-      canvas.removeEventListener("contextmenu", contextMenu);
       clearPreview();
       ruler.remove();
     },
