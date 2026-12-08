@@ -5148,7 +5148,12 @@ mod tests {
             .build_road_path(&[(0, 0), (0, 2)], "highway", RoadHeightMode::Follow, 0.0)
             .unwrap();
         let short = short_world
-            .preview_road(&[(1, 0), (1, 2)], "ramp", RoadHeightMode::Follow, 0.0)
+            .preview_road(
+                &[(1, 0), (1, 2), (3, 2)],
+                "ramp",
+                RoadHeightMode::Follow,
+                0.0,
+            )
             .unwrap();
         assert_eq!(short.status, "yellow", "{:?}", short.reasons);
         assert_eq!(short.reasons[0].code, "short_merge_lane");
@@ -5174,11 +5179,39 @@ mod tests {
     }
 
     #[test]
+    fn ramp_dead_ends_merge_only_as_the_end_of_a_merged_ramp() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(0, 0), (0, 4)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(&[(1, 0), (1, 1)], "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        assert!(roads.iter().any(|road| road.id == "core:ramp/dead_end"));
+        let merges = compute_road_merges(&roads).unwrap();
+        assert!(merges.auxiliary_lanes.is_empty(), "{merges:?}");
+        assert!(merges.invalid_left_ramps.is_empty());
+    }
+
+    #[test]
     fn building_highway_after_ramp_checks_merge_side_and_length() {
         for (highway, left_ramp, right_ramp) in [
-            ([(0, 0), (0, 2)], [(-1, 0), (-1, 2)], [(1, 0), (1, 2)]),
-            ([(0, 0), (2, 0)], [(0, 1), (2, 1)], [(0, -1), (2, -1)]),
-            ([(16, 0), (16, 2)], [(15, 0), (15, 2)], [(17, 0), (17, 2)]),
+            (
+                [(0, 0), (0, 2)],
+                vec![(-1, 0), (-1, 2)],
+                vec![(1, 0), (1, 2), (3, 2)],
+            ),
+            (
+                [(0, 0), (2, 0)],
+                vec![(0, 1), (2, 1)],
+                vec![(0, -1), (2, -1), (2, -3)],
+            ),
+            (
+                [(16, 0), (16, 2)],
+                vec![(15, 0), (15, 2)],
+                vec![(17, 0), (17, 2), (19, 2)],
+            ),
         ] {
             let mut left_world = make_world();
             left_world
@@ -6009,8 +6042,33 @@ mod tests {
                             "{length} {diagonal} {entry}"
                         );
                         let group = &merges.auxiliary_lanes[0];
+                        let unrotate = |(x, z): (i32, i32)| match rotation {
+                            0 => (x, z),
+                            1 => (-z, x),
+                            2 => (-x, -z),
+                            _ => (z, -x),
+                        };
+                        let beside = roads
+                            .iter()
+                            .filter(|road| {
+                                matches!(
+                                    road.id.as_str(),
+                                    "core:ramp/straight" | "core:ramp/dead_end"
+                                ) && unrotate((road.x, road.z)).0 == 1
+                            })
+                            .collect::<BTreeSet<_>>();
+                        assert!(
+                            beside.iter().any(|road| road.id == "core:ramp/dead_end"),
+                            "{length} {diagonal} {entry} {roads:?}"
+                        );
                         assert_eq!(
-                            group.length_tiles, length as usize,
+                            group.ramp_pieces.iter().collect::<BTreeSet<_>>(),
+                            beside,
+                            "merge must include the dead end: {length} {diagonal} {entry} {roads:?}"
+                        );
+                        assert_eq!(
+                            group.length_tiles,
+                            beside.len(),
                             "{length} {diagonal} {entry} {roads:?}"
                         );
                         for &index in &group.seam_indices {
@@ -6029,6 +6087,13 @@ mod tests {
                             .filter(|seam| (seam.aux_start || seam.aux_end) && !seam.gore)
                             .map(|seam| &seam.second)
                             .collect::<BTreeSet<_>>();
+                        assert!(
+                            !taper_roads.is_empty()
+                                && taper_roads
+                                    .iter()
+                                    .all(|road| road.id == "core:ramp/dead_end"),
+                            "taper must sit on the dead end: {length} {diagonal} {entry} {taper_roads:?}"
+                        );
                         let mut lane_changes = 0;
                         for ramp in &group.ramp_pieces {
                             let prefix = super::super::road_graph::lane_id_prefix(ramp);
@@ -6078,7 +6143,7 @@ mod tests {
                         }
                         assert_eq!(
                             lane_changes,
-                            if length == 1 { 1 } else { length - 1 },
+                            group.length_tiles - 1,
                             "lane changes must stop at taper start: {length} {diagonal} {entry}"
                         );
                         let branch = roads

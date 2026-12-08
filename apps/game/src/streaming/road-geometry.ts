@@ -969,8 +969,18 @@ function placementKey(road: RoadRenderPlacement): string {
   return `${road.id}:${road.x}:${road.z}:${road.rotMirror}:${road.baseHeight}:${road.flags}`;
 }
 
+/** Тупик съезда в склейке — тайл сужения; рисуется и измеряется как прямая. */
+function auxiliaryTaperPlacement(
+  road: RoadRenderPlacement,
+): RoadRenderPlacement {
+  const original = pieces.get(road.id);
+  if (original?.shape !== "dead_end" || original.profile !== "ramp")
+    return road;
+  return { ...road, id: road.id.replace(/\/dead_end$/, "/straight") };
+}
+
 function roadCenter(road: RoadRenderPlacement): RoadPoint {
-  const { piece } = templateFor(road);
+  const { piece } = templateFor(auxiliaryTaperPlacement(road));
   const segments = piece.lanes
     .filter((lane) => lane.type === "drive")
     .flatMap((lane) => lane.segments);
@@ -1397,8 +1407,14 @@ export function buildRoadGeometry(
       (layer === "bridge")
     )
       continue;
-    const { piece, texels: templateTexels } = templateFor(placement);
     const ownKey = placementKey(placement);
+    const taperTile = seams.some(
+      (seam) =>
+        seam.seamType === "aux_lane" && placementKey(seam.second) === ownKey,
+    );
+    const { piece, texels: templateTexels } = templateFor(
+      taperTile ? auxiliaryTaperPlacement(placement) : placement,
+    );
     const layout = layoutByKey.get(ownKey);
     const texels = layout ? rasterizeLayout(piece, layout) : templateTexels;
     const ownSeams = seams
@@ -1590,13 +1606,12 @@ export function buildRoadGeometry(
                 paletteIndex = asphaltIndex(piece.profile);
               } else {
                 const period =
-                  (GAME_CONSTANTS.roads.meshAuxLaneDashTiles +
-                    GAME_CONSTANTS.roads.meshAuxLaneGapTiles) *
-                  tilePixels;
+                  GAME_CONSTANTS.roads.meshAuxLaneDashPixels +
+                  GAME_CONSTANTS.roads.meshAuxLaneGapPixels;
                 const dashAlong = worldX * -seam.nz + worldZ * seam.nx;
                 const dash =
                   ((Math.floor(dashAlong) % period) + period) % period <
-                  GAME_CONSTANTS.roads.meshAuxLaneDashTiles * tilePixels;
+                  GAME_CONSTANTS.roads.meshAuxLaneDashPixels;
                 paletteIndex =
                   across <= GAME_CONSTANTS.roads.meshMarkingWidthPixels / 2 &&
                   dash

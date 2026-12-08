@@ -1089,13 +1089,67 @@ describe("chunk road geometry", () => {
     );
     expect(Math.max(...goreMarks)).toBeGreaterThan(0);
 
-    const sample = (z: number) => merged.textureIndices[z * width + tile];
-    expect(sample(Math.floor(tile * 2 + tile / 3))).toBe(
-      GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+    const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+    const dash = GAME_CONSTANTS.roads.meshAuxLaneDashPixels;
+    const gap = GAME_CONSTANTS.roads.meshAuxLaneGapPixels;
+    const seamColumn = Array.from(
+      { length: tile * 5 },
+      (_, z) => merged.textureIndices[z * width + tile] === marking,
     );
-    expect(sample(Math.floor(tile * 3 + tile / 3))).not.toBe(
-      GAME_CONSTANTS.roads.meshMarkingPaletteIndex,
+    const middle = seamColumn.slice(tile, tile * 4);
+    expect(middle.filter(Boolean)).toHaveLength(
+      (middle.length * dash) / (dash + gap),
     );
+    const runs = middle
+      .map((marked) => (marked ? "1" : "0"))
+      .join("")
+      .split("0")
+      .filter((run) => run.length > 0)
+      .map((run) => run.length);
+    expect(runs.length).toBeGreaterThan(3);
+    expect(runs.every((length) => length === dash)).toBe(true);
+    expect(dash).toBeLessThan(GAME_CONSTANTS.roads.meshLongMarkingDashPixels);
+    // The taper edge line meets the seam only at its tip; no dash continues into it.
+    expect(seamColumn.slice(tile / 2, tile).some(Boolean)).toBe(false);
+  });
+
+  it("draws the taper on a merged ramp dead end instead of a separate cap", () => {
+    const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+    const width = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    const highways = [0, 1, 2, 3].map((z) =>
+      road("core:highway/straight", { z }),
+    );
+    const layout = (end: RoadRenderPlacement) => {
+      const ramps = [
+        end,
+        ...[1, 2, 3].map((z) => road("core:ramp/straight", { x: 1, z })),
+      ];
+      const seams: RoadRenderSeam[] = ramps.map((ramp, z) => ({
+        first: highways[z],
+        second: ramp,
+        normal: [1, 0],
+        seamType: "aux_lane",
+        auxStart: z === 0,
+        auxEnd: z === 3,
+        gore: z === 3,
+      }));
+      const texels = buildRoadGeometry(
+        [...highways, ...ramps],
+        0,
+        0,
+        seams,
+      ).textureIndices;
+      return Array.from({ length: tile * 4 }, (_, row) =>
+        Array.from(texels.subarray(row * width, row * width + tile * 2)),
+      );
+    };
+    const deadEnd = layout(
+      road("core:ramp/dead_end", { x: 1, rotMirror: 2, flags: 4 }),
+    );
+    const straight = layout(
+      road("core:ramp/straight", { x: 1, rotMirror: 2, flags: 4 }),
+    );
+    expect(deadEnd).toEqual(straight);
   });
 
   it("keeps highway lane markings and omits crosswalks at side joins", () => {

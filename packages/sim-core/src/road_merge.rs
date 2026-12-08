@@ -175,6 +175,37 @@ fn merge_geometry(
     }))
 }
 
+/// A ramp dead end beside a highway is the taper tile of the auxiliary lane, so it
+/// merges as the straight it terminates.
+pub(crate) fn ramp_dead_end_straight(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+) -> Result<Option<PlacedRoad>, WorldError> {
+    let shape = definition(index, road)?;
+    if shape.shape != "dead_end" || shape.profile != "ramp" {
+        return Ok(None);
+    }
+    let straight = PlacedRoad {
+        id: "core:ramp/straight".into(),
+        ..road.clone()
+    };
+    definition(index, &straight)?;
+    Ok(Some(straight))
+}
+
+fn auxiliary_geometry(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+) -> Result<Option<MergeGeometry>, WorldError> {
+    if let Some(geometry) = merge_geometry(index, road)? {
+        return Ok(Some(geometry));
+    }
+    match ramp_dead_end_straight(index, road)? {
+        Some(straight) => merge_geometry(index, &straight),
+        None => Ok(None),
+    }
+}
+
 fn separation_side(first: &MergeGeometry, second: &MergeGeometry) -> Option<i8> {
     if first.direction != second.direction || first.heights != second.heights {
         return None;
@@ -387,7 +418,7 @@ fn build_auxiliary_groups(
             .iter()
             .map(|&seam_index| {
                 let road = &seams[seam_index].second;
-                let geometry = merge_geometry(index, road)?.ok_or_else(|| {
+                let geometry = auxiliary_geometry(index, road)?.ok_or_else(|| {
                     WorldError::InvalidEdit(format!(
                         "road {} cannot form an auxiliary lane",
                         road.id
@@ -409,7 +440,7 @@ fn build_auxiliary_groups(
                 continue;
             };
             let ramp = &seams[*seam_index].second;
-            let geometry = merge_geometry(index, ramp)?.ok_or_else(|| {
+            let geometry = auxiliary_geometry(index, ramp)?.ok_or_else(|| {
                 WorldError::InvalidEdit(format!("road {} cannot form an auxiliary lane", ramp.id))
             })?;
             let shape = definition(index, ramp)?;
@@ -519,6 +550,14 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
         .iter()
         .map(|road| merge_geometry(index, road))
         .collect::<Result<Vec<_>, _>>()?;
+    let auxiliary_geometries = roads
+        .iter()
+        .zip(&geometries)
+        .map(|(road, geometry)| match geometry {
+            Some(geometry) => Ok(Some(geometry.clone())),
+            None => auxiliary_geometry(index, road),
+        })
+        .collect::<Result<Vec<_>, WorldError>>()?;
     let roads = roads.into_iter().collect::<Vec<_>>();
     let barrier_roads = roads
         .iter()
@@ -604,16 +643,15 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
                 }
             }
         }
-        if !same_height_and_direction(&geometries[first_index], &geometries[second_index]) {
-            continue;
-        }
-        let (Some(first_geometry), Some(second_geometry)) =
-            (&geometries[first_index], &geometries[second_index])
-        else {
-            continue;
-        };
-
         if first_profile.id == second_profile.id && first_profile.mergeable {
+            if !same_height_and_direction(&geometries[first_index], &geometries[second_index]) {
+                continue;
+            }
+            let (Some(first_geometry), Some(second_geometry)) =
+                (&geometries[first_index], &geometries[second_index])
+            else {
+                continue;
+            };
             if let Some(side) = separation_side(first_geometry, second_geometry) {
                 seams.push(RoadMergeSeam {
                     first: first.clone(),
@@ -627,6 +665,18 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
             }
             continue;
         }
+        if !same_height_and_direction(
+            &auxiliary_geometries[first_index],
+            &auxiliary_geometries[second_index],
+        ) {
+            continue;
+        }
+        let (Some(first_geometry), Some(second_geometry)) = (
+            &auxiliary_geometries[first_index],
+            &auxiliary_geometries[second_index],
+        ) else {
+            continue;
+        };
 
         let (highway, highway_geometry, ramp, ramp_geometry, ramp_profile) =
             if first_profile.id == "highway" && second_profile.merge_target_highway {
@@ -665,11 +715,51 @@ pub fn compute_road_merges(roads: &[PlacedRoad]) -> Result<RoadMergeMap, WorldEr
                 gore: false,
             }),
             -1 => {
-                invalid_left_ramps.insert(ramp.clone());
+                if geometries[first_index].is_some() && geometries[second_index].is_some() {
+                    invalid_left_ramps.insert(ramp.clone());
+                }
             }
             _ => {}
         }
     }
+    // A dead end joins the auxiliary lane only as the free end of a merged ramp.
+    let mut merged_ramps = BTreeMap::<(i32, i32), Vec<PlacedRoad>>::new();
+    let mut dead_end_seams = Vec::new();
+    for (seam_index, seam) in seams.iter().enumerate() {
+        if seam.seam_type != RoadSeamType::AuxLane {
+            continue;
+        }
+        if ramp_dead_end_straight(index, &seam.second)?.is_some() {
+            dead_end_seams.push(seam_index);
+        } else {
+            merged_ramps
+                .entry((seam.second.x, seam.second.z))
+                .or_default()
+                .push(seam.second.clone());
+        }
+    }
+    let mut detached = BTreeSet::new();
+    for seam_index in dead_end_seams {
+        let dead_end = &seams[seam_index].second;
+        let mut attached = false;
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (Some(x), Some(z)) = (dead_end.x.checked_add(dx), dead_end.z.checked_add(dz))
+            else {
+                continue;
+            };
+            for ramp in merged_ramps.get(&(x, z)).into_iter().flatten() {
+                attached |= are_connected(ramp, dead_end)?;
+            }
+        }
+        if !attached {
+            detached.insert(seam_index);
+        }
+    }
+    let mut seam_index = 0;
+    seams.retain(|_| {
+        seam_index += 1;
+        !detached.contains(&(seam_index - 1))
+    });
     let auxiliary_lanes = build_auxiliary_groups(&mut seams, &roads)?;
     let parallel_groups = build_parallel_groups(&seams);
     Ok(RoadMergeMap {

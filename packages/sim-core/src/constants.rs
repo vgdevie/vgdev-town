@@ -116,8 +116,8 @@ pub mod roads {
     pub const MESH_MARKING_DASH_PIXELS: i32 = 4;
     pub const MESH_LONG_MARKING_DASH_PIXELS: i32 = 10;
     pub const MESH_LONG_MARKING_PERIOD_PIXELS: i32 = 32;
-    pub const MESH_AUX_LANE_DASH_TILES: i32 = 1;
-    pub const MESH_AUX_LANE_GAP_TILES: i32 = 1;
+    pub const MESH_AUX_LANE_DASH_PIXELS: i32 = 8;
+    pub const MESH_AUX_LANE_GAP_PIXELS: i32 = 8;
     pub const MEDIAN_BARRIER_WIDTH_PIXELS: i32 = 2;
     pub const MEDIAN_BARRIER_HEIGHT_PIXELS: i32 = 4;
     pub const MESH_ASPHALT_PALETTE_INDEX: i32 = 70;
