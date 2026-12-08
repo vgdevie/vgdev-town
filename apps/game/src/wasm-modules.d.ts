@@ -4,6 +4,28 @@ declare module "*sim_core.js" {
   export function echoBuffer(buffer: Uint8Array): Uint8Array;
   export function decodeTerrainHeights(buffer: Uint8Array): Int16Array;
   export function decodeTerrainSurfaces(buffer: Uint8Array): Uint8Array;
+  export class WasmTrafficSimulation {
+    constructor(graphJson: string, seed: number);
+    static withCapacity(
+      graphJson: string,
+      seed: number,
+      capacity: number,
+    ): WasmTrafficSimulation;
+    setTimeScale(scale: number): void;
+    setActiveRegions(regionsJson: string): void;
+    spawnRandom(count: number): number;
+    advance(
+      elapsedSeconds: number,
+      originX: number,
+      originY: number,
+      originZ: number,
+    ): number;
+    frame(interpolation: number): Float64Array;
+    gameTimeSeconds(): number;
+    activeCount(): number;
+    flowBalance(): string;
+    free(): void;
+  }
   export class WaterRenderWorld {
     constructor(minX: number, minZ: number, maxX: number, maxZ: number);
     storeChunk(cx: number, cz: number, data: Uint8Array): void;

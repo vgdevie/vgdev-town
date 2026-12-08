@@ -15,6 +15,7 @@ pub mod roads;
 pub use world_format;
 pub mod terrain;
 pub mod terrain_edit;
+pub mod traffic;
 pub mod vegetation;
 pub mod water;
 pub mod world;

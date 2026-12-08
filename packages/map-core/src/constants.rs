@@ -274,6 +274,49 @@ pub mod roads {
     }
 }
 
+pub mod traffic {
+    pub const SIMULATION_STEP_SECONDS: f64 = 0.1;
+    pub const GAME_DAY_SECONDS: i32 = 1440;
+    pub const TIME_SCALES: [i32; 3] = [1, 2, 4];
+    pub const DEFAULT_AGENT_CAPACITY: i32 = 20000;
+    pub const LOOKAHEAD_METERS: i32 = 300;
+    pub const METERS_PER_SECOND_PER_KMH: f64 = 0.2777777777777778;
+    pub const TURN_COSINE_TOLERANCE: f64 = 0.05;
+    pub const TRUCK_SLOW_ROAD_SPEED_MULTIPLIER: f64 = 0.8;
+    pub const DEBUG_ROUTE_LENGTH_LANES: i32 = 8;
+    pub const RANDOM_MULTIPLIER: i32 = 1664525;
+    pub const RANDOM_INCREMENT: i32 = 1013904223;
+    pub mod idm {
+        pub const MAX_ACCELERATION_METERS_PER_SECOND_SQUARED: f64 = 1.4;
+        pub const COMFORTABLE_DECELERATION_METERS_PER_SECOND_SQUARED: i32 = 2;
+        pub const DESIRED_TIME_HEADWAY_SECONDS: f64 = 1.5;
+        pub const MINIMUM_GAP_METERS: i32 = 2;
+        pub const ACCELERATION_EXPONENT: i32 = 4;
+    }
+    pub mod vehicles {
+        pub mod car_a {
+            pub const LENGTH_METERS: f64 = 4.5;
+            pub const MAX_SPEED_KMH: i32 = 130;
+            pub const TYPE_INDEX: i32 = 0;
+        }
+        pub mod car_b {
+            pub const LENGTH_METERS: f64 = 4.5;
+            pub const MAX_SPEED_KMH: i32 = 130;
+            pub const TYPE_INDEX: i32 = 1;
+        }
+        pub mod truck {
+            pub const LENGTH_METERS: i32 = 10;
+            pub const MAX_SPEED_KMH: i32 = 90;
+            pub const TYPE_INDEX: i32 = 2;
+        }
+        pub mod bus {
+            pub const LENGTH_METERS: i32 = 12;
+            pub const MAX_SPEED_KMH: i32 = 80;
+            pub const TYPE_INDEX: i32 = 3;
+        }
+    }
+}
+
 pub mod water {
     pub const DEPTH_SEARCH_RADIUS_TILES: i32 = 4;
     pub const SHALLOW_MAX_DISTANCE_TILES: i32 = 1;

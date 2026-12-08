@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::road_catalog::{RoadCurveSegment, RoadLaneDirection, RoadLaneType, RoadPiece};
 use crate::road_profiles::road_profile;
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::world::WorldError;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphPoint {
     pub x: f64,
@@ -19,7 +19,7 @@ pub struct GraphPoint {
     pub z: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphLane {
     pub id: String,
@@ -35,14 +35,14 @@ pub struct GraphLane {
     pub region: [i32; 2],
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphConnectionKind {
     Continue,
     LaneChange,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphConnection {
     pub from_lane: String,
@@ -50,7 +50,7 @@ pub struct GraphConnection {
     pub kind: GraphConnectionKind,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictZone {
     pub cluster_id: String,
@@ -59,7 +59,7 @@ pub struct ConflictZone {
     pub point: GraphPoint,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IntersectionNode {
     pub id: String,
@@ -70,7 +70,7 @@ pub struct IntersectionNode {
 }
 
 /// Цепочка полос между узлами (кластерами, развилками, концами) внутри одного региона.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaneSegment {
     pub id: String,
@@ -81,7 +81,7 @@ pub struct LaneSegment {
     pub length_meters: f64,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Ord, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaneRegion {
     pub x: i32,
@@ -91,7 +91,7 @@ pub struct LaneRegion {
 }
 
 /// Связь `continue` между полосами разных регионов-владельцев.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LanePortal {
     pub from_lane: String,
@@ -101,7 +101,7 @@ pub struct LanePortal {
     pub point: GraphPoint,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaneGraph {
     pub lanes: Vec<GraphLane>,

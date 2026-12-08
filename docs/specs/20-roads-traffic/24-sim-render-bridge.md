@@ -147,6 +147,11 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
 - Ещё не реализованные дорожные команды проверяются Worker и отвечают ошибкой
   `code: "not_implemented"`; некорректные поля — `UNSUPPORTED_MESSAGE`.
 - Кадры машин: двойная буферизация, `[tick, count] + count × [x,y,z,yaw,type]` относительно `origin`.
+- M5-01 экспортирует WASM-класс `WasmTrafficSimulation`: конструктор принимает
+  сериализованный `LaneGraph` и seed, `advance` выполняет фиксированные тики,
+  `setActiveRegions` задаёт регионы активной зоны, `frame(alpha)` возвращает
+  интерполированный `Float64Array` в формате кадра выше. Для отправки через
+  Worker подходит существующий контракт `vehicles.frame`; его формат не меняется.
 - `{ t: "error", code, message }`; паника WASM → перезапуск с последним состоянием.
 
 ## Опционально
