@@ -379,7 +379,7 @@ export const GAME_CONSTANTS = {
     regionalHighwaysMinMapSideTiles: 128,
     regionalHighwaysSecondCountMinMapSideTiles: 1024,
     regionalHighwaysStarterZoneHalfTiles: 16,
-    regionalHighwaysTerrainCacheChunks: 16,
+    regionalHighwaysTerrainCacheChunks: 128,
     regionalHighwaysCardinalCost: 10,
     regionalHighwaysDiagonalCost: 14,
     regionalHighwaysWaterCost: 80,
@@ -387,9 +387,10 @@ export const GAME_CONSTANTS = {
     regionalHighwaysSlopeCost: 8,
     // Extra cost per height step climbed, on top of the symmetric height cost.
     regionalHighwaysClimbCost: 20,
-    // Cost per height step above the higher gate, for every route node:
-    // hills and mountains are bypassed whenever lower ground is available.
+    // Cost per height step above sea level, for every route tile.
     regionalHighwaysElevationCost: 30,
+    // Reject routes crossing terrain higher than this above sea level.
+    regionalHighwaysMaxElevationAboveSeaSteps: 8,
     regionalHighwaysTurn45Cost: 20,
     regionalHighwaysTurn90Cost: 400,
     regionalHighwaysTrackOffsetTiles: 1,

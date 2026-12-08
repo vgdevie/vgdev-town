@@ -1,4 +1,8 @@
-import { GAME_CONSTANTS, type SavedChunk, type TripMarker } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  type SavedChunk,
+  type TripMarker,
+} from "@vgdev/shared";
 
 export interface SavedWorldMetadata {
   generatorFingerprint: string;
@@ -34,7 +38,18 @@ const DATABASE_NAME = "vgdev-town";
 const STORE_NAME = "world-slot";
 const SLOT_KEY = "autosave";
 export const AUTOSAVE_GENERATOR_FINGERPRINT =
-  "vgdev-town-generator-b14-2026-11-28";
+  "vgdev-town-generator-b21-2026-12-08";
+const LEGACY_GENERATOR_FINGERPRINT = "vgdev-town-generator-b14-2026-11-28";
+
+export function isAutosaveGeneratorCompatible(
+  metadata: SavedWorldMetadata,
+): boolean {
+  return (
+    metadata.generatorFingerprint === AUTOSAVE_GENERATOR_FINGERPRINT ||
+    (metadata.generatorFingerprint === LEGACY_GENERATOR_FINGERPRINT &&
+      metadata.worldJson?.source?.preset === "islands")
+  );
+}
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -71,7 +86,7 @@ function validateSlot(record: unknown): record is SavedSlotRecord {
   const slot = record as Partial<SavedSlotRecord>;
   if (slot.version !== 1 || !slot.metadata) return false;
   const metadata = slot.metadata;
-  if (metadata.generatorFingerprint !== AUTOSAVE_GENERATOR_FINGERPRINT) {
+  if (!isAutosaveGeneratorCompatible(metadata)) {
     return true;
   }
   const world = metadata.worldJson;
@@ -94,7 +109,8 @@ function validateSlot(record: unknown): record is SavedSlotRecord {
     world.debug !== undefined &&
     (!world.debug ||
       !Array.isArray(world.debug.trip_markers) ||
-      world.debug.trip_markers.length > GAME_CONSTANTS.worldFormat.maxTripMarkers ||
+      world.debug.trip_markers.length >
+        GAME_CONSTANTS.worldFormat.maxTripMarkers ||
       world.debug.trip_markers.some(
         (marker) =>
           !marker ||

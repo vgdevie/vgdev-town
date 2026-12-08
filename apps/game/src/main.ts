@@ -52,6 +52,7 @@ import {
 } from "./ui/new-game-menu";
 import {
   AUTOSAVE_GENERATOR_FINGERPRINT,
+  isAutosaveGeneratorCompatible,
   loadAutosave,
   saveAutosave,
   type SavedWorldMetadata,
@@ -1333,7 +1334,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       if (
         restoreFromSave &&
         (!savedSlot ||
-          savedSlot.generatorFingerprint !== AUTOSAVE_GENERATOR_FINGERPRINT ||
+          !isAutosaveGeneratorCompatible(savedSlot) ||
           savedSlot.worldJson.source.seed !== seed ||
           savedSlot.worldJson.source.preset !== preset ||
           savedSlot.worldJson.sea_level !== seaLevelSteps ||
@@ -1918,16 +1919,12 @@ if (isTestMode || waterPreview) {
   const openMenu = (slot: SavedWorldMetadata | undefined, hasSave: boolean) => {
     savedSlot = slot;
     const hasContinue =
-      slot?.generatorFingerprint === AUTOSAVE_GENERATOR_FINGERPRINT;
+      slot !== undefined && isAutosaveGeneratorCompatible(slot);
     if (slot && !hasContinue) {
       overlay.showNotice(uiStrings.autosaveMismatch);
     }
     const continueWorld = () => {
-      if (
-        !savedSlot ||
-        savedSlot.generatorFingerprint !== AUTOSAVE_GENERATOR_FINGERPRINT
-      )
-        return;
+      if (!savedSlot || !isAutosaveGeneratorCompatible(savedSlot)) return;
       const world = savedSlot.worldJson;
       const options: WorldStartOptions = {
         seed: world.source.seed,

@@ -635,6 +635,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
     }
 
+    pub(crate) fn source_chunk(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
+        if !self.bounds.contains_chunk(cx, cz) {
+            return Err(WorldError::OutsideWorld(cx, cz));
+        }
+        self.source.load(cx, cz)
+    }
+
     pub fn get(&mut self, cx: i32, cz: i32) -> Result<&[u8], WorldError> {
         if !self.bounds.contains_chunk(cx, cz) {
             return Err(WorldError::OutsideWorld(cx, cz));

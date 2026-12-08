@@ -1,4 +1,45 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
+  await page.evaluate(
+    (savedPreset) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("vgdev-town", 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction("world-slot", "readwrite");
+          transaction.objectStore("world-slot").put(
+            {
+              version: 1,
+              metadata: {
+                generatorFingerprint: "vgdev-town-generator-b14-2026-11-28",
+                worldJson: {
+                  version: 1,
+                  type: "finite",
+                  bounds: { min_x: -64, min_z: -64, max_x: 63, max_z: 63 },
+                  sea_level: 0,
+                  source: {
+                    kind: "generated",
+                    seed: "42",
+                    preset: savedPreset,
+                  },
+                },
+                chunks: [],
+              },
+            },
+            "autosave",
+          );
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+    preset,
+  );
+}
 
 test("new game menu renders and validates seed", async ({ page }) => {
   await page.goto("/");
@@ -47,45 +88,92 @@ test("an existing islands save still opens", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open("vgdev-town", 1);
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const database = request.result;
-          const transaction = database.transaction("world-slot", "readwrite");
-          transaction.objectStore("world-slot").put(
-            {
-              version: 1,
-              metadata: {
-                generatorFingerprint: "vgdev-town-generator-b14-2026-11-28",
-                worldJson: {
-                  version: 1,
-                  type: "finite",
-                  bounds: { min_x: -64, min_z: -64, max_x: 63, max_z: 63 },
-                  sea_level: 0,
-                  source: { kind: "generated", seed: "42", preset: "islands" },
-                },
-                chunks: [],
-              },
-            },
-            "autosave",
-          );
-          transaction.oncomplete = () => {
-            database.close();
-            resolve();
-          };
-          transaction.onerror = () => reject(transaction.error);
-        };
-      }),
-  );
+  await storeLegacyAutosave(page, "islands");
   await page.reload();
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
     { timeout: 90_000 },
   );
+});
+
+test("an older highway autosave is preserved and not loaded", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await storeLegacyAutosave(page, "plain");
+  await page.reload();
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await expect(page.locator("#continue-world")).toBeDisabled();
+  await expect(page.locator(".game-error")).toContainText(
+    "Autosave uses a different generator fingerprint. It was not loaded.",
+  );
+  const saved = await page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const request = indexedDB.open("vgdev-town", 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const get = database
+            .transaction("world-slot", "readonly")
+            .objectStore("world-slot")
+            .get("autosave");
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            database.close();
+            resolve(get.result.metadata.generatorFingerprint);
+          };
+        };
+      }),
+  );
+  expect(saved).toBe("vgdev-town-generator-b14-2026-11-28");
+});
+
+test("a new highway autosave reloads with its saved chunks", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    const original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message?.t === "world.init") {
+        Object.assign(window, {
+          restoredHighwayChunks: message.source.savedChunks?.length ?? 0,
+        });
+      }
+      return original.call(this, message, ...args);
+    };
+  });
+  await page.goto("/");
+  await page.locator("#new-map").click();
+  await page.locator("#seed-input").fill("42");
+  await page.locator('input[name="preset"][value="plain"]').check();
+  await page.locator("#create-world").click();
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 90_000 },
+  );
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#main-menu").click();
+  await expect(page.locator("#continue-world")).toBeEnabled({
+    timeout: 30_000,
+  });
+  await page.reload();
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 90_000 },
+  );
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { restoredHighwayChunks: number })
+          .restoredHighwayChunks,
+    ),
+  ).toBeGreaterThan(0);
 });
 
 test("startup WASM failure returns to the menu with an error", async ({

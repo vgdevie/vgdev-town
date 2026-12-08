@@ -866,8 +866,14 @@ impl GeneratedWorld {
         let mut world = ChunkWorld::new(generation_bounds, source)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         if preset != "islands" {
-            crate::regional_highways::generate(&mut world, seed, highway_count)
-                .map_err(wasm_world_error)?;
+            crate::regional_highways::generate(
+                &mut world,
+                seed,
+                highway_count,
+                bounds,
+                i32::from(sea_level_steps),
+            )
+            .map_err(wasm_world_error)?;
         }
         world.set_editable_bounds(bounds);
         Ok(Self {
