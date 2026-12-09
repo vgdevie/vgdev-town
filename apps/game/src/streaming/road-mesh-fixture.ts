@@ -8,6 +8,7 @@ export type RoadMeshScene =
   | "road_median_diagonal"
   | "road_levels"
   | "road_ramp_river"
+  | "road_ramp_diagonal_bridge"
   | "road_highway_mountains"
   | "road_highway_median_ramp"
   | "road_auxiliary_lanes"
@@ -193,6 +194,28 @@ export async function roadMeshFixture(
         [5, 15, 9, 15],
         [9, 15, 9, 12],
         [9, 12, 13, 12],
+      ]) {
+        world.buildRoadPathLevels(
+          Int32Array.from(path),
+          "ramp",
+          1,
+          1,
+          true,
+          true,
+        );
+      }
+    } else if (scene === "road_ramp_diagonal_bridge") {
+      // Level 1 ramp bridges with 45° stretches in both orientations; the
+      // first one crosses a ground street that must stay free of columns.
+      world.buildRoadPath(
+        Int32Array.from([-6, -15, -6, -1]),
+        "street",
+        "follow",
+        0,
+      );
+      for (const path of [
+        [-14, -10, -10, -10, -2, -2, 2, -2],
+        [12, 1, 8, 1, 0, 9, -4, 9],
       ]) {
         world.buildRoadPathLevels(
           Int32Array.from(path),

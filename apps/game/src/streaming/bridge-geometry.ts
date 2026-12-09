@@ -460,6 +460,63 @@ export function buildBridgeGeometry(
     (x - cx * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,
     (z - cz * grid.tilesPerChunkEdge + 0.5) * grid.metersPerTile,
   ];
+  const sideOffset: Record<RoadSide, readonly [number, number]> = {
+    north: [0, 1],
+    east: [1, 0],
+    south: [0, -1],
+    west: [-1, 0],
+  };
+  // A diagonal deck crosses a corner of its tile, so its column stands on the
+  // deck axis: the lane midpoint of its own tile or, past a connector, of the
+  // next diagonal tile of the run.
+  const diagonalPierCenter = (
+    pier: BridgeRenderParts["piers"][number],
+  ): [number, number] | undefined => {
+    const deck = placements.find((road) => {
+      if (
+        !(road.flags & roads.bridgeFlag) ||
+        road.x !== pier.deckX ||
+        road.z !== pier.deckZ
+      )
+        return false;
+      const piece = roadPieceForPlacement(road);
+      const heights = piece.connectors.map(
+        (connector) => road.baseHeight + connector.heightSteps,
+      );
+      return (
+        (piece.shape === "diag" || piece.shape === "diag_in") &&
+        (Math.min(...heights) + Math.max(...heights)) / 2 === pier.topSteps
+      );
+    });
+    if (!deck) return undefined;
+    const piece = roadPieceForPlacement(deck);
+    const tilePixels = grid.texturePixelsPerTile;
+    const points = piece.connectors.map((connector) => {
+      const point = connectorLanePoint(connector, piece.footprint, undefined);
+      return {
+        side: connector.side,
+        x:
+          (deck.x - cx * grid.tilesPerChunkEdge + point.x / tilePixels) *
+          grid.metersPerTile,
+        z:
+          (deck.z + 1 - cz * grid.tilesPerChunkEdge - point.z / tilePixels) *
+          grid.metersPerTile,
+      };
+    });
+    const midX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+    const midZ = points.reduce((sum, point) => sum + point.z, 0) / points.length;
+    if (pier.x === pier.deckX && pier.z === pier.deckZ) return [midX, midZ];
+    const toward = points.find(
+      ({ side }) =>
+        deck.x + sideOffset[side][0] === pier.x &&
+        deck.z + sideOffset[side][1] === pier.z,
+    );
+    if (!toward)
+      throw new Error(
+        `Diagonal bridge pier at ${pier.x},${pier.z} is off its deck axis.`,
+      );
+    return [2 * toward.x - midX, 2 * toward.z - midZ];
+  };
   for (const pier of parts.piers) {
     activeLevelMask = supportLevelMask(
       pier.deckX,
@@ -467,7 +524,7 @@ export function buildBridgeGeometry(
       pier.topSteps,
       true,
     );
-    const [x, z] = center(pier.x, pier.z);
+    const [x, z] = diagonalPierCenter(pier) ?? center(pier.x, pier.z);
     const [deckX, deckZ] = center(pier.deckX, pier.deckZ);
     const top =
       pier.topSteps * terrain.heightStepMeters +

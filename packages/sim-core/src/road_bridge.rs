@@ -10,6 +10,71 @@ pub(super) fn select_bridge_pier<S: ChunkSource>(
     existing: &[GlobalRoadPiece],
 ) -> Result<Option<SelectedBridgePier>, WorldError> {
     let tile = (road.x, road.z);
+    let shape = definition(index, road)?;
+    let mut candidates = Vec::new();
+    if is_diagonal_shape(shape) {
+        // A diagonal deck crosses only a corner of each tile: its column stands
+        // on its own tile, or on a run neighbour of a full diagonal, both
+        // under the deck axis.
+        candidates.push((tile, false));
+        if shape.shape == "diag" {
+            let mut neighbours = shape
+                .connectors
+                .iter()
+                .filter_map(|connector| {
+                    let (x, z) = side_offset(connector.side);
+                    Some((tile.0.checked_add(x)?, tile.1.checked_add(z)?))
+                })
+                .collect::<Vec<_>>();
+            neighbours.sort_unstable();
+            candidates.extend(neighbours.into_iter().map(|candidate| (candidate, false)));
+        }
+    } else {
+        candidates = straight_pier_candidates(index, road, direction, existing)?;
+    }
+    let mut seen = BTreeSet::new();
+    for (candidate, shared) in candidates {
+        if !seen.insert(candidate) || !world.bounds().contains_tile(candidate.0, candidate.1) {
+            continue;
+        }
+        if world.building_occupies(candidate)? {
+            continue;
+        }
+        let mut blocked = false;
+        for piece in existing {
+            let other = piece.placed();
+            if footprint_tiles(index, &other)?.contains(&candidate)
+                && (other.base_height < road.base_height
+                    || (other.base_height == road.base_height
+                        && other.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0))
+            {
+                blocked = true;
+                break;
+            }
+        }
+        if !blocked {
+            return Ok(Some((candidate, shared)));
+        }
+    }
+    Ok(None)
+}
+
+fn side_offset(side: RoadSide) -> (i32, i32) {
+    match side {
+        RoadSide::North => (0, 1),
+        RoadSide::South => (0, -1),
+        RoadSide::East => (1, 0),
+        RoadSide::West => (-1, 0),
+    }
+}
+
+fn straight_pier_candidates(
+    index: &CatalogIndex,
+    road: &PlacedRoad,
+    direction: (i32, i32),
+    existing: &[GlobalRoadPiece],
+) -> Result<Vec<SelectedBridgePier>, WorldError> {
+    let tile = (road.x, road.z);
     let (dx, dz) = direction;
     let mut adjacent = [(-dz, dx), (dz, -dx)]
         .into_iter()
@@ -40,35 +105,43 @@ pub(super) fn select_bridge_pier<S: ChunkSource>(
         .collect::<Vec<_>>();
     longitudinal.sort_unstable();
     candidates.extend(longitudinal.into_iter().map(|candidate| (candidate, false)));
-    let mut seen = BTreeSet::new();
-    for (candidate, shared) in candidates {
-        if !seen.insert(candidate) || !world.bounds().contains_tile(candidate.0, candidate.1) {
-            continue;
-        }
-        if world.building_occupies(candidate)? {
-            continue;
-        }
-        let mut blocked = false;
-        for piece in existing {
-            let other = piece.placed();
-            if footprint_tiles(index, &other)?.contains(&candidate)
-                && (other.base_height < road.base_height
-                    || (other.base_height == road.base_height
-                        && other.flags & crate::constants::roads::BRIDGE_FLAG as u8 == 0))
-            {
-                blocked = true;
-                break;
-            }
-        }
-        if !blocked {
-            return Ok(Some((candidate, shared)));
-        }
-    }
-    Ok(None)
+    Ok(candidates)
 }
 
 pub(super) fn is_pier_station(tile: (i32, i32), direction: (i32, i32)) -> bool {
     let coordinate = if direction.0 == 0 { tile.1 } else { tile.0 };
+    coordinate.rem_euclid(crate::constants::roads::BRIDGE_PIER_SPACING_TILES) == 0
+}
+
+/// 45° pieces whose deck crosses a corner triangle of the tile.
+pub(super) fn is_diagonal_shape(shape: &RoadPiece) -> bool {
+    matches!(shape.shape.as_str(), "diag" | "diag_in")
+}
+
+/// Pier station of a bridge piece. A diagonal staircase advances `x + z` or
+/// `x - z` by one per tile, so it keeps the straight rule of one station per
+/// `BRIDGE_PIER_SPACING_TILES` path tiles.
+pub(super) fn is_piece_pier_station(
+    shape: &RoadPiece,
+    tile: (i32, i32),
+    direction: (i32, i32),
+) -> bool {
+    if !is_diagonal_shape(shape) {
+        return is_pier_station(tile, direction);
+    }
+    let has = |side| {
+        shape
+            .connectors
+            .iter()
+            .any(|connector| connector.side == side)
+    };
+    let coordinate = if (has(RoadSide::North) && has(RoadSide::West))
+        || (has(RoadSide::South) && has(RoadSide::East))
+    {
+        tile.0 + tile.1
+    } else {
+        tile.0 - tile.1
+    };
     coordinate.rem_euclid(crate::constants::roads::BRIDGE_PIER_SPACING_TILES) == 0
 }
 
@@ -137,13 +210,24 @@ impl<S: ChunkSource> ChunkWorld<S> {
             } else {
                 (1, 0)
             };
+            let diagonal = is_diagonal_shape(shape);
+            let offsets = if diagonal {
+                shape
+                    .connectors
+                    .iter()
+                    .map(|connector| match connector.side {
+                        RoadSide::North => (0, 1),
+                        RoadSide::South => (0, -1),
+                        RoadSide::East => (1, 0),
+                        RoadSide::West => (-1, 0),
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                vec![(-direction.0, -direction.1), (direction.0, direction.1)]
+            };
             let mut ends = Vec::new();
-            for sign in [-1, 1] {
-                let Some(adjacent) = road
-                    .x
-                    .checked_add(direction.0 * sign)
-                    .zip(road.z.checked_add(direction.1 * sign))
-                else {
+            for (dx, dz) in offsets {
+                let Some(adjacent) = road.x.checked_add(dx).zip(road.z.checked_add(dz)) else {
                     continue;
                 };
                 let mut neighbor = None;
@@ -167,7 +251,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                         && self.bounds().contains_tile(adjacent.0, adjacent.1)
                         && chunks.contains_key(&adjacent_key))
                 {
-                    ends.push(sign);
+                    ends.push((dx, dz));
                 }
             }
             let ground_at = |tile: (i32, i32)| -> Result<f64, WorldError> {
@@ -201,7 +285,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 .ok_or_else(|| WorldError::InvalidChunk("bridge has no connectors".into()))?;
             let top_steps = f64::from(road.base_height) + f64::from(low + high) / 2.0;
             if shape.shape == "slope"
-                || (ends.is_empty() && is_pier_station((road.x, road.z), direction))
+                || (ends.is_empty() && is_piece_pier_station(shape, (road.x, road.z), direction))
             {
                 if let Some(((x, z), shared)) =
                     select_bridge_pier(self, index, &road, direction, &existing)?
@@ -252,14 +336,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
                         bottom_steps: ground_at((x, z))?,
                         top_steps,
                         column: column_owner == (road.x, road.z),
-                        beam: (road.x, road.z) != (x, z)
+                        // A diagonal column already stands under the deck axis.
+                        beam: !diagonal
+                            && (road.x, road.z) != (x, z)
                             && (!shared || !reciprocal || (road.x, road.z) < (x, z)),
                     });
                 }
             }
-            for sign in ends.into_iter().filter(|_| shape.shape != "slope") {
-                let dx = direction.0 * sign;
-                let dz = direction.1 * sign;
+            for (dx, dz) in ends.into_iter().filter(|_| shape.shape != "slope") {
                 let edge_height = shape
                     .connectors
                     .iter()
@@ -450,5 +534,112 @@ mod tests {
                 .collect::<BTreeSet<_>>();
             assert_eq!(column_positions.len(), 2);
         }
+    }
+
+    fn diagonal_ramp_bridge(world: &mut ChunkWorld<FlatSource>) -> serde_json::Value {
+        let options = RoadLevelOptions {
+            start_level: 1,
+            end_level: 1,
+            constant_height: true,
+            join: true,
+        };
+        let path = [(-6, 2), (-2, 2), (4, 8), (10, 8)];
+        let preview = world.preview_road_levels(&path, "ramp", options).unwrap();
+        world
+            .build_road_path_levels(&path, "ramp", options)
+            .unwrap();
+        preview.bridges[0]["piers"].clone()
+    }
+
+    fn tiles(value: &serde_json::Value) -> BTreeSet<(i32, i32)> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tile| {
+                (
+                    tile[0].as_i64().unwrap() as i32,
+                    tile[1].as_i64().unwrap() as i32,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn diagonal_ramp_bridge_stands_on_columns_under_its_deck() {
+        let mut world = world();
+        let preview_piers = diagonal_ramp_bridge(&mut world);
+        let keys = BTreeSet::from([(-1, 0), (0, 0)]);
+        let (_, existing) = existing_global_pieces(&mut world, &keys).unwrap();
+        let index = catalog().unwrap();
+        let diagonal_tiles = existing
+            .iter()
+            .map(GlobalRoadPiece::placed)
+            .filter(|road| is_diagonal_shape(definition(index, road).unwrap()))
+            .map(|road| (road.x, road.z))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(diagonal_tiles.len(), 12);
+        let mut piers = Vec::new();
+        for cx in [-1, 0] {
+            let parts = world.bridge_render_parts(cx, 0).unwrap();
+            assert!(parts
+                .abutments
+                .iter()
+                .all(|end| !diagonal_tiles.contains(&(end.x, end.z))));
+            piers.extend(parts.piers);
+        }
+        let diagonal_piers = piers
+            .iter()
+            .filter(|pier| diagonal_tiles.contains(&(pier.deck_x, pier.deck_z)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            diagonal_piers
+                .iter()
+                .map(|pier| (pier.x, pier.z))
+                .collect::<Vec<_>>(),
+            vec![(0, 3), (1, 5), (3, 6), (4, 8)]
+        );
+        assert!(diagonal_piers.iter().all(|pier| pier.column
+            && !pier.beam
+            && (pier.x, pier.z) == (pier.deck_x, pier.deck_z)
+            && pier.top_steps == 2.0));
+        let positions = piers
+            .iter()
+            .map(|pier| (pier.x, pier.z))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(positions.len(), piers.len(), "piers are duplicated");
+        assert_eq!(positions, tiles(&preview_piers));
+    }
+
+    #[test]
+    fn diagonal_ramp_bridge_skips_columns_on_a_lower_road() {
+        let mut world = world();
+        world
+            .build_road_path(&[(1, -4), (1, 12)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let preview_piers = diagonal_ramp_bridge(&mut world);
+        let parts = world.bridge_render_parts(0, 0).unwrap();
+        assert!(parts.piers.iter().all(|pier| pier.x != 1));
+        assert!(parts
+            .piers
+            .iter()
+            .any(|pier| (pier.deck_x, pier.deck_z) == (1, 5)
+                && (pier.x, pier.z) == (2, 5)
+                && pier.column
+                && !pier.beam));
+        let mut positions = parts
+            .piers
+            .iter()
+            .map(|pier| (pier.x, pier.z))
+            .collect::<BTreeSet<_>>();
+        positions.extend(
+            world
+                .bridge_render_parts(-1, 0)
+                .unwrap()
+                .piers
+                .iter()
+                .map(|pier| (pier.x, pier.z)),
+        );
+        assert_eq!(positions, tiles(&preview_piers));
     }
 }

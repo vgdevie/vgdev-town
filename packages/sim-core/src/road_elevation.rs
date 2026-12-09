@@ -1062,7 +1062,8 @@ fn bridge_runs(
                 let slope = definition(index, &planned[position])?.shape == "slope";
                 let station = position > start
                     && position < end
-                    && super::super::bridge::is_pier_station(
+                    && super::super::bridge::is_piece_pier_station(
+                        definition(index, &planned[position])?,
                         tiles[position],
                         (
                             tiles[position].0 - tiles[position - 1].0,

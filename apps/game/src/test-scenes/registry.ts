@@ -120,6 +120,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "road_ramp_diagonal_bridge",
+    description: "Diagonal ramp bridges on columns",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
     id: "road_highway_mountains",
     description: "Highway through mountain terrain",
     area: "roads",

@@ -59,6 +59,7 @@ const frames = [
   },
   { name: "road-median-diagonal", scene: "road_median_diagonal" },
   { name: "road-ramp-river", scene: "road_ramp_river" },
+  { name: "road-ramp-diagonal-bridge", scene: "road_ramp_diagonal_bridge" },
   { name: "road-highway-mountains", scene: "road_highway_mountains" },
   { name: "road-highway-median-ramp", scene: "road_highway_median_ramp" },
   { name: "road-auxiliary-lanes", scene: "road_auxiliary_lanes" },

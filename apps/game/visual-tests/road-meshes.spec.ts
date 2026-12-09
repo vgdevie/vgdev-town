@@ -28,6 +28,16 @@ const showcases = [
     image: "road-level-1-ramp-turns-east",
     zoom: -900,
   },
+  {
+    scene: "road_ramp_diagonal_bridge&focus=-6,-6",
+    image: "road-ramp-diagonal-bridge-crossing",
+    zoom: -900,
+  },
+  {
+    scene: "road_ramp_diagonal_bridge&focus=4,5&rotate=90",
+    image: "road-ramp-diagonal-bridge-northwest",
+    zoom: -900,
+  },
 ];
 
 for (const { scene, image, zoom } of showcases) {

@@ -405,3 +405,68 @@ it("rails every outer side of a 90 degree ramp bridge turn in all rotations and 
     ).toEqual(outer);
   }
 });
+
+it("stands diagonal ramp bridges on plain columns under the deck axis", () => {
+  const { grid, roads, terrain } = GAME_CONSTANTS;
+  const deck = { ...bridge, id: "core:ramp/diag" };
+  const next = { ...deck, z: 1, rotMirror: 2 };
+  const topSteps = bridge.baseHeight;
+  const pier = { deckX: 0, deckZ: 0, topSteps, bottomSteps: 0 };
+  const geometry = buildBridgeGeometry([deck, next], 0, 0, [], {
+    piers: [
+      { ...pier, x: 0, z: 0, column: true, beam: false },
+      { ...pier, x: 0, z: 1, column: true, beam: false },
+    ],
+    abutments: [],
+  });
+  const vertices = Array.from(
+    { length: geometry.structure.positions.length / 3 },
+    (_, vertex) =>
+      Array.from(
+        geometry.structure.positions.slice(vertex * 3, vertex * 3 + 3),
+      ),
+  );
+  // Only the two column bases reach the ground.
+  const bases = vertices.filter(([, y]) => y === 0);
+  const half = (roads.bridgePierWidthPixels * grid.metersPerPixel) / 2;
+  const columns = [
+    [grid.metersPerTile / 4, (grid.metersPerTile * 3) / 4],
+    [(grid.metersPerTile * 3) / 4, (grid.metersPerTile * 5) / 4],
+  ];
+  for (const [centerX, centerZ] of columns) {
+    const corners = bases.filter(
+      ([x, , z]) =>
+        Math.abs(x - centerX) <= half + 1e-6 &&
+        Math.abs(z - centerZ) <= half + 1e-6,
+    );
+    expect(corners.length).toBeGreaterThan(0);
+    for (const [x, , z] of corners) {
+      expect(Math.abs(Math.abs(x - centerX) - half)).toBeLessThan(1e-6);
+      expect(Math.abs(Math.abs(z - centerZ) - half)).toBeLessThan(1e-6);
+      // Every column corner stays inside the 45° deck whose axis runs along
+      // x - z = centerX - centerZ.
+      const deckHalfWidth =
+        (Number(roadPieceForPlacement(deck).mesh_hints.diagonalWidthPixels) *
+          grid.metersPerPixel) /
+        2;
+      const across = Math.abs(x - z - (centerX - centerZ)) / Math.SQRT2;
+      expect(across).toBeLessThanOrEqual(deckHalfWidth);
+    }
+  }
+  expect(bases).toHaveLength(2 * 4 * 3);
+  // No beam: nothing sits below the slab except the columns themselves.
+  const slabBottom =
+    topSteps * terrain.heightStepMeters +
+    roads.meshSurfaceOffsetMeters -
+    terrain.heightStepMeters * roads.bridgeSlabThicknessSteps;
+  const pierVertices = vertices.filter(([, y]) => y < slabBottom - 1e-6);
+  expect(
+    pierVertices.every(([x, , z]) =>
+      columns.some(
+        ([centerX, centerZ]) =>
+          Math.abs(x - centerX) <= half + 1e-6 &&
+          Math.abs(z - centerZ) <= half + 1e-6,
+      ),
+    ),
+  ).toBe(true);
+});
