@@ -521,7 +521,26 @@ test("road tools switch phases and build levelled roads @roads", async ({
   ).toHaveAttribute("aria-pressed", "false");
 
   await expect(submenu.locator('[data-row="road-end-level"]')).toBeVisible();
-  await expect(submenu.locator('[data-row="road-join"]')).toHaveCount(0);
+  const joinToggle = submenu.locator('[data-action="road-join-toggle"]');
+  await expect(submenu.locator('[data-row="road-join"]')).toBeVisible();
+  await expect(joinToggle).toHaveAttribute("aria-pressed", "true");
+  await joinToggle.click();
+  await expect(joinToggle).toHaveAttribute("aria-pressed", "false");
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const command = window.roadToolTestState.commands
+            .filter((entry) => entry.t === "road.rulers")
+            .at(-1);
+          return (
+            command?.join === false &&
+            window.roadToolTestState.rulerResponses.includes(command.requestId)
+          );
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
   await expect(submenu.locator('[data-row="road-start-level"]')).toHaveCount(0);
   await expect(
     submenu.locator('[data-row="road-end-level"] .tool-submenu__value'),
@@ -569,7 +588,8 @@ test("road tools switch phases and build levelled roads @roads", async ({
             command.t === "road.build" &&
             command.profile === "street" &&
             command.startLevel === 0 &&
-            command.endLevel === 2,
+            command.endLevel === 2 &&
+            command.join === false,
         ),
       ),
     )
@@ -579,6 +599,7 @@ test("road tools switch phases and build levelled roads @roads", async ({
   ).toHaveText("2");
   await expect(submenu.locator('[data-row="road-end-level"]')).toHaveCount(0);
   await expect(page.locator(".road-ruler__distance")).toHaveCount(0);
+  await expect(joinToggle).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Cancel tool", exact: true }).click();
   await activateRoadProfile(page, "Street");
   await expect(

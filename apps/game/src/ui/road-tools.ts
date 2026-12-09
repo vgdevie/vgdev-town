@@ -452,6 +452,23 @@ export function createRoadTools(
         },
       ],
     };
+    const joinRow: ToolSubmenuRow = {
+      id: "road-join",
+      label: strings.roadJoin,
+      buttons: [
+        {
+          id: "road-join-toggle",
+          label: join ? strings.roadJoinDisable : strings.roadJoinEnable,
+          icon: join ? "close" : "plus",
+          active: join,
+          onPress: () => {
+            join = !join;
+            emitSubmenu();
+            void refreshRulers();
+          },
+        },
+      ],
+    };
     if (startTile) {
       const stepEndLevel = (direction: -1 | 1) => {
         const next = endLevel + direction;
@@ -461,6 +478,7 @@ export function createRoadTools(
         void refreshRulers();
       };
       return [
+        joinRow,
         constantHeightRow,
         {
           id: "road-end-level",
@@ -519,22 +537,7 @@ export function createRoadTools(
       emitSubmenu();
     };
     return [
-      {
-        id: "road-join",
-        label: strings.roadJoin,
-        buttons: [
-          {
-            id: "road-join-toggle",
-            label: join ? strings.roadJoinDisable : strings.roadJoinEnable,
-            icon: join ? "close" : "plus",
-            active: join,
-            onPress: () => {
-              join = !join;
-              emitSubmenu();
-            },
-          },
-        ],
-      },
+      joinRow,
       constantHeightRow,
       {
         id: "road-start-level",

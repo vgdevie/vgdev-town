@@ -151,7 +151,11 @@ describe("road tool segments", () => {
     expect(fixture.onLevelChange).toHaveBeenLastCalledWith(2);
     await fixture.tap(2, 2);
     expect(fixture.requestRulers).toHaveBeenLastCalledWith(
-      expect.objectContaining({ profile: "highway", startLevel: 2, endLevel: 2 }),
+      expect.objectContaining({
+        profile: "highway",
+        startLevel: 2,
+        endLevel: 2,
+      }),
     );
     fixture.dispose();
   });
@@ -187,6 +191,31 @@ describe("road tool segments", () => {
         ?.buttons[1].unavailableReason,
     ).toBeUndefined();
     expect(fixture.onError).not.toHaveBeenCalled();
+    fixture.dispose();
+  });
+  it("keeps the join toggle in phase two and refreshes rulers when changed", async () => {
+    const fixture = setupRoadTools();
+    fixture.tools.activate("street");
+    await fixture.tap(2, 2);
+    const row = () =>
+      fixture.tools.getSubmenuRows().find((item) => item.id === "road-join");
+    expect(row()?.buttons[0].active).toBe(true);
+
+    fixture.press("road-join-toggle");
+    await vi.waitFor(() =>
+      expect(fixture.requestRulers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ join: false }),
+      ),
+    );
+    expect(row()?.buttons[0].active).toBe(false);
+
+    fixture.press("road-join-toggle");
+    await vi.waitFor(() =>
+      expect(fixture.requestRulers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ join: true }),
+      ),
+    );
+    expect(row()?.buttons[0].active).toBe(true);
     fixture.dispose();
   });
 

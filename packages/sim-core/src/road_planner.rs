@@ -1606,9 +1606,10 @@ fn insert_end_joins(
     planned: &mut [PlacedRoad],
     existing: &[GlobalRoadPiece],
     levelled: bool,
+    join: bool,
 ) -> Result<(), WorldError> {
     // Keep an existing endpoint when extending it; the transition belongs to the new segment.
-    if planned.len() > 1 {
+    if join && planned.len() > 1 {
         for (endpoint, neighbor) in [(0, 1), (planned.len() - 1, planned.len() - 2)] {
             let end = planned[endpoint].clone();
             let next = planned[neighbor].clone();
@@ -1768,6 +1769,21 @@ fn insert_end_joins(
                 {
                     continue;
                 }
+                if !join {
+                    let mut connected_before = false;
+                    for center_piece in existing {
+                        if center_piece.position() != (road.x, road.z) {
+                            continue;
+                        }
+                        if roads_connected(&center_piece.placed(), &old)? {
+                            connected_before = true;
+                            break;
+                        }
+                    }
+                    if !connected_before {
+                        continue;
+                    }
+                }
                 for (id, shapes) in &index.variants {
                     for (rotation, shape) in shapes.iter().enumerate() {
                         if shape.shape != "end_join" {
@@ -1804,6 +1820,115 @@ fn insert_end_joins(
         }
         if let Some(candidate) = replacement {
             planned[position] = candidate;
+        }
+    }
+    Ok(())
+}
+
+fn preserve_overlaid_intersections(
+    index: &CatalogIndex,
+    planned: &mut [PlacedRoad],
+    existing: &[GlobalRoadPiece],
+) -> Result<(), WorldError> {
+    let path = planned.to_vec();
+    for (position, road) in path.iter().enumerate() {
+        let road_shape = definition(index, road)?;
+        if straight_axis(road_shape).is_none() {
+            continue;
+        }
+        let profile = road_shape.profile.as_str();
+        let mut path_neighbors = Vec::new();
+        for neighbor in &path {
+            if neighbor.x == road.x && neighbor.z == road.z {
+                continue;
+            }
+            let offset = (
+                i64::from(neighbor.x) - i64::from(road.x),
+                i64::from(neighbor.z) - i64::from(road.z),
+            );
+            if !matches!(offset, (0, 1) | (1, 0) | (0, -1) | (-1, 0))
+                || !roads_connected(road, neighbor)?
+            {
+                continue;
+            }
+            path_neighbors.push(neighbor.clone());
+        }
+        if path_neighbors.is_empty() {
+            continue;
+        }
+
+        for piece in existing {
+            if piece.position() != (road.x, road.z) {
+                continue;
+            }
+            let old = piece.placed();
+            if old.base_height != road.base_height {
+                continue;
+            }
+            let old_shape = definition(index, &old)?;
+            if !matches!(old_shape.shape.as_str(), "t" | "x")
+                || old_shape.profile == profile
+                || road_profile(&old_shape.profile)
+                    .zip(road_profile(profile))
+                    .is_some_and(|(old, new)| old.priority_class > new.priority_class)
+            {
+                continue;
+            }
+            let mut existing_neighbors = Vec::new();
+            for neighbor in existing {
+                let neighbor = neighbor.placed();
+                if neighbor == old
+                    || path.iter().any(|planned| {
+                        planned.x == neighbor.x
+                            && planned.z == neighbor.z
+                            && planned.base_height == neighbor.base_height
+                    })
+                    || !roads_connected(&old, &neighbor)?
+                {
+                    continue;
+                }
+                existing_neighbors.push(neighbor);
+            }
+            if existing_neighbors.is_empty() {
+                continue;
+            }
+
+            let mut replacement = None;
+            'variants: for (id, shapes) in &index.variants {
+                for (rotation, shape) in shapes.iter().enumerate() {
+                    if shape.shape != old_shape.shape
+                        || shape.footprint.mask != old_shape.footprint.mask
+                    {
+                        continue;
+                    }
+                    let candidate = PlacedRoad {
+                        id: id.clone(),
+                        x: road.x,
+                        z: road.z,
+                        rot_mirror: rotation as u8 | (road.rot_mirror & !((1 << 3) - 1)),
+                        base_height: road.base_height,
+                        flags: road.flags,
+                        regional_id: old.regional_id,
+                        overrides_index: old.overrides_index,
+                    };
+                    let mut connected = true;
+                    for neighbor in path_neighbors.iter().chain(&existing_neighbors) {
+                        if !roads_connected(&candidate, neighbor)? {
+                            connected = false;
+                            break;
+                        }
+                    }
+                    if !connected {
+                        continue;
+                    }
+                    replacement = Some(candidate);
+                    break 'variants;
+                }
+            }
+            if let Some(candidate) = replacement {
+                planned[position] = candidate;
+                break;
+            }
         }
     }
     Ok(())
@@ -3392,9 +3517,9 @@ fn prepare_path<S: ChunkSource>(
         (chunks, pieces) = context.snapshot(world, &keys)?;
     }
     keep_higher_rank_roads(index, profile, &mut planned, &mut pieces)?;
-    if level_options.is_none_or(|options| options.join) {
-        insert_end_joins(index, &mut planned, &pieces, level_options.is_some())?;
-    }
+    preserve_overlaid_intersections(index, &mut planned, &pieces)?;
+    let join = level_options.is_none_or(|options| options.join);
+    insert_end_joins(index, &mut planned, &pieces, level_options.is_some(), join)?;
     let before_intersections = planned.clone();
     let mut original;
     loop {
@@ -3565,7 +3690,6 @@ fn prepare_path<S: ChunkSource>(
         pieces.push(GlobalRoadPiece::from_placed(road));
     }
     let mut excluded_joins = BTreeSet::new();
-    let join = level_options.is_none_or(|options| options.join);
     let recalc_mode = if level_options.is_some() {
         let side_index = |side| match side {
             RoadSide::North => NORTH,
@@ -4645,6 +4769,136 @@ mod tests {
                 .build_road_path_levels(&path, "street", separated)
                 .unwrap();
             assert_eq!(stored_roads(&world), original, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn disabling_join_over_t_turn_and_x_preserves_existing_connections() {
+        let cases = [
+            (
+                "T",
+                "core:street/t",
+                vec![vec![(0, -3), (0, 3)], vec![(0, 0), (3, 0)]],
+                vec![(0, -1), (0, 1)],
+                3,
+            ),
+            (
+                "turn",
+                "core:street/turn_90",
+                vec![vec![(0, -3), (0, 0), (3, 0)]],
+                vec![(0, -1), (0, 0), (1, 0)],
+                2,
+            ),
+            (
+                "X",
+                "core:street/x",
+                vec![vec![(0, -3), (0, 3)], vec![(-3, 0), (3, 0)]],
+                vec![(0, -1), (0, 1)],
+                4,
+            ),
+        ];
+        let joined = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        for (name, junction_id, network, through, connector_count) in cases {
+            for profile in ["street", "dirt", "highway"] {
+                let mut world = make_world();
+                for path in &network {
+                    world
+                        .build_road_path_levels(path, "street", joined)
+                        .unwrap();
+                }
+                let original = stored_roads(&world);
+                assert!(
+                    original
+                        .iter()
+                        .any(|road| road.id == junction_id && road.x == 0 && road.z == 0),
+                    "{name} fixture did not produce {junction_id}: {original:?}"
+                );
+                let original_pieces = original.iter().collect::<Vec<_>>();
+                let mut original_connections = BTreeSet::new();
+                for first in 0..original_pieces.len() {
+                    for second in first + 1..original_pieces.len() {
+                        let first_road = original_pieces[first];
+                        let second_road = original_pieces[second];
+                        if roads_connected(first_road, second_road).unwrap() {
+                            let first_position = (first_road.x, first_road.z);
+                            let second_position = (second_road.x, second_road.z);
+                            if first_position != second_position {
+                                original_connections.insert(if first_position < second_position {
+                                    (first_position, second_position)
+                                } else {
+                                    (second_position, first_position)
+                                });
+                            }
+                        }
+                    }
+                }
+
+                let separated = RoadLevelOptions {
+                    join: false,
+                    ..joined
+                };
+                let preview = world
+                    .preview_road_levels(&through, profile, separated)
+                    .unwrap();
+                assert_ne!(
+                    preview.status, "red",
+                    "{name} with {profile}: {:?}",
+                    preview.reasons
+                );
+                world
+                    .build_road_path_levels(&through, profile, separated)
+                    .unwrap();
+                let result = stored_roads(&world);
+                if profile == "highway" {
+                    let junction = result
+                        .iter()
+                        .find(|road| road.x == 0 && road.z == 0)
+                        .unwrap_or_else(|| panic!("{name} junction disappeared"));
+                    assert_eq!(
+                        definition(catalog().unwrap(), junction)
+                            .unwrap()
+                            .connectors
+                            .len(),
+                        connector_count,
+                        "{name} connectors changed with {profile}: {junction:?}"
+                    );
+                    let result_pieces = result.iter().collect::<Vec<_>>();
+                    let mut result_connections = BTreeSet::new();
+                    for first in 0..result_pieces.len() {
+                        for second in first + 1..result_pieces.len() {
+                            let first_road = result_pieces[first];
+                            let second_road = result_pieces[second];
+                            if roads_connected(first_road, second_road).unwrap() {
+                                let first_position = (first_road.x, first_road.z);
+                                let second_position = (second_road.x, second_road.z);
+                                if first_position != second_position {
+                                    result_connections.insert(
+                                        if first_position < second_position {
+                                            (first_position, second_position)
+                                        } else {
+                                            (second_position, first_position)
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        result_connections, original_connections,
+                        "{name} connections changed with {profile}"
+                    );
+                } else {
+                    assert_eq!(
+                        result, original,
+                        "{name} connections changed with {profile}"
+                    );
+                }
+            }
         }
     }
 
