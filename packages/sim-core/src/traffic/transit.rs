@@ -133,17 +133,13 @@ impl TrafficSimulation {
         Ok(disconnected.into_iter().collect())
     }
 
-    pub(super) fn spawn_transit_trips(&mut self) {
+    pub(super) fn spawn_transit_trips(&mut self, budget: &mut i32) {
         use traffic_constants::transit::*;
         let count = self.transit.routes.len();
         if count == 0 || self.free_slots.is_empty() {
             return;
         }
-        let hour = self.game_time_seconds * DAILY_CURVE.len() as f64
-            / f64::from(traffic_constants::GAME_DAY_SECONDS);
-        let index = hour.floor() as usize % DAILY_CURVE.len();
-        let daily_factor = DAILY_CURVE[index]
-            + (DAILY_CURVE[(index + 1) % DAILY_CURVE.len()] - DAILY_CURVE[index]) * hour.fract();
+        let daily_factor = daily_factor(&DAILY_CURVE, self.game_time_seconds);
         let credit = f64::from(LANE_CAPACITY_VPH)
             * CAPACITY_SHARE
             * f64::from(INTENSITY)
@@ -156,7 +152,6 @@ impl TrafficSimulation {
                 route.credit = (route.credit + credit).min(1.0);
             }
         }
-        let mut budget = traffic_constants::TRIPS_PER_TICK;
         for _ in 0..count {
             let index = self.transit.next_route;
             self.transit.next_route = (index + 1) % count;
@@ -165,44 +160,18 @@ impl TrafficSimulation {
                 continue;
             };
             let lane = route.lanes[entry] as usize;
-            if !self.lane_available(lane as u32) {
-                continue;
-            }
-            let gap = VehicleType::max_length_meters()
-                + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
-            let tail = self.tail_by_lane[lane];
-            if (tail != NO_AGENT && self.pos_on_lane[tail] < gap)
-                || self
-                    .across_lane_boundary(lane, self.lanes[lane].length_meters, true)
-                    .is_some_and(|(_, distance)| distance < gap)
-                || self
-                    .across_lane_boundary(lane, 0.0, false)
-                    .is_some_and(|(agent, distance)| {
-                        distance
-                            < gap
-                                + self.speed[agent]
-                                    * traffic_constants::idm::DESIRED_TIME_HEADWAY_SECONDS
-                    })
-            {
+            if !self.lane_available(lane as u32) || !self.has_spawn_gap(lane, 0.0) {
                 continue;
             }
             let destination = *route.lanes.last().expect("transit route contains its exit");
-            let mut sample = f64::from(self.next_random()) / (f64::from(u32::MAX) + 1.0);
-            let vehicle = EXTERNAL_VEHICLE_MIX
-                .iter()
-                .zip(VehicleType::ALL)
-                .find_map(|(&share, vehicle)| {
-                    sample -= share;
-                    (sample < 0.0).then_some(vehicle)
-                })
-                .expect("external vehicle mix sums to one");
+            let vehicle = vehicle_from_mix(&EXTERNAL_VEHICLE_MIX, self.random_unit());
             let slot = self.initialize_agent(vehicle, lane, 0.0, destination, true);
             self.routes[slot].clear();
             self.routes[slot].extend_from_slice(&self.transit.routes[index].lanes[entry..]);
             self.register_agent_on_lane(slot, lane);
             self.transit.routes[index].credit = 0.0;
-            budget -= 1;
-            if budget == 0 || self.free_slots.is_empty() {
+            *budget -= 1;
+            if *budget == 0 || self.free_slots.is_empty() {
                 break;
             }
         }
@@ -232,7 +201,7 @@ mod tests {
     #[test]
     fn regional_gate_departures_are_bidirectional_bounded_and_seeded() {
         let world = regional_world();
-        let (graph, gates) = world.transit_network(42).unwrap();
+        let crate::roads::TrafficNetwork { graph, gates, .. } = world.traffic_network(42).unwrap();
         assert_eq!(gates.len(), 2);
         let mut sim = TrafficSimulation::new(graph, 42, 128).unwrap();
         assert!(sim
@@ -261,7 +230,8 @@ mod tests {
             );
         }
         let run = |seed| {
-            let (graph, gates) = world.transit_network(42).unwrap();
+            let crate::roads::TrafficNetwork { graph, gates, .. } =
+                world.traffic_network(42).unwrap();
             let mut sim = TrafficSimulation::new(graph, seed, 128).unwrap();
             sim.configure_transit(&gates, world.bounds()).unwrap();
             sim.set_active_regions([[0, -1]]).unwrap();
@@ -294,7 +264,7 @@ mod tests {
             .chain((-64..64).map(|x| (x, 0)))
             .collect();
         assert!(!world.remove_roads(&cut).unwrap().is_empty());
-        let (graph, gates) = world.transit_network(42).unwrap();
+        let crate::roads::TrafficNetwork { graph, gates, .. } = world.traffic_network(42).unwrap();
         assert_eq!(gates.len(), 2);
         let mut sim = TrafficSimulation::new(graph, 42, 128).unwrap();
         assert_eq!(

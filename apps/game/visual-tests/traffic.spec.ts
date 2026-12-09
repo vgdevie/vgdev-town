@@ -68,6 +68,34 @@ test("generated regional traffic moves across the camera view @traffic", async (
   expect(errors).toEqual([]);
 });
 
+test("city freight travels between markers on a player-built street @traffic", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto("/?test=traffic_city");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    {
+      timeout: 90000,
+    },
+  );
+  await expect(page.locator(".debug-overlay")).toHaveAttribute(
+    "data-vehicle-draw-calls",
+    /^[1-8]$/,
+  );
+  await waitForNextRenderedFrame(page);
+  await page
+    .locator(".game-canvas")
+    .screenshot({ path: testInfo.outputPath("traffic-city.png") });
+  expect(errors).toEqual([]);
+});
+
 test("low-poly vehicles render at a deterministic four-way junction @traffic", async ({
   page,
 }) => {

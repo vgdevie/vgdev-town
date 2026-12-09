@@ -290,6 +290,7 @@ function postHistoryChanges(changed: Int32Array): void {
 function postDebugMarkers(): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
+  trafficNetworkDirty = true;
   const tripMarkers = JSON.parse(world.tripMarkers()) as TripMarker[];
   workerScope.postMessage({
     t: "debug.markers.data",

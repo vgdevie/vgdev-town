@@ -3,8 +3,10 @@ use std::hash::{Hash, Hasher};
 
 use serde::Serialize;
 
+mod city;
 mod routing;
 mod transit;
+use city::{Arrival, CityDemand};
 use routing::{RoutePlanner, RouteSearchMetrics};
 use transit::TransitDemand;
 use wasm_bindgen::prelude::*;
@@ -19,6 +21,22 @@ use crate::roads::{
 const NO_AGENT: usize = usize::MAX;
 const NO_ZONE: usize = usize::MAX;
 const NO_LANE: u32 = u32::MAX;
+
+fn daily_factor(curve: &[f64], time: f64) -> f64 {
+    let hour = time * curve.len() as f64 / f64::from(traffic_constants::GAME_DAY_SECONDS);
+    let index = hour.floor() as usize % curve.len();
+    curve[index] + (curve[(index + 1) % curve.len()] - curve[index]) * hour.fract()
+}
+
+fn vehicle_from_mix(mix: &[f64; VehicleType::ALL.len()], mut sample: f64) -> VehicleType {
+    mix.iter()
+        .zip(VehicleType::ALL)
+        .find_map(|(&share, vehicle)| {
+            sample -= share;
+            (sample < 0.0).then_some(vehicle)
+        })
+        .expect("vehicle mix sums to one")
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
@@ -265,6 +283,7 @@ pub struct TrafficSimulation {
     conflict_points: Vec<GraphPoint>,
     active_regions: BTreeSet<[i32; 2]>,
     transit: TransitDemand,
+    city: CityDemand,
     flow_level: Box<dyn FlowLevel>,
     capacity: usize,
     active: Vec<bool>,
@@ -277,7 +296,7 @@ pub struct TrafficSimulation {
     route_id: Vec<u32>,
     route_step: Vec<u32>,
     destination_lane: Vec<u32>,
-    transit_agent: Vec<bool>,
+    scheduled_trip: Vec<bool>,
     route_pending: Vec<bool>,
     congestion_reroute_requested: Vec<bool>,
     target_lane: Vec<u32>,
@@ -568,6 +587,7 @@ impl TrafficSimulation {
             conflict_points: zone_points,
             active_regions,
             transit: TransitDemand::default(),
+            city: CityDemand::default(),
             flow_level,
             capacity,
             active: vec![false; capacity],
@@ -580,7 +600,7 @@ impl TrafficSimulation {
             route_id: (0..capacity).map(|index| index as u32).collect(),
             route_step: vec![0; capacity],
             destination_lane: vec![NO_LANE; capacity],
-            transit_agent: vec![false; capacity],
+            scheduled_trip: vec![false; capacity],
             route_pending: vec![false; capacity],
             congestion_reroute_requested: vec![false; capacity],
             target_lane: vec![NO_LANE; capacity],
@@ -661,6 +681,7 @@ impl TrafficSimulation {
             if self.active[slot] {
                 let lane = self.lane_id[slot] as usize;
                 if !self.active_regions.contains(&self.lanes[lane].region) {
+                    self.finish_city_trip(slot, Arrival::Flow);
                     self.remove_agent(slot, true)?;
                 }
             }
@@ -759,9 +780,11 @@ impl TrafficSimulation {
     }
 
     pub fn tick(&mut self) -> Result<(), TrafficError> {
-        self.spawn_transit_trips();
         self.route_searches_last_tick = 0;
+        let mut trip_budget = traffic_constants::TRIPS_PER_TICK;
+        self.spawn_transit_trips(&mut trip_budget);
         self.service_route_queue();
+        self.spawn_city_trips(&mut trip_budget);
         self.sorted_agents.clear();
         for slot in 0..self.capacity {
             if self.active[slot] {
@@ -1335,7 +1358,7 @@ impl TrafficSimulation {
         lane: usize,
         position: f64,
         destination: u32,
-        transit: bool,
+        scheduled_trip: bool,
     ) -> usize {
         let bias_bucket =
             self.next_random() % traffic_constants::ROUTE_DRIVER_BIAS_BUCKETS.max(2) as u32;
@@ -1354,7 +1377,7 @@ impl TrafficSimulation {
         self.route_id[slot] = slot as u32;
         self.route_step[slot] = 0;
         self.destination_lane[slot] = destination;
-        self.transit_agent[slot] = transit;
+        self.scheduled_trip[slot] = scheduled_trip;
         self.route_pending[slot] = false;
         self.congestion_reroute_requested[slot] = false;
         self.target_lane[slot] = NO_LANE;
@@ -1492,6 +1515,32 @@ impl TrafficSimulation {
     fn lane_available(&self, lane: u32) -> bool {
         let lane = &self.lanes[lane as usize];
         !lane.closed && self.active_regions.contains(&lane.region)
+    }
+
+    fn has_spawn_gap(&self, lane: usize, position: f64) -> bool {
+        let mut front = self.tail_by_lane[lane];
+        let mut rear = NO_AGENT;
+        while front != NO_AGENT && self.pos_on_lane[front] < position {
+            rear = front;
+            front = self.leader_of_agent[front];
+        }
+        let ahead = if front == NO_AGENT {
+            self.across_lane_boundary(lane, self.lanes[lane].length_meters - position, true)
+        } else {
+            Some((front, self.pos_on_lane[front] - position))
+        };
+        let behind = if rear == NO_AGENT {
+            self.across_lane_boundary(lane, position, false)
+        } else {
+            Some((rear, position - self.pos_on_lane[rear]))
+        };
+        let minimum_gap = VehicleType::max_length_meters()
+            + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+        ahead.is_none_or(|(_, gap)| gap >= minimum_gap)
+            && behind.is_none_or(|(agent, gap)| {
+                gap >= minimum_gap
+                    + self.speed[agent] * traffic_constants::idm::DESIRED_TIME_HEADWAY_SECONDS
+            })
     }
 
     fn can_change_lane(
@@ -1666,6 +1715,10 @@ impl TrafficSimulation {
             }
         }
         let current_lane = self.lane_id[slot] as usize;
+        if self.city_reached_destination(slot, position) {
+            self.finish_city_trip(slot, Arrival::Reached);
+            return self.remove_agent(slot, false);
+        }
         let route_matches_destination =
             self.routes[slot].last().copied() == Some(self.destination_lane[slot]);
         if self.route_weight_epoch[slot] < self.congestion_epoch
@@ -1709,6 +1762,7 @@ impl TrafficSimulation {
                 .active_regions
                 .contains(&self.lanes[next_lane_index].region)
             {
+                self.finish_city_trip(slot, Arrival::Flow);
                 self.remove_agent(slot, true)?;
                 return Ok(());
             }
@@ -1728,6 +1782,10 @@ impl TrafficSimulation {
             }
             self.target_lane[slot] = NO_LANE;
             self.transfer_agent(slot, next_lane, position);
+            if self.city_reached_destination(slot, position) {
+                self.finish_city_trip(slot, Arrival::Reached);
+                return self.remove_agent(slot, false);
+            }
             remaining_transitions -= 1;
         }
 
@@ -2180,9 +2238,10 @@ impl TrafficSimulation {
         if !self.active[slot] {
             return Ok(());
         }
-        if deposit && !self.transit_agent[slot] {
+        if deposit && !self.scheduled_trip[slot] {
             self.flow_level.deposit(self.vehicle_type[slot])?;
         }
+        self.finish_city_trip(slot, Arrival::Lost);
         self.unlink_agent(slot);
         self.release_agent_maneuver(slot);
         self.active[slot] = false;
@@ -2214,6 +2273,10 @@ impl TrafficSimulation {
             }
         }
         Ok(())
+    }
+
+    fn random_unit(&mut self) -> f64 {
+        f64::from(self.next_random()) / (f64::from(u32::MAX) + 1.0)
     }
 
     fn next_random(&mut self) -> u32 {

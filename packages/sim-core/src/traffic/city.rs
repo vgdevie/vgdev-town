@@ -1,0 +1,634 @@
+use world_format::TripMarkerKind::{self, Depot, Home, Shop, Work};
+
+use super::*;
+use crate::constants::{grid, traffic::city_trips as config};
+use crate::roads::{allows_trip_access, TripSite};
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    CommuteOut,
+    CommuteBack,
+    Shopping,
+    FreightOut,
+    FreightBack,
+}
+
+impl Purpose {
+    const ALL: [Self; 5] = [
+        Self::CommuteOut,
+        Self::CommuteBack,
+        Self::Shopping,
+        Self::FreightOut,
+        Self::FreightBack,
+    ];
+
+    fn has_origin(self, kind: TripMarkerKind) -> bool {
+        match self {
+            Self::CommuteOut | Self::Shopping => kind == Home,
+            Self::CommuteBack => kind == Work,
+            Self::FreightOut => kind == Depot,
+            Self::FreightBack => matches!(kind, Work | Shop),
+        }
+    }
+
+    fn curve(self) -> &'static [f64] {
+        match self {
+            Self::CommuteOut => &config::COMMUTE_OUT,
+            Self::CommuteBack => &config::COMMUTE_BACK,
+            Self::Shopping => &config::SHOPPING,
+            Self::FreightOut | Self::FreightBack => &config::FREIGHT,
+        }
+    }
+
+    fn beta(self) -> f64 {
+        match self {
+            Self::CommuteOut | Self::CommuteBack => config::COMMUTE_BETA,
+            Self::Shopping => config::SHOPPING_BETA,
+            Self::FreightOut | Self::FreightBack => config::FREIGHT_BETA,
+        }
+    }
+
+    fn target_capacity(self, zone: &Zone) -> u32 {
+        match (self, zone.kind) {
+            (Self::CommuteOut, Work) => zone.units - zone.at_work - zone.reserved_jobs,
+            (Self::CommuteBack, Home) => zone.away - zone.reserved_returns,
+            (Self::Shopping, Shop)
+            | (Self::FreightOut, Shop | Work)
+            | (Self::FreightBack, Depot) => zone.units - zone.reserved_visits,
+            _ => 0,
+        }
+    }
+
+    fn can_depart(self, zone: &Zone) -> bool {
+        match self {
+            Self::CommuteOut | Self::Shopping => zone.away < zone.units,
+            Self::CommuteBack => zone.at_work > 0,
+            Self::FreightOut | Self::FreightBack => true,
+        }
+    }
+
+    fn vehicle(self, sample: f64) -> VehicleType {
+        match self {
+            Self::FreightOut | Self::FreightBack => VehicleType::Truck,
+            _ => vehicle_from_mix(&config::PASSENGER_VEHICLE_MIX, sample),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Access {
+    lane: usize,
+    position: f64,
+}
+
+struct Zone {
+    kind: TripMarkerKind,
+    access: Option<Access>,
+    units: u32,
+    away: u32,
+    at_work: u32,
+    reserved_jobs: u32,
+    reserved_returns: u32,
+    reserved_visits: u32,
+    departed: u64,
+    arrived: u64,
+    offscreen: u64,
+    lost: u64,
+    no_target: u64,
+}
+
+struct Departure {
+    from: usize,
+    purpose: Purpose,
+    credit: f64,
+    tick_rate: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Journey {
+    from: usize,
+    to: usize,
+    purpose: Purpose,
+    finish: Access,
+}
+
+pub(super) enum Arrival {
+    Reached,
+    Flow,
+    Lost,
+}
+
+#[derive(Default)]
+pub(super) struct CityDemand {
+    zones: Vec<Zone>,
+    departures: Vec<Departure>,
+    next_departure: usize,
+    main_component: Vec<bool>,
+    in_flight: Vec<Option<Journey>>,
+}
+
+impl CityDemand {
+    fn depart(&mut self, trip: Journey) {
+        self.zones[trip.from].departed += 1;
+        match trip.purpose {
+            Purpose::CommuteOut => {
+                self.zones[trip.from].away += 1;
+                self.zones[trip.to].reserved_jobs += 1;
+            }
+            Purpose::CommuteBack => {
+                self.zones[trip.from].at_work -= 1;
+                self.zones[trip.to].reserved_returns += 1;
+            }
+            _ => self.zones[trip.to].reserved_visits += 1,
+        }
+    }
+
+    fn finish(&mut self, trip: Journey, outcome: Arrival) {
+        let reached = !matches!(outcome, Arrival::Lost);
+        let destination = &mut self.zones[trip.to];
+        match outcome {
+            Arrival::Reached => destination.arrived += 1,
+            Arrival::Flow => destination.offscreen += 1,
+            Arrival::Lost => destination.lost += 1,
+        }
+        match trip.purpose {
+            Purpose::CommuteOut => {
+                destination.reserved_jobs -= 1;
+                if reached {
+                    destination.at_work += 1;
+                } else {
+                    self.zones[trip.from].away -= 1;
+                }
+            }
+            Purpose::CommuteBack => {
+                destination.reserved_returns -= 1;
+                destination.away -= 1;
+            }
+            _ => destination.reserved_visits -= 1,
+        }
+    }
+}
+
+impl TrafficSimulation {
+    pub(crate) fn configure_city_trips(&mut self, sites: Vec<TripSite>) {
+        if sites.is_empty() {
+            return;
+        }
+
+        let main_component = self.main_city_component();
+        let lane_ids: BTreeMap<_, _> = self
+            .lanes
+            .iter()
+            .enumerate()
+            .filter(|(index, lane)| main_component[*index] && allows_trip_access(&lane.profile))
+            .map(|(index, lane)| (lane.id.as_str(), index))
+            .collect();
+        let tile_size = f64::from(grid::METERS_PER_TILE);
+        let zones: Vec<_> = sites
+            .into_iter()
+            .map(|site| {
+                let kind = site.marker.kind;
+                let access = site.road.and_then(|((x, z), prefix)| {
+                    let center = GraphPoint {
+                        x: (f64::from(x) + 0.5) * tile_size,
+                        y: 0.0,
+                        z: (f64::from(z) + 0.5) * tile_size,
+                    };
+                    let marker_x = (f64::from(site.marker.x) + 0.5) * tile_size;
+                    let marker_z = (f64::from(site.marker.z) + 0.5) * tile_size;
+                    let mut best: Option<(f64, Access)> = None;
+                    for (_, &lane) in lane_ids
+                        .range(prefix.as_str()..)
+                        .take_while(|(id, _)| id.starts_with(&prefix))
+                    {
+                        let position = closest_distance_along_lane(&self.lanes[lane], center);
+                        let (point, _, _) = sample_lane(&self.lanes[lane], position);
+                        let distance = (point.x - marker_x).hypot(point.z - marker_z);
+                        if best.is_none_or(|(previous, _)| distance < previous) {
+                            best = Some((distance, Access { lane, position }));
+                        }
+                    }
+                    best.map(|(_, access)| access)
+                });
+                let unit_index = match kind {
+                    Home => 0,
+                    Work => 1,
+                    Shop => 2,
+                    Depot => 3,
+                };
+                Zone {
+                    kind,
+                    access,
+                    units: config::UNITS_PER_MARKER_SIZE[unit_index] as u32
+                        * u32::from(site.marker.size),
+                    away: 0,
+                    at_work: 0,
+                    reserved_jobs: 0,
+                    reserved_returns: 0,
+                    reserved_visits: 0,
+                    departed: 0,
+                    arrived: 0,
+                    offscreen: 0,
+                    lost: 0,
+                    no_target: 0,
+                }
+            })
+            .collect();
+        let mut departures = Vec::new();
+        for purpose in Purpose::ALL {
+            let curve = purpose.curve();
+            let tick_rate = curve.len() as f64 * traffic_constants::SIMULATION_STEP_SECONDS
+                / (curve.iter().sum::<f64>() * f64::from(traffic_constants::GAME_DAY_SECONDS));
+            departures.extend(zones.iter().enumerate().filter_map(|(from, zone)| {
+                (zone.access.is_some() && purpose.has_origin(zone.kind)).then_some(Departure {
+                    from,
+                    purpose,
+                    credit: 0.0,
+                    tick_rate: f64::from(zone.units) * tick_rate,
+                })
+            }));
+        }
+        let in_flight = if departures.is_empty() {
+            Vec::new()
+        } else {
+            vec![None; self.capacity]
+        };
+        self.city = CityDemand {
+            zones,
+            departures,
+            next_departure: 0,
+            main_component,
+            in_flight,
+        };
+    }
+
+    fn main_city_component(&self) -> Vec<bool> {
+        let count = self.lanes.len();
+        let mut visited: Vec<_> = self
+            .lanes
+            .iter()
+            .map(|lane| !lane.drivable || lane.closed)
+            .collect();
+        let neighbors = |lane: usize| {
+            self.next_lanes[lane]
+                .iter()
+                .chain(&self.lateral_lanes[lane])
+                .map(|&lane| lane as usize)
+        };
+        let mut reverse = vec![Vec::new(); count];
+        let mut order = Vec::with_capacity(count);
+        let mut stack = Vec::new();
+        for lane in 0..count {
+            if self.lanes[lane].drivable && !self.lanes[lane].closed {
+                for next in neighbors(lane) {
+                    reverse[next].push(lane);
+                }
+            }
+            stack.push((lane, false));
+            while let Some((current, finished)) = stack.pop() {
+                if finished {
+                    order.push(current);
+                } else if !visited[current] {
+                    visited[current] = true;
+                    stack.push((current, true));
+                    stack.extend(neighbors(current).map(|next| (next, false)));
+                }
+            }
+        }
+        let mut components = vec![usize::MAX; count];
+        let mut main = None;
+        let mut best = 0;
+        for root in order.into_iter().rev() {
+            if components[root] != usize::MAX {
+                continue;
+            }
+            let mut component_size = 0;
+            let mut local_lanes = 0;
+            components[root] = root;
+            stack.push((root, false));
+            while let Some((lane, _)) = stack.pop() {
+                component_size += 1;
+                local_lanes += usize::from(allows_trip_access(&self.lanes[lane].profile));
+                for &next in &reverse[lane] {
+                    if components[next] == usize::MAX {
+                        components[next] = root;
+                        stack.push((next, false));
+                    }
+                }
+            }
+            if component_size > 1 && local_lanes > best {
+                best = local_lanes;
+                main = Some(root);
+            }
+        }
+        components.into_iter().map(|id| main == Some(id)).collect()
+    }
+
+    pub(super) fn spawn_city_trips(&mut self, budget: &mut i32) {
+        let count = self.city.departures.len();
+        if count == 0 || *budget == 0 {
+            return;
+        }
+        let mut daily_factors = [0.0; Purpose::ALL.len()];
+        for (factor, purpose) in daily_factors.iter_mut().zip(Purpose::ALL) {
+            *factor = daily_factor(purpose.curve(), self.game_time_seconds);
+        }
+        for source in &mut self.city.departures {
+            let zone = &self.city.zones[source.from];
+            let factor = daily_factors[source.purpose as usize];
+            if factor == 0.0 || !source.purpose.can_depart(zone) {
+                source.credit = 0.0;
+            } else {
+                source.credit =
+                    (source.credit + factor * source.tick_rate).min(f64::from(zone.units));
+            }
+        }
+        let mut attempts = 0;
+        for _ in 0..count {
+            if *budget == 0
+                || attempts >= traffic_constants::ROUTE_SEARCHES_PER_TICK
+                || self.route_searches_last_tick
+                    >= traffic_constants::ROUTE_SEARCHES_PER_TICK as usize
+            {
+                break;
+            }
+            let index = self.city.next_departure;
+            self.city.next_departure = (index + 1) % count;
+            let source = &self.city.departures[index];
+            if source.credit < 1.0 {
+                continue;
+            }
+            let from = source.from;
+            let purpose = source.purpose;
+            let zone = &self.city.zones[from];
+            if !purpose.can_depart(zone) {
+                continue;
+            }
+            let start = zone.access.expect("configured departure has road access");
+            if self.lane_available(start.lane as u32)
+                && (self.free_slots.is_empty() || !self.has_spawn_gap(start.lane, start.position))
+            {
+                continue;
+            }
+            attempts += 1;
+            let sample = self.random_unit();
+            let Some((to, finish)) = self.city_target(from, start, purpose, sample) else {
+                self.city.zones[from].no_target += 1;
+                self.city.departures[index].credit -= 1.0;
+                continue;
+            };
+            let vehicle = purpose.vehicle(self.random_unit());
+            let Some(path) = self.city_route(start, finish, vehicle) else {
+                self.city.zones[from].no_target += 1;
+                self.city.departures[index].credit -= 1.0;
+                continue;
+            };
+            let seconds = self.route_planner.path_cost(
+                &self.lanes,
+                &self.next_lanes,
+                &self.lateral_lanes,
+                &self.lane_maneuvers,
+                &self.maneuvers,
+                &path,
+                vehicle,
+                0.0,
+            );
+            // Propose by available capacity, then accept by travel time: the two
+            // weights multiply without precomputing every origin/destination pair.
+            if self.random_unit() >= (-purpose.beta() * seconds).exp() {
+                continue;
+            }
+            let journey = Journey {
+                from,
+                to,
+                purpose,
+                finish,
+            };
+            if let Some(entry) = path.iter().position(|&lane| self.lane_available(lane)) {
+                let lane = path[entry] as usize;
+                let position = if entry == 0 { start.position } else { 0.0 };
+                if self.free_slots.is_empty() || !self.has_spawn_gap(lane, position) {
+                    continue;
+                }
+                let slot = self.initialize_agent(vehicle, lane, position, finish.lane as u32, true);
+                self.routes[slot].extend_from_slice(&path[entry + 1..]);
+                self.city.in_flight[slot] = Some(journey);
+                self.city.depart(journey);
+                self.register_agent_on_lane(slot, lane);
+            } else {
+                self.city.depart(journey);
+                self.city.finish(journey, Arrival::Flow);
+            }
+            self.city.departures[index].credit -= 1.0;
+            *budget -= 1;
+        }
+    }
+
+    fn city_target(
+        &self,
+        from: usize,
+        start: Access,
+        purpose: Purpose,
+        sample: f64,
+    ) -> Option<(usize, Access)> {
+        let candidates = || {
+            self.city
+                .zones
+                .iter()
+                .enumerate()
+                .filter_map(|(index, zone)| {
+                    let access = zone.access?;
+                    (index != from
+                        && (access.lane != start.lane || access.position != start.position))
+                        .then_some((index, access, purpose.target_capacity(zone)))
+                })
+        };
+        let total: u32 = candidates().map(|(_, _, capacity)| capacity).sum();
+        let mut remaining = (sample * f64::from(total)) as u32;
+        candidates().find_map(|(index, access, weight)| {
+            if remaining < weight {
+                Some((index, access))
+            } else {
+                remaining -= weight;
+                None
+            }
+        })
+    }
+
+    fn city_route(
+        &mut self,
+        start: Access,
+        finish: Access,
+        vehicle: VehicleType,
+    ) -> Option<Vec<u32>> {
+        let same_lane = start.lane == finish.lane;
+        if same_lane && start.position < finish.position {
+            return self
+                .lane_available_for_route(start.lane)
+                .then(|| vec![start.lane as u32]);
+        }
+        let entry = if same_lane {
+            self.next_lanes[start.lane]
+                .iter()
+                .chain(&self.lateral_lanes[start.lane])
+                .map(|&lane| lane as usize)
+                .find(|&lane| {
+                    lane != start.lane
+                        && self.city.main_component[lane]
+                        && self.lane_available_for_route(lane)
+                })?
+        } else {
+            start.lane
+        };
+        self.route_searches_last_tick += 1;
+        let mut path = self.route_planner.find_route(
+            &self.lanes,
+            &self.next_lanes,
+            &self.lateral_lanes,
+            &self.lane_maneuvers,
+            &self.maneuvers,
+            entry,
+            finish.lane,
+            vehicle,
+            0.0,
+        )?;
+        if same_lane {
+            path.insert(0, start.lane as u32);
+        }
+        Some(path)
+    }
+
+    fn lane_available_for_route(&self, lane: usize) -> bool {
+        self.lanes[lane].drivable && !self.lanes[lane].closed
+    }
+
+    pub(super) fn city_reached_destination(&self, slot: usize, position: f64) -> bool {
+        self.city.in_flight.get(slot).is_some_and(|trip| {
+            trip.is_some_and(|trip| {
+                self.lane_id[slot] as usize == trip.finish.lane
+                    && self.route_step[slot] as usize + 1 == self.routes[slot].len()
+                    && position >= trip.finish.position
+            })
+        })
+    }
+
+    pub(super) fn finish_city_trip(&mut self, slot: usize, outcome: Arrival) {
+        if let Some(trip) = self.city.in_flight.get_mut(slot).and_then(Option::take) {
+            self.city.finish(trip, outcome);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::{RoadHeightMode, TrafficNetwork};
+    use crate::world::{ChunkWorld, FlatSource, WorldBounds};
+    use world_format::TripMarker;
+
+    fn marked_world(markers: &[(i32, i32, TripMarkerKind, u8)]) -> ChunkWorld<FlatSource> {
+        let mut world = ChunkWorld::new(
+            WorldBounds {
+                min_x: -32,
+                min_z: -32,
+                max_x: 31,
+                max_z: 31,
+            },
+            FlatSource::new().unwrap(),
+        )
+        .unwrap();
+        world
+            .restore_trip_markers(
+                markers
+                    .iter()
+                    .map(|&(x, z, kind, size)| TripMarker { x, z, kind, size })
+                    .collect(),
+            )
+            .unwrap();
+        world
+    }
+
+    fn hour(hour: f64) -> f64 {
+        hour * f64::from(traffic_constants::GAME_DAY_SECONDS) / 24.0
+    }
+
+    fn simulation(world: &ChunkWorld<FlatSource>, seed: u32) -> TrafficSimulation {
+        let TrafficNetwork { graph, sites, .. } = world.traffic_network(u64::from(seed)).unwrap();
+        let mut sim = TrafficSimulation::new(graph, seed, 128).unwrap();
+        sim.configure_city_trips(sites);
+        sim
+    }
+
+    #[test]
+    fn commuters_fill_jobs_in_the_morning_and_return_home_in_the_evening() {
+        let mut world = marked_world(&[(-3, 1, Home, 2), (3, -1, Work, 1)]);
+        world
+            .build_road_path(&[(-5, 0), (5, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let run = |seed| {
+            let mut sim = simulation(&world, seed);
+            let home = sim.city.zones[0].access.expect("home access");
+            let work = sim.city.zones[1].access.expect("work access");
+            assert_eq!(sample_lane(&sim.lanes[home.lane], home.position).0.x, -25.0);
+            assert_eq!(sample_lane(&sim.lanes[work.lane], work.position).0.x, 35.0);
+            sim.game_time_seconds = hour(5.0);
+            sim.advance(hour(3.0), [0.0; 3]).unwrap();
+            let [home, work] = sim.city.zones.as_slice() else {
+                panic!("expected two zones");
+            };
+            assert!(home.departed > 0);
+            assert!(work.arrived > 0);
+            assert_eq!(home.arrived, 0);
+            assert_eq!(work.departed, 0);
+            let morning = (home.departed, work.arrived, sim.state_hash());
+
+            sim.advance(hour(4.0), [0.0; 3]).unwrap();
+            let [home, work] = sim.city.zones.as_slice() else {
+                panic!("expected two zones");
+            };
+            assert_eq!(work.reserved_jobs, 0);
+            assert_eq!(work.at_work, work.units);
+            assert_eq!(home.departed, u64::from(work.units));
+            assert_eq!(work.arrived, home.departed);
+            assert_eq!(home.away, work.at_work);
+
+            sim.advance(hour(11.0), [0.0; 3]).unwrap();
+            let [home, work] = sim.city.zones.as_slice() else {
+                panic!("expected two zones");
+            };
+            assert!(home.arrived >= morning.1);
+            assert_eq!(work.departed, home.arrived);
+            assert_eq!(home.away + work.departed as u32, work.units);
+            assert_eq!(home.offscreen + work.offscreen + home.lost + work.lost, 0);
+            (morning, home.arrived, sim.state_hash())
+        };
+        assert_eq!(run(42), run(42));
+    }
+
+    #[test]
+    fn inaccessible_markers_do_not_spawn_and_an_unseen_route_only_counts_as_flow() {
+        let mut world = marked_world(&[(-3, -5, Depot, 4), (3, -3, Shop, 2), (2, 2, Home, 3)]);
+        world
+            .build_road_path(&[(-7, -4), (7, -4)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(
+                &[(-5, 1), (5, 1)],
+                "street_oneway",
+                RoadHeightMode::Follow,
+                0.0,
+            )
+            .unwrap();
+        let mut sim = simulation(&world, 123);
+        assert!(
+            sim.city.zones[2].access.is_none(),
+            "one-way dead end is not connected in both directions"
+        );
+        sim.set_active_regions([]).unwrap();
+        sim.advance(60.0, [0.0; 3]).unwrap();
+        assert_eq!(sim.active_count(), 0);
+        assert_eq!(sim.city.zones[2].departed, 0);
+        assert!(sim.city.zones[1].offscreen > 0);
+        assert_eq!(sim.city.zones[1].offscreen, sim.city.zones[0].departed);
+    }
+}

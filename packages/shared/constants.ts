@@ -282,6 +282,30 @@ export const GAME_CONSTANTS = {
     maxCatchUpSeconds: 0.25,
     activeRegionRings: 1,
     tripsPerTick: 32,
+    cityTrips: {
+      accessRadiusTiles: 2,
+      unitsPerMarkerSize: [40, 40, 24, 16],
+      passengerVehicleMix: [0.6, 0.35, 0.0, 0.05],
+      commuteBeta: 0.006,
+      shoppingBeta: 0.016,
+      freightBeta: 0.004,
+      commuteOut: [
+        0, 0, 0, 0, 0, 0.15, 0.45, 0.8, 1, 0.55, 0.15, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0,
+      ],
+      commuteBack: [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.15, 0.45, 0.8, 1, 0.65,
+        0.25, 0.1, 0, 0,
+      ],
+      shopping: [
+        0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.5, 0.8, 1, 1, 1, 1, 1, 1, 0.8, 0.8, 0.6,
+        0.4, 0.2, 0, 0,
+      ],
+      freight: [
+        1, 1, 1, 1, 1, 0.8, 0.6, 0.4, 0.4, 0.6, 0.8, 1, 1, 1, 1, 1, 0.6, 0.4,
+        0.4, 0.4, 0.6, 0.8, 1, 1,
+      ],
+    },
     transit: {
       intensity: 1,
       capacityShare: 0.25,

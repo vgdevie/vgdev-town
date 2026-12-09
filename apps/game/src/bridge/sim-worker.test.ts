@@ -558,7 +558,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("streams origin-relative transit frames and rebuilds the graph after road edits", async () => {
+it("streams origin-relative traffic and rebuilds after road or marker edits", async () => {
   const messages: WorkerToMainMessage[] = [];
   let listener: ((event: MessageEvent<unknown>) => void) | undefined;
   vi.stubGlobal(
@@ -632,6 +632,16 @@ it("streams origin-relative transit frames and rebuilds the graph after road edi
       GAME_CONSTANTS.traffic.maxCatchUpSeconds,
     );
     expect(source.transitRebuilds).toBe(2);
+
+    command({ t: "debug.marker.place", tile: [0, 2], kind: "home", size: 1 });
+    command(view);
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(4));
+    expect(source.transitRebuilds).toBe(3);
+
+    command({ t: "debug.marker.remove", tile: [0, 2] });
+    command(view);
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(5));
+    expect(source.transitRebuilds).toBe(4);
   } finally {
     clock.mockRestore();
   }

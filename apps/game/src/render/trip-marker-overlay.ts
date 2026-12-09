@@ -125,7 +125,19 @@ export class TripMarkerOverlay {
     this.refresh();
   }
 
-  refresh(): void {
+  refreshChunk(cx: number, cz: number): void {
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    if (
+      this.markers.some(
+        ({ x, z }) =>
+          Math.floor(x / side) === cx && Math.floor(z / side) === cz,
+      )
+    ) {
+      this.refresh();
+    }
+  }
+
+  private refresh(): void {
     const instances = new Map<string, number[]>();
     const meters = GAME_CONSTANTS.grid.metersPerTile;
     for (const marker of this.markers) {

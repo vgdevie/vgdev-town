@@ -943,9 +943,13 @@ impl GeneratedWorld {
 
     #[wasm_bindgen(js_name = rebuildTransit)]
     pub fn rebuild_transit(&mut self) -> Result<Vec<u16>, JsValue> {
-        let (graph, gates) = self
+        let roads::TrafficNetwork {
+            graph,
+            gates,
+            sites,
+        } = self
             .world
-            .transit_network(self.seed)
+            .traffic_network(self.seed)
             .map_err(wasm_world_error)?;
         let seed = (self.seed ^ (self.seed >> u32::BITS)) as u32;
         let traffic_error = |error: traffic::TrafficError| JsValue::from_str(&error.to_string());
@@ -959,6 +963,7 @@ impl GeneratedWorld {
         let disconnected = transit
             .configure_transit(&gates, self.world.bounds())
             .map_err(traffic_error)?;
+        transit.configure_city_trips(sites);
         if let Some(previous) = &self.transit {
             transit.inherit_transit_clock(previous);
         }

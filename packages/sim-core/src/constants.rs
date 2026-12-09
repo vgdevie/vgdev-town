@@ -282,6 +282,26 @@ pub mod traffic {
     pub const MAX_CATCH_UP_SECONDS: f64 = 0.25;
     pub const ACTIVE_REGION_RINGS: i32 = 1;
     pub const TRIPS_PER_TICK: i32 = 32;
+    pub mod city_trips {
+        pub const ACCESS_RADIUS_TILES: i32 = 2;
+        pub const UNITS_PER_MARKER_SIZE: [i32; 4] = [40, 40, 24, 16];
+        pub const PASSENGER_VEHICLE_MIX: [f64; 4] = [0.6, 0.35, 0.0, 0.05];
+        pub const COMMUTE_BETA: f64 = 0.006;
+        pub const SHOPPING_BETA: f64 = 0.016;
+        pub const FREIGHT_BETA: f64 = 0.004;
+        #[rustfmt::skip]
+        pub const COMMUTE_OUT: [f64; 24] =
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.45, 0.8, 1.0, 0.55, 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        #[rustfmt::skip]
+        pub const COMMUTE_BACK: [f64; 24] =
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.45, 0.8, 1.0, 0.65, 0.25, 0.1, 0.0, 0.0];
+        #[rustfmt::skip]
+        pub const SHOPPING: [f64; 24] =
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.5, 0.8, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 0.8, 0.6, 0.4, 0.2, 0.0, 0.0];
+        #[rustfmt::skip]
+        pub const FREIGHT: [f64; 24] =
+            [1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 0.6, 0.4, 0.4, 0.6, 0.8, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.4, 0.4, 0.4, 0.6, 0.8, 1.0, 1.0];
+    }
     pub mod transit {
         pub const INTENSITY: i32 = 1;
         pub const CAPACITY_SHARE: f64 = 0.25;

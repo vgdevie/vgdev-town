@@ -4,9 +4,10 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use world_format::{
     decode_chunk, decode_roads_section, encode_chunk, encode_roads_section, ChunkData,
-    RoadPieceInstance, RoadSection, CHUNK_SIDE,
+    RoadPieceInstance, RoadSection, TripMarker, CHUNK_SIDE,
 };
 
+use crate::constants::traffic::city_trips::ACCESS_RADIUS_TILES;
 use crate::layers::TileLayer;
 #[cfg(test)]
 use crate::road_catalog::RoadCatalog;
@@ -67,6 +68,35 @@ pub struct PlacedRoad {
     pub flags: u8,
     pub regional_id: u16,
     pub overrides_index: u16,
+}
+
+pub(crate) struct TripSite {
+    pub marker: TripMarker,
+    pub road: Option<((i32, i32), String)>,
+}
+
+pub(crate) struct TrafficNetwork {
+    pub graph: LaneGraph,
+    pub gates: Vec<crate::regional_highways::RegionalGate>,
+    pub sites: Vec<TripSite>,
+}
+
+pub(crate) fn allows_trip_access(profile: &str) -> bool {
+    matches!(
+        profile,
+        "dirt" | "street" | "street_oneway" | "regional" | "transit" | "transit_oneway"
+    )
+}
+
+fn trip_access_tiles(x: i32, z: i32) -> impl Iterator<Item = (i32, i32, u32)> {
+    let radius = ACCESS_RADIUS_TILES;
+    (-radius..=radius).flat_map(move |dx| {
+        let remaining = radius - dx.abs();
+        (-remaining..=remaining).filter_map(move |dz| {
+            let distance = dx.unsigned_abs() + dz.unsigned_abs();
+            (distance != 0).then_some((x.checked_add(dx)?, z.checked_add(dz)?, distance))
+        })
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -911,10 +941,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.group_regional_gates(seed, roads)
     }
 
-    pub(crate) fn transit_network(
-        &self,
-        seed: u64,
-    ) -> Result<(LaneGraph, Vec<crate::regional_highways::RegionalGate>), WorldError> {
+    pub(crate) fn traffic_network(&self, seed: u64) -> Result<TrafficNetwork, WorldError> {
         let mut roads = Vec::new();
         let mut controls = BTreeMap::new();
         let mut gate_candidates = Vec::new();
@@ -942,10 +969,58 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
         }
         let gates = self.group_regional_gates(seed, gate_candidates)?;
-        if gates.is_empty() {
-            return Ok((LaneGraph::default(), gates));
+        let sites = self.trip_sites(&roads)?;
+        let graph = if gates.is_empty() && sites.iter().all(|site| site.road.is_none()) {
+            LaneGraph::default()
+        } else {
+            build_lane_graph_with_controls(&roads, &controls)?
+        };
+        Ok(TrafficNetwork {
+            graph,
+            gates,
+            sites,
+        })
+    }
+
+    fn trip_sites(&self, roads: &[PlacedRoad]) -> Result<Vec<TripSite>, WorldError> {
+        if self.markers.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok((build_lane_graph_with_controls(&roads, &controls)?, gates))
+        let index = catalog()?;
+        let mut nearby: BTreeMap<_, Option<&PlacedRoad>> = self
+            .markers
+            .iter()
+            .flat_map(|marker| trip_access_tiles(marker.x, marker.z))
+            .map(|(x, z, _)| ((x, z), None))
+            .collect();
+        for road in roads {
+            if !allows_trip_access(&definition(index, road)?.profile) {
+                continue;
+            }
+            for tile in footprint_tiles(index, road)? {
+                if let Some(candidate) = nearby.get_mut(&tile) {
+                    if candidate
+                        .is_none_or(|other| (road.base_height, road) < (other.base_height, other))
+                    {
+                        *candidate = Some(road);
+                    }
+                }
+            }
+        }
+        Ok(self
+            .markers
+            .iter()
+            .map(|marker| {
+                let road = trip_access_tiles(marker.x, marker.z)
+                    .filter_map(|(x, z, distance)| Some((distance, (x, z), nearby[&(x, z)]?)))
+                    .min()
+                    .map(|(_, tile, road)| (tile, lane_id_prefix(road)));
+                TripSite {
+                    marker: marker.clone(),
+                    road,
+                }
+            })
+            .collect())
     }
 
     fn group_regional_gates(

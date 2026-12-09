@@ -416,6 +416,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "traffic_intersection" &&
     testScene !== "traffic_congestion" &&
     testScene !== "traffic_transit" &&
+    testScene !== "traffic_city" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -493,6 +494,41 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       );
     }
   });
+  const cityTrafficScene = testScene === "traffic_city";
+  if (cityTrafficScene) {
+    let setupError: SimulationError | undefined;
+    const unsubscribe = client.onError((error) => {
+      setupError = error;
+    });
+    try {
+      client.sendCommand({
+        t: "road.build",
+        path: [
+          [-5, 0],
+          [5, 0],
+        ],
+        profile: "street",
+        heightMode: "follow",
+        level: 0,
+      });
+      client.sendCommand({
+        t: "debug.marker.place",
+        tile: [-3, -1],
+        kind: "depot",
+        size: 4,
+      });
+      client.sendCommand({
+        t: "debug.marker.place",
+        tile: [3, 1],
+        kind: "shop",
+        size: 4,
+      });
+      await client.ping();
+      if (setupError) throw setupError;
+    } finally {
+      unsubscribe();
+    }
+  }
 
   if (testScene === null && !waterPreview) {
     const scheduleAutosave = () => {
@@ -530,8 +566,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     (testScene === null ||
       testScene === "chunk_streaming" ||
       testScene === "fog_ring" ||
-      testScene === "traffic_transit");
-  const liveTraffic = testScene === null || testScene === "traffic_transit";
+      testScene === "traffic_transit" ||
+      cityTrafficScene);
+  const liveTraffic =
+    testScene === null || testScene === "traffic_transit" || cityTrafficScene;
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   if (fatalWorkerError) throw fatalWorkerError;
@@ -588,13 +626,29 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let lastTrafficView = -Infinity;
   let originRevision = 0;
   let acknowledgedOrigin = 0;
+  let cityTrafficVisible = false;
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     if (acknowledgedOrigin !== originRevision) return;
     try {
       vehicleRenderer.update(frame, camera.target);
-      if (testScene === "traffic_transit") {
+      if (testScene === "traffic_transit" || cityTrafficScene) {
         overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+      }
+      if (cityTrafficScene && !cityTrafficVisible) {
+        const data = new Float64Array(frame.buffer);
+        const tile = GAME_CONSTANTS.grid.metersPerTile;
+        for (let offset = 0; offset < data.length; offset += 5) {
+          if (
+            data[offset + 4] ===
+              GAME_CONSTANTS.traffic.vehicles.truck.typeIndex &&
+            Math.abs(data[offset] + originX) <= 2 * tile &&
+            Math.abs(data[offset + 2] + originZ) <= tile
+          ) {
+            cityTrafficVisible = true;
+            break;
+          }
+        }
       }
     } catch (error) {
       reportActionError(
@@ -654,9 +708,22 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     fatalWorkerError = error;
     reportMeshError(error);
   };
+  const markerOverlay = meshes
+    ? new TripMarkerOverlay(scene, meshes)
+    : undefined;
   const meshQueue = meshes
     ? new TerrainMeshQueue(
-        meshes,
+        {
+          set: (cx, cz, geometry, water) => {
+            meshes.set(cx, cz, geometry, water);
+            markerOverlay?.refreshChunk(cx, cz);
+          },
+          remove: (cx, cz) => {
+            meshes.remove(cx, cz);
+            markerOverlay?.refreshChunk(cx, cz);
+          },
+          dispose: () => meshes.dispose(),
+        },
         reportMeshError,
         isFixture
           ? {
@@ -673,9 +740,6 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       )
     : undefined;
   const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
-  const markerOverlay = meshes
-    ? new TripMarkerOverlay(scene, meshes)
-    : undefined;
   const unsubscribeMarkers = markerOverlay
     ? client.onDebugMarkers((markers) => markerOverlay.setMarkers(markers))
     : undefined;
@@ -876,7 +940,6 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           miniMap.receiveChunk(message, encoded.slice(0));
         }
         streamer.receive(message);
-        markerOverlay?.refresh();
       } catch (error) {
         meshQueue?.dispose();
         reportMeshError(
@@ -908,7 +971,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     graphicsSettings,
     graphicsSettings.msaa,
   );
-  if (testScene === "fog_ring" || testScene === "traffic_transit")
+  if (
+    testScene === "fog_ring" ||
+    testScene === "traffic_transit" ||
+    cityTrafficScene
+  )
     meshes?.setBordersVisible(false);
   const showPixelRatio = () =>
     graphicsPanel?.setRenderPixelRatio(graphics.getRenderPixelRatio());
@@ -1597,7 +1664,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       if (
         (testScene === "chunk_streaming" ||
           testScene === "fog_ring" ||
-          testScene === "traffic_transit") &&
+          testScene === "traffic_transit" ||
+          (cityTrafficScene && cityTrafficVisible)) &&
         streamer.isReady() &&
         scene.isReady()
       ) {

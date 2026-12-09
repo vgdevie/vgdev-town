@@ -96,6 +96,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "traffic_city",
+    description: "Live freight trips between depot and shop markers",
+    area: "traffic",
+    defaultCamera: "0",
+  },
+  {
     id: "road_median_diagonal",
     description: "Highway median on diagonal roads",
     area: "roads",
