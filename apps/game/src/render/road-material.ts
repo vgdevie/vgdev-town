@@ -6,7 +6,11 @@ import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import type { RoadGeometry, RoadLevelGroup } from "../streaming/road-geometry";
+import {
+  roadAtlasLayout,
+  type RoadGeometry,
+  type RoadLevelGroup,
+} from "../streaming/road-geometry";
 import type { TerrainArt } from "./terrain-material";
 import { receiveTerrainShadows } from "./terrain-shadows";
 
@@ -72,12 +76,17 @@ export function composeRoadTexture(
   const width =
     GAME_CONSTANTS.grid.tilesPerChunkEdge *
     GAME_CONSTANTS.grid.texturePixelsPerTile;
-  if (textureIndices.length !== width * width) {
+  // Несколько слоёв атласа (мосты разных уровней на одном тайле, M5-14)
+  // лежат друг над другом по v.
+  if (
+    textureIndices.length === 0 ||
+    textureIndices.length % (width * width) !== 0
+  ) {
     throw new Error("Road texture dimensions do not match a chunk.");
   }
   if (palette.length !== GAME_CONSTANTS.palette.coreColorCount * 4)
     throw new Error("Road palette dimensions are invalid.");
-  const pixels = new Uint8Array(width * width * 4);
+  const pixels = new Uint8Array(textureIndices.length * 4);
   const style = GAME_CONSTANTS.roads;
   const transparent: number[] = [];
   for (let index = 0; index < textureIndices.length; index++) {
@@ -102,7 +111,7 @@ export function composeRoadTexture(
       paletteIndex === style.meshCurbPaletteIndex
     ) {
       const x = (index % width) + cx * width;
-      const z = Math.floor(index / width) + cz * width;
+      const z = (Math.floor(index / width) % width) + cz * width;
       let hash =
         Math.imul(x, GAME_CONSTANTS.terrain.surfaceTintHashTxMultiplier) ^
         Math.imul(z, GAME_CONSTANTS.terrain.surfaceTintHashTzMultiplier);
@@ -127,7 +136,27 @@ export function composeRoadTexture(
     }
   }
   bleedTransparentColors(textureIndices, pixels, transparent, width);
-  return pixels;
+  const layers = textureIndices.length / (width * width);
+  const { gutter, stride, rows } = roadAtlasLayout(layers);
+  if (gutter === 0) return pixels;
+  // Поля между слоями — копии крайних строк своего слоя (см. roadAtlasLayout).
+  const rowBytes = width * 4;
+  const padded = new Uint8Array(rows * rowBytes);
+  for (let layer = 0; layer < layers; layer++) {
+    const source = layer * width * rowBytes;
+    const start = (layer * stride + gutter) * rowBytes;
+    padded.set(pixels.subarray(source, source + width * rowBytes), start);
+    const first = pixels.subarray(source, source + rowBytes);
+    const last = pixels.subarray(
+      source + (width - 1) * rowBytes,
+      source + width * rowBytes,
+    );
+    for (let row = 0; row < gutter; row++) {
+      padded.set(first, (layer * stride + row) * rowBytes);
+      padded.set(last, (layer * stride + gutter + width + row) * rowBytes);
+    }
+  }
+  return padded;
 }
 
 // Прозрачные тексели стыков берут RGB ближайшего покрытия: иначе мипмапы
@@ -141,6 +170,7 @@ function bleedTransparentColors(
   if (transparent.length === 0) return;
   const style = GAME_CONSTANTS.roads;
   const filled = new Uint8Array(textureIndices.length);
+  const layer = width * width;
   let queue: number[] = [];
   for (const index of transparent) {
     const x = index % width;
@@ -153,7 +183,8 @@ function bleedTransparentColors(
       if (
         neighbour < 0 ||
         neighbour >= textureIndices.length ||
-        Math.abs((neighbour % width) - x) > 1
+        Math.abs((neighbour % width) - x) > 1 ||
+        Math.floor(neighbour / layer) !== Math.floor(index / layer)
       )
         continue;
       const value = textureIndices[neighbour];
@@ -182,6 +213,7 @@ function bleedTransparentColors(
           neighbour < 0 ||
           neighbour >= textureIndices.length ||
           Math.abs((neighbour % width) - x) > 1 ||
+          Math.floor(neighbour / layer) !== Math.floor(index / layer) ||
           filled[neighbour] ||
           textureIndices[neighbour] !== style.meshTransparentTextureIndex
         )
@@ -221,7 +253,7 @@ export function createRoadMaterial(
   const texture = RawTexture.CreateRGBATexture(
     pixels,
     width,
-    width,
+    pixels.length / (width * 4),
     scene,
     true,
     false,

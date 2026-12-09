@@ -58,6 +58,7 @@
     "meshJunctionChamferPixels": 8,
     "meshJunctionMarginTiles": 1,
     "meshTransparentTextureIndex": 255,
+    "meshAtlasLayerGutterPixels": 32,
     "laneGraphCacheEntries": 16,
     "laneTurnMinSine": 0.5,
     "profiles": {

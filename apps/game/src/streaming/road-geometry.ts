@@ -271,6 +271,32 @@ const tileMeters = GAME_CONSTANTS.grid.metersPerTile;
 const chunkSide = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 const templates = new Map<string, RoadTemplate>();
 
+/**
+ * Раскладка слоёв атласа дорог в текстуре чанка (M5-14): слои лежат друг над
+ * другом по v, каждый окружён полем из копий своих крайних строк, чтобы
+ * билинейная фильтрация и мипмапы не подмешивали соседний слой. Однослойный
+ * атлас — без полей.
+ */
+export function roadAtlasLayout(layers: number): {
+  width: number;
+  gutter: number;
+  stride: number;
+  rows: number;
+} {
+  const width = chunkSide * tilePixels;
+  const gutter =
+    layers > 1 ? GAME_CONSTANTS.roads.meshAtlasLayerGutterPixels : 0;
+  const stride = width + 2 * gutter;
+  return { width, gutter, stride, rows: layers * stride };
+}
+
+/** v текстуры чанка для v ∈ [0, 1] внутри слоя атласа layer из layers. */
+export function roadAtlasV(v: number, layer: number, layers: number): number {
+  if (layers === 1) return v;
+  const { width, gutter, stride, rows } = roadAtlasLayout(layers);
+  return (layer * stride + gutter + v * width) / rows;
+}
+
 function asphaltIndex(profile: RoadProfileId): number {
   const style = GAME_CONSTANTS.roads;
   if (profile === "dirt") return style.meshDirtPaletteIndex;
@@ -1396,12 +1422,13 @@ export function buildRoadGeometry(
     {
       positions: number[];
       uvs: number[];
+      /** Слой атласа для каждой вершины; v пересчитывается по числу слоёв. */
+      uvLayers: number[];
       indices: number[];
       faceProfiles: RoadProfileId[];
     }
   >();
   const atlasWidth = chunkSide * tilePixels;
-  const textureIndices = new Uint8Array(atlasWidth * atlasWidth);
   const chunkX = cx * chunkSide;
   const chunkZ = cz * chunkSide;
   const margin = GAME_CONSTANTS.roads.meshJunctionMarginTiles;
@@ -1410,6 +1437,28 @@ export function buildRoadGeometry(
   // Atlas of the chunk plus a margin of neighbouring tiles: junction corners near the
   // chunk edge see the same pixels in both chunks and stay seamless.
   const extAtlas = new Uint8Array(extWidth * extWidth);
+  // Куски разных уровней на одном тайле (мост над мостом, M5-14) пишут одни и
+  // те же мировые тексели: каждый уровень получает свой слой атласа, иначе
+  // последний кусок перетирает разметку другого.
+  const atlasLayers = [
+    {
+      atlas: extAtlas,
+      writer: new Int32Array(extWidth * extWidth).fill(-1),
+      coverage: new Uint8Array(extTiles * extTiles),
+    },
+  ];
+  const writers: { piece: RoadPiece; placement: RoadRenderPlacement }[] = [];
+  const pixelHeight = (writer: number, worldX: number, worldZ: number) => {
+    const { piece, placement } = writers[writer];
+    return roadHeight(
+      piece,
+      {
+        x: worldX - placement.x * tilePixels,
+        z: (placement.z + 1) * tilePixels - worldZ,
+      },
+      placement.baseHeight,
+    );
+  };
   const tiles: JunctionTiles = {
     extTiles,
     originX: chunkX - margin,
@@ -1522,53 +1571,62 @@ export function buildRoadGeometry(
       if (!tiles.source.has(tile)) tiles.source.set(tile, placement);
     }
 
-    for (const [tileX, tileZ, side] of triangles) {
-      const globalX = placement.x + tileX;
-      const globalZ = placement.z - tileZ;
-      if (
-        Math.floor(globalX / chunkSide) !== cx ||
-        Math.floor(globalZ / chunkSide) !== cz
-      ) {
-        continue;
+    const emitMesh = (atlasLayer: number) => {
+      for (const [tileX, tileZ, side] of triangles) {
+        const tile = extTile(placement.x + tileX, placement.z - tileZ);
+        if (tile >= 0)
+          atlasLayers[atlasLayer].coverage[tile] |= triangleBits[side];
+        const globalX = placement.x + tileX;
+        const globalZ = placement.z - tileZ;
+        if (
+          Math.floor(globalX / chunkSide) !== cx ||
+          Math.floor(globalZ / chunkSide) !== cz
+        ) {
+          continue;
+        }
+        const tileVertices = triangleVertices[side].map((point) => ({
+          x: tileX * tilePixels + point.x,
+          z: tileZ * tilePixels + point.z,
+        }));
+        const terrainSteps = terrainHeight?.(globalX, globalZ);
+        if (terrainHeight && terrainSteps === undefined) {
+          throw new Error(
+            `Road level is missing terrain height at ${globalX},${globalZ}.`,
+          );
+        }
+        const maxTerrainSteps = terrainSteps ?? placement.baseHeight;
+        const tilePositions: number[] = [];
+        const tileUvs: number[] = [];
+        for (const point of tileVertices) {
+          const x = (placement.x - chunkX + point.x / tilePixels) * tileMeters;
+          const z =
+            (placement.z - chunkZ + 1 - point.z / tilePixels) * tileMeters;
+          const height = roadHeight(piece, point, placement.baseHeight);
+          tilePositions.push(x, height, z);
+          tileUvs.push(
+            x / GAME_CONSTANTS.grid.metersPerChunkEdge,
+            z / GAME_CONSTANTS.grid.metersPerChunkEdge,
+          );
+        }
+        const levelMask = roadLevelMaskForPlacement(placement, maxTerrainSteps);
+        const group = groupedGeometry.get(levelMask) ?? {
+          positions: [],
+          uvs: [],
+          uvLayers: [],
+          indices: [],
+          faceProfiles: [],
+        };
+        const firstIndex = group.positions.length / 3;
+        group.positions.push(...tilePositions);
+        group.uvs.push(...tileUvs);
+        group.uvLayers.push(atlasLayer, atlasLayer, atlasLayer);
+        group.indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
+        group.faceProfiles.push(piece.profile);
+        groupedGeometry.set(levelMask, group);
       }
-      const tileVertices = triangleVertices[side].map((point) => ({
-        x: tileX * tilePixels + point.x,
-        z: tileZ * tilePixels + point.z,
-      }));
-      const terrainSteps = terrainHeight?.(globalX, globalZ);
-      if (terrainHeight && terrainSteps === undefined) {
-        throw new Error(
-          `Road level is missing terrain height at ${globalX},${globalZ}.`,
-        );
-      }
-      const maxTerrainSteps = terrainSteps ?? placement.baseHeight;
-      const tilePositions: number[] = [];
-      const tileUvs: number[] = [];
-      for (const point of tileVertices) {
-        const x = (placement.x - chunkX + point.x / tilePixels) * tileMeters;
-        const z =
-          (placement.z - chunkZ + 1 - point.z / tilePixels) * tileMeters;
-        const height = roadHeight(piece, point, placement.baseHeight);
-        tilePositions.push(x, height, z);
-        tileUvs.push(
-          x / GAME_CONSTANTS.grid.metersPerChunkEdge,
-          z / GAME_CONSTANTS.grid.metersPerChunkEdge,
-        );
-      }
-      const levelMask = roadLevelMaskForPlacement(placement, maxTerrainSteps);
-      const group = groupedGeometry.get(levelMask) ?? {
-        positions: [],
-        uvs: [],
-        indices: [],
-        faceProfiles: [],
-      };
-      const firstIndex = group.positions.length / 3;
-      group.positions.push(...tilePositions);
-      group.uvs.push(...tileUvs);
-      group.indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
-      group.faceProfiles.push(piece.profile);
-      groupedGeometry.set(levelMask, group);
-    }
+    };
+    const writes: number[] = [];
+    const goreWrites: number[] = [];
     const sourceWidth = piece.footprint.widthTiles * tilePixels;
     for (const [tileX, tileZ] of piece.footprint.mask) {
       const localX = placement.x + tileX - tiles.originX;
@@ -1628,7 +1686,7 @@ export function buildRoadGeometry(
                     edge || hatch
                       ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
                       : asphaltIndex(piece.profile);
-                  tiles.gore[target] = 1;
+                  goreWrites.push(target);
                   break;
                 }
                 if (
@@ -1684,10 +1742,48 @@ export function buildRoadGeometry(
               Math.floor(worldX),
               Math.floor(worldZ),
             );
-          extAtlas[target] = paletteIndex;
+          writes.push(target, paletteIndex);
         }
       }
     }
+    const writer = writers.push({ piece, placement }) - 1;
+    const step = GAME_CONSTANTS.terrain.heightStepMeters;
+    const conflicts = (candidate: (typeof atlasLayers)[number]) => {
+      for (let index = 0; index < writes.length; index += 2) {
+        const target = writes[index];
+        const other = candidate.writer[target];
+        if (other < 0) continue;
+        const worldX = tiles.originX * tilePixels + (target % extWidth) + 0.5;
+        const worldZ =
+          tiles.originZ * tilePixels + Math.floor(target / extWidth) + 0.5;
+        if (
+          Math.abs(
+            pixelHeight(other, worldX, worldZ) -
+              pixelHeight(writer, worldX, worldZ),
+          ) >= step
+        )
+          return true;
+      }
+      return false;
+    };
+    let atlasLayer = atlasLayers.findIndex(
+      (candidate) => !conflicts(candidate),
+    );
+    if (atlasLayer < 0) {
+      atlasLayer =
+        atlasLayers.push({
+          atlas: new Uint8Array(extWidth * extWidth),
+          writer: new Int32Array(extWidth * extWidth).fill(-1),
+          coverage: new Uint8Array(extTiles * extTiles),
+        }) - 1;
+    }
+    const target = atlasLayers[atlasLayer];
+    for (let index = 0; index < writes.length; index += 2) {
+      target.atlas[writes[index]] = writes[index + 1];
+      target.writer[writes[index]] = writer;
+    }
+    if (atlasLayer === 0) for (const pixel of goreWrites) tiles.gore[pixel] = 1;
+    emitMesh(atlasLayer);
   }
 
   const overlays =
@@ -1695,23 +1791,28 @@ export function buildRoadGeometry(
       ? applyJunctionCorners(extAtlas, tiles, junction)
       : new Map<number, JunctionOverlay>();
   const innerStart = margin * tilePixels;
-  for (let row = 0; row < atlasWidth; row++) {
-    const start = (row + innerStart) * extWidth + innerStart;
-    textureIndices.set(
-      extAtlas.subarray(start, start + atlasWidth),
-      row * atlasWidth,
-    );
-  }
-  const renderedTriangles: [number, number, RoadTriangle][] = [];
-  for (let localZ = 0; localZ < chunkSide; localZ++) {
-    for (let localX = 0; localX < chunkSide; localX++) {
-      const bits =
-        tiles.coverage[(localZ + margin) * extTiles + localX + margin];
-      for (const side of ["n", "e", "s", "w"] as const)
-        if (bits & triangleBits[side])
-          renderedTriangles.push([localX, localZ, side]);
+  const layerSize = atlasWidth * atlasWidth;
+  const textureIndices = new Uint8Array(layerSize * atlasLayers.length);
+  atlasLayers.forEach(({ atlas }, atlasLayer) => {
+    for (let row = 0; row < atlasWidth; row++) {
+      const start = (row + innerStart) * extWidth + innerStart;
+      textureIndices.set(
+        atlas.subarray(start, start + atlasWidth),
+        atlasLayer * layerSize + row * atlasWidth,
+      );
     }
-  }
+  });
+  const renderedTriangles: [number, number, number, RoadTriangle][] = [];
+  atlasLayers.forEach(({ coverage }, atlasLayer) => {
+    for (let localZ = 0; localZ < chunkSide; localZ++) {
+      for (let localX = 0; localX < chunkSide; localX++) {
+        const bits = coverage[(localZ + margin) * extTiles + localX + margin];
+        for (const side of ["n", "e", "s", "w"] as const)
+          if (bits & triangleBits[side])
+            renderedTriangles.push([atlasLayer, localX, localZ, side]);
+      }
+    }
+  });
   for (const [tile, overlay] of overlays) {
     const localX = (tile % extTiles) - margin;
     const localZ = Math.floor(tile / extTiles) - margin;
@@ -1732,7 +1833,7 @@ export function buildRoadGeometry(
         }
       }
       if (!painted) continue;
-      renderedTriangles.push([localX, localZ, side]);
+      renderedTriangles.push([0, localX, localZ, side]);
       const levelMask = roadLevelMaskForPlacement(
         overlay.placement,
         overlay.level,
@@ -1740,6 +1841,7 @@ export function buildRoadGeometry(
       const group = groupedGeometry.get(levelMask) ?? {
         positions: [],
         uvs: [],
+        uvLayers: [],
         indices: [],
         faceProfiles: [],
       };
@@ -1757,16 +1859,18 @@ export function buildRoadGeometry(
           x / GAME_CONSTANTS.grid.metersPerChunkEdge,
           z / GAME_CONSTANTS.grid.metersPerChunkEdge,
         );
+        group.uvLayers.push(0);
       }
       group.indices.push(firstIndex, firstIndex + 2, firstIndex + 1);
       group.faceProfiles.push(roadPieceForPlacement(overlay.placement).profile);
       groupedGeometry.set(levelMask, group);
     }
   }
-  for (const [localX, localZ, side] of renderedTriangles) {
+  for (const [atlasLayer, localX, localZ, side] of renderedTriangles) {
     for (let pz = 0; pz < tilePixels; pz++) {
       for (let px = 0; px < tilePixels; px++) {
         const index =
+          atlasLayer * layerSize +
           (localZ * tilePixels + tilePixels - 1 - pz) * atlasWidth +
           localX * tilePixels +
           px;
@@ -1792,7 +1896,18 @@ export function buildRoadGeometry(
     const verticesStart = positions.length / 3;
     const indexStart = indices.length;
     positions.push(...group.positions);
-    uvs.push(...group.uvs);
+    // Слои атласа лежат друг над другом по v; при одном слое uv не меняются.
+    group.uvs.forEach((value, index) =>
+      uvs.push(
+        index % 2 === 0
+          ? value
+          : roadAtlasV(
+              value,
+              group.uvLayers[(index - 1) / 2],
+              atlasLayers.length,
+            ),
+      ),
+    );
     indices.push(...group.indices.map((index) => index + verticesStart));
     faceProfiles.push(...group.faceProfiles);
     levelGroups.push({

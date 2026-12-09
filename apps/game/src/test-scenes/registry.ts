@@ -126,6 +126,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "road_bridge_crossing",
+    description: "Level 1 and level 2 bridges crossing on shared tiles",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
     id: "road_highway_mountains",
     description: "Highway through mountain terrain",
     area: "roads",

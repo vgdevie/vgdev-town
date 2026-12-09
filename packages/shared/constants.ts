@@ -140,6 +140,8 @@ export const GAME_CONSTANTS = {
     meshJunctionMarginTiles: 1,
     /** Индекс вне палитры: пустой пиксель внутри отрисованного треугольника дороги — прозрачный. */
     meshTransparentTextureIndex: 255,
+    /** Поле между слоями атласа дорог (мост над мостом): копии крайних строк слоя против подмешивания соседнего слоя фильтрацией и мипмапами. */
+    meshAtlasLayerGutterPixels: 32,
     laneGraphCacheEntries: 16,
     /** |sin| угла между входом и выходом полосы, начиная с которого это поворот, а не прямо. */
     laneTurnMinSine: 0.5,

@@ -409,6 +409,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "road_levels" &&
     testScene !== "road_ramp_river" &&
     testScene !== "road_ramp_diagonal_bridge" &&
+    testScene !== "road_bridge_crossing" &&
     testScene !== "road_highway_mountains" &&
     testScene !== "road_highway_median_ramp" &&
     testScene !== "road_auxiliary_lanes" &&
@@ -555,6 +556,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_levels" ||
     testScene === "road_ramp_river" ||
     testScene === "road_ramp_diagonal_bridge" ||
+    testScene === "road_bridge_crossing" ||
     testScene === "road_highway_mountains" ||
     testScene === "road_highway_median_ramp" ||
     testScene === "road_auxiliary_lanes" ||
@@ -613,7 +615,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_junction_corners" ||
     ((testScene === "fog_ring" ||
       testScene === "road_levels" ||
-      testScene === "road_ramp_diagonal_bridge") &&
+      testScene === "road_ramp_diagonal_bridge" ||
+      testScene === "road_bridge_crossing") &&
       parameters.has("focus"))
   ) {
     const [focusX, focusZ] = (parameters.get("focus") ?? "0,0")
@@ -875,6 +878,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               testScene === "road_levels" ||
               testScene === "road_ramp_river" ||
               testScene === "road_ramp_diagonal_bridge" ||
+              testScene === "road_bridge_crossing" ||
               testScene === "road_highway_mountains" ||
               testScene === "road_highway_median_ramp" ||
               testScene === "road_auxiliary_lanes" ||

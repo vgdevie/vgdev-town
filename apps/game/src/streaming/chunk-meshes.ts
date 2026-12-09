@@ -526,11 +526,17 @@ export class ChunkMeshSet {
         GAME_CONSTANTS.grid.texturePixelsPerTile;
       const x = Math.floor(tree.x * pixelsPerMeter);
       const z = Math.floor(tree.z * pixelsPerMeter);
-      const index = chunk.roads.textureIndices[z * width + x];
-      return (
-        index === GAME_CONSTANTS.roads.meshEmptyPaletteIndex ||
-        index === GAME_CONSTANTS.roads.meshTransparentTextureIndex
-      );
+      // Слои атласа (M5-14): дерево убирается, если покрыт любой слой.
+      const { textureIndices } = chunk.roads;
+      for (let start = 0; start < textureIndices.length; start += width ** 2) {
+        const index = textureIndices[start + z * width + x];
+        if (
+          index !== GAME_CONSTANTS.roads.meshEmptyPaletteIndex &&
+          index !== GAME_CONSTANTS.roads.meshTransparentTextureIndex
+        )
+          return false;
+      }
+      return true;
     });
     if (placements.length === 0) return;
 

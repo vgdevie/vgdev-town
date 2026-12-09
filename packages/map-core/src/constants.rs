@@ -140,6 +140,7 @@ pub mod roads {
     pub const MESH_JUNCTION_CHAMFER_PIXELS: i32 = 8;
     pub const MESH_JUNCTION_MARGIN_TILES: i32 = 1;
     pub const MESH_TRANSPARENT_TEXTURE_INDEX: i32 = 255;
+    pub const MESH_ATLAS_LAYER_GUTTER_PIXELS: i32 = 32;
     pub const LANE_GRAPH_CACHE_ENTRIES: i32 = 16;
     pub const LANE_TURN_MIN_SINE: f64 = 0.5;
     pub mod profiles {

@@ -9,6 +9,7 @@ export type RoadMeshScene =
   | "road_levels"
   | "road_ramp_river"
   | "road_ramp_diagonal_bridge"
+  | "road_bridge_crossing"
   | "road_highway_mountains"
   | "road_highway_median_ramp"
   | "road_auxiliary_lanes"
@@ -200,6 +201,25 @@ export async function roadMeshFixture(
           "ramp",
           1,
           1,
+          true,
+          true,
+        );
+      }
+    } else if (scene === "road_bridge_crossing") {
+      // Level 2 bridges cross level 1 bridges on a shared tile: west — the
+      // upper deck along X is built first; east — the lower deck along X is
+      // built first and the upper one along Z (M5-14).
+      for (const [path, level] of [
+        [[-9, -3, -1, -3], 2],
+        [[-5, -7, -5, 1], 1],
+        [[1, 4, 9, 4], 1],
+        [[5, 0, 5, 8], 2],
+      ] as const) {
+        world.buildRoadPathLevels(
+          Int32Array.from(path),
+          "street",
+          level,
+          level,
           true,
           true,
         );

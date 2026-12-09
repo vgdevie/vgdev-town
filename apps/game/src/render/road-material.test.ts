@@ -50,3 +50,57 @@ it("renders the transparent junction marker with zero alpha and bled colour", ()
       0,
     ]);
 });
+
+it("stacks atlas layers of crossing bridge decks with gutters, without mixing them", () => {
+  const width =
+    GAME_CONSTANTS.grid.tilesPerChunkEdge *
+    GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const gutter = GAME_CONSTANTS.roads.meshAtlasLayerGutterPixels;
+  const stride = width + 2 * gutter;
+  const rowBytes = width * 4;
+  const palette = new Uint8Array(GAME_CONSTANTS.palette.coreColorCount * 4);
+  for (let i = 0; i < GAME_CONSTANTS.palette.coreColorCount; i++)
+    palette.set([i, i, i, 255], i * 4);
+  const layer = new Uint8Array(width * width).fill(
+    GAME_CONSTANTS.roads.meshAsphaltPaletteIndex,
+  );
+  const stacked = new Uint8Array(width * width * 2);
+  stacked.set(layer);
+  stacked.set(layer, width * width);
+  const transparent = GAME_CONSTANTS.roads.meshTransparentTextureIndex;
+  stacked.fill(transparent, width * width, width * width + 2);
+  stacked[width * width - width] = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+  const single = composeRoadTexture(layer, palette, 2, -1);
+  expect(single).toHaveLength(width * rowBytes);
+  const pixels = composeRoadTexture(stacked, palette, 2, -1);
+  expect(pixels).toHaveLength(2 * stride * rowBytes);
+  const row = (atlasLayer: number, atlasRow: number) =>
+    (atlasLayer * stride + gutter + atlasRow) * rowBytes;
+  // The noise of every layer follows world texels, like the single layer.
+  expect(pixels.subarray(row(1, 0) + 8, row(1, width))).toEqual(
+    single.subarray(8),
+  );
+  expect(pixels.subarray(row(0, 0), row(0, width - 1))).toEqual(
+    single.subarray(0, (width - 1) * rowBytes),
+  );
+  // A transparent texel bleeds from its own layer, not the layer below.
+  expect(pixels.subarray(row(1, 0), row(1, 0) + 3)).toEqual(
+    pixels.subarray(row(1, 1), row(1, 1) + 3),
+  );
+  expect(pixels[row(1, 0) + 3]).toBe(0);
+  // Gutters repeat the edge rows of their own layer only.
+  for (let gutterRow = 0; gutterRow < gutter; gutterRow++) {
+    expect(
+      pixels.subarray(row(0, width + gutterRow), row(0, width + gutterRow + 1)),
+    ).toEqual(pixels.subarray(row(0, width - 1), row(0, width)));
+    expect(
+      pixels.subarray(
+        row(1, gutterRow - gutter),
+        row(1, gutterRow - gutter + 1),
+      ),
+    ).toEqual(pixels.subarray(row(1, 0), row(1, 1)));
+  }
+  expect(() =>
+    composeRoadTexture(new Uint8Array(width * width + 1), palette, 0, 0),
+  ).toThrow();
+});
