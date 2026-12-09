@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::hash::{Hash, Hasher};
 
+mod routing;
+use routing::{RoutePlanner, RouteSearchMetrics};
 use wasm_bindgen::prelude::*;
 
 use crate::constants::{roads, traffic as traffic_constants};
@@ -146,6 +148,7 @@ impl std::fmt::Display for TrafficError {
 impl std::error::Error for TrafficError {}
 
 struct SimLane {
+    id: String,
     profile: String,
     region: [i32; 2],
     priority: i32,
@@ -156,6 +159,12 @@ struct SimLane {
     distances: Vec<f64>,
     turn_distances: Vec<f64>,
     length_meters: f64,
+}
+
+#[derive(Clone, Copy)]
+struct RouteRequest {
+    slot: usize,
+    vehicle_id: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -209,6 +218,7 @@ pub struct TrafficSimulation {
     lane_maneuvers: Vec<Vec<usize>>,
     next_lanes: Vec<Vec<u32>>,
     lateral_lanes: Vec<Vec<u32>>,
+    route_planner: RoutePlanner,
     straight_lanes: Vec<Option<u32>>,
     previous_straight_lanes: Vec<Option<u32>>,
     merge_ends: Vec<Option<MergeEnd>>,
@@ -227,6 +237,8 @@ pub struct TrafficSimulation {
     driver_bias: Vec<f64>,
     route_id: Vec<u32>,
     route_step: Vec<u32>,
+    destination_lane: Vec<u32>,
+    route_pending: Vec<bool>,
     target_lane: Vec<u32>,
     reroute_requested: Vec<bool>,
     merge_started: Vec<Option<u64>>,
@@ -238,6 +250,8 @@ pub struct TrafficSimulation {
     wait_ticks: Vec<u64>,
     vehicle_ids: Vec<u64>,
     routes: Vec<Vec<u32>>,
+    route_requests: VecDeque<RouteRequest>,
+    route_searches_last_tick: usize,
     free_slots: Vec<usize>,
     spawn_positions: Vec<f64>,
     spawn_needs_rescan: Vec<bool>,
@@ -284,6 +298,22 @@ impl TrafficSimulation {
                 (intersection.id.clone(), control)
             })
             .collect::<BTreeMap<_, _>>();
+        let route_lane_ids = graph
+            .lanes
+            .iter()
+            .map(|lane| lane.id.clone())
+            .collect::<Vec<_>>();
+        let route_segment_ids = graph
+            .segments
+            .iter()
+            .flat_map(|segment| {
+                segment
+                    .lane_ids
+                    .iter()
+                    .map(|lane_id| (lane_id.clone(), segment.id.clone()))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let route_portals = graph.portals.clone();
         let mut lane_indices = BTreeMap::new();
         let mut lanes = Vec::with_capacity(graph.lanes.len());
         let mut active_regions = BTreeSet::new();
@@ -410,6 +440,13 @@ impl TrafficSimulation {
             }
         }
 
+        let route_planner = RoutePlanner::new(
+            &lanes,
+            route_lane_ids,
+            &route_segment_ids,
+            &route_portals,
+            &next_lanes,
+        );
         let lane_count = lanes.len();
         let mut simulation = Self {
             lanes,
@@ -417,6 +454,7 @@ impl TrafficSimulation {
             lane_maneuvers,
             next_lanes,
             lateral_lanes,
+            route_planner,
             straight_lanes,
             previous_straight_lanes,
             merge_ends,
@@ -435,6 +473,8 @@ impl TrafficSimulation {
             driver_bias: vec![0.0; capacity],
             route_id: (0..capacity).map(|index| index as u32).collect(),
             route_step: vec![0; capacity],
+            destination_lane: vec![NO_LANE; capacity],
+            route_pending: vec![false; capacity],
             target_lane: vec![NO_LANE; capacity],
             reroute_requested: vec![false; capacity],
             merge_started: vec![None; capacity],
@@ -446,6 +486,8 @@ impl TrafficSimulation {
             wait_ticks: vec![0; capacity],
             vehicle_ids: vec![0; capacity],
             routes: (0..capacity).map(|_| Vec::new()).collect(),
+            route_requests: VecDeque::with_capacity(capacity),
+            route_searches_last_tick: 0,
             free_slots: (0..capacity).rev().collect(),
             spawn_positions: vec![0.0; lane_count],
             spawn_needs_rescan: vec![false; lane_count],
@@ -574,6 +616,8 @@ impl TrafficSimulation {
     }
 
     pub fn tick(&mut self) -> Result<(), TrafficError> {
+        self.route_searches_last_tick = 0;
+        self.service_route_queue();
         self.sorted_agents.clear();
         for slot in 0..self.capacity {
             if self.active[slot] {
@@ -609,12 +653,17 @@ impl TrafficSimulation {
         let sorted_count = self.sorted_agents.len();
         for order in 0..sorted_count {
             let slot = self.sorted_agents[order];
-            if !self.active[slot] {
+            if !self.active[slot] || self.route_pending[slot] {
                 continue;
             }
             self.prepare_lane_change(slot);
             let leader = self.find_leader(slot);
             self.move_agent(slot, leader, delta_seconds)?;
+        }
+        for slot in 0..self.capacity {
+            if self.active[slot] && self.reroute_requested[slot] && !self.route_pending[slot] {
+                self.enqueue_route_search(slot);
+            }
         }
 
         self.tick += 1;
@@ -624,6 +673,76 @@ impl TrafficSimulation {
         }
         self.capture_frame();
         Ok(())
+    }
+
+    fn service_route_queue(&mut self) {
+        let budget = traffic_constants::ROUTE_SEARCHES_PER_TICK.max(0) as usize;
+        let mut checked = 0;
+        while checked < budget && self.route_searches_last_tick < budget {
+            let Some(request) = self.route_requests.pop_front() else {
+                break;
+            };
+            checked += 1;
+            let slot = request.slot;
+            if slot >= self.capacity
+                || !self.active[slot]
+                || self.vehicle_ids[slot] != request.vehicle_id
+                || !self.route_pending[slot]
+            {
+                continue;
+            }
+            let start = self.lane_id[slot] as usize;
+            let goal = self.destination_lane[slot] as usize;
+            let route = if start == goal {
+                self.route_planner.record_trivial_search();
+                None
+            } else {
+                self.route_planner.find_route(
+                    &self.lanes,
+                    &self.next_lanes,
+                    &self.lateral_lanes,
+                    &self.lane_maneuvers,
+                    &self.maneuvers,
+                    start,
+                    goal,
+                    self.vehicle_type[slot],
+                    self.driver_bias[slot],
+                )
+            };
+            self.route_searches_last_tick += 1;
+            self.route_pending[slot] = false;
+            self.reroute_requested[slot] = false;
+            if start == goal {
+                // This is the common sink-only route and is already fully
+                // represented by the vehicle's current lane. Avoid creating
+                // temporary search buffers (or a new route Vec) in the tick.
+                self.routes[slot].clear();
+                self.routes[slot].push(start as u32);
+                self.route_step[slot] = 0;
+            } else if let Some(route) = route {
+                self.routes[slot] = route;
+                self.route_step[slot] = 0;
+            } else {
+                // A failed search is not allowed to fabricate a reverse edge;
+                // keep the car on its current segment and let normal sink
+                // handling remove it.
+                self.routes[slot].clear();
+                self.routes[slot].push(start as u32);
+                self.route_step[slot] = 0;
+                self.destination_lane[slot] = start as u32;
+            }
+        }
+    }
+
+    fn enqueue_route_search(&mut self, slot: usize) {
+        if slot >= self.capacity || !self.active[slot] || self.route_pending[slot] {
+            return;
+        }
+        self.route_pending[slot] = true;
+        self.route_requests.push_back(RouteRequest {
+            slot,
+            vehicle_id: self.vehicle_ids[slot],
+        });
     }
 
     pub fn frame(&self, interpolation: f64) -> Result<Vec<f64>, TrafficError> {
@@ -665,6 +784,66 @@ impl TrafficSimulation {
         self.merge_metrics
     }
 
+    fn route_search_metrics(&self) -> &RouteSearchMetrics {
+        self.route_planner.metrics()
+    }
+
+    pub fn route_searches_last_tick(&self) -> usize {
+        self.route_searches_last_tick
+    }
+
+    /// Drop cached portal-to-portal paths for every graph region that changed.
+    pub fn invalidate_route_cache(&mut self, regions: impl IntoIterator<Item = [i32; 2]>) -> usize {
+        self.route_planner
+            .invalidate_regions(&regions.into_iter().collect())
+    }
+
+    /// Update one lane's graph availability and invalidate local portal routes.
+    pub fn set_lane_closed(&mut self, lane_id: &str, closed: bool) -> bool {
+        let Some(lane) = self.lanes.iter().position(|lane| lane.id == lane_id) else {
+            return false;
+        };
+        if self.lanes[lane].closed == closed {
+            return false;
+        }
+        let region = self.lanes[lane].region;
+        self.lanes[lane].closed = closed;
+        self.invalidate_route_cache([region]);
+        if closed {
+            let affected = (0..self.capacity)
+                .filter(|&slot| {
+                    if !self.active[slot] || self.route_pending[slot] {
+                        return false;
+                    }
+                    let step = self.route_step[slot] as usize;
+                    self.routes[slot]
+                        .iter()
+                        .skip(step.saturating_add(1))
+                        .any(|&route_lane| route_lane as usize == lane)
+                })
+                .collect::<Vec<_>>();
+            for slot in affected {
+                self.reroute_requested[slot] = true;
+                self.enqueue_route_search(slot);
+            }
+        }
+        true
+    }
+
+    /// Route chosen for a vehicle, for the existing `debug.traffic` view.
+    pub fn debug_route(&self, vehicle_id: u64) -> Option<Vec<String>> {
+        let slot = (0..self.capacity)
+            .find(|&slot| self.active[slot] && self.vehicle_ids[slot] == vehicle_id)?;
+        let step = self.route_step[slot] as usize;
+        Some(
+            self.routes[slot]
+                .iter()
+                .skip(step)
+                .filter_map(|&lane| self.lanes.get(lane as usize).map(|lane| lane.id.clone()))
+                .collect(),
+        )
+    }
+
     pub fn pending_reroutes(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
         (0..self.capacity)
             .filter(|&slot| self.active[slot] && self.reroute_requested[slot])
@@ -681,6 +860,11 @@ impl TrafficSimulation {
         self.accumulator_seconds.to_bits().hash(&mut hasher);
         self.flow_level.balance().hash(&mut hasher);
         self.active_regions.hash(&mut hasher);
+        self.route_requests
+            .iter()
+            .map(|request| (request.slot, request.vehicle_id))
+            .collect::<Vec<_>>()
+            .hash(&mut hasher);
         self.free_slots.hash(&mut hasher);
         self.conflict_owners.hash(&mut hasher);
         self.active_maneuver.hash(&mut hasher);
@@ -707,6 +891,8 @@ impl TrafficSimulation {
                 self.driver_bias[slot].to_bits().hash(&mut hasher);
                 self.route_id[slot].hash(&mut hasher);
                 self.route_step[slot].hash(&mut hasher);
+                self.destination_lane[slot].hash(&mut hasher);
+                self.route_pending[slot].hash(&mut hasher);
                 self.target_lane[slot].hash(&mut hasher);
                 self.reroute_requested[slot].hash(&mut hasher);
                 self.merge_started[slot].hash(&mut hasher);
@@ -771,45 +957,38 @@ impl TrafficSimulation {
         let mut route = Vec::with_capacity(traffic_constants::DEBUG_ROUTE_LENGTH_LANES as usize);
         route.push(lane as u32);
         let mut current = lane;
-        let mut previous_was_lateral = false;
         for _ in 1..traffic_constants::DEBUG_ROUTE_LENGTH_LANES {
-            let forward = &self.next_lanes[current];
-            let forward_count = forward.len();
-            let choice_count = forward_count
-                + if previous_was_lateral && forward_count > 0 {
-                    0
-                } else {
-                    self.lateral_lanes[current].len()
-                };
-            if choice_count == 0 {
+            let forward_count = self.next_lanes[current].len();
+            if forward_count == 0 {
                 break;
             }
             let mut selected = None;
-            let offset = self.next_random() as usize % choice_count;
-            for candidate_offset in 0..choice_count {
-                let index = (offset + candidate_offset) % choice_count;
-                let candidate = if index < forward_count {
-                    self.next_lanes[current][index]
-                } else {
-                    self.lateral_lanes[current][index - forward_count]
-                } as usize;
+            let offset = self.next_random() as usize % forward_count;
+            for candidate_offset in 0..forward_count {
+                let index = (offset + candidate_offset) % forward_count;
+                let candidate = self.next_lanes[current][index] as usize;
                 if self.lanes[candidate].closed {
                     continue;
                 }
                 if !self.active_regions.contains(&self.lanes[candidate].region) {
                     continue;
                 }
-                selected = Some((candidate, index >= forward_count));
+                selected = Some(candidate);
                 break;
             }
-            let Some((next, lateral)) = selected else {
+            let Some(next) = selected else {
                 break;
             };
             route.push(next as u32);
             current = next;
-            previous_was_lateral = lateral;
         }
 
+        let bias_bucket =
+            self.next_random() % traffic_constants::ROUTE_DRIVER_BIAS_BUCKETS.max(2) as u32;
+        let bias_fraction = f64::from(bias_bucket)
+            / f64::from(traffic_constants::ROUTE_DRIVER_BIAS_BUCKETS.max(2) - 1);
+        let driver_bias =
+            (bias_fraction * 2.0 - 1.0) * f64::from(traffic_constants::ROUTE_DRIVER_BIAS_SIGMA);
         let slot = self.free_slots.pop().expect("checked free slot");
         self.active[slot] = true;
         self.lane_id[slot] = lane as u32;
@@ -817,9 +996,11 @@ impl TrafficSimulation {
         self.speed[slot] = 0.0;
         self.accel[slot] = 0.0;
         self.vehicle_type[slot] = vehicle_type;
-        self.driver_bias[slot] = 0.0;
+        self.driver_bias[slot] = driver_bias;
         self.route_id[slot] = slot as u32;
         self.route_step[slot] = 0;
+        self.destination_lane[slot] = *route.last().expect("route contains its origin");
+        self.route_pending[slot] = false;
         self.target_lane[slot] = NO_LANE;
         self.reroute_requested[slot] = false;
         self.merge_started[slot] = None;
@@ -830,7 +1011,9 @@ impl TrafficSimulation {
         self.wait_ticks[slot] = 0;
         self.vehicle_ids[slot] = self.next_vehicle_id;
         self.next_vehicle_id += 1;
-        self.routes[slot] = route;
+        self.routes[slot].clear();
+        self.routes[slot].push(lane as u32);
+        self.enqueue_route_search(slot);
         let next_spacing = (vehicle_length + VehicleType::max_length_meters()) / 2.0
             + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
         self.spawn_positions[lane] = position + next_spacing;
@@ -1616,6 +1799,8 @@ impl TrafficSimulation {
         self.active[slot] = false;
         self.lane_id[slot] = NO_LANE;
         self.target_lane[slot] = NO_LANE;
+        self.destination_lane[slot] = NO_LANE;
+        self.route_pending[slot] = false;
         self.routes[slot].clear();
         self.free_slots.push(slot);
         Ok(())
@@ -1753,6 +1938,7 @@ fn build_sim_lane(lane: GraphLane) -> SimLane {
     }
     let length_meters = distances.last().copied().unwrap_or_default();
     SimLane {
+        id: lane.id,
         profile: lane.profile,
         region: lane.region,
         priority: lane.priority,
@@ -1965,6 +2151,30 @@ impl WasmTrafficSimulation {
         serde_json::to_string(&self.simulation.flow_balance())
             .expect("flow balance is always serializable")
     }
+
+    #[wasm_bindgen(js_name = debugRoute)]
+    pub fn debug_route(&self, vehicle_id: u64) -> String {
+        serde_json::to_string(&self.simulation.debug_route(vehicle_id))
+            .expect("debug route is always serializable")
+    }
+
+    #[wasm_bindgen(js_name = routeMetrics)]
+    pub fn route_metrics(&self) -> String {
+        serde_json::to_string(self.simulation.route_search_metrics())
+            .expect("route metrics are always serializable")
+    }
+
+    #[wasm_bindgen(js_name = invalidateRouteCache)]
+    pub fn invalidate_route_cache(&mut self, regions_json: &str) -> Result<u32, JsValue> {
+        let regions: Vec<[i32; 2]> = serde_json::from_str(regions_json)
+            .map_err(|error| JsValue::from_str(&format!("invalid route regions: {error}")))?;
+        Ok(self.simulation.invalidate_route_cache(regions) as u32)
+    }
+
+    #[wasm_bindgen(js_name = setLaneClosed)]
+    pub fn set_lane_closed(&mut self, lane_id: &str, closed: bool) -> bool {
+        self.simulation.set_lane_closed(lane_id, closed)
+    }
 }
 
 #[cfg(test)]
@@ -2002,6 +2212,349 @@ mod tests {
         }
     }
 
+    fn route_ids(
+        simulation: &mut TrafficSimulation,
+        start: &str,
+        goal: &str,
+        vehicle_type: VehicleType,
+        bias: f64,
+    ) -> Option<Vec<String>> {
+        let start = simulation.lanes.iter().position(|lane| lane.id == start)?;
+        let goal = simulation.lanes.iter().position(|lane| lane.id == goal)?;
+        simulation
+            .route_planner
+            .find_route(
+                &simulation.lanes,
+                &simulation.next_lanes,
+                &simulation.lateral_lanes,
+                &simulation.lane_maneuvers,
+                &simulation.maneuvers,
+                start,
+                goal,
+                vehicle_type,
+                bias,
+            )
+            .map(|route| {
+                route
+                    .into_iter()
+                    .map(|lane| simulation.lanes[lane as usize].id.clone())
+                    .collect()
+            })
+    }
+
+    #[test]
+    fn time_cost_prefers_longer_faster_highway_to_city_street() {
+        let mut city = lane("city", vec![point(10.0, 0.0), point(1310.0, 0.0)], [0, 0]);
+        city.speed_kmh = 50.0;
+        let mut highway = lane(
+            "highway",
+            vec![point(10.0, 5.0), point(1610.0, 5.0)],
+            [0, 0],
+        );
+        highway.profile = "highway".into();
+        highway.speed_kmh = 110.0;
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![
+                    lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
+                    city,
+                    highway,
+                    lane("goal", vec![point(1610.0, 0.0), point(1620.0, 0.0)], [0, 0]),
+                ],
+                connections: vec![
+                    connection("start", "city", GraphConnectionKind::Continue),
+                    connection("start", "highway", GraphConnectionKind::Continue),
+                    connection("city", "goal", GraphConnectionKind::Continue),
+                    connection("highway", "goal", GraphConnectionKind::Continue),
+                ],
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+
+        let sigma = f64::from(traffic_constants::ROUTE_DRIVER_BIAS_SIGMA);
+        let buckets = traffic_constants::ROUTE_DRIVER_BIAS_BUCKETS as usize;
+        let mut highway_choices = 0;
+        for bucket in 0..buckets {
+            let bias = (bucket as f64 / (buckets - 1) as f64 * 2.0 - 1.0) * sigma;
+            let route =
+                route_ids(&mut simulation, "start", "goal", VehicleType::CarA, bias).unwrap();
+            highway_choices += usize::from(route.contains(&"highway".to_owned()));
+        }
+        assert!(simulation.lanes[2].length_meters > simulation.lanes[1].length_meters);
+        assert!(
+            highway_choices * 2 > buckets,
+            "only {highway_choices}/{buckets} drivers chose the highway"
+        );
+    }
+
+    #[test]
+    fn equal_time_alternatives_distribute_routes_across_driver_biases() {
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![
+                    lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
+                    lane(
+                        "route-a",
+                        vec![point(10.0, 0.0), point(1010.0, 0.0)],
+                        [0, 0],
+                    ),
+                    lane(
+                        "route-b",
+                        vec![point(10.0, 5.0), point(1010.0, 5.0)],
+                        [0, 0],
+                    ),
+                    lane("goal", vec![point(1010.0, 0.0), point(1020.0, 0.0)], [0, 0]),
+                ],
+                connections: vec![
+                    connection("start", "route-a", GraphConnectionKind::Continue),
+                    connection("start", "route-b", GraphConnectionKind::Continue),
+                    connection("route-a", "goal", GraphConnectionKind::Continue),
+                    connection("route-b", "goal", GraphConnectionKind::Continue),
+                ],
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+        let buckets = traffic_constants::ROUTE_DRIVER_BIAS_BUCKETS as usize;
+        let sigma = f64::from(traffic_constants::ROUTE_DRIVER_BIAS_SIGMA);
+        let mut routes = [0usize; 2];
+        for bucket in 0..buckets {
+            let bias = (bucket as f64 / (buckets - 1) as f64 * 2.0 - 1.0) * sigma;
+            for _ in 0..30 {
+                let route =
+                    route_ids(&mut simulation, "start", "goal", VehicleType::CarA, bias).unwrap();
+                let choice = usize::from(route.contains(&"route-b".to_owned()));
+                routes[choice] += 1;
+            }
+        }
+        let share = routes[0].max(routes[1]) as f64 / routes.iter().sum::<usize>() as f64;
+        assert!(share <= 0.70, "route split was {routes:?}");
+    }
+
+    #[test]
+    fn one_way_dead_end_is_a_valid_destination_not_a_through_route() {
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![
+                    lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
+                    lane(
+                        "one-way-end",
+                        vec![point(10.0, 0.0), point(20.0, 0.0)],
+                        [0, 0],
+                    ),
+                    lane("through", vec![point(10.0, 5.0), point(20.0, 5.0)], [0, 0]),
+                    lane("goal", vec![point(20.0, 5.0), point(30.0, 5.0)], [0, 0]),
+                ],
+                connections: vec![
+                    connection("start", "one-way-end", GraphConnectionKind::Continue),
+                    connection("start", "through", GraphConnectionKind::Continue),
+                    connection("through", "goal", GraphConnectionKind::Continue),
+                ],
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+
+        let destination_route = route_ids(
+            &mut simulation,
+            "start",
+            "one-way-end",
+            VehicleType::CarA,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(destination_route, ["start", "one-way-end"]);
+        let through_route =
+            route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap();
+        assert_eq!(through_route, ["start", "through", "goal"]);
+        assert!(!through_route.contains(&"one-way-end".to_owned()));
+    }
+
+    #[test]
+    fn hierarchical_route_uses_region_portal_and_invalidates_local_cache() {
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![
+                    lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
+                    lane(
+                        "portal-out",
+                        vec![point(10.0, 0.0), point(640.0, 0.0)],
+                        [0, 0],
+                    ),
+                    lane(
+                        "portal-in",
+                        vec![point(640.0, 0.0), point(650.0, 0.0)],
+                        [1, 0],
+                    ),
+                    lane("goal", vec![point(650.0, 0.0), point(660.0, 0.0)], [1, 0]),
+                ],
+                connections: vec![
+                    connection("start", "portal-out", GraphConnectionKind::Continue),
+                    connection("portal-out", "portal-in", GraphConnectionKind::Continue),
+                    connection("portal-in", "goal", GraphConnectionKind::Continue),
+                ],
+                portals: vec![crate::roads::LanePortal {
+                    from_lane: "portal-out".into(),
+                    to_lane: "portal-in".into(),
+                    from_region: [0, 0],
+                    to_region: [1, 0],
+                    point: point(640.0, 0.0),
+                }],
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+
+        let expected = ["start", "portal-out", "portal-in", "goal"];
+        assert_eq!(
+            route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0,).unwrap(),
+            expected
+        );
+        let misses = simulation.route_search_metrics().cache_misses;
+        route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap();
+        assert!(simulation.route_search_metrics().cache_hits > 0);
+        assert!(simulation.invalidate_route_cache([[0, 0]]) > 0);
+        route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap();
+        assert!(simulation.route_search_metrics().cache_misses > misses);
+    }
+
+    #[test]
+    fn hierarchical_router_handles_five_thousand_segments_across_a_1024_tile_world() {
+        let segment_count = 5_000usize;
+        let tile = f64::from(crate::constants::grid::METERS_PER_TILE);
+        let mut lanes = Vec::with_capacity(segment_count);
+        let mut connections = Vec::with_capacity(segment_count - 1);
+        let mut portals = Vec::new();
+        for index in 0..segment_count {
+            let column = index % 1024;
+            let row = index / 1024;
+            let (start_x, end_x) = if row % 2 == 0 {
+                (column as f64 * tile, (column + 1) as f64 * tile)
+            } else {
+                ((1024 - column) as f64 * tile, (1023 - column) as f64 * tile)
+            };
+            let z = row as f64 * tile;
+            let region_x = (((start_x + end_x) * 0.5)
+                / f64::from(crate::constants::grid::METERS_PER_SIMULATION_REGION_EDGE))
+            .floor() as i32;
+            let region_z = (z + tile * 0.5)
+                .div_euclid(f64::from(
+                    crate::constants::grid::METERS_PER_SIMULATION_REGION_EDGE,
+                ))
+                .floor() as i32;
+            lanes.push(lane(
+                &format!("segment-{index}"),
+                vec![point(start_x, z), point(end_x, z)],
+                [region_x, region_z],
+            ));
+            if index + 1 == segment_count {
+                continue;
+            }
+            let from = format!("segment-{index}");
+            let to = format!("segment-{}", index + 1);
+            connections.push(connection(&from, &to, GraphConnectionKind::Continue));
+            let next_column = (index + 1) % 1024;
+            let next_row = (index + 1) / 1024;
+            let (next_start_x, next_end_x) = if next_row % 2 == 0 {
+                (next_column as f64 * tile, (next_column + 1) as f64 * tile)
+            } else {
+                (
+                    (1024 - next_column) as f64 * tile,
+                    (1023 - next_column) as f64 * tile,
+                )
+            };
+            let next_z = next_row as f64 * tile;
+            let next_region_x = (((next_start_x + next_end_x) * 0.5)
+                / f64::from(crate::constants::grid::METERS_PER_SIMULATION_REGION_EDGE))
+            .floor() as i32;
+            let next_region_z = (next_z + tile * 0.5)
+                .div_euclid(f64::from(
+                    crate::constants::grid::METERS_PER_SIMULATION_REGION_EDGE,
+                ))
+                .floor() as i32;
+            if [next_region_x, next_region_z] != [region_x, region_z] {
+                portals.push(crate::roads::LanePortal {
+                    from_lane: from,
+                    to_lane: to,
+                    from_region: [region_x, region_z],
+                    to_region: [next_region_x, next_region_z],
+                    point: point(end_x, z),
+                });
+            }
+        }
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes,
+                connections,
+                portals,
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+
+        let route = route_ids(
+            &mut simulation,
+            "segment-0",
+            "segment-4999",
+            VehicleType::CarA,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(route.len(), segment_count);
+        assert_eq!(route.first().map(String::as_str), Some("segment-0"));
+        assert_eq!(route.last().map(String::as_str), Some("segment-4999"));
+        let cache_hits = simulation.route_search_metrics().cache_hits;
+        route_ids(
+            &mut simulation,
+            "segment-0",
+            "segment-4999",
+            VehicleType::CarA,
+            0.0,
+        )
+        .unwrap();
+        assert!(simulation.route_search_metrics().cache_hits > cache_hits);
+    }
+
+    #[test]
+    fn selected_vehicle_debug_route_returns_planned_lane_ids() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 1).unwrap();
+        assert_eq!(simulation.spawn_random(1), 1);
+        assert_eq!(simulation.debug_route(1), Some(vec!["lane-0".into()]));
+        simulation.tick().unwrap();
+        assert!(simulation
+            .debug_route(1)
+            .is_some_and(|route| route.len() >= 2));
+    }
+
+    #[test]
+    fn route_queue_obeys_per_tick_search_budget() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 64).unwrap();
+        assert_eq!(simulation.spawn_random(40), 40);
+
+        simulation.tick().unwrap();
+        assert_eq!(
+            simulation.route_searches_last_tick(),
+            traffic_constants::ROUTE_SEARCHES_PER_TICK as usize
+        );
+        simulation.tick().unwrap();
+        assert!(
+            simulation.route_searches_last_tick()
+                <= traffic_constants::ROUTE_SEARCHES_PER_TICK as usize
+        );
+        assert_eq!(simulation.route_search_metrics().searches, 40);
+    }
+
     #[test]
     fn route_can_move_to_parallel_lane_before_the_planned_change() {
         let straight = |id, x, z| lane(id, vec![point(x, z), point(x + 30.0, z)], [0, 0]);
@@ -2028,6 +2581,7 @@ mod tests {
         )
         .unwrap();
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        simulation.route_pending[0] = false;
         simulation.routes[0] = vec![0, 1, 3, 4];
         simulation.tick().unwrap();
         assert_eq!(simulation.lane_id[0], 0);
@@ -2062,6 +2616,7 @@ mod tests {
         .unwrap();
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 3));
+        simulation.route_pending.fill(false);
         simulation.routes[0] = vec![0, 2];
         simulation.routes[1] = vec![3, 2];
         simulation.pos_on_lane[0] = 9.9;
@@ -2189,6 +2744,7 @@ mod tests {
             {
                 if let Some(&slot) = simulation.free_slots.last() {
                     if simulation.spawn_on_lane(VehicleType::CarA, highway_entry) {
+                        simulation.route_pending[slot] = false;
                         simulation.routes[slot].clone_from(&highway_route);
                         simulation.speed[slot] = simulation.desired_speed(slot);
                         highway_admitted += 1;
@@ -2198,6 +2754,7 @@ mod tests {
             if tick % (6 * ticks_per_second) == 0 {
                 if let Some(&slot) = simulation.free_slots.last() {
                     if simulation.spawn_on_lane(VehicleType::CarA, entry) {
+                        simulation.route_pending[slot] = false;
                         simulation.routes[slot].clone_from(&ramp_route);
                         admitted += 1;
                     }

@@ -7,29 +7,13 @@
 
 ## Задачи по этапам
 
-### M0
-
-| ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
-|---|---|---|---|---|---|---|
-| [M0-05](A-engine/M0-05.md) | Пустая чанковая карта и стриминг-каркас | A | agent | M0-03, M0-04 | standard | done |
-| [M0-07](A-engine/M0-07.md) | Playwright: визуальные тесты | A | agent | M0-03 | standard | done |
-| [M0-09](A-engine/M0-09.md) | Проверка камеры в мобильном браузере | A | agent+human | M0-03, M0-04 | standard | done |
-| [M0-10](A-engine/M0-10.md) | PWA, Azure Static Web Apps и обновление по кнопке | A | agent+human | M0-04, M0-07 | standard | done |
-| [M0-11](A-engine/M0-11.md) | Технические настройки графики и сглаживание при вращении | A | agent+human | M0-03, M0-05 | standard | done |
-
 ### M1
 
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
-| [M1-01](A-engine/M1-01.md) | Модель данных мира | A | agent | M0-04, M0-05, B-02 | standard | done |
-| [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01, M1-09 | standard | done |
-| [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | standard | done |
-| [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | standard | done |
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06, M1-11, M4-03, M1-12 | standard | done |
-| [M1-06](A-engine/M1-06.md) | Тайловая модель воды | A | agent | M1-02 | standard | done |
 | [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | standard | done |
 | [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | standard | done |
-| [M1-09](A-engine/M1-09.md) | Инициализация мира и доступ к чанкам в Sim Worker | A | agent | M0-05, M1-01, B-02 | standard | done |
 | [M1-10](A-engine/M1-10.md) | LOD процедурных деревьев | A | agent | B-12, M0-03 | standard | review |
 | [M1-11](A-engine/M1-11.md) | Контракт сохранения ручного типа стены | A | agent | B-02, M1-01, M1-09 | heavy | done |
 | [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | heavy | done |
@@ -39,9 +23,6 @@
 
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
-| [B-01](B-maps/B-01.md) | Нормализатор map-core | B | agent | M0-01, M0-02 | standard | done |
-| [B-02](B-maps/B-02.md) | Формат мира | B | agent | M0-01 | standard | done |
-| [B-03](B-maps/B-03.md) | Импорт PNG карты высот (CLI) | B | agent | B-01, B-02 | standard | done |
 | [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | standard | done |
 | [B-05](B-maps/B-05.md) | Генерация карты по seed в игре | B | agent+human | B-06, M1-07, M0-07 | standard | done |
 | [B-06](B-maps/B-06.md) | Генератор под градострой | B | agent+human | B-04, M1-06 | standard | done |
@@ -128,11 +109,11 @@
 | [M5-01](A-engine/M5-01.md) | Ядро агентов: SoA, IDM, движение по графу | A | agent | M4-09 | heavy | review |
 | [M5-02](A-engine/M5-02.md) | Перекрёстки: конфликтные зоны, приоритет, кластеры | A | agent | M5-01 | heavy | review |
 | [M5-03](A-engine/M5-03.md) | Выбор полосы, перестроение и слияние | A | agent | M5-01, M4-11 | heavy | review |
-| [M5-04](A-engine/M5-04.md) | Маршрутизация по времени, иерархия и разброс водителей | A | agent | M4-09, M5-01 | heavy | todo |
+| [M5-04](A-engine/M5-04.md) | Маршрутизация по времени, иерархия и разброс водителей | A | agent | M4-09, M5-01 | heavy | review |
 | [M5-05](A-engine/M5-05.md) | Обратная связь загрузки и оверлей загруженности | A | agent | M5-04 | standard | todo |
 | [M5-06](A-engine/M5-06.md) | Генерация поездок, часы пик и внешние связи | A | agent | M5-04, B-19, M4-29 | standard | todo |
-| [M5-07](A-engine/M5-07.md) | Анти-застревание и закрытие полос | A | agent | M5-02, M5-03 | standard | todo |
-| [M5-08](A-engine/M5-08.md) | Отрисовка машин | A | agent | M5-01, M0-03 | standard | todo |
+| [M5-07](A-engine/M5-07.md) | Анти-застревание и закрытие полос | A | agent | M5-02, M5-03 | standard | in-progress |
+| [M5-08](A-engine/M5-08.md) | Отрисовка машин | A | agent | M5-01, M0-03 | standard | in-progress |
 | [M5-09](A-engine/M5-09.md) | Отладочные оверлеи трафика | A | agent+human | M5-05, M5-06, M5-08 | standard | todo |
 | [M5-10](A-engine/M5-10.md) | Стресс-тест трафика на Android: S1, S2, S5, S4b | A | agent+human | M5-07, M5-08, M5-09, M4-14 | standard | todo |
 

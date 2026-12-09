@@ -24,6 +24,10 @@ declare module "*sim_core.js" {
     gameTimeSeconds(): number;
     activeCount(): number;
     flowBalance(): string;
+    debugRoute(vehicleId: bigint): string;
+    routeMetrics(): string;
+    invalidateRouteCache(regionsJson: string): number;
+    setLaneClosed(laneId: string, closed: boolean): boolean;
     free(): void;
   }
   export class WaterRenderWorld {
