@@ -184,6 +184,25 @@ export async function roadMeshFixture(
         false,
         true,
       );
+      // Level 1 ramp bridges whose segments meet in 90 degree left and right
+      // turns in all four rotations (M5-11).
+      for (const path of [
+        [-13, 12, -9, 12],
+        [-9, 12, -9, 15],
+        [-9, 15, -5, 15],
+        [5, 15, 9, 15],
+        [9, 15, 9, 12],
+        [9, 12, 13, 12],
+      ]) {
+        world.buildRoadPathLevels(
+          Int32Array.from(path),
+          "ramp",
+          1,
+          1,
+          true,
+          true,
+        );
+      }
     } else if (scene === "road_median_diagonal") {
       for (const path of [
         [-8, 4, -3, 4, 1, 0, 1, -5],

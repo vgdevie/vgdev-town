@@ -5,7 +5,11 @@ import {
   findUnconnectedBridgeEnds,
   parseBridgeRenderParts,
 } from "./bridge-geometry";
-import { buildRoadGeometry, type RoadRenderPlacement } from "./road-geometry";
+import {
+  buildRoadGeometry,
+  roadPieceForPlacement,
+  type RoadRenderPlacement,
+} from "./road-geometry";
 
 const bridge: RoadRenderPlacement = {
   id: "core:street/straight",
@@ -282,4 +286,122 @@ it("joins a ground ramp and the bridge abutment at an actual chunk boundary", ()
       bridgeEdge.push(deck.surface.positions[index + 1]);
   expect(new Set(groundEdge)).toEqual(new Set(bridgeEdge));
   expect(groundEdge.length).toBeGreaterThan(0);
+});
+
+const railSides = (
+  placements: RoadRenderPlacement[],
+  target: RoadRenderPlacement,
+) => {
+  const { grid, terrain, roads } = GAME_CONSTANTS;
+  const { positions, indices } = buildBridgeGeometry(
+    placements,
+    0,
+    0,
+    [],
+    empty,
+  ).structure;
+  const railTop =
+    target.baseHeight * terrain.heightStepMeters +
+    roads.meshSurfaceOffsetMeters +
+    roads.bridgeRailHeightPixels * grid.metersPerPixel;
+  const railWidth = roads.bridgeRailWidthPixels * grid.metersPerPixel + 1e-6;
+  const tile = grid.metersPerTile;
+  const minX = target.x * tile;
+  const minZ = target.z * tile;
+  const spans: Record<string, [number, number][]> = {
+    east: [],
+    north: [],
+    south: [],
+    west: [],
+  };
+  for (let index = 0; index < indices.length; index += 3) {
+    const points = [0, 1, 2].map((offset) =>
+      Array.from(
+        positions.slice(
+          indices[index + offset] * 3,
+          indices[index + offset] * 3 + 3,
+        ),
+      ),
+    );
+    if (points.some(([, y]) => Math.abs(y - railTop) > 1e-5)) continue;
+    const xs = points.map(([x]) => x - minX);
+    const zs = points.map(([, , z]) => z - minZ);
+    const inside = (values: number[]) =>
+      Math.min(...values) >= -railWidth &&
+      Math.max(...values) <= tile + railWidth;
+    const along = (values: number[]): [number, number] => [
+      Math.min(...values),
+      Math.max(...values),
+    ];
+    const near = (values: number[], line: number) =>
+      values.every((value) => Math.abs(value - line) <= railWidth);
+    if (!inside(xs) || !inside(zs)) continue;
+    if (near(xs, 0)) spans.west.push(along(zs));
+    if (near(xs, tile)) spans.east.push(along(zs));
+    if (near(zs, 0)) spans.south.push(along(xs));
+    if (near(zs, tile)) spans.north.push(along(xs));
+  }
+  return Object.keys(spans)
+    .filter((side) => {
+      const ranges = spans[side];
+      return (
+        ranges.length > 0 &&
+        Math.min(...ranges.map(([low]) => low)) <= railWidth &&
+        Math.max(...ranges.map(([, high]) => high)) >= tile - railWidth
+      );
+    })
+    .sort();
+};
+it("rails every outer side of a 90 degree ramp bridge turn in all rotations and both directions", () => {
+  const offsets = {
+    north: [0, 1],
+    south: [0, -1],
+    east: [1, 0],
+    west: [-1, 0],
+  } as const;
+  const opposite = {
+    north: "south",
+    south: "north",
+    east: "west",
+    west: "east",
+  } as const;
+  for (const [level, rotMirror] of [1, 2].flatMap((level) =>
+    [0, 1, 2, 3, 4, 5, 6, 7].map((variant) => [level, variant]),
+  )) {
+    const baseHeight = GAME_CONSTANTS.terrain.bridgeLevelSteps * level;
+    const turn: RoadRenderPlacement = {
+      ...bridge,
+      baseHeight,
+      id: "core:ramp/turn_90",
+      x: 1,
+      z: 1,
+      rotMirror,
+    };
+    const connected = roadPieceForPlacement(turn).connectors.map(
+      ({ side }) => side,
+    );
+    const neighbours = connected.map((side): RoadRenderPlacement => {
+      const straight = {
+        ...bridge,
+        baseHeight,
+        id: "core:ramp/straight",
+        x: 1 + offsets[side][0],
+        z: 1 + offsets[side][1],
+      };
+      const variant = [0, 1].find((rotation) =>
+        roadPieceForPlacement({
+          ...straight,
+          rotMirror: rotation,
+        }).connectors.some((connector) => connector.side === opposite[side]),
+      );
+      return { ...straight, rotMirror: variant ?? 0 };
+    });
+    const outer = (["east", "north", "south", "west"] as const).filter(
+      (side) => !connected.includes(side),
+    );
+    expect(
+      railSides([turn, ...neighbours], turn),
+      `level ${level}, rotMirror ${rotMirror}`,
+    ).toEqual(outer);
+  }
 });

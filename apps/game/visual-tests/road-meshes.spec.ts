@@ -18,6 +18,16 @@ const showcases = [
     zoom: -600,
   },
   { scene: "road_levels&level=1&shadows=on", image: "road-level-1", zoom: 300 },
+  {
+    scene: "road_levels&level=1&focus=-9,13",
+    image: "road-level-1-ramp-turns-west",
+    zoom: -900,
+  },
+  {
+    scene: "road_levels&level=1&focus=9,13",
+    image: "road-level-1-ramp-turns-east",
+    zoom: -900,
+  },
 ];
 
 for (const { scene, image, zoom } of showcases) {

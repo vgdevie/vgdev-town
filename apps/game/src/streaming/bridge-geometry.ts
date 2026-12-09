@@ -310,6 +310,42 @@ export function buildBridgeGeometry(
       }
     }
   }
+  // Single-tile pieces rail every tile side without a connector, so turns,
+  // T-junctions and dead ends close all their outer edges. Other pieces keep
+  // rails along their travel axis.
+  const railsAxisEdge = (
+    road: RoadRenderPlacement,
+    x: number,
+    z: number,
+    first: Point,
+    second: Point,
+  ): boolean => {
+    const piece = roadPieceForPlacement(road);
+    const alongTravelAxis =
+      road.rotMirror & 1 ? first[2] === second[2] : first[0] === second[0];
+    if (
+      /\/diag/.test(road.id) ||
+      piece.footprint.widthTiles !== 1 ||
+      piece.footprint.heightTiles !== 1
+    )
+      return alongTravelAxis;
+    const on = (value: number, line: number) =>
+      Math.abs(value - line) <= roads.meshSurfaceOffsetMeters;
+    const side: RoadSide | undefined =
+      on(first[0], x) && on(second[0], x)
+        ? "west"
+        : on(first[0], x + grid.metersPerTile) &&
+            on(second[0], x + grid.metersPerTile)
+          ? "east"
+          : on(first[2], z) && on(second[2], z)
+            ? "south"
+            : on(first[2], z + grid.metersPerTile) &&
+                on(second[2], z + grid.metersPerTile)
+              ? "north"
+              : undefined;
+    if (!side) return alongTravelAxis;
+    return !piece.connectors.some((connector) => connector.side === side);
+  };
   for (const { first, second, count, levelMask } of edges.values()) {
     if (count !== 1) continue;
     activeLevelMask = levelMask;
@@ -339,9 +375,7 @@ export function buildBridgeGeometry(
         (first[0] !== second[0] && first[2] !== second[2]
           ? /\/diag/.test(road.id)
           : !/\/diag$/.test(road.id) &&
-            (road.rotMirror & 1
-              ? first[2] === second[2]
-              : first[0] === second[0]))
+            railsAxisEdge(road, x, z, first, second))
       );
     });
     if (!placement) continue;

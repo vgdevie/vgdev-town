@@ -609,7 +609,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   applyTestRotation(camera);
   if (
     testScene === "road_junction_corners" ||
-    (testScene === "fog_ring" && parameters.has("focus"))
+    ((testScene === "fog_ring" || testScene === "road_levels") &&
+      parameters.has("focus"))
   ) {
     const [focusX, focusZ] = (parameters.get("focus") ?? "0,0")
       .split(",")
