@@ -61,6 +61,7 @@ import {
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
+import { VehicleRenderer } from "./render/vehicle-renderer";
 import { createDebugTools, nextWallType } from "./ui/debug-tools";
 import { createIntersectionPanel } from "./ui/intersection-panel";
 import { attachRenderRecovery } from "./render/render-recovery";
@@ -405,6 +406,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "road_auxiliary_lanes" &&
     testScene !== "road_junction_corners" &&
     testScene !== "road_bridges" &&
+    testScene !== "traffic_intersection" &&
     testScene !== "traffic_congestion" &&
     waterScene === undefined
   ) {
@@ -512,6 +514,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_auxiliary_lanes" ||
     testScene === "road_junction_corners" ||
     testScene === "road_bridges" ||
+    testScene === "traffic_intersection" ||
     testScene === "traffic_congestion" ||
     waterScene !== undefined;
   const isStreaming =
@@ -569,6 +572,17 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
 
   let originX = 0;
   let originZ = 0;
+  const vehicleRenderer = new VehicleRenderer(scene);
+  const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
+    try {
+      vehicleRenderer.update(frame, camera.target);
+      overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+    } catch (error) {
+      reportActionError(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  });
   const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
   const meshes =
     isStreaming || isFixture
@@ -719,6 +733,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               fogRing?.setOrigin(originX, originZ);
               meshes.setOrigin(originX, originZ);
               markerOverlay?.setOrigin(originX, originZ);
+              vehicleRenderer.setOrigin(originX, originZ);
               const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
               client.sendCommand({
                 t: "origin.set",
@@ -733,6 +748,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   miniMap?.startScan();
   disposeStreaming = () => {
     unsubscribeClientError();
+    unsubscribeVehicleFrames();
+    vehicleRenderer.dispose();
     disposeIntersection?.();
     disposeIntersection = undefined;
     tools?.dispose();
@@ -764,6 +781,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               testScene === "road_highway_median_ramp" ||
               testScene === "road_auxiliary_lanes" ||
               testScene === "road_junction_corners" ||
+              testScene === "traffic_intersection" ||
               testScene === "traffic_congestion"
             ? await (
                 await import("./streaming/road-mesh-fixture")
@@ -791,6 +809,36 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       );
     }
     meshes?.setBordersVisible(false);
+  }
+  if (testScene === "traffic_intersection") {
+    const height = GAME_CONSTANTS.debug.roadCatalogPreviewLaneHeightMeters;
+    const values = Float64Array.from([
+      -15,
+      height,
+      0,
+      Math.PI / 2,
+      0,
+      15,
+      height,
+      0,
+      (Math.PI * 3) / 2,
+      1,
+      0,
+      height,
+      -15,
+      0,
+      2,
+      0,
+      height,
+      15,
+      Math.PI,
+      3,
+    ]);
+    vehicleRenderer.update(
+      { t: "vehicles.frame", tick: 0, count: 4, buffer: values.buffer },
+      camera.target,
+    );
+    overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
   }
   if (streamer) {
     unsubscribeChunkData = client.onChunkData((message) => {
@@ -1447,6 +1495,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         meshes.setOrigin(originX, originZ);
         laneOverlay?.setOrigin(originX, originZ);
         markerOverlay?.setOrigin(originX, originZ);
+        vehicleRenderer.setOrigin(originX, originZ);
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
         client.sendCommand({
           t: "origin.set",

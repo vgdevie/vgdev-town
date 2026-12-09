@@ -74,6 +74,7 @@ export type {
   TripMarkerKind,
   DebugMarkersDataMessage,
   DebugMarkerCommand,
+  VehicleFrameMessage,
   DemolishResultMessage,
   IntersectionCommand,
   IntersectionInfoMessage,

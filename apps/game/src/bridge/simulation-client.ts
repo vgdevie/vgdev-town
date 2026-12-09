@@ -19,6 +19,7 @@ import type {
   SimWorkerCommand,
   TripMarker,
   WorldExportMessage,
+  VehicleFrameMessage,
   WorkerToMainMessage,
   WorldDeltaMessage,
   WorldInitMessage,
@@ -134,6 +135,9 @@ export class SimulationClient {
   private readonly laneListeners = new Set<
     (message: DebugLanesDataMessage) => void
   >();
+  private readonly vehicleFrameListeners = new Set<
+    (message: VehicleFrameMessage) => void
+  >();
   private readonly markerListeners = new Set<
     (markers: readonly TripMarker[]) => void
   >();
@@ -242,6 +246,11 @@ export class SimulationClient {
   onDebugLanes(listener: (message: DebugLanesDataMessage) => void): () => void {
     this.laneListeners.add(listener);
     return () => this.laneListeners.delete(listener);
+  }
+
+  onVehicleFrame(listener: (message: VehicleFrameMessage) => void): () => void {
+    this.vehicleFrameListeners.add(listener);
+    return () => this.vehicleFrameListeners.delete(listener);
   }
 
   onDebugMarkers(
@@ -548,6 +557,24 @@ export class SimulationClient {
     if (message.t === "debug.lanes.data") {
       if (!this.worldReady) return;
       for (const listener of this.laneListeners) listener(message);
+      return;
+    }
+
+    if (message.t === "vehicles.frame") {
+      if (!this.worldReady) return;
+      if (
+        !Number.isSafeInteger(message.tick) ||
+        !Number.isSafeInteger(message.count) ||
+        message.count < 0 ||
+        message.count > GAME_CONSTANTS.traffic.defaultAgentCapacity ||
+        !(message.buffer instanceof ArrayBuffer) ||
+        message.buffer.byteLength !==
+          message.count * 5 * Float64Array.BYTES_PER_ELEMENT
+      ) {
+        this.handleWorkerFailure(new Error("Invalid vehicle frame."));
+        return;
+      }
+      for (const listener of this.vehicleFrameListeners) listener(message);
       return;
     }
 

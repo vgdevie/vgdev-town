@@ -104,6 +104,32 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("forwards vehicle frames only for an initialized world", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    const received = vi.fn();
+    const unsubscribe = client.onVehicleFrame(received);
+    const message = {
+      t: "vehicles.frame",
+      tick: 1,
+      count: 1,
+      buffer: new ArrayBuffer(5 * Float64Array.BYTES_PER_ELEMENT),
+    } as const;
+    worker.send(message);
+    expect(received).not.toHaveBeenCalled();
+
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    worker.send(message);
+    expect(received).toHaveBeenCalledWith(message);
+
+    unsubscribe();
+    worker.send(message);
+    expect(received).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
   it("forwards demolition results only for the current initialized world", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);

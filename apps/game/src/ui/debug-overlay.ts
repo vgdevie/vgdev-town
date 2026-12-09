@@ -8,6 +8,7 @@ export interface DebugOverlay {
   compassButton: HTMLButtonElement;
   setStatus(message: string): void;
   setRenderer(renderer: Renderer): void;
+  setVehicleDrawCalls(count: number): void;
   setError(message: string): void;
   showNotice(message: string): void;
   update(fps: number): void;
@@ -36,6 +37,7 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
   root.setAttribute("aria-label", UI_STRINGS.en.fpsLabel);
 
   const fpsMetric = createMetric(UI_STRINGS.en.fpsLabel);
+  const vehicleDrawCallsMetric = createMetric(strings.vehicleDrawCallsLabel);
   const compassButton = document.createElement("button");
   compassButton.className = "compass-button";
   compassButton.type = "button";
@@ -71,6 +73,13 @@ export function createDebugOverlay(container: HTMLElement): DebugOverlay {
     },
     setRenderer(renderer) {
       this.root.dataset.renderer = renderer.backend;
+    },
+    setVehicleDrawCalls(count) {
+      if (!vehicleDrawCallsMetric.root.isConnected) {
+        root.insertBefore(vehicleDrawCallsMetric.root, compassButton);
+      }
+      vehicleDrawCallsMetric.value.textContent = String(count);
+      this.root.dataset.vehicleDrawCalls = String(count);
     },
     setError(message) {
       this.root.dataset.status = message;

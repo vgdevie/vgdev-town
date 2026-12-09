@@ -12,6 +12,7 @@ export type RoadMeshScene =
   | "road_highway_median_ramp"
   | "road_auxiliary_lanes"
   | "road_junction_corners"
+  | "traffic_intersection"
   | "traffic_congestion";
 
 export async function roadMeshFixture(
@@ -26,7 +27,7 @@ export async function roadMeshFixture(
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const world = new FlatWorld(-side, -side, side - 1, side - 1);
   try {
-    if (scene === "traffic_congestion") {
+    if (scene === "traffic_intersection" || scene === "traffic_congestion") {
       const arm = side / 2 - padding;
       world.buildRoadPath(
         Int32Array.from([-arm, 0, arm, 0]),

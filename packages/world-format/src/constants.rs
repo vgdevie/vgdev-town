@@ -325,24 +325,51 @@ pub mod traffic {
     pub mod vehicles {
         pub mod car_a {
             pub const LENGTH_METERS: f64 = 4.5;
+            pub const WIDTH_METERS: f64 = 1.8;
             pub const MAX_SPEED_KMH: i32 = 130;
             pub const TYPE_INDEX: i32 = 0;
         }
         pub mod car_b {
             pub const LENGTH_METERS: f64 = 4.5;
+            pub const WIDTH_METERS: f64 = 1.8;
             pub const MAX_SPEED_KMH: i32 = 130;
             pub const TYPE_INDEX: i32 = 1;
         }
         pub mod truck {
             pub const LENGTH_METERS: i32 = 10;
+            pub const WIDTH_METERS: f64 = 2.4;
             pub const MAX_SPEED_KMH: i32 = 90;
             pub const TYPE_INDEX: i32 = 2;
         }
         pub mod bus {
             pub const LENGTH_METERS: i32 = 12;
+            pub const WIDTH_METERS: f64 = 2.5;
             pub const MAX_SPEED_KMH: i32 = 80;
             pub const TYPE_INDEX: i32 = 3;
         }
+    }
+    pub mod vehicle_render {
+        pub const MODEL_LOD_DISTANCE_METERS: i32 = 300;
+        pub const BOX_LOD_DISTANCE_METERS: i32 = 640;
+        pub const BODY_HEIGHT_METERS: f64 = 0.55;
+        pub const BODY_CENTER_HEIGHT_METERS: f64 = 0.5;
+        pub const CABIN_HEIGHT_METERS: f64 = 0.58;
+        pub const CABIN_WIDTH_RATIO: f64 = 0.78;
+        pub const CABIN_LENGTH_RATIO: f64 = 0.4;
+        pub const CABIN_CENTER_HEIGHT_METERS: f64 = 1.02;
+        pub const CABIN_OFFSET_RATIO: f64 = 0.08;
+        pub const FRONT_LIGHT_WIDTH_RATIO: f64 = 0.56;
+        pub const FRONT_LIGHT_HEIGHT_METERS: f64 = 0.12;
+        pub const FRONT_LIGHT_CENTER_HEIGHT_METERS: f64 = 0.58;
+        pub const REAR_BUMPER_WIDTH_RATIO: f64 = 0.8;
+        pub const REAR_BUMPER_HEIGHT_METERS: f64 = 0.14;
+        pub const REAR_BUMPER_CENTER_HEIGHT_METERS: f64 = 0.42;
+        pub const WHEEL_RADIUS_METERS: f64 = 0.38;
+        pub const WHEEL_WIDTH_METERS: f64 = 0.24;
+        pub const WHEEL_OFFSET_RATIO: f64 = 0.32;
+        pub const WHEEL_TESSELLATION: i32 = 8;
+        pub const BOX_HEIGHT_METERS: f64 = 0.75;
+        pub const BOX_CENTER_HEIGHT_METERS: f64 = 0.4;
     }
 }
 
