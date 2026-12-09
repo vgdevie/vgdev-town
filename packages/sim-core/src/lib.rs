@@ -844,6 +844,8 @@ impl FlatWorld {
 pub struct GeneratedWorld {
     world: ChunkWorld<GeneratedSource>,
     playable_bounds: WorldBounds,
+    seed: u64,
+    transit: Option<traffic::TrafficSimulation>,
 }
 
 impl GeneratedWorld {
@@ -880,6 +882,8 @@ impl GeneratedWorld {
         Ok(Self {
             world,
             playable_bounds: bounds,
+            seed,
+            transit: None,
         })
     }
 }
@@ -935,6 +939,57 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = setRegionalLocked)]
     pub fn set_regional_locked(&mut self, locked: bool) {
         self.world.set_regional_locked(locked);
+    }
+
+    #[wasm_bindgen(js_name = rebuildTransit)]
+    pub fn rebuild_transit(&mut self) -> Result<Vec<u16>, JsValue> {
+        let (graph, gates) = self
+            .world
+            .transit_network(self.seed)
+            .map_err(wasm_world_error)?;
+        let seed = (self.seed ^ (self.seed >> u32::BITS)) as u32;
+        let traffic_error = |error: traffic::TrafficError| JsValue::from_str(&error.to_string());
+        let mut transit = traffic::TrafficSimulation::new(
+            graph,
+            seed,
+            constants::traffic::DEFAULT_AGENT_CAPACITY as usize,
+        )
+        .map_err(traffic_error)?;
+        transit.set_active_regions([]).map_err(traffic_error)?;
+        let disconnected = transit
+            .configure_transit(&gates, self.world.bounds())
+            .map_err(traffic_error)?;
+        if let Some(previous) = &self.transit {
+            transit.inherit_transit_clock(previous);
+        }
+        self.transit = Some(transit);
+        Ok(disconnected)
+    }
+
+    #[wasm_bindgen(js_name = transitFrame)]
+    pub fn transit_frame(
+        &mut self,
+        elapsed_seconds: f64,
+        origin_x: f64,
+        origin_z: f64,
+        regions: &[i32],
+    ) -> Result<Vec<f64>, JsValue> {
+        let transit = self
+            .transit
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        let pairs = regions.chunks_exact(2);
+        if !pairs.remainder().is_empty() {
+            return Err(JsValue::from_str("invalid active transit regions"));
+        }
+        let traffic_error = |error: traffic::TrafficError| JsValue::from_str(&error.to_string());
+        transit
+            .set_transit_regions(pairs.map(|pair| [pair[0], pair[1]]))
+            .map_err(traffic_error)?;
+        transit
+            .advance(elapsed_seconds, [origin_x, 0.0, origin_z])
+            .map_err(traffic_error)?;
+        transit.interpolated_frame().map_err(traffic_error)
     }
 
     #[wasm_bindgen(js_name = getChunk)]

@@ -90,6 +90,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "traffic_transit",
+    description: "Live gate-to-gate traffic on a generated regional highway",
+    area: "traffic",
+    defaultCamera: "0",
+  },
+  {
     id: "road_median_diagonal",
     description: "Highway median on diagonal roads",
     area: "roads",

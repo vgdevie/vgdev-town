@@ -59,6 +59,7 @@ import {
   type SavedWorldMetadata,
 } from "./ui/autosave";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Frustum } from "@babylonjs/core/Maths/math.frustum.js";
 import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
 import { VehicleRenderer } from "./render/vehicle-renderer";
@@ -138,7 +139,9 @@ function generatedWorldParameters(options?: WorldStartOptions): {
   treeDensityPercent: number;
   regionalLocked: boolean;
 } {
-  const seed = options?.seed ?? parameters.get("seed") ?? "0";
+  const transitScene = parameters.get("test") === "traffic_transit";
+  const seed =
+    options?.seed ?? parameters.get("seed") ?? (transitScene ? "42" : "0");
   if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
     throw new Error(`Invalid seed: ${seed}`);
   }
@@ -157,7 +160,11 @@ function generatedWorldParameters(options?: WorldStartOptions): {
   const preset =
     options?.preset ??
     parameters.get("preset") ??
-    (isTestMode || waterPreview ? "plain" : "coast");
+    (transitScene
+      ? "river-valley"
+      : isTestMode || waterPreview
+        ? "plain"
+        : "coast");
   if (!isSupportedMapPreset(preset)) {
     throw new Error(`Invalid preset: ${preset}`);
   }
@@ -408,6 +415,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "road_bridges" &&
     testScene !== "traffic_intersection" &&
     testScene !== "traffic_congestion" &&
+    testScene !== "traffic_transit" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -521,7 +529,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     !isFixture &&
     (testScene === null ||
       testScene === "chunk_streaming" ||
-      testScene === "fog_ring");
+      testScene === "fog_ring" ||
+      testScene === "traffic_transit");
+  const liveTraffic = testScene === null || testScene === "traffic_transit";
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   if (fatalWorkerError) throw fatalWorkerError;
@@ -542,6 +552,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   if (testScene === "fog_ring") {
     camera.target.x = -GAME_CONSTANTS.grid.metersPerChunkEdge;
     camera.target.z = worldBounds.minZ * GAME_CONSTANTS.grid.metersPerTile;
+  }
+  if (testScene === "traffic_transit") {
+    camera.target.x = 28 * GAME_CONSTANTS.grid.metersPerTile;
   }
   if (options?.camera) {
     camera.target.x = options.camera.x;
@@ -572,17 +585,37 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
 
   let originX = 0;
   let originZ = 0;
+  let lastTrafficView = -Infinity;
+  let originRevision = 0;
+  let acknowledgedOrigin = 0;
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
+    if (acknowledgedOrigin !== originRevision) return;
     try {
       vehicleRenderer.update(frame, camera.target);
-      overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+      if (testScene === "traffic_transit") {
+        overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+      }
     } catch (error) {
       reportActionError(
         error instanceof Error ? error : new Error(String(error)),
       );
     }
   });
+  const sendOrigin = () => {
+    vehicleRenderer.setOrigin(originX, originZ);
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    client.sendCommand({
+      t: "origin.set",
+      chunk: [originX / size, originZ / size],
+    });
+    if (!liveTraffic) return;
+    const revision = ++originRevision;
+    // The ordered pong separates old-origin frames from the new stream.
+    void client.ping().then(() => {
+      acknowledgedOrigin = revision;
+    }, reportActionError);
+  };
   const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
   const meshes =
     isStreaming || isFixture
@@ -733,12 +766,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               fogRing?.setOrigin(originX, originZ);
               meshes.setOrigin(originX, originZ);
               markerOverlay?.setOrigin(originX, originZ);
-              vehicleRenderer.setOrigin(originX, originZ);
-              const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-              client.sendCommand({
-                t: "origin.set",
-                chunk: [originX / size, originZ / size],
-              });
+              sendOrigin();
             }
             camera.target.x = globalX - originX;
             camera.target.z = globalZ - originZ;
@@ -880,7 +908,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     graphicsSettings,
     graphicsSettings.msaa,
   );
-  if (testScene === "fog_ring") meshes?.setBordersVisible(false);
+  if (testScene === "fog_ring" || testScene === "traffic_transit")
+    meshes?.setBordersVisible(false);
   const showPixelRatio = () =>
     graphicsPanel?.setRenderPixelRatio(graphics.getRenderPixelRatio());
   let activeTreeDensity = treeDensityPercent;
@@ -1495,12 +1524,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         meshes.setOrigin(originX, originZ);
         laneOverlay?.setOrigin(originX, originZ);
         markerOverlay?.setOrigin(originX, originZ);
-        vehicleRenderer.setOrigin(originX, originZ);
-        const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-        client.sendCommand({
-          t: "origin.set",
-          chunk: [originX / size, originZ / size],
-        });
+        sendOrigin();
       }
       if (
         camera.orthoLeft === null ||
@@ -1517,6 +1541,33 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         width: camera.orthoRight - camera.orthoLeft,
         height: camera.orthoTop - camera.orthoBottom,
       });
+      const now = performance.now();
+      if (
+        liveTraffic &&
+        now - lastTrafficView >= GAME_CONSTANTS.traffic.viewUpdateIntervalMs
+      ) {
+        lastTrafficView = now;
+        const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+        const cx = Math.floor(globalX / size);
+        const cz = Math.floor(globalZ / size);
+        camera.getViewMatrix();
+        camera.getProjectionMatrix();
+        const frustum = Float32Array.from(
+          Frustum.GetPlanes(camera.getTransformationMatrix()).flatMap(
+            ({ normal, d }) => [normal.x, normal.y, normal.z, d],
+          ),
+        );
+        client.sendCommand({
+          t: "view.update",
+          frustum,
+          cameraChunk: [cx, cz],
+          cameraLocal: [
+            globalX - cx * size,
+            camera.target.y,
+            globalZ - cz * size,
+          ],
+        });
+      }
       miniMap?.updateCamera(globalX, globalZ);
       if (
         laneOverlay &&
@@ -1544,7 +1595,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         loadingScreen.hidden = true;
       }
       if (
-        (testScene === "chunk_streaming" || testScene === "fog_ring") &&
+        (testScene === "chunk_streaming" ||
+          testScene === "fog_ring" ||
+          testScene === "traffic_transit") &&
         streamer.isReady() &&
         scene.isReady()
       ) {

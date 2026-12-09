@@ -4,7 +4,9 @@ use std::hash::{Hash, Hasher};
 use serde::Serialize;
 
 mod routing;
+mod transit;
 use routing::{RoutePlanner, RouteSearchMetrics};
+use transit::TransitDemand;
 use wasm_bindgen::prelude::*;
 
 use crate::constants::{roads, traffic as traffic_constants};
@@ -262,6 +264,7 @@ pub struct TrafficSimulation {
     conflict_pairs: Vec<[usize; 2]>,
     conflict_points: Vec<GraphPoint>,
     active_regions: BTreeSet<[i32; 2]>,
+    transit: TransitDemand,
     flow_level: Box<dyn FlowLevel>,
     capacity: usize,
     active: Vec<bool>,
@@ -274,6 +277,7 @@ pub struct TrafficSimulation {
     route_id: Vec<u32>,
     route_step: Vec<u32>,
     destination_lane: Vec<u32>,
+    transit_agent: Vec<bool>,
     route_pending: Vec<bool>,
     congestion_reroute_requested: Vec<bool>,
     target_lane: Vec<u32>,
@@ -563,6 +567,7 @@ impl TrafficSimulation {
             conflict_pairs,
             conflict_points: zone_points,
             active_regions,
+            transit: TransitDemand::default(),
             flow_level,
             capacity,
             active: vec![false; capacity],
@@ -575,6 +580,7 @@ impl TrafficSimulation {
             route_id: (0..capacity).map(|index| index as u32).collect(),
             route_step: vec![0; capacity],
             destination_lane: vec![NO_LANE; capacity],
+            transit_agent: vec![false; capacity],
             route_pending: vec![false; capacity],
             congestion_reroute_requested: vec![false; capacity],
             target_lane: vec![NO_LANE; capacity],
@@ -633,7 +639,24 @@ impl TrafficSimulation {
         &mut self,
         regions: impl IntoIterator<Item = [i32; 2]>,
     ) -> Result<(), TrafficError> {
-        self.active_regions = regions.into_iter().collect();
+        self.update_active_regions(regions.into_iter().collect())
+    }
+
+    pub(crate) fn set_transit_regions(
+        &mut self,
+        regions: impl IntoIterator<Item = [i32; 2]>,
+    ) -> Result<(), TrafficError> {
+        let regions = regions.into_iter().collect();
+        if self.active_regions != regions {
+            self.update_active_regions(regions)?;
+        }
+        Ok(())
+    }
+
+    fn update_active_regions(&mut self, regions: BTreeSet<[i32; 2]>) -> Result<(), TrafficError> {
+        self.active_regions = regions;
+        self.transit
+            .update_entries(&self.active_regions, &self.lanes);
         for slot in 0..self.capacity {
             if self.active[slot] {
                 let lane = self.lane_id[slot] as usize;
@@ -723,7 +746,20 @@ impl TrafficSimulation {
         Ok(steps)
     }
 
+    pub(crate) fn inherit_transit_clock(&mut self, previous: &Self) {
+        self.tick = previous.tick;
+        self.game_time_seconds = previous.game_time_seconds;
+        self.accumulator_seconds = previous.accumulator_seconds;
+        self.random_state = previous.random_state;
+        self.capture_frame();
+    }
+
+    pub(crate) fn interpolated_frame(&self) -> Result<Vec<f64>, TrafficError> {
+        self.frame(self.accumulator_seconds / traffic_constants::SIMULATION_STEP_SECONDS)
+    }
+
     pub fn tick(&mut self) -> Result<(), TrafficError> {
+        self.spawn_transit_trips();
         self.route_searches_last_tick = 0;
         self.service_route_queue();
         self.sorted_agents.clear();
@@ -1260,8 +1296,6 @@ impl TrafficSimulation {
             position += vehicle_length + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
         }
 
-        let mut route = Vec::with_capacity(traffic_constants::DEBUG_ROUTE_LENGTH_LANES as usize);
-        route.push(lane as u32);
         let mut current = lane;
         for _ in 1..traffic_constants::DEBUG_ROUTE_LENGTH_LANES {
             let forward_count = self.next_lanes[current].len();
@@ -1285,10 +1319,24 @@ impl TrafficSimulation {
             let Some(next) = selected else {
                 break;
             };
-            route.push(next as u32);
             current = next;
         }
+        let slot = self.initialize_agent(vehicle_type, lane, position, current as u32, false);
+        self.enqueue_route_search(slot);
+        let next_spacing = (vehicle_length + VehicleType::max_length_meters()) / 2.0
+            + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+        self.spawn_positions[lane] = position + next_spacing;
+        true
+    }
 
+    fn initialize_agent(
+        &mut self,
+        vehicle_type: VehicleType,
+        lane: usize,
+        position: f64,
+        destination: u32,
+        transit: bool,
+    ) -> usize {
         let bias_bucket =
             self.next_random() % traffic_constants::ROUTE_DRIVER_BIAS_BUCKETS.max(2) as u32;
         let bias_fraction = f64::from(bias_bucket)
@@ -1305,7 +1353,8 @@ impl TrafficSimulation {
         self.driver_bias[slot] = driver_bias;
         self.route_id[slot] = slot as u32;
         self.route_step[slot] = 0;
-        self.destination_lane[slot] = *route.last().expect("route contains its origin");
+        self.destination_lane[slot] = destination;
+        self.transit_agent[slot] = transit;
         self.route_pending[slot] = false;
         self.congestion_reroute_requested[slot] = false;
         self.target_lane[slot] = NO_LANE;
@@ -1322,11 +1371,7 @@ impl TrafficSimulation {
         self.next_vehicle_id += 1;
         self.routes[slot].clear();
         self.routes[slot].push(lane as u32);
-        self.enqueue_route_search(slot);
-        let next_spacing = (vehicle_length + VehicleType::max_length_meters()) / 2.0
-            + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
-        self.spawn_positions[lane] = position + next_spacing;
-        true
+        slot
     }
 
     fn prepare_lane_change(&mut self, slot: usize) {
@@ -2135,7 +2180,7 @@ impl TrafficSimulation {
         if !self.active[slot] {
             return Ok(());
         }
-        if deposit {
+        if deposit && !self.transit_agent[slot] {
             self.flow_level.deposit(self.vehicle_type[slot])?;
         }
         self.unlink_agent(slot);

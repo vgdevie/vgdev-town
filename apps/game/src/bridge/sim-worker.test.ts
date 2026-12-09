@@ -68,6 +68,12 @@ const source = vi.hoisted(() => ({
     originZ: number;
   }[],
   restoredPresets: [] as string[],
+  transitRebuilds: 0,
+  transitFrames: [] as {
+    elapsed: number;
+    origin: [number, number];
+    regions: number[];
+  }[],
 }));
 
 function sourceFailure(): Error {
@@ -384,6 +390,18 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   },
   GeneratedWorld: class GeneratedWorldMock {
     setRegionalLocked() {}
+    rebuildTransit() {
+      source.transitRebuilds++;
+      return new Uint16Array();
+    }
+    transitFrame(elapsed: number, x: number, z: number, regions: Int32Array) {
+      source.transitFrames.push({
+        elapsed,
+        origin: [x, z],
+        regions: [...regions],
+      });
+      return Float64Array.of(5, 1, 2, 0, 3, 0, 0);
+    }
     static fromSave(
       seed: string,
       preset: string,
@@ -534,8 +552,89 @@ afterEach(() => {
   source.roadRulerCalls.length = 0;
   source.templateCalls.length = 0;
   source.restoredPresets.length = 0;
+  source.transitRebuilds = 0;
+  source.transitFrames.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+it("streams origin-relative transit frames and rebuilds the graph after road edits", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) =>
+    messages.push(message),
+  );
+  const clock = vi.spyOn(performance, "now");
+  clock.mockReturnValue(100);
+  try {
+    await import("./sim-worker");
+    const send = (data: unknown) =>
+      listener?.({ data } as MessageEvent<unknown>);
+    send({
+      t: "world.init",
+      worldId: 0,
+      bounds: { minX: -512, minZ: -512, maxX: 511, maxZ: 511 },
+      source: {
+        kind: "generated",
+        seed: "42",
+        preset: "plain",
+        seaLevelSteps: 0,
+      },
+    });
+    await vi.waitFor(() =>
+      expect(messages.some(({ t }) => t === "world.ready")).toBe(true),
+    );
+    const command = (value: unknown) =>
+      send({ t: "world.command", worldId: 0, command: value });
+    const frustum = new Float32Array(24);
+    frustum.set([1, 0, 0, 10, -1, 0, 0, 10, 0, 0, 1, 10, 0, 0, -1, 10], 8);
+    const view = {
+      t: "view.update",
+      frustum,
+      cameraChunk: [17, -15],
+      cameraLocal: [0, 0, 0],
+    };
+    command({ t: "origin.set", chunk: view.cameraChunk });
+    command(view);
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(1));
+    expect(source.transitFrames[0]).toEqual({
+      elapsed: 0,
+      origin: [2720, -2400],
+      regions: [3, -5, 4, -5, 5, -5, 3, -4, 4, -4, 5, -4, 3, -3, 4, -3, 5, -3],
+    });
+    const frame = messages.find((message) => message.t === "vehicles.frame");
+    expect(frame?.tick).toBe(5);
+    expect(frame?.count).toBe(1);
+    expect(frame && [...new Float64Array(frame.buffer)]).toEqual([
+      2, 0, 3, 0, 0,
+    ]);
+
+    clock.mockReturnValue(200);
+    command(view);
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(2));
+    expect(source.transitFrames[1]?.elapsed).toBeCloseTo(0.1);
+    expect(source.transitRebuilds).toBe(1);
+
+    command({ t: "demolish.area", min: [0, 0], max: [1, 1] });
+    await vi.waitFor(() =>
+      expect(messages.some(({ t }) => t === "demolish.result")).toBe(true),
+    );
+    clock.mockReturnValue(100000);
+    command(view);
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(3));
+    expect(source.transitFrames[2]?.elapsed).toBe(
+      GAME_CONSTANTS.traffic.maxCatchUpSeconds,
+    );
+    expect(source.transitRebuilds).toBe(2);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("routes area demolition through WASM and publishes result and chunk delta", async () => {

@@ -798,29 +798,8 @@ impl<S: ChunkSource> ChunkWorld<S> {
                     let section = sections.get(&(piece.cx, piece.cz)).ok_or_else(|| {
                         WorldError::InvalidChunk("road override chunk is missing".into())
                     })?;
-                    let value = section
-                        .overrides
-                        .get(usize::from(road.overrides_index))
-                        .ok_or_else(|| {
-                            WorldError::InvalidChunk("road override index is invalid".into())
-                        })?;
-                    let override_value: serde_json::Value = serde_json::from_str(value)
-                        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-                    if let Some(control) = override_value.get("control") {
-                        let control = control.as_str().ok_or_else(|| {
-                            WorldError::InvalidChunk(
-                                "intersection control override must be a string".into(),
-                            )
-                        })?;
-                        if !matches!(
-                            control,
-                            "auto" | "priority" | "signal" | "all_way_stop" | "roundabout"
-                        ) {
-                            return Err(WorldError::InvalidChunk(
-                                "intersection control override is unsupported".into(),
-                            ));
-                        }
-                        controls.insert(road.clone(), control.to_owned());
+                    if let Some(control) = intersection_control(section, &road)? {
+                        controls.insert(road.clone(), control);
                     }
                 }
                 roads.push(road);
@@ -928,11 +907,57 @@ impl<S: ChunkSource> ChunkWorld<S> {
         &mut self,
         seed: u64,
     ) -> Result<Vec<crate::regional_highways::RegionalGate>, WorldError> {
+        let roads = self.regional_gate_roads()?;
+        self.group_regional_gates(seed, roads)
+    }
+
+    pub(crate) fn transit_network(
+        &self,
+        seed: u64,
+    ) -> Result<(LaneGraph, Vec<crate::regional_highways::RegionalGate>), WorldError> {
+        let mut roads = Vec::new();
+        let mut controls = BTreeMap::new();
+        let mut gate_candidates = Vec::new();
+        // The procedural chunk source has no roads; generation and edits record
+        // them as modified chunks, including the highway in the fog ring.
+        let mut coordinates: Vec<_> = self.modified.keys().copied().collect();
+        coordinates.sort_unstable();
+        for (cx, cz) in coordinates {
+            let encoded = &self.modified[&(cx, cz)];
+            let chunk = decode_chunk(encoded)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let section = decode_roads_section(&chunk.roads)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            for piece in &section.pieces {
+                let road = global_road_piece(cx, cz, &section, piece.clone())?.placed();
+                if let Some(control) = intersection_control(&section, &road)? {
+                    controls.insert(road.clone(), control);
+                }
+                if road.regional_id != 0
+                    && road.flags & crate::constants::world_format::ROAD_REGIONAL_FLAG as u8 != 0
+                {
+                    gate_candidates.push(road.clone());
+                }
+                roads.push(road);
+            }
+        }
+        let gates = self.group_regional_gates(seed, gate_candidates)?;
+        if gates.is_empty() {
+            return Ok((LaneGraph::default(), gates));
+        }
+        Ok((build_lane_graph_with_controls(&roads, &controls)?, gates))
+    }
+
+    fn group_regional_gates(
+        &self,
+        seed: u64,
+        roads: impl IntoIterator<Item = PlacedRoad>,
+    ) -> Result<Vec<crate::regional_highways::RegionalGate>, WorldError> {
         let bounds = self.bounds();
         let pixels = f64::from(crate::constants::grid::TEXTURE_PIXELS_PER_TILE);
         let index = catalog()?;
         let mut groups = BTreeMap::<(u16, usize), Vec<PlacedRoad>>::new();
-        for road in self.regional_gate_roads()? {
+        for road in roads {
             let shape = definition(index, &road)?;
             let mut sides = BTreeSet::new();
             for connector in &shape.connectors {
@@ -1297,6 +1322,54 @@ struct GlobalRoadPiece {
     piece: RoadPieceInstance,
 }
 
+fn global_road_piece(
+    cx: i32,
+    cz: i32,
+    section: &RoadSection,
+    piece: RoadPieceInstance,
+) -> Result<GlobalRoadPiece, WorldError> {
+    let id = section
+        .ids
+        .get(usize::from(piece.id_index))
+        .ok_or_else(|| WorldError::InvalidChunk("road piece has an invalid id index".into()))?;
+    Ok(GlobalRoadPiece {
+        cx,
+        cz,
+        id: id.clone(),
+        piece,
+    })
+}
+
+fn intersection_control(
+    section: &RoadSection,
+    road: &PlacedRoad,
+) -> Result<Option<String>, WorldError> {
+    if road.overrides_index == crate::constants::world_format::NO_ROAD_OVERRIDES_INDEX as u16 {
+        return Ok(None);
+    }
+    let value = section
+        .overrides
+        .get(usize::from(road.overrides_index))
+        .ok_or_else(|| WorldError::InvalidChunk("road override index is invalid".into()))?;
+    let value: serde_json::Value =
+        serde_json::from_str(value).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let Some(control) = value.get("control") else {
+        return Ok(None);
+    };
+    let control = control.as_str().ok_or_else(|| {
+        WorldError::InvalidChunk("intersection control override must be a string".into())
+    })?;
+    if !matches!(
+        control,
+        "auto" | "priority" | "signal" | "all_way_stop" | "roundabout"
+    ) {
+        return Err(WorldError::InvalidChunk(
+            "intersection control override is unsupported".into(),
+        ));
+    }
+    Ok(Some(control.to_owned()))
+}
+
 impl GlobalRoadPiece {
     fn position(&self) -> (i32, i32) {
         global_position(self.cx, self.cz, &self.piece)
@@ -1366,23 +1439,8 @@ fn existing_global_pieces<S: ChunkSource>(
         let data = decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
         let section = decode_roads_section(&data.roads)
             .map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
-        for piece in section.pieces {
-            let id = section
-                .ids
-                .get(usize::from(piece.id_index))
-                .ok_or_else(|| {
-                    WorldError::InvalidChunk("road piece has an invalid id index".into())
-                })?;
-            pieces.push(GlobalRoadPiece {
-                cx,
-                cz,
-                id: id.to_owned(),
-                piece: RoadPieceInstance {
-                    x: piece.x,
-                    z: piece.z,
-                    ..piece
-                },
-            });
+        for piece in &section.pieces {
+            pieces.push(global_road_piece(cx, cz, &section, piece.clone())?);
         }
         chunks.insert((cx, cz), data);
     }

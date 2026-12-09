@@ -176,7 +176,10 @@ function renderArray(name, expression, indentation) {
     .join(", ");
   const declaration = `${indentation}pub const ${constantName}: [${rustType}; ${values.length}] = [${renderedValues}];`;
   if (declaration.length <= 100) return declaration;
-  return `${indentation}pub const ${constantName}: [${rustType}; ${values.length}] =\n${indentation}    [${renderedValues}];`;
+  const initializer = `${indentation}    [${renderedValues}];`;
+  const attribute =
+    initializer.length > 100 ? `${indentation}#[rustfmt::skip]\n` : "";
+  return `${attribute}${indentation}pub const ${constantName}: [${rustType}; ${values.length}] =\n${initializer}`;
 }
 
 function renderModule(objectLiteral, indentation = "") {

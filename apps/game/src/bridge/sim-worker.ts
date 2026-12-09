@@ -30,6 +30,7 @@ import {
   isRoadResponseMessage,
 } from "@vgdev/shared";
 import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
+import { activeTrafficRegions } from "./traffic-view";
 
 type WorkerScope = typeof globalThis & {
   close(): void;
@@ -48,6 +49,10 @@ let generationBounds: WorldBounds | undefined;
 let activeWorldId: number | undefined;
 let lastHistory: HistoryState | undefined;
 const residentChunks = new Set<string>();
+let trafficOrigin: [number, number] = [0, 0];
+let trafficNetworkDirty = true;
+let lastTrafficView: number | undefined;
+let disconnectedHighways = "";
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -228,6 +233,7 @@ function postChunkDeltas(
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
+  trafficNetworkDirty ||= chunks.some(([, , kinds]) => kinds.includes("roads"));
   postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {
     if (kinds.length === 0 || !residentChunks.has(`${cx},${cz}`)) continue;
@@ -570,6 +576,10 @@ async function handleMessage(input: unknown): Promise<void> {
       maxZ: bounds.maxZ + ring,
     };
     activeWorldId = input.worldId;
+    trafficOrigin = [0, 0];
+    trafficNetworkDirty = true;
+    lastTrafficView = undefined;
+    disconnectedHighways = "";
     residentChunks.clear();
     lastHistory = historyState(world);
     workerScope.postMessage({
@@ -795,21 +805,85 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
   if (input.t === "origin.set") {
-    if (
-      !Array.isArray(input.chunk) ||
-      input.chunk.length !== 2 ||
-      !input.chunk.every(
-        (value: unknown) =>
-          typeof value === "number" && Number.isSafeInteger(value),
-      )
-    ) {
+    if (!isTileCoordinate(input.chunk)) {
       postError({
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
         message: "Invalid origin chunk.",
         worldId: activeWorldId,
       });
+      return;
     }
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    trafficOrigin = [input.chunk[0] * size, input.chunk[1] * size];
+    return;
+  }
+
+  if (input.t === "view.update") {
+    const { frustum, cameraChunk, cameraLocal } = input;
+    if (
+      !(frustum instanceof Float32Array) ||
+      frustum.length !== 24 ||
+      !frustum.every(Number.isFinite) ||
+      !isTileCoordinate(cameraChunk) ||
+      !Array.isArray(cameraLocal) ||
+      cameraLocal.length !== 3 ||
+      !cameraLocal.every(
+        (value: unknown) => typeof value === "number" && Number.isFinite(value),
+      )
+    ) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid traffic view.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    if (!(world instanceof GeneratedWorld)) return;
+    const currentWorld = world;
+    const regions = activeTrafficRegions(
+      frustum,
+      cameraLocal[1],
+      trafficOrigin,
+      generationBounds,
+    );
+    const now = performance.now();
+    if (trafficNetworkDirty) {
+      const disconnected = changeWorld(() =>
+        currentWorld.rebuildTransit(),
+      ).join(", ");
+      if (disconnected && disconnected !== disconnectedHighways) {
+        console.warn(
+          `Regional highway transit has no route in at least one direction: ${disconnected}.`,
+        );
+      }
+      disconnectedHighways = disconnected;
+      trafficNetworkDirty = false;
+    }
+    const elapsed =
+      lastTrafficView === undefined
+        ? 0
+        : Math.min(
+            (now - lastTrafficView) / 1000,
+            GAME_CONSTANTS.traffic.maxCatchUpSeconds,
+          );
+    lastTrafficView = now;
+    const frame = currentWorld.transitFrame(elapsed, ...trafficOrigin, regions);
+    const [tick, count] = frame;
+    if (
+      !Number.isSafeInteger(tick) ||
+      !Number.isSafeInteger(count) ||
+      tick < 0 ||
+      count < 0 ||
+      frame.length !== 2 + 5 * count
+    ) {
+      throw new Error("WASM returned an invalid transit frame.");
+    }
+    const { buffer } = frame.slice(2);
+    workerScope.postMessage({ t: "vehicles.frame", tick, count, buffer }, [
+      buffer,
+    ]);
     return;
   }
 
