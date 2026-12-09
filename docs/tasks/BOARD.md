@@ -111,7 +111,7 @@
 | [M5-03](A-engine/M5-03.md) | Выбор полосы, перестроение и слияние | A | agent | M5-01, M4-11 | heavy | review |
 | [M5-04](A-engine/M5-04.md) | Маршрутизация по времени, иерархия и разброс водителей | A | agent | M4-09, M5-01 | heavy | review |
 | [M5-05](A-engine/M5-05.md) | Обратная связь загрузки и оверлей загруженности | A | agent | M5-04 | standard | review |
-| [M5-06](A-engine/M5-06.md) | Генерация поездок, часы пик и внешние связи | A | agent | M5-04, B-19, M4-29 | standard | todo |
+| [M5-06](A-engine/M5-06.md) | Генерация поездок, часы пик и внешние связи | A | agent | M5-04, B-19, M4-29 | standard | in-progress |
 | [M5-07](A-engine/M5-07.md) | Анти-застревание и закрытие полос | A | agent | M5-02, M5-03 | standard | in-progress |
 | [M5-08](A-engine/M5-08.md) | Отрисовка машин | A | agent | M5-01, M0-03 | standard | in-progress |
 | [M5-09](A-engine/M5-09.md) | Отладочные оверлеи трафика | A | agent+human | M5-05, M5-06, M5-08 | standard | todo |
