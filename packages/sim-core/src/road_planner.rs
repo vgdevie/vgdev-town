@@ -6081,6 +6081,115 @@ mod tests {
     }
 
     #[test]
+    fn elevated_ramp_rulers_offer_all_diagonal_directions_on_flat_and_uneven_ground() {
+        for level in [1, 2] {
+            for uneven in [false, true] {
+                for (dx, dz) in [(1, 1), (1, -1), (-1, -1), (-1, 1)] {
+                    let mut world = make_world();
+                    let start = (8, 8);
+                    if uneven {
+                        set_tile_terrain(&mut world, (start.0 + dx, start.1 + dz), 1, false);
+                    }
+                    let options = RoadLevelOptions {
+                        start_level: level,
+                        end_level: level,
+                        constant_height: false,
+                        join: true,
+                    };
+                    let end = (start.0 + dx * 3, start.1 + dz * 3);
+                    let rulers = world.road_rulers(start, "ramp", options).unwrap();
+                    assert!(rulers.start_ok, "{:?}", rulers.reason);
+                    let ruler = rulers
+                        .directions
+                        .iter()
+                        .find(|direction| direction.dx == dx && direction.dz == dz)
+                        .unwrap();
+                    assert!(
+                        ruler
+                            .tiles
+                            .iter()
+                            .any(|tile| tile.tile == end && tile.class != "blocked"),
+                        "level={level}, uneven={uneven}, direction=({dx},{dz}): {ruler:?}"
+                    );
+                    let preview = world
+                        .preview_road_levels(&[start, end], "ramp", options)
+                        .unwrap();
+                    assert_ne!(
+                        preview.status, "red",
+                        "level={level}, uneven={uneven}, direction=({dx},{dz}): {:?}",
+                        preview.reasons
+                    );
+                    assert!(
+                        preview.pieces.iter().any(|road| {
+                            is_diagonal_road(&road.id)
+                                && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                        }),
+                        "level={level}, uneven={uneven}, direction=({dx},{dz})"
+                    );
+                    world
+                        .build_road_path_levels(&[start, end], "ramp", options)
+                        .unwrap();
+                    assert_eq!(
+                        stored_roads(&world),
+                        preview.pieces.iter().cloned().collect(),
+                        "level={level}, uneven={uneven}, direction=({dx},{dz})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn elevated_ramp_rulers_starting_at_a_highway_merge_taper_keep_diagonals() {
+        let mut world = make_world();
+        world
+            .build_road_path(&[(-6, 0), (6, 0)], "highway", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+            .build_road_path(&[(-4, -1), (0, -1)], "ramp", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+
+        let start = (0, -1);
+        for level in [1, 2] {
+            let options = RoadLevelOptions {
+                start_level: level,
+                end_level: level,
+                constant_height: false,
+                join: true,
+            };
+            let rulers = world.road_rulers(start, "ramp", options).unwrap();
+            assert!(rulers.start_ok, "{:?}", rulers.reason);
+            for (dx, dz) in [(1, 1), (1, -1), (-1, -1), (-1, 1)] {
+                let end = (start.0 + dx * 2, start.1 + dz * 2);
+                let ruler = rulers
+                    .directions
+                    .iter()
+                    .find(|direction| direction.dx == dx && direction.dz == dz)
+                    .unwrap();
+                assert!(ruler
+                    .tiles
+                    .iter()
+                    .any(|tile| tile.tile == end && tile.class != "blocked"));
+                let preview = world
+                    .preview_road_levels(&[start, end], "ramp", options)
+                    .unwrap();
+                assert_ne!(
+                    preview.status, "red",
+                    "level={level}, direction=({dx},{dz}): {:?}",
+                    preview.reasons
+                );
+                assert!(
+                    preview.pieces.iter().any(|road| {
+                        is_diagonal_road(&road.id)
+                            && road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+                    }),
+                    "level={level}, direction=({dx},{dz})"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn parallel_diagonal_halves_share_a_tile_without_sharing_triangles() {
         let mut world = make_world();
         let first = PlacedRoad {

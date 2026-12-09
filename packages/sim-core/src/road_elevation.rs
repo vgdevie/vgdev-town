@@ -678,6 +678,14 @@ fn apply_profile(
                 tiles: path.tiles.clone(),
             }));
         }
+    } else {
+        for run in &raised_diagonals {
+            let deck_position = run.entry.unwrap_or(run.positions[0]);
+            let deck = levels[deck_position];
+            for position in run.level_positions() {
+                levels[position] = deck;
+            }
+        }
     }
 
     let mut directions = Vec::with_capacity(path.tiles.len().saturating_sub(1));

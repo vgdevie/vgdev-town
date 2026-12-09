@@ -117,7 +117,7 @@
 | [M5-09](A-engine/M5-09.md) | Отладочные оверлеи трафика | A | agent+human | M5-05, M5-06, M5-08 | standard | in-progress |
 | [M5-10](A-engine/M5-10.md) | Стресс-тест трафика на Android: S1, S2, S5, S4b | A | agent+human | M5-07, M5-08, M5-09, M4-14 | standard | todo |
 | [M5-11](A-engine/M5-11.md) | Баг: у рампы-моста на повороте 90° нет ограждения с одной стороны | A | agent | M4-37, M4-42 | standard | review |
-| [M5-12](A-engine/M5-12.md) | Баг: диагонали рампы уровня ≥ 1 доступны не всегда | A | agent | M4-37, M4-39 | heavy | todo |
+| [M5-12](A-engine/M5-12.md) | Баг: диагонали рампы уровня ≥ 1 доступны не всегда | A | agent | M4-37, M4-39 | heavy | review |
 | [M5-13](A-engine/M5-13.md) | Баг: опоры диагонали рампы-моста не похожи на опоры моста | A | agent | M4-37, M4-42 | standard | review |
 | [M5-14](A-engine/M5-14.md) | Баг: текстура верхнего моста поворачивается при пересечении мостов | A | agent | M4-42 | standard | review |
 | [M5-15](A-engine/M5-15.md) | Баг: съезд не склеивается с региональной магистралью | A | agent | M4-39 | standard | todo |
