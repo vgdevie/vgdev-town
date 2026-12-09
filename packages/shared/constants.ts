@@ -281,6 +281,8 @@ export const GAME_CONSTANTS = {
     defaultAgentCapacity: 20000,
     routeSearchesPerTick: 32,
     routeCacheEntries: 4096,
+    stuckRerouteSeconds: 60,
+    stuckRemovalSeconds: 180,
     routeDriverBiasSigma: 0.35,
     routeDriverBiasBuckets: 33,
     routeMaxSearchSpeedKmh: 130,

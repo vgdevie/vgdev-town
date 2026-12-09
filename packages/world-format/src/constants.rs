@@ -281,6 +281,8 @@ pub mod traffic {
     pub const DEFAULT_AGENT_CAPACITY: i32 = 20000;
     pub const ROUTE_SEARCHES_PER_TICK: i32 = 32;
     pub const ROUTE_CACHE_ENTRIES: i32 = 4096;
+    pub const STUCK_REROUTE_SECONDS: i32 = 60;
+    pub const STUCK_REMOVAL_SECONDS: i32 = 180;
     pub const ROUTE_DRIVER_BIAS_SIGMA: f64 = 0.35;
     pub const ROUTE_DRIVER_BIAS_BUCKETS: i32 = 33;
     pub const ROUTE_MAX_SEARCH_SPEED_KMH: i32 = 130;

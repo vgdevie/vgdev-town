@@ -89,6 +89,14 @@ pub struct MergeMetrics {
     pub stops: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct TrafficDebugCounters {
+    pub stuck_vehicles: usize,
+    pub stuck_reroutes: u64,
+    pub stuck_removals: u64,
+    pub removed_lane_agents: u64,
+}
+
 pub trait FlowLevel {
     fn deposit(&mut self, vehicle_type: VehicleType) -> Result<(), TrafficError>;
     fn withdraw(&mut self, vehicle_type: VehicleType) -> bool;
@@ -274,6 +282,8 @@ pub struct TrafficSimulation {
     merge_metrics: MergeMetrics,
     state: Vec<AgentState>,
     stuck_time: Vec<f64>,
+    stuck_reroute_attempted: Vec<bool>,
+    debug_counters: TrafficDebugCounters,
     active_maneuver: Vec<usize>,
     maneuver_clearance_remaining: Vec<f64>,
     wait_ticks: Vec<u64>,
@@ -573,6 +583,8 @@ impl TrafficSimulation {
             merge_metrics: MergeMetrics::default(),
             state: vec![AgentState::Driving; capacity],
             stuck_time: vec![0.0; capacity],
+            stuck_reroute_attempted: vec![false; capacity],
+            debug_counters: TrafficDebugCounters::default(),
             active_maneuver: vec![NO_ZONE; capacity],
             maneuver_clearance_remaining: vec![0.0; capacity],
             wait_ticks: vec![0; capacity],
@@ -758,6 +770,7 @@ impl TrafficSimulation {
             let leader = self.find_leader(slot);
             self.move_agent(slot, leader, delta_seconds)?;
         }
+        self.handle_stuck_agents()?;
         self.sample_congestion(delta_seconds);
         for slot in 0..self.capacity {
             if self.active[slot] && self.reroute_requested[slot] && !self.route_pending[slot] {
@@ -992,6 +1005,15 @@ impl TrafficSimulation {
         self.capacity - self.free_slots.len()
     }
 
+    pub fn debug_counters(&self) -> TrafficDebugCounters {
+        TrafficDebugCounters {
+            stuck_vehicles: (0..self.capacity)
+                .filter(|&slot| self.active[slot] && self.stuck_time[slot] > 0.0)
+                .count(),
+            ..self.debug_counters
+        }
+    }
+
     pub fn flow_balance(&self) -> [u64; 4] {
         self.flow_level.balance()
     }
@@ -1040,7 +1062,13 @@ impl TrafficSimulation {
         if closed {
             let affected = (0..self.capacity)
                 .filter(|&slot| {
-                    if !self.active[slot] || self.route_pending[slot] {
+                    if !self.active[slot] {
+                        return false;
+                    }
+                    if self.lane_id[slot] as usize == lane {
+                        return true;
+                    }
+                    if self.route_pending[slot] {
                         return false;
                     }
                     let step = self.route_step[slot] as usize;
@@ -1052,10 +1080,42 @@ impl TrafficSimulation {
                 .collect::<Vec<_>>();
             for slot in affected {
                 self.reroute_requested[slot] = true;
-                self.enqueue_route_search(slot);
+                if self.lane_id[slot] as usize == lane {
+                    self.route_pending[slot] = false;
+                } else {
+                    self.enqueue_route_search(slot);
+                }
             }
         }
         true
+    }
+
+    pub fn close_lane(&mut self, lane_id: &str) -> bool {
+        self.set_lane_closed(lane_id, true)
+    }
+
+    pub fn open_lane(&mut self, lane_id: &str) -> bool {
+        self.set_lane_closed(lane_id, false)
+    }
+
+    pub fn remove_agents_on_lanes(&mut self, lane_ids: &[String]) -> Result<usize, TrafficError> {
+        let mut removed_lanes = BTreeSet::new();
+        for lane_id in lane_ids {
+            if let Some(lane) = self.lanes.iter().position(|lane| lane.id == *lane_id) {
+                self.set_lane_closed(lane_id, true);
+                removed_lanes.insert(lane);
+            }
+        }
+        let agents = (0..self.capacity)
+            .filter(|&slot| {
+                self.active[slot] && removed_lanes.contains(&(self.lane_id[slot] as usize))
+            })
+            .collect::<Vec<_>>();
+        for slot in &agents {
+            self.remove_agent(*slot, false)?;
+        }
+        self.debug_counters.removed_lane_agents += agents.len() as u64;
+        Ok(agents.len())
     }
 
     /// Route chosen for a vehicle, for the existing `debug.traffic` view.
@@ -1101,6 +1161,9 @@ impl TrafficSimulation {
         self.game_time_seconds.to_bits().hash(&mut hasher);
         self.accumulator_seconds.to_bits().hash(&mut hasher);
         self.flow_level.balance().hash(&mut hasher);
+        self.debug_counters.stuck_reroutes.hash(&mut hasher);
+        self.debug_counters.stuck_removals.hash(&mut hasher);
+        self.debug_counters.removed_lane_agents.hash(&mut hasher);
         self.active_regions.hash(&mut hasher);
         self.route_requests
             .iter()
@@ -1140,6 +1203,7 @@ impl TrafficSimulation {
                 self.merge_started[slot].hash(&mut hasher);
                 self.state[slot].hash(&mut hasher);
                 self.stuck_time[slot].to_bits().hash(&mut hasher);
+                self.stuck_reroute_attempted[slot].hash(&mut hasher);
                 self.vehicle_ids[slot].hash(&mut hasher);
                 self.routes[slot].hash(&mut hasher);
             }
@@ -1249,6 +1313,7 @@ impl TrafficSimulation {
         self.merge_started[slot] = None;
         self.state[slot] = AgentState::Driving;
         self.stuck_time[slot] = 0.0;
+        self.stuck_reroute_attempted[slot] = false;
         self.active_maneuver[slot] = NO_ZONE;
         self.maneuver_clearance_remaining[slot] = 0.0;
         self.wait_ticks[slot] = 0;
@@ -1493,7 +1558,10 @@ impl TrafficSimulation {
         delta_seconds: f64,
     ) -> Result<(), TrafficError> {
         let lane = self.lane_id[slot] as usize;
-        if self.lanes[lane].closed && self.active_maneuver[slot] == NO_ZONE {
+        if self.lanes[lane].closed
+            && !self.reroute_requested[slot]
+            && self.active_maneuver[slot] == NO_ZONE
+        {
             self.speed[slot] = 0.0;
             self.accel[slot] = 0.0;
             self.state[slot] = AgentState::WaitingForConflict;
@@ -1624,6 +1692,7 @@ impl TrafficSimulation {
                 self.stuck_time[slot] += delta_seconds;
             } else {
                 self.stuck_time[slot] = 0.0;
+                self.stuck_reroute_attempted[slot] = false;
                 self.wait_ticks[slot] = 0;
             }
             self.advance_maneuver_clearance(slot, distance);
@@ -2077,7 +2146,28 @@ impl TrafficSimulation {
         self.destination_lane[slot] = NO_LANE;
         self.route_pending[slot] = false;
         self.routes[slot].clear();
+        self.stuck_reroute_attempted[slot] = false;
         self.free_slots.push(slot);
+        Ok(())
+    }
+
+    fn handle_stuck_agents(&mut self) -> Result<(), TrafficError> {
+        for slot in 0..self.capacity {
+            if !self.active[slot] {
+                continue;
+            }
+            if self.stuck_time[slot] > f64::from(traffic_constants::STUCK_REMOVAL_SECONDS) {
+                self.remove_agent(slot, false)?;
+                self.debug_counters.stuck_removals += 1;
+            } else if self.stuck_time[slot] > f64::from(traffic_constants::STUCK_REROUTE_SECONDS)
+                && !self.stuck_reroute_attempted[slot]
+            {
+                self.stuck_reroute_attempted[slot] = true;
+                self.debug_counters.stuck_reroutes += 1;
+                self.reroute_requested[slot] = true;
+                self.enqueue_route_search(slot);
+            }
+        }
         Ok(())
     }
 
@@ -2458,6 +2548,32 @@ impl WasmTrafficSimulation {
     pub fn set_lane_closed(&mut self, lane_id: &str, closed: bool) -> bool {
         self.simulation.set_lane_closed(lane_id, closed)
     }
+
+    #[wasm_bindgen(js_name = closeLane)]
+    pub fn close_lane(&mut self, lane_id: &str) -> bool {
+        self.simulation.close_lane(lane_id)
+    }
+
+    #[wasm_bindgen(js_name = openLane)]
+    pub fn open_lane(&mut self, lane_id: &str) -> bool {
+        self.simulation.open_lane(lane_id)
+    }
+
+    #[wasm_bindgen(js_name = removeAgentsOnLanes)]
+    pub fn remove_agents_on_lanes(&mut self, lane_ids_json: &str) -> Result<u32, JsValue> {
+        let lane_ids: Vec<String> = serde_json::from_str(lane_ids_json)
+            .map_err(|error| JsValue::from_str(&format!("invalid removed lane IDs: {error}")))?;
+        self.simulation
+            .remove_agents_on_lanes(&lane_ids)
+            .map(|removed| removed as u32)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = debugCounters)]
+    pub fn debug_counters(&self) -> String {
+        serde_json::to_string(&self.simulation.debug_counters())
+            .expect("traffic debug counters are always serializable")
+    }
 }
 
 #[cfg(test)]
@@ -2835,6 +2951,140 @@ mod tests {
         assert!((simulation.game_time_seconds() - 120.0).abs() < 1e-8);
         assert!(previous_detour_share > initial_detour_share);
         assert!(previous_detour_share * 2 > buckets);
+    }
+
+    #[test]
+    fn closed_intersection_lane_reroutes_without_stuck_vehicles_after_three_minutes() {
+        let simulation_graph = LaneGraph {
+            lanes: vec![
+                lane("approach", vec![point(0.0, 0.0), point(100.0, 0.0)], [0, 0]),
+                lane("closed", vec![point(100.0, 0.0), point(110.0, 0.0)], [0, 0]),
+                lane(
+                    "detour",
+                    vec![point(100.0, 10.0), point(300.0, 10.0)],
+                    [0, 0],
+                ),
+                lane("goal", vec![point(110.0, 0.0), point(310.0, 0.0)], [0, 0]),
+            ],
+            connections: vec![
+                connection("approach", "closed", GraphConnectionKind::Continue),
+                connection("approach", "detour", GraphConnectionKind::Continue),
+                connection("closed", "goal", GraphConnectionKind::Continue),
+                connection("detour", "goal", GraphConnectionKind::Continue),
+            ],
+            ..LaneGraph::default()
+        };
+        let mut simulation = TrafficSimulation::new(simulation_graph, 7, 1).unwrap();
+        let approach = simulation
+            .lanes
+            .iter()
+            .position(|lane| lane.id == "approach")
+            .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, approach));
+        let slot = (0..simulation.capacity)
+            .find(|&slot| simulation.active[slot])
+            .unwrap();
+        simulation.service_route_queue();
+        assert!(simulation.routes[slot]
+            .iter()
+            .any(|&lane| simulation.lanes[lane as usize].id == "closed"));
+
+        assert!(simulation.close_lane("closed"));
+        simulation.service_route_queue();
+        assert!(simulation.routes[slot]
+            .iter()
+            .any(|&lane| simulation.lanes[lane as usize].id == "detour"));
+        assert!(!simulation.routes[slot]
+            .iter()
+            .any(|&lane| simulation.lanes[lane as usize].id == "closed"));
+
+        for _ in 0..(180.0 / traffic_constants::SIMULATION_STEP_SECONDS) as usize {
+            simulation.tick().unwrap();
+        }
+        let counters = simulation.debug_counters();
+        assert_eq!(counters.stuck_vehicles, 0);
+        assert_eq!(counters.stuck_removals, 0);
+        assert!(simulation.open_lane("closed"));
+    }
+
+    #[test]
+    fn stuck_agents_reroute_once_after_sixty_seconds_and_are_counted_after_removal_threshold() {
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![lane(
+                    "lane",
+                    vec![point(0.0, 0.0), point(10_000.0, 0.0)],
+                    [0, 0],
+                )],
+                ..LaneGraph::default()
+            },
+            7,
+            1,
+        )
+        .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        let slot = (0..simulation.capacity)
+            .find(|&slot| simulation.active[slot])
+            .unwrap();
+
+        simulation.stuck_time[slot] = 60.0;
+        simulation.handle_stuck_agents().unwrap();
+        assert_eq!(simulation.debug_counters().stuck_reroutes, 0);
+        simulation.stuck_time[slot] = 60.1;
+        simulation.handle_stuck_agents().unwrap();
+        simulation.handle_stuck_agents().unwrap();
+        assert_eq!(simulation.debug_counters().stuck_reroutes, 1);
+        assert_eq!(simulation.active_count(), 1);
+
+        simulation.stuck_time[slot] = 180.0;
+        simulation.handle_stuck_agents().unwrap();
+        assert_eq!(simulation.active_count(), 1);
+        simulation.stuck_time[slot] = 180.1;
+        simulation.handle_stuck_agents().unwrap();
+        assert_eq!(simulation.active_count(), 0);
+        assert_eq!(simulation.debug_counters().stuck_removals, 1);
+    }
+
+    #[test]
+    fn removing_road_under_a_thousand_agents_counts_only_removed_lane_occupants() {
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![
+                    lane(
+                        "removed",
+                        vec![point(0.0, 0.0), point(10_000.0, 0.0)],
+                        [0, 0],
+                    ),
+                    lane(
+                        "kept",
+                        vec![point(0.0, 10.0), point(10_000.0, 10.0)],
+                        [0, 0],
+                    ),
+                ],
+                ..LaneGraph::default()
+            },
+            7,
+            1000,
+        )
+        .unwrap();
+        for lane_index in [0, 1] {
+            for _ in 0..500 {
+                assert!(simulation.spawn_on_lane(VehicleType::CarA, lane_index));
+            }
+        }
+
+        assert_eq!(
+            simulation
+                .remove_agents_on_lanes(&["removed".to_owned()])
+                .unwrap(),
+            500
+        );
+        assert_eq!(simulation.active_count(), 500);
+        assert_eq!(simulation.debug_counters().removed_lane_agents, 500);
+        assert_eq!(simulation.debug_counters().stuck_removals, 0);
+        assert_eq!(simulation.flow_balance(), [0; 4]);
+        simulation.tick().unwrap();
+        assert_eq!(simulation.active_count(), 500);
     }
 
     #[test]
