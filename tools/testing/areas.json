@@ -2,6 +2,7 @@
   "roads": {
     "paths": [
       "packages/sim-core/src/road*.rs",
+      "packages/sim-core/src/regional_highways.rs",
       "apps/game/src/streaming/road-*.ts",
       "apps/game/src/render/road-*.ts",
       "apps/game/src/bridge/road-*.ts",

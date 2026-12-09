@@ -1817,6 +1817,114 @@ mod tests {
             .collect()
     }
 
+    fn all_roads<S: ChunkSource>(world: &ChunkWorld<S>) -> Vec<PlacedRoad> {
+        world
+            .modified_chunks()
+            .into_iter()
+            .flat_map(|(cx, cz, encoded)| {
+                let chunk = decode_chunk(&encoded).unwrap();
+                let section = decode_roads_section(&chunk.roads).unwrap();
+                section.pieces.into_iter().map(move |road| PlacedRoad {
+                    id: section.ids[usize::from(road.id_index)].clone(),
+                    x: cx * CHUNK_SIDE as i32 + i32::from(road.x),
+                    z: cz * CHUNK_SIDE as i32 + i32::from(road.z),
+                    rot_mirror: road.rot_mirror,
+                    base_height: road.base_height,
+                    flags: road.flags,
+                    regional_id: road.regional_id,
+                    overrides_index: road.overrides_index,
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn regional_highway_ramp_merges_preserve_regional_pieces_and_lane_graph_directions() {
+        let bounds = WorldBounds {
+            min_x: -64,
+            min_z: -64,
+            max_x: 63,
+            max_z: 63,
+        };
+        for ramp_entry in [true, false] {
+            let mut world = ChunkWorld::new(bounds, FlatSource::new().unwrap()).unwrap();
+            let first = [(1, -8), (1, 8)];
+            let second = [(0, -8), (0, 8)];
+            let changed = world.build_paired_highway(&first, &second).unwrap();
+            tag_track(&mut world, &changed, 1).unwrap();
+            let before = regional_roads(&world, 1);
+            let ramp_path = if ramp_entry {
+                [(5, -1), (2, -1), (2, 5)]
+            } else {
+                [(2, 0), (2, 6), (5, 6)]
+            };
+            world.set_regional_locked(true);
+            world.lane_graph_in_area(-2, -6, 6, 7).unwrap();
+
+            world
+                .build_road_path(&ramp_path, "ramp", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+
+            assert_eq!(regional_roads(&world, 1), before);
+            let roads = all_roads(&world);
+            let merges = compute_road_merges(&roads).unwrap();
+            let group = merges
+                .auxiliary_lanes
+                .iter()
+                .find(|group| {
+                    group
+                        .highway_pieces
+                        .iter()
+                        .any(|road| road.regional_id == 1)
+                })
+                .expect("regional highway and ramp form an auxiliary lane");
+            assert!(group.length_tiles >= 3);
+
+            let ramp_prefixes = group
+                .ramp_pieces
+                .iter()
+                .map(crate::roads::lane_id_prefix)
+                .collect::<BTreeSet<_>>();
+            let highway_prefixes = group
+                .highway_pieces
+                .iter()
+                .map(crate::roads::lane_id_prefix)
+                .collect::<BTreeSet<_>>();
+            let graph = world.lane_graph_in_area(-2, -6, 6, 7).unwrap();
+            let lane_changes = graph
+                .connections
+                .iter()
+                .filter(|connection| {
+                    connection.kind == crate::roads::GraphConnectionKind::LaneChange
+                })
+                .filter_map(|connection| {
+                    let ramp_to_highway = ramp_prefixes
+                        .iter()
+                        .any(|prefix| connection.from_lane.starts_with(prefix))
+                        && highway_prefixes
+                            .iter()
+                            .any(|prefix| connection.to_lane.starts_with(prefix));
+                    let highway_to_ramp = highway_prefixes
+                        .iter()
+                        .any(|prefix| connection.from_lane.starts_with(prefix))
+                        && ramp_prefixes
+                            .iter()
+                            .any(|prefix| connection.to_lane.starts_with(prefix));
+                    (ramp_to_highway || highway_to_ramp)
+                        .then_some((ramp_to_highway, highway_to_ramp))
+                })
+                .collect::<BTreeSet<_>>();
+            assert!(
+                lane_changes.contains(&(ramp_entry, !ramp_entry)),
+                "regional lane change does not match ramp direction: {ramp_entry} {lane_changes:?}"
+            );
+            assert!(
+                !lane_changes.contains(&(!ramp_entry, ramp_entry)),
+                "regional lane change allows the wrong direction: {ramp_entry} {lane_changes:?}"
+            );
+        }
+    }
+
     fn assert_bidirectional_gate_connectivity(roads: &[PlacedRoad], gates: &[RegionalGate]) {
         assert_eq!(gates.len(), 2);
         let graph = crate::roads::build_lane_graph(roads).unwrap();
