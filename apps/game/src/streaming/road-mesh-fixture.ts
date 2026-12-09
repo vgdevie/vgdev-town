@@ -11,18 +11,36 @@ export type RoadMeshScene =
   | "road_highway_mountains"
   | "road_highway_median_ramp"
   | "road_auxiliary_lanes"
-  | "road_junction_corners";
+  | "road_junction_corners"
+  | "traffic_congestion";
 
 export async function roadMeshFixture(
   scene: RoadMeshScene,
-  onLanes?: (serialized: string) => void,
+  onLanes?: (
+    serialized: string,
+    congestion?: readonly { id: string; speedRatio: number }[],
+  ) => void,
 ): Promise<{ cx: number; cz: number; buffer: ArrayBuffer }[]> {
   await init();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const padding = GAME_CONSTANTS.debug.roadCatalogPaddingTiles;
   const world = new FlatWorld(-side, -side, side - 1, side - 1);
   try {
-    if (scene === "road_junction_corners") {
+    if (scene === "traffic_congestion") {
+      const arm = side / 2 - padding;
+      world.buildRoadPath(
+        Int32Array.from([-arm, 0, arm, 0]),
+        "street",
+        "follow",
+        0,
+      );
+      world.buildRoadPath(
+        Int32Array.from([0, -arm, 0, arm]),
+        "street",
+        "follow",
+        0,
+      );
+    } else if (scene === "road_junction_corners") {
       for (const [profile, path] of [
         ["highway", [-13, -3, -13, 8]],
         ["ramp", [-12, 0, -12, 3, -10, 3]],
@@ -254,7 +272,20 @@ export async function roadMeshFixture(
         );
       }
     }
-    onLanes?.(world.laneGraph(-side, -side, side - 1, side - 1));
+    const serialized = world.laneGraph(-side, -side, side - 1, side - 1);
+    if (scene === "traffic_congestion") {
+      const graph: { segments?: { id: string }[] } = JSON.parse(serialized);
+      const speedRatios = [0.95, 0.65, 0.25] as const;
+      onLanes?.(
+        serialized,
+        graph.segments?.map((segment, index) => ({
+          id: segment.id,
+          speedRatio: speedRatios[index % speedRatios.length],
+        })),
+      );
+    } else {
+      onLanes?.(serialized);
+    }
     const result = [];
     for (const cz of [-1, 0]) {
       for (const cx of [-1, 0]) {

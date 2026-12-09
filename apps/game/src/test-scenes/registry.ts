@@ -78,6 +78,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "traffic_congestion",
+    description: "Lane congestion overlay by measured speed ratio",
+    area: "traffic",
+    defaultCamera: "0",
+  },
+  {
     id: "road_median_diagonal",
     description: "Highway median on diagonal roads",
     area: "roads",

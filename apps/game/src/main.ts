@@ -405,6 +405,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "road_auxiliary_lanes" &&
     testScene !== "road_junction_corners" &&
     testScene !== "road_bridges" &&
+    testScene !== "traffic_congestion" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -511,6 +512,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_auxiliary_lanes" ||
     testScene === "road_junction_corners" ||
     testScene === "road_bridges" ||
+    testScene === "traffic_congestion" ||
     waterScene !== undefined;
   const isStreaming =
     !isFixture &&
@@ -630,7 +632,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   const unsubscribeMarkers = markerOverlay
     ? client.onDebugMarkers((markers) => markerOverlay.setMarkers(markers))
     : undefined;
-  let laneGraphVisible = parameters.get("lanes") === "1";
+  let laneGraphVisible =
+    parameters.get("lanes") === "1" || testScene === "traffic_congestion";
   const setLaneGraphVisible = (visible: boolean) => {
     if (visible === laneGraphVisible) return;
     if (!visible && client.isReady()) {
@@ -760,16 +763,18 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               testScene === "road_highway_mountains" ||
               testScene === "road_highway_median_ramp" ||
               testScene === "road_auxiliary_lanes" ||
-              testScene === "road_junction_corners"
+              testScene === "road_junction_corners" ||
+              testScene === "traffic_congestion"
             ? await (
                 await import("./streaming/road-mesh-fixture")
               ).roadMeshFixture(
                 testScene,
                 laneOverlay && laneGraphVisible
-                  ? (serialized) =>
-                      laneOverlay?.update([
-                        new TextEncoder().encode(serialized).buffer,
-                      ])
+                  ? (serialized, congestion) =>
+                      laneOverlay?.update(
+                        [new TextEncoder().encode(serialized).buffer],
+                        congestion,
+                      )
                   : undefined,
               )
             : await (

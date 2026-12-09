@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap};
 
 use super::{IntersectionControlKind, SimLane, SimManeuver, VehicleType};
 use crate::constants::traffic as traffic_constants;
@@ -287,7 +287,60 @@ impl RoutePlanner {
         best_goal.map(|(_, path)| path)
     }
 
-    pub(super) fn invalidate_regions(&mut self, regions: &BTreeSet<[i32; 2]>) -> usize {
+    pub(super) fn path_cost(
+        &self,
+        lanes: &[SimLane],
+        next_lanes: &[Vec<u32>],
+        lateral_lanes: &[Vec<u32>],
+        lane_maneuvers: &[Vec<usize>],
+        maneuvers: &[SimManeuver],
+        path: &[u32],
+        vehicle_type: VehicleType,
+        driver_bias: f64,
+    ) -> f64 {
+        let Some(&first) = path.first() else {
+            return f64::INFINITY;
+        };
+        let first = first as usize;
+        if first >= lanes.len() || lanes[first].closed || !lanes[first].drivable {
+            return f64::INFINITY;
+        }
+        let mut total = lane_cost(
+            &lanes[first],
+            vehicle_type,
+            driver_bias,
+            self.segment_hashes[first],
+        );
+        for pair in path.windows(2) {
+            let from = pair[0] as usize;
+            let to = pair[1] as usize;
+            if to >= lanes.len() || lanes[to].closed || !lanes[to].drivable {
+                return f64::INFINITY;
+            }
+            let is_lane_change = lateral_lanes[from].contains(&(to as u32));
+            let is_portal = self.lane_regions[from] != self.lane_regions[to]
+                && self.portal_targets[from].contains(&(to as u32));
+            let is_forward = next_lanes[from].contains(&(to as u32)) || is_portal;
+            if !is_lane_change && !is_forward {
+                return f64::INFINITY;
+            }
+            let transition_cost = if is_lane_change {
+                f64::from(traffic_constants::ROUTE_LANE_CHANGE_PENALTY_SECONDS)
+            } else {
+                connection_cost(&lanes[from], &lanes[to], &lane_maneuvers[from], maneuvers)
+            };
+            total += biased_cost(transition_cost, driver_bias, self.segment_hashes[from])
+                + lane_cost(
+                    &lanes[to],
+                    vehicle_type,
+                    driver_bias,
+                    self.segment_hashes[to],
+                );
+        }
+        total
+    }
+
+    pub(super) fn invalidate_regions(&mut self, regions: &[[i32; 2]]) -> usize {
         let before = self.cache.len();
         self.cache.retain(|key, _| {
             let from_region = self.lane_regions[key.from as usize];
@@ -301,6 +354,12 @@ impl RoutePlanner {
 
     pub(super) fn metrics(&self) -> &RouteSearchMetrics {
         &self.metrics
+    }
+
+    pub(super) fn is_portal_source(&self, lane: usize) -> bool {
+        self.portal_targets
+            .get(lane)
+            .is_some_and(|targets| !targets.is_empty())
     }
 
     pub(super) fn record_trivial_search(&mut self) {
@@ -491,9 +550,11 @@ fn bias_bucket(bias: f64) -> i16 {
 }
 
 fn lane_cost(lane: &SimLane, vehicle_type: VehicleType, bias: f64, segment_hash: u64) -> f64 {
-    let mut effective_speed = lane
-        .speed_limit_meters_per_second
-        .min(vehicle_type.max_speed_meters_per_second());
+    let congestion_weight = f64::from(traffic_constants::CONGESTION_WEIGHT);
+    let measured_speed = lane.speed_limit_meters_per_second * lane.congestion_speed_ratio;
+    let effective_speed = lane.speed_limit_meters_per_second
+        + (measured_speed - lane.speed_limit_meters_per_second) * congestion_weight;
+    let mut effective_speed = effective_speed.min(vehicle_type.max_speed_meters_per_second());
     if effective_speed <= f64::EPSILON {
         return f64::INFINITY;
     }

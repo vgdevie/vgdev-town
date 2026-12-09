@@ -41,3 +41,49 @@ it("renders worker graph data in rebased coordinates and clears it", () => {
     engine.dispose();
   }
 });
+
+it("colors lane segments by their measured speed ratio", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  try {
+    const overlay = new LaneOverlay(scene);
+    const graph = {
+      lanes: ["fast", "moderate", "slow"].map((id) => ({
+        id,
+        laneType: "drive",
+        points: [
+          { x: 0, y: 0, z: 0 },
+          { x: 10, y: 0, z: 0 },
+        ],
+      })),
+      connections: [],
+      conflicts: [],
+      segments: ["fast", "moderate", "slow"].map((id) => ({
+        id: `segment-${id}`,
+        laneIds: [id],
+      })),
+    };
+    const buffer = new TextEncoder().encode(JSON.stringify(graph)).buffer;
+    overlay.update(
+      [buffer],
+      [
+        { id: "segment-fast", speedRatio: 0.9 },
+        { id: "segment-moderate", speedRatio: 0.6 },
+        { id: "segment-slow", speedRatio: 0.2 },
+      ],
+    );
+
+    expect(scene.meshes.map((mesh) => mesh.name)).toEqual([
+      "lane-overlay-#4daf4a",
+      "lane-overlay-#fee08b",
+      "lane-overlay-#d73027",
+    ]);
+    expect(() =>
+      overlay.update([buffer], [{ id: "segment-fast", speedRatio: 1.1 }]),
+    ).toThrow("Congestion data contains an invalid segment.");
+    overlay.dispose();
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});

@@ -11,6 +11,11 @@ interface Point {
   z: number;
 }
 
+export interface CongestionSegment {
+  id: string;
+  speedRatio: number;
+}
+
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Lane graph contains an invalid object.");
@@ -38,6 +43,14 @@ function point(value: unknown): Point {
   return { x, y, z };
 }
 
+function congestionColor(speedRatio: number): string {
+  if (speedRatio >= GAME_CONSTANTS.traffic.congestionSpeedRatioFast)
+    return "#4daf4a";
+  if (speedRatio >= GAME_CONSTANTS.traffic.congestionSpeedRatioModerate)
+    return "#fee08b";
+  return "#d73027";
+}
+
 export class LaneOverlay {
   private readonly meshes: LinesMesh[] = [];
   private originX = 0;
@@ -55,7 +68,10 @@ export class LaneOverlay {
     }
   }
 
-  update(buffers: readonly ArrayBuffer[]): void {
+  update(
+    buffers: readonly ArrayBuffer[],
+    congestion?: readonly CongestionSegment[],
+  ): void {
     this.dispose();
     if (buffers.length === 0) return;
     if (buffers.length !== 1)
@@ -74,6 +90,31 @@ export class LaneOverlay {
         throw new Error("Lane graph contains an empty lane.");
       return { id: lane.id, type: lane.laneType, points };
     });
+    const segmentByLane = new Map<string, string>();
+    for (const value of graph.segments === undefined
+      ? []
+      : array(graph.segments)) {
+      const segment = object(value);
+      if (typeof segment.id !== "string")
+        throw new Error("Lane graph contains an invalid segment.");
+      for (const laneId of array(segment.laneIds)) {
+        if (typeof laneId !== "string")
+          throw new Error("Lane segment contains an invalid lane id.");
+        segmentByLane.set(laneId, segment.id);
+      }
+    }
+    const congestionBySegment = new Map<string, number>();
+    for (const segment of congestion ?? []) {
+      if (
+        typeof segment.id !== "string" ||
+        typeof segment.speedRatio !== "number" ||
+        !Number.isFinite(segment.speedRatio) ||
+        segment.speedRatio < 0 ||
+        segment.speedRatio > 1
+      )
+        throw new Error("Congestion data contains an invalid segment.");
+      congestionBySegment.set(segment.id, segment.speedRatio);
+    }
     const byId = new Map(lanes.map((lane) => [lane.id, lane]));
     const groups = new Map<string, Vector3[][]>();
     this.builtOriginX = this.originX;
@@ -90,7 +131,17 @@ export class LaneOverlay {
       groups.set(color, lines);
     };
     for (const lane of lanes) {
-      const color = lane.type === "aux" ? "#f1a340" : "#fff2b0";
+      const segmentId = segmentByLane.get(lane.id);
+      const speedRatio =
+        segmentId === undefined
+          ? undefined
+          : congestionBySegment.get(segmentId);
+      const color =
+        speedRatio === undefined
+          ? lane.type === "aux"
+            ? "#f1a340"
+            : "#fff2b0"
+          : congestionColor(speedRatio);
       const points = lane.points.map(vector);
       add(color, points);
       const end = points[points.length - 1];
