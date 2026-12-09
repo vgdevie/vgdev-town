@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GAME_CONSTANTS, ROAD_CATALOG, ROAD_PROFILES } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  ROAD_CATALOG,
+  ROAD_PROFILES,
+  rotateRoadPiece,
+} from "@vgdev/shared";
 import {
   buildRoadGeometry,
   parseRoadRenderLaneLayouts,
@@ -23,6 +28,67 @@ function road(
     flags: 0,
     ...overrides,
   };
+}
+
+function intersectionWithApproaches(
+  id: string,
+  crosswalks: boolean,
+): RoadRenderPlacement[] {
+  const intersection = ROAD_CATALOG.find((piece) => piece.id === id);
+  const straight = ROAD_CATALOG.find(
+    (piece) => piece.id === "core:street/straight",
+  );
+  if (!intersection || !straight)
+    throw new Error("Missing street intersection fixture.");
+  const x = 4;
+  const z = 4;
+  const offsets = {
+    north: { x: 0, z: 1, opposite: "south" },
+    east: { x: 1, z: 0, opposite: "west" },
+    south: { x: 0, z: -1, opposite: "north" },
+    west: { x: -1, z: 0, opposite: "east" },
+  } as const;
+  return [
+    road(id, { x, z, crosswalks }),
+    ...intersection.connectors.map((connector) => {
+      const offset = offsets[connector.side];
+      const rotation = [0, 1, 2, 3].find((turns) =>
+        rotateRoadPiece(straight, turns).connectors.some(
+          (candidate) =>
+            candidate.side === offset.opposite &&
+            candidate.signature.profile === connector.signature.profile,
+        ),
+      );
+      if (rotation === undefined)
+        throw new Error(`Missing street approach for ${connector.side}.`);
+      return road(straight.id, {
+        x: x + offset.x,
+        z: z + offset.z,
+        rotMirror: rotation,
+      });
+    }),
+  ];
+}
+
+function crosswalkChangesInTile(
+  enabled: Uint8Array,
+  disabled: Uint8Array,
+  x: number,
+  z: number,
+): Array<[number, number]> {
+  const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const atlas = tile * GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
+  const changed: Array<[number, number]> = [];
+  for (let pz = 0; pz < tile; pz++) {
+    for (let px = 0; px < tile; px++) {
+      const row = z * tile + tile - 1 - pz;
+      const index = row * atlas + x * tile + px;
+      if (enabled[index] === marking && disabled[index] !== marking)
+        changed.push([px, pz]);
+    }
+  }
+  return changed;
 }
 
 describe("chunk road geometry", () => {
@@ -698,21 +764,65 @@ describe("chunk road geometry", () => {
     expect(textureIndices).toContain(style.meshSidewalkJointPaletteIndex);
   });
 
-  it("removes intersection lane markings and adds crosswalks by profile", () => {
+  it("paints zebra crossings on T and X approaches, not on intersections", () => {
+    for (const id of ["core:street/t", "core:street/x"]) {
+      const enabled = buildRoadGeometry(
+        intersectionWithApproaches(id, true),
+        0,
+        0,
+      );
+      const disabled = buildRoadGeometry(
+        intersectionWithApproaches(id, false),
+        0,
+        0,
+      );
+      const intersection = ROAD_CATALOG.find((piece) => piece.id === id)!;
+      expect(
+        crosswalkChangesInTile(
+          enabled.textureIndices,
+          disabled.textureIndices,
+          4,
+          4,
+        ),
+        id,
+      ).toHaveLength(0);
+      for (const connector of intersection.connectors) {
+        const offset = {
+          north: [0, 1],
+          east: [1, 0],
+          south: [0, -1],
+          west: [-1, 0],
+        }[connector.side]!;
+        const [x, z] = [4 + offset[0]!, 4 + offset[1]!];
+        const changed = crosswalkChangesInTile(
+          enabled.textureIndices,
+          disabled.textureIndices,
+          x,
+          z,
+        );
+        const stripes = new Set(
+          changed.map(([px, pz]) =>
+            connector.side === "north" || connector.side === "south" ? pz : px,
+          ),
+        );
+        expect(stripes.size, `${id} ${connector.side}`).toBe(
+          GAME_CONSTANTS.roads.meshCrosswalkStripeCount,
+        );
+        expect(changed.length, `${id} ${connector.side}`).toBeGreaterThan(
+          GAME_CONSTANTS.roads.laneWidthPixels,
+        );
+      }
+      expect(enabled.textureIndices).not.toEqual(disabled.textureIndices);
+    }
+  });
+
+  it("omits crosswalks from regional intersections", () => {
     const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
-    const city = buildRoadGeometry([road("core:street/x")], 0, 0);
-    const cityWithoutCrosswalks = buildRoadGeometry(
-      [road("core:street/x", { crosswalks: false })],
-      0,
-      0,
-    );
     const regional = buildRoadGeometry(
       [road("core:regional/x", { crosswalks: false })],
       0,
       0,
     );
-    expect(city.textureIndices).toContain(marking);
-    expect(cityWithoutCrosswalks.textureIndices).not.toContain(marking);
     expect(regional.textureIndices).not.toContain(marking);
   });
 

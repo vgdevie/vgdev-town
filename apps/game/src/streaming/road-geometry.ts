@@ -536,7 +536,7 @@ function isHighwaySideJoin(piece: RoadPiece): boolean {
   );
 }
 
-function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
+function rasterize(piece: RoadPiece): Uint8Array {
   if (piece.shape === "diag") return rasterizeDiagonal(piece);
   const width = piece.footprint.widthTiles * tilePixels;
   const height = piece.footprint.heightTiles * tilePixels;
@@ -615,7 +615,6 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
   if (segments.length === 0)
     throw new Error(`Road ${piece.id} has no driving surface.`);
   const dividers: Array<{ start: RoadPoint; end: RoadPoint }> = [];
-  const crosswalkLines: Array<{ start: RoadPoint; end: RoadPoint }> = [];
   const stopLines: Array<{ start: RoadPoint; end: RoadPoint }> = [];
   const isIntersection = ["t", "x", "diag_t", "diag_x", "side_join"].includes(
     piece.shape,
@@ -662,50 +661,6 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
           z: center.z + inward.z * inset - inward.x * halfWidth,
         },
       });
-    }
-  }
-  if (isIntersection && crosswalks) {
-    const center = {
-      x: (piece.footprint.widthTiles * tilePixels) / 2,
-      z: (piece.footprint.heightTiles * tilePixels) / 2,
-    };
-    for (const connector of piece.connectors) {
-      const point = connectorPoint(connector, piece);
-      const dx = center.x - point.x;
-      const dz = center.z - point.z;
-      const length = Math.hypot(dx, dz);
-      if (length === 0) continue;
-      const inward = { x: dx / length, z: dz / length };
-      const halfWidth =
-        (ROAD_PROFILES[connector.signature.profile].laneWidthPixels *
-          connector.signature.lanes.filter((lane) => lane.type === "drive")
-            .length) /
-        2;
-      const stripeWidth = style.meshMarkingWidthPixels;
-      const stripeSpacing = stripeWidth + style.meshMarkingDashPixels;
-      const inset = style.meshMarkingDashPixels;
-      const depth = stripeSpacing * 3;
-      const perpendicular = { x: -inward.z, z: inward.x };
-      for (
-        let offset = inset + stripeWidth / 2;
-        offset < inset + depth;
-        offset += stripeSpacing
-      ) {
-        const stripeCenter = {
-          x: point.x + inward.x * offset,
-          z: point.z + inward.z * offset,
-        };
-        crosswalkLines.push({
-          start: {
-            x: stripeCenter.x - perpendicular.x * halfWidth,
-            z: stripeCenter.z - perpendicular.z * halfWidth,
-          },
-          end: {
-            x: stripeCenter.x + perpendicular.x * halfWidth,
-            z: stripeCenter.z + perpendicular.z * halfWidth,
-          },
-        });
-      }
     }
   }
   if (
@@ -781,15 +736,6 @@ function rasterize(piece: RoadPiece, crosswalks: boolean): Uint8Array {
               ? style.meshCurbPaletteIndex
               : style.meshSidewalkPaletteIndex
             : style.meshShoulderPaletteIndex;
-      }
-      if (
-        crosswalkLines.some(
-          (line) =>
-            segmentDistance(point, line.start, line.end) <=
-            style.meshMarkingWidthPixels / 2,
-        )
-      ) {
-        paletteIndex = style.meshMarkingPaletteIndex;
       }
       if (
         dividers.some((divider) => {
@@ -950,19 +896,153 @@ function templateFor(placement: RoadRenderPlacement): RoadTemplate {
     variant & (1 << 2) ? mirrorRoadPiece(original) : original,
     variant & 3,
   );
-  const hasUrbanRoad = piece.connectors.some(
-    (connector) =>
-      connector.signature.profile.startsWith("street") ||
-      connector.signature.profile.startsWith("transit"),
-  );
-  const crosswalks =
-    !isHighwaySideJoin(piece) && (placement.crosswalks ?? hasUrbanRoad);
-  const key = `${placement.id}:${variant}:${crosswalks}`;
+  const key = `${placement.id}:${variant}`;
   const cached = templates.get(key);
   if (cached) return cached;
-  const template = { piece, texels: rasterize(piece, crosswalks) };
+  const template = { piece, texels: rasterize(piece) };
   templates.set(key, template);
   return template;
+}
+
+interface CrosswalkLine {
+  start: RoadPoint;
+  end: RoadPoint;
+}
+
+function crosswalkApproachLines(
+  placements: readonly RoadRenderPlacement[],
+  layer: "ground" | "bridge",
+): Map<string, CrosswalkLine[]> {
+  const result = new Map<string, CrosswalkLine[]>();
+  const sideData = {
+    north: {
+      dx: 0,
+      dz: 1,
+      outward: { x: 0, z: 1 },
+      opposite: "south",
+    },
+    east: {
+      dx: 1,
+      dz: 0,
+      outward: { x: 1, z: 0 },
+      opposite: "west",
+    },
+    south: {
+      dx: 0,
+      dz: -1,
+      outward: { x: 0, z: -1 },
+      opposite: "north",
+    },
+    west: {
+      dx: -1,
+      dz: 0,
+      outward: { x: -1, z: 0 },
+      opposite: "east",
+    },
+  } as const;
+  const isSameLayer = (placement: RoadRenderPlacement) =>
+    Boolean(placement.flags & GAME_CONSTANTS.roads.bridgeFlag) ===
+    (layer === "bridge");
+  const toWorld = (
+    placement: RoadRenderPlacement,
+    point: RoadPoint,
+  ): RoadPoint => ({
+    x: placement.x * tilePixels + point.x,
+    z: (placement.z + 1) * tilePixels - point.z,
+  });
+  const isIntersection = (shape: RoadPiece["shape"]) =>
+    ["t", "x", "diag_t", "diag_x", "side_join"].includes(shape);
+  const stripeWidth = GAME_CONSTANTS.roads.meshCrosswalkStripeWidthPixels;
+  const stripeGap = GAME_CONSTANTS.roads.meshCrosswalkStripeGapPixels;
+  const stripeInset = GAME_CONSTANTS.roads.meshCrosswalkInsetPixels;
+  const stripeCount = GAME_CONSTANTS.roads.meshCrosswalkStripeCount;
+  const stripeStep = stripeWidth + stripeGap;
+
+  for (const placement of placements) {
+    if (!isSameLayer(placement)) continue;
+    const piece = templateFor(placement).piece;
+    if (piece.shape !== "t" && piece.shape !== "x") continue;
+    if (isHighwaySideJoin(piece)) continue;
+    const hasUrbanRoad = piece.connectors.some(
+      (connector) =>
+        connector.signature.profile.startsWith("street") ||
+        connector.signature.profile.startsWith("transit"),
+    );
+    if (!(placement.crosswalks ?? hasUrbanRoad)) continue;
+
+    for (const connector of piece.connectors) {
+      const side = sideData[connector.side];
+      const approachX = placement.x + side.dx;
+      const approachZ = placement.z + side.dz;
+      const edge = toWorld(placement, connectorPoint(connector, piece));
+      for (const approach of placements) {
+        if (
+          placementKey(approach) === placementKey(placement) ||
+          !isSameLayer(approach)
+        )
+          continue;
+        const approachPiece = templateFor(approach).piece;
+        if (
+          isIntersection(approachPiece.shape) ||
+          approachPiece.shape === "diag" ||
+          approachPiece.shape === "diag_in" ||
+          isHighwaySideJoin(approachPiece) ||
+          !approachPiece.footprint.mask.some(
+            ([tileX, tileZ]) =>
+              approach.x + tileX === approachX &&
+              approach.z - tileZ === approachZ,
+          )
+        )
+          continue;
+        const approachConnector = approachPiece.connectors.find(
+          (candidate) =>
+            candidate.side === side.opposite &&
+            candidate.signature.profile === connector.signature.profile &&
+            approach.baseHeight + candidate.heightSteps ===
+              placement.baseHeight + connector.heightSteps,
+        );
+        if (!approachConnector) continue;
+        const approachEdge = toWorld(
+          approach,
+          connectorPoint(approachConnector, approachPiece),
+        );
+        if (
+          Math.abs(edge.x - approachEdge.x) > 0.001 ||
+          Math.abs(edge.z - approachEdge.z) > 0.001
+        )
+          continue;
+
+        const halfWidth =
+          (ROAD_PROFILES[connector.signature.profile].laneWidthPixels *
+            connector.signature.lanes.filter((lane) => lane.type === "drive")
+              .length) /
+          2;
+        if (halfWidth === 0) continue;
+        const outward = side.outward;
+        const perpendicular = { x: -outward.z, z: outward.x };
+        const lines = result.get(placementKey(approach)) ?? [];
+        for (let stripe = 0; stripe < stripeCount; stripe++) {
+          const offset = stripeInset + stripeWidth / 2 + stripe * stripeStep;
+          const center = {
+            x: edge.x + outward.x * offset,
+            z: edge.z + outward.z * offset,
+          };
+          lines.push({
+            start: {
+              x: center.x - perpendicular.x * halfWidth,
+              z: center.z - perpendicular.z * halfWidth,
+            },
+            end: {
+              x: center.x + perpendicular.x * halfWidth,
+              z: center.z + perpendicular.z * halfWidth,
+            },
+          });
+        }
+        result.set(placementKey(approach), lines);
+      }
+    }
+  }
+  return result;
 }
 
 export function roadPieceForPlacement(
@@ -1476,6 +1556,7 @@ export function buildRoadGeometry(
       ? -1
       : localZ * extTiles + localX;
   };
+  const crosswalksByApproach = crosswalkApproachLines(placements, layer);
 
   for (const placement of placements) {
     if (
@@ -1490,6 +1571,7 @@ export function buildRoadGeometry(
       continue;
     }
     const ownKey = placementKey(placement);
+    const approachCrosswalks = crosswalksByApproach.get(ownKey) ?? [];
     const taperTile = seams.some(
       (seam) =>
         seam.seamType === "aux_lane" && placementKey(seam.second) === ownKey,
@@ -1734,6 +1816,19 @@ export function buildRoadGeometry(
                   ? GAME_CONSTANTS.roads.meshMarkingPaletteIndex
                   : asphaltIndex(piece.profile);
             }
+          }
+          if (
+            approachCrosswalks.some(
+              (line) =>
+                segmentDistance(
+                  { x: worldX, z: worldZ },
+                  line.start,
+                  line.end,
+                ) <=
+                GAME_CONSTANTS.roads.meshCrosswalkStripeWidthPixels / 2,
+            )
+          ) {
+            paletteIndex = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
           }
           if (paletteIndex === GAME_CONSTANTS.roads.meshShoulderPaletteIndex)
             paletteIndex = GAME_CONSTANTS.roads.meshSidewalkPaletteIndex;

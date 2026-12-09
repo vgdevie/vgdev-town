@@ -114,6 +114,10 @@ pub mod roads {
     pub const MESH_SURFACE_OFFSET_METERS: f64 = 0.03125;
     pub const MESH_MARKING_WIDTH_PIXELS: i32 = 1;
     pub const MESH_MARKING_DASH_PIXELS: i32 = 4;
+    pub const MESH_CROSSWALK_STRIPE_WIDTH_PIXELS: i32 = 1;
+    pub const MESH_CROSSWALK_STRIPE_GAP_PIXELS: i32 = 4;
+    pub const MESH_CROSSWALK_INSET_PIXELS: i32 = 4;
+    pub const MESH_CROSSWALK_STRIPE_COUNT: i32 = 3;
     pub const MESH_LONG_MARKING_DASH_PIXELS: i32 = 10;
     pub const MESH_LONG_MARKING_PERIOD_PIXELS: i32 = 32;
     pub const MESH_AUX_LANE_DASH_PIXELS: i32 = 8;

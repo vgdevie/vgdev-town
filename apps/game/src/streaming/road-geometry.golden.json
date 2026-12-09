@@ -2,12 +2,12 @@
   "road-surfaces": "e45c58d4dacc8845dcbf9650ac093d5829f541708ad2dcee479fc50acec3200f",
   "M4-44-highway-surface-and-shoulders": "7992ad8804ec61f6577d48e3aa25feb7fc6840ed6e4c4ae4ab4bb5304fec2e91",
   "bridge-and-supports": "5043d7fda1f850c218744930d14f75cf140c09796e539102f140ec1d531719fa",
-  "intersection-crossing": "0e153dab83cabe8753437d96ccdf29e811794be236bdf29064bef3018870df44",
-  "diagonal-intersection": "d8d5c6ed49269209224bf6c58d2dfc46d55b5daf735ffdd69c25c948ce3a7da0",
+  "intersection-crossing": "674cff27b306d02b7dbbe48ba9e8eee2de5e2c6409214fdbcb3ca8c9eaa32979",
+  "diagonal-intersection": "c8582bec0ce37ac115afaf0789e60582fc115db57574c72fed44cb6b70f59178",
   "highway-lane-divider": "58759258950a2b1bf1d0afd222e79f842e1168f068204438602d0afb3ef9fbf9",
   "M4-43-auxiliary-lane-gore-and-taper": "5e9ef1b0d6568397eed37cfe1867b9b2de399acba110e15dd510b97065ead772",
   "M4-45-ramp-dead-end": "740a17304519eaee1f02c38ca0a742698d136ce42f7ff5d92b854192647e3b17",
   "ramp-transition": "9811c2cab7393f5aa3a9648c1afec1ba2de71533f54746f363b44154dbc6113a",
-  "elevated-junction": "12097c10fd3c827a72d74736c9c9a2ea97f3cbdc207ee9d8ba2c4f75ea13cc6a",
+  "elevated-junction": "6fb8963c82a86a2317a2ce9577fa8d29814b2151a30898487cd507f39e633c78",
   "M4-46-junction-chamfer": "c619c30b56dd258b63e12b4dcbad7c36314dbe290fd2ff65feb5c0875e2788e9"
 }

@@ -4,6 +4,7 @@ import {
   GAME_CONSTANTS,
   ROAD_CATALOG,
   isRoadResponseMessage,
+  rotateRoadPiece,
   type RoadPreviewResult,
 } from "@vgdev/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,7 @@ import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 import {
   buildRoadGeometry,
   type RoadGeometry,
+  type RoadRenderPlacement,
   type RoadWallGeometry,
 } from "./road-geometry";
 import { roadMeshFixture, type RoadMeshScene } from "./road-mesh-fixture";
@@ -117,8 +119,8 @@ const previewFrames = [
   ...diagonalPreviewScenarios.map(({ id }) => id),
 ];
 const crossingFrames = [
-  ["intersection-markings-crosswalks-enabled", true],
-  ["intersection-markings-crosswalks-disabled", false],
+  ["intersection-markings-t-crosswalks", "core:street/t"],
+  ["intersection-markings-x-crosswalks", "core:street/x"],
 ] as const;
 const frameNames = [
   ...frames.map(({ name }) => name),
@@ -127,6 +129,46 @@ const frameNames = [
 ];
 type Mesh = Extract<MeshResponse, { t: "mesh" }>;
 type Chunk = { cx: number; cz: number; geometry: Mesh["geometry"] };
+
+function intersectionWithApproaches(id: string): RoadRenderPlacement[] {
+  const intersection = ROAD_CATALOG.find((piece) => piece.id === id);
+  const straight = ROAD_CATALOG.find(
+    (piece) => piece.id === "core:street/straight",
+  );
+  if (!intersection || !straight)
+    throw new Error("Missing street intersection fixture.");
+  const x = 4;
+  const z = 4;
+  const offsets = {
+    north: { x: 0, z: 1, opposite: "south" },
+    east: { x: 1, z: 0, opposite: "west" },
+    south: { x: 0, z: -1, opposite: "north" },
+    west: { x: -1, z: 0, opposite: "east" },
+  } as const;
+  return [
+    { id, x, z, rotMirror: 0, baseHeight: 0, flags: 0, crosswalks: true },
+    ...intersection.connectors.map((connector) => {
+      const offset = offsets[connector.side];
+      const rotation = [0, 1, 2, 3].find((turns) =>
+        rotateRoadPiece(straight, turns).connectors.some(
+          (candidate) =>
+            candidate.side === offset.opposite &&
+            candidate.signature.profile === connector.signature.profile,
+        ),
+      );
+      if (rotation === undefined)
+        throw new Error(`Missing street approach for ${connector.side}.`);
+      return {
+        id: straight.id,
+        x: x + offset.x,
+        z: z + offset.z,
+        rotMirror: rotation,
+        baseHeight: 0,
+        flags: 0,
+      };
+    }),
+  ];
+}
 
 const round = (value: number) => Math.round(value * 10_000);
 
@@ -425,20 +467,10 @@ describe("road scene frame goldens", () => {
     });
   }
 
-  for (const [name, crosswalks] of crossingFrames) {
+  for (const [name, intersectionId] of crossingFrames) {
     it(name, () => {
       const geometry = buildRoadGeometry(
-        [
-          {
-            id: "core:street/x",
-            x: 0,
-            z: 0,
-            rotMirror: 0,
-            baseHeight: 0,
-            flags: 0,
-            crosswalks,
-          },
-        ],
+        intersectionWithApproaches(intersectionId),
         0,
         0,
       );
