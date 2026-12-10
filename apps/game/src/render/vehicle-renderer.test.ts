@@ -1,10 +1,11 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { afterEach, expect, it } from "vitest";
-import { VehicleRenderer } from "./vehicle-renderer";
+import { averageVehicleColor, VehicleRenderer } from "./vehicle-renderer";
 
 const engines: NullEngine[] = [];
 const vehicleIds = ["car_a", "car_b", "truck", "bus"] as const;
@@ -23,7 +24,7 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
 });
 
-it("batches four vehicle types into model and box LODs within eight draws", () => {
+it("batches four vehicle types into model and rectangle LODs within eight draws", () => {
   const engine = new NullEngine();
   engines.push(engine);
   const scene = new Scene(engine);
@@ -46,18 +47,19 @@ it("batches four vehicle types into model and box LODs within eight draws", () =
     for (const id of vehicleIds) {
       const model = scene.getMeshByName(`vehicle-${id}-model`);
       const modelBatch = scene.getMeshByName(`vehicles-${id}-model`);
-      const boxBatch = scene.getMeshByName(`vehicles-${id}-box`);
+      const rectBatch = scene.getMeshByName(`vehicles-${id}-rect`);
       expect(model?.getTotalIndices()).toBeGreaterThanOrEqual(300);
       expect(model?.getTotalIndices()).toBeLessThanOrEqual(900);
       expect(modelBatch).toBeInstanceOf(Mesh);
-      expect(boxBatch).toBeInstanceOf(Mesh);
-      if (!(modelBatch instanceof Mesh) || !(boxBatch instanceof Mesh)) {
+      expect(rectBatch).toBeInstanceOf(Mesh);
+      if (!(modelBatch instanceof Mesh) || !(rectBatch instanceof Mesh)) {
         throw new Error("Vehicle instance meshes were not created.");
       }
       expect(modelBatch.thinInstanceCount).toBe(1);
-      expect(boxBatch.thinInstanceCount).toBe(1);
-      expect(boxBatch.position.y).toBe(
-        GAME_CONSTANTS.traffic.vehicleRender.boxCenterHeightMeters,
+      expect(rectBatch.thinInstanceCount).toBe(1);
+      expect(rectBatch.getTotalIndices()).toBe(6);
+      expect(rectBatch.position.y).toBe(
+        GAME_CONSTANTS.traffic.vehicleRender.rectHeightMeters,
       );
     }
     const carAModel = scene.getMeshByName("vehicles-car_a-model");
@@ -71,6 +73,81 @@ it("batches four vehicle types into model and box LODs within eight draws", () =
 
     renderer.update(frame([]), Vector3.Zero());
     expect(renderer.drawCallCount).toBe(0);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+  }
+});
+
+it("draws every vehicle as a rectangle once the camera zooms out", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const renderer = new VehicleRenderer(scene);
+  const { rectLodViewHeightMeters, lodHysteresisFraction } =
+    GAME_CONSTANTS.traffic.vehicleRender;
+  const counts = () =>
+    ["model", "rect"].map(
+      (lod) =>
+        (scene.getMeshByName(`vehicles-truck-${lod}`) as Mesh)
+          .thinInstanceCount,
+    );
+  try {
+    renderer.update(frame([[0, 0, 0, 0, 2]]), Vector3.Zero());
+    expect(counts()).toEqual([1, 0]);
+
+    renderer.setViewHeight(rectLodViewHeightMeters);
+    expect(renderer.rectLodActive).toBe(true);
+    expect(counts()).toEqual([0, 1]);
+
+    renderer.setViewHeight(
+      rectLodViewHeightMeters * (1 - lodHysteresisFraction / 2),
+    );
+    expect(counts()).toEqual([0, 1]);
+
+    renderer.setOrigin(160, 0);
+    renderer.setViewHeight(
+      rectLodViewHeightMeters * (1 - lodHysteresisFraction * 2),
+    );
+    expect(renderer.rectLodActive).toBe(false);
+    expect(counts()).toEqual([1, 0]);
+    const model = scene.getMeshByName("vehicles-truck-model") as Mesh;
+    expect(model.thinInstanceGetWorldMatrices()[0]?.getTranslation().x).toBe(
+      -160,
+    );
+    expect(() => renderer.setViewHeight(0)).toThrow(RangeError);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+  }
+});
+
+it("colors each rectangle with the visible average of its model", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const renderer = new VehicleRenderer(scene);
+  try {
+    const colors = vehicleIds.map((id) => {
+      const model = scene.getMeshByName(`vehicle-${id}-model`) as Mesh;
+      const rect = scene.getMeshByName(`vehicle-${id}-rect`);
+      const color = averageVehicleColor(model);
+      expect(
+        (rect?.material as StandardMaterial).diffuseColor.equals(color),
+      ).toBe(true);
+      return color.toHexString();
+    });
+    expect(new Set(colors).size).toBe(vehicleIds.length);
+
+    const heights = vehicleIds.map(
+      (id) =>
+        scene.getMeshByName(`vehicle-${id}-model`)!.getBoundingInfo()
+          .boundingBox.maximum.y,
+    );
+    expect(heights[1]!).toBeGreaterThan(heights[0]!);
+    expect(Math.min(heights[2]!, heights[3]!)).toBeGreaterThan(
+      1.5 * heights[1]!,
+    );
   } finally {
     renderer.dispose();
     scene.dispose();

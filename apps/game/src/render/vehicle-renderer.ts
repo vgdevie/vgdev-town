@@ -5,6 +5,7 @@ import {
   Vector3,
 } from "@babylonjs/core/Maths/math.vector.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
@@ -15,32 +16,124 @@ import type { VehicleFrameMessage } from "@vgdev/shared";
 const COMPONENTS_PER_VEHICLE = 5;
 const MATRIX_COMPONENTS = 16;
 const VEHICLE_RENDER = GAME_CONSTANTS.traffic.vehicleRender;
-const VEHICLE_TYPES = [
+const MODELS = VEHICLE_RENDER.models;
+const VEHICLES = GAME_CONSTANTS.traffic.vehicles;
+const EMISSIVE = "#211b12";
+const GLASS = "#26333d";
+const DARK = "#2a2a2c";
+const HEADLIGHT = "#f2e6b0";
+const TAILLIGHT = "#a8322c";
+
+/** [width, height, length, centerY, centerZ] in meters; +Z is the front. */
+type PartBox = readonly [number, number, number, number, number];
+
+interface VehicleTypeDefinition {
+  id: string;
+  length: number;
+  width: number;
+  wheelRadius: number;
+  wheelWidth: number;
+  axles: readonly number[];
+  parts: readonly { name: string; box: PartBox; color: string }[];
+}
+
+const VEHICLE_TYPES: readonly VehicleTypeDefinition[] = [
   {
     id: "car_a",
-    color: "#c75d4d",
-    length: GAME_CONSTANTS.traffic.vehicles.carA.lengthMeters,
-    width: GAME_CONSTANTS.traffic.vehicles.carA.widthMeters,
+    length: VEHICLES.carA.lengthMeters,
+    width: VEHICLES.carA.widthMeters,
+    wheelRadius: MODELS.carA.wheelRadiusMeters,
+    wheelWidth: MODELS.carA.wheelWidthMeters,
+    axles: MODELS.carA.wheelAxlesZ,
+    parts: [
+      { name: "body", box: MODELS.carA.parts.body, color: "#c75d4d" },
+      { name: "glass", box: MODELS.carA.parts.glass, color: GLASS },
+      { name: "roof", box: MODELS.carA.parts.roof, color: "#c75d4d" },
+      {
+        name: "headlights",
+        box: MODELS.carA.parts.headlights,
+        color: HEADLIGHT,
+      },
+      {
+        name: "taillights",
+        box: MODELS.carA.parts.taillights,
+        color: TAILLIGHT,
+      },
+    ],
   },
   {
     id: "car_b",
-    color: "#4b8fa8",
-    length: GAME_CONSTANTS.traffic.vehicles.carB.lengthMeters,
-    width: GAME_CONSTANTS.traffic.vehicles.carB.widthMeters,
+    length: VEHICLES.carB.lengthMeters,
+    width: VEHICLES.carB.widthMeters,
+    wheelRadius: MODELS.carB.wheelRadiusMeters,
+    wheelWidth: MODELS.carB.wheelWidthMeters,
+    axles: MODELS.carB.wheelAxlesZ,
+    parts: [
+      { name: "body", box: MODELS.carB.parts.body, color: "#4b8fa8" },
+      { name: "glass", box: MODELS.carB.parts.glass, color: GLASS },
+      { name: "roof", box: MODELS.carB.parts.roof, color: "#dfe3e0" },
+      {
+        name: "headlights",
+        box: MODELS.carB.parts.headlights,
+        color: HEADLIGHT,
+      },
+      {
+        name: "taillights",
+        box: MODELS.carB.parts.taillights,
+        color: TAILLIGHT,
+      },
+    ],
   },
   {
     id: "truck",
-    color: "#b98c54",
-    length: GAME_CONSTANTS.traffic.vehicles.truck.lengthMeters,
-    width: GAME_CONSTANTS.traffic.vehicles.truck.widthMeters,
+    length: VEHICLES.truck.lengthMeters,
+    width: VEHICLES.truck.widthMeters,
+    wheelRadius: MODELS.truck.wheelRadiusMeters,
+    wheelWidth: MODELS.truck.wheelWidthMeters,
+    axles: MODELS.truck.wheelAxlesZ,
+    parts: [
+      { name: "chassis", box: MODELS.truck.parts.chassis, color: DARK },
+      { name: "cab", box: MODELS.truck.parts.cab, color: "#b9673f" },
+      { name: "glass", box: MODELS.truck.parts.glass, color: GLASS },
+      { name: "cargo", box: MODELS.truck.parts.cargo, color: "#d8d2c2" },
+      { name: "bumper", box: MODELS.truck.parts.bumper, color: DARK },
+      {
+        name: "headlights",
+        box: MODELS.truck.parts.headlights,
+        color: HEADLIGHT,
+      },
+      {
+        name: "taillights",
+        box: MODELS.truck.parts.taillights,
+        color: TAILLIGHT,
+      },
+    ],
   },
   {
     id: "bus",
-    color: "#d0b64e",
-    length: GAME_CONSTANTS.traffic.vehicles.bus.lengthMeters,
-    width: GAME_CONSTANTS.traffic.vehicles.bus.widthMeters,
+    length: VEHICLES.bus.lengthMeters,
+    width: VEHICLES.bus.widthMeters,
+    wheelRadius: MODELS.bus.wheelRadiusMeters,
+    wheelWidth: MODELS.bus.wheelWidthMeters,
+    axles: MODELS.bus.wheelAxlesZ,
+    parts: [
+      { name: "body", box: MODELS.bus.parts.body, color: "#d0b64e" },
+      { name: "glass", box: MODELS.bus.parts.glass, color: GLASS },
+      { name: "roof", box: MODELS.bus.parts.roof, color: "#e6dfc8" },
+      { name: "roof-unit", box: MODELS.bus.parts.roofUnit, color: "#a9adb0" },
+      {
+        name: "headlights",
+        box: MODELS.bus.parts.headlights,
+        color: HEADLIGHT,
+      },
+      {
+        name: "taillights",
+        box: MODELS.bus.parts.taillights,
+        color: TAILLIGHT,
+      },
+    ],
   },
-] as const;
+];
 
 interface InstanceBatch {
   mesh: Mesh;
@@ -51,90 +144,57 @@ interface InstanceBatch {
 
 interface VehicleTypeBatches {
   model: InstanceBatch;
-  box: InstanceBatch;
+  rect: InstanceBatch;
 }
 
 export type VehicleFrame = VehicleFrameMessage;
 
-function box(
-  scene: Scene,
-  name: string,
-  width: number,
-  height: number,
-  depth: number,
-  position: readonly [number, number, number],
-): Mesh {
-  const mesh = MeshBuilder.CreateBox(name, { width, height, depth }, scene);
-  mesh.position.set(...position);
-  return mesh;
+function paint(mesh: Mesh, hex: string): void {
+  const color = Color3.FromHexString(hex);
+  const vertexCount = mesh.getTotalVertices();
+  const colors = new Float32Array(vertexCount * 4);
+  for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+    colors.set([color.r, color.g, color.b, 1], vertex * 4);
+  }
+  mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
 function createModel(
   scene: Scene,
-  index: number,
+  type: VehicleTypeDefinition,
 ): { mesh: Mesh; material: StandardMaterial } {
-  const { id, length, width, color } = VEHICLE_TYPES[index]!;
-  const name = `vehicle-${id}-model`;
+  const name = `vehicle-${type.id}-model`;
   const material = new StandardMaterial(`${name}-material`, scene);
-  material.diffuseColor = Color3.FromHexString(color);
-  material.emissiveColor = Color3.FromHexString("#211b12");
-  const parts: Mesh[] = [
-    box(scene, `${name}-body`, width, VEHICLE_RENDER.bodyHeightMeters, length, [
-      0,
-      VEHICLE_RENDER.bodyCenterHeightMeters,
-      0,
-    ]),
-    box(
+  material.diffuseColor = Color3.White();
+  material.emissiveColor = Color3.FromHexString(EMISSIVE);
+  const parts: Mesh[] = type.parts.map(({ name: part, box, color }) => {
+    const [width, height, depth, y, z] = box;
+    const mesh = MeshBuilder.CreateBox(
+      `${name}-${part}`,
+      { width, height, depth },
       scene,
-      `${name}-cabin`,
-      width * VEHICLE_RENDER.cabinWidthRatio,
-      VEHICLE_RENDER.cabinHeightMeters,
-      length * VEHICLE_RENDER.cabinLengthRatio,
-      [
-        0,
-        VEHICLE_RENDER.cabinCenterHeightMeters,
-        -length * VEHICLE_RENDER.cabinOffsetRatio,
-      ],
-    ),
-    box(
-      scene,
-      `${name}-front-lights`,
-      width * VEHICLE_RENDER.frontLightWidthRatio,
-      VEHICLE_RENDER.frontLightHeightMeters,
-      GAME_CONSTANTS.grid.metersPerPixel,
-      [0, VEHICLE_RENDER.frontLightCenterHeightMeters, length / 2],
-    ),
-    box(
-      scene,
-      `${name}-rear-bumper`,
-      width * VEHICLE_RENDER.rearBumperWidthRatio,
-      VEHICLE_RENDER.rearBumperHeightMeters,
-      GAME_CONSTANTS.grid.metersPerPixel,
-      [0, VEHICLE_RENDER.rearBumperCenterHeightMeters, -length / 2],
-    ),
-  ];
-  const wheelRadius = VEHICLE_RENDER.wheelRadiusMeters;
-  const wheelWidth = VEHICLE_RENDER.wheelWidthMeters;
-  for (const x of [-width / 2, width / 2]) {
-    for (const z of [
-      -length * VEHICLE_RENDER.wheelOffsetRatio,
-      length * VEHICLE_RENDER.wheelOffsetRatio,
-    ]) {
+    );
+    mesh.position.set(0, y, z);
+    paint(mesh, color);
+    return mesh;
+  });
+  for (const x of [-type.width / 2, type.width / 2]) {
+    for (const z of type.axles) {
       const wheel = MeshBuilder.CreateCylinder(
         `${name}-wheel-${x}-${z}`,
         {
-          diameter: wheelRadius * 2,
-          height: wheelWidth,
+          diameter: type.wheelRadius * 2,
+          height: type.wheelWidth,
           tessellation: VEHICLE_RENDER.wheelTessellation,
         },
         scene,
       );
       wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, wheelRadius, z);
+      wheel.position.set(x, type.wheelRadius, z);
+      paint(wheel, DARK);
       parts.push(wheel);
     }
   }
-  for (const part of parts) part.material = material;
   const mesh = Mesh.MergeMeshes(parts, true, true, undefined, false, false);
   if (!mesh) throw new Error("Unable to create a vehicle model.");
   mesh.name = name;
@@ -144,21 +204,73 @@ function createModel(
   return { mesh, material };
 }
 
-function createBox(
+/**
+ * Area-weighted vertex color of the faces a tilted top-down camera can see
+ * (downward-facing faces are ignored).
+ */
+export function averageVehicleColor(mesh: Mesh): Color3 {
+  const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+  const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
+  const colors = mesh.getVerticesData(VertexBuffer.ColorKind);
+  const indices = mesh.getIndices();
+  if (!positions || !normals || !colors || !indices) {
+    throw new Error("Vehicle model has no vertex colors.");
+  }
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const ab = new Vector3();
+  const ac = new Vector3();
+  const cross = new Vector3();
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  let total = 0;
+  for (let index = 0; index + 2 < indices.length; index += 3) {
+    const triangle = [
+      indices[index]!,
+      indices[index + 1]!,
+      indices[index + 2]!,
+    ];
+    Vector3.FromArrayToRef(positions, triangle[0]! * 3, a);
+    Vector3.FromArrayToRef(positions, triangle[1]! * 3, b);
+    Vector3.FromArrayToRef(positions, triangle[2]! * 3, c);
+    b.subtractToRef(a, ab);
+    c.subtractToRef(a, ac);
+    Vector3.CrossToRef(ab, ac, cross);
+    const doubleArea = cross.length();
+    const normalY =
+      normals[triangle[0]! * 3 + 1]! +
+      normals[triangle[1]! * 3 + 1]! +
+      normals[triangle[2]! * 3 + 1]!;
+    if (doubleArea === 0 || normalY < 0) continue;
+    const weight = doubleArea / 6;
+    for (const vertex of triangle) {
+      red += colors[vertex * 4]! * weight;
+      green += colors[vertex * 4 + 1]! * weight;
+      blue += colors[vertex * 4 + 2]! * weight;
+    }
+    total += weight * 3;
+  }
+  if (total === 0) throw new Error("Vehicle model has no visible surface.");
+  return new Color3(red / total, green / total, blue / total);
+}
+
+function createRect(
   scene: Scene,
-  index: number,
-  color: string,
+  type: VehicleTypeDefinition,
+  color: Color3,
 ): { mesh: Mesh; material: StandardMaterial } {
-  const { id, length, width } = VEHICLE_TYPES[index]!;
-  const name = `vehicle-${id}-box`;
-  const mesh = MeshBuilder.CreateBox(
+  const name = `vehicle-${type.id}-rect`;
+  const mesh = MeshBuilder.CreateGround(
     name,
-    { width, height: VEHICLE_RENDER.boxHeightMeters, depth: length },
+    { width: type.width, height: type.length },
     scene,
   );
-  mesh.position.y = VEHICLE_RENDER.boxCenterHeightMeters;
+  mesh.position.y = VEHICLE_RENDER.rectHeightMeters;
   const material = new StandardMaterial(`${name}-material`, scene);
-  material.diffuseColor = Color3.FromHexString(color);
+  material.diffuseColor = color;
+  material.emissiveColor = Color3.FromHexString(EMISSIVE);
   mesh.material = material;
   mesh.isPickable = false;
   mesh.setEnabled(false);
@@ -185,29 +297,40 @@ export class VehicleRenderer {
   private originX = 0;
   private originZ = 0;
   private lods = new Int8Array(0);
+  private rectOnly = false;
+  private frameValues = new Float64Array(0);
+  private frameCount = 0;
+  private frameShiftX = 0;
+  private frameShiftZ = 0;
+  private readonly target = new Vector3();
   private readonly scale = new Vector3(1, 1, 1);
   private readonly rotation = new Quaternion();
   private readonly translation = new Vector3();
   private readonly matrix = new Matrix();
 
   constructor(scene: Scene) {
-    this.batches = VEHICLE_TYPES.map(({ color, id }, index) => {
-      const model = createModel(scene, index);
-      const box = createBox(scene, index, color);
-      const modelBatch = cloneBatch(model.mesh, `vehicles-${id}-model`);
-      const boxBatch = cloneBatch(box.mesh, `vehicles-${id}-box`);
-      this.templates.push(model.mesh, box.mesh);
-      this.materials.push(model.material, box.material);
-      return { model: modelBatch, box: boxBatch };
+    this.batches = VEHICLE_TYPES.map((type) => {
+      const model = createModel(scene, type);
+      const rect = createRect(scene, type, averageVehicleColor(model.mesh));
+      const modelBatch = cloneBatch(model.mesh, `vehicles-${type.id}-model`);
+      const rectBatch = cloneBatch(rect.mesh, `vehicles-${type.id}-rect`);
+      this.templates.push(model.mesh, rect.mesh);
+      this.materials.push(model.material, rect.material);
+      return { model: modelBatch, rect: rectBatch };
     });
   }
 
   get drawCallCount(): number {
     return this.batches.reduce(
       (count, batch) =>
-        count + Number(batch.model.count > 0) + Number(batch.box.count > 0),
+        count + Number(batch.model.count > 0) + Number(batch.rect.count > 0),
       0,
     );
+  }
+
+  /** True when the camera is zoomed out far enough to draw only rectangles. */
+  get rectLodActive(): boolean {
+    return this.rectOnly;
   }
 
   setOrigin(x: number, z: number): void {
@@ -217,13 +340,31 @@ export class VehicleRenderer {
     const shiftX = this.originX - x;
     const shiftZ = this.originZ - z;
     for (const batch of this.batches) {
-      for (const instance of [batch.model, batch.box]) {
+      for (const instance of [batch.model, batch.rect]) {
         instance.mesh.position.x += shiftX;
         instance.mesh.position.z += shiftZ;
       }
     }
+    this.frameShiftX += shiftX;
+    this.frameShiftZ += shiftZ;
     this.originX = x;
     this.originZ = z;
+  }
+
+  /** Switches every vehicle to rectangles at far zoom (with hysteresis). */
+  setViewHeight(viewHeight: number): void {
+    if (!Number.isFinite(viewHeight) || viewHeight <= 0) {
+      throw new RangeError(
+        "Vehicle LOD view height must be finite and positive.",
+      );
+    }
+    const { rectLodViewHeightMeters, lodHysteresisFraction } = VEHICLE_RENDER;
+    const next = this.rectOnly
+      ? viewHeight >= rectLodViewHeightMeters * (1 - lodHysteresisFraction)
+      : viewHeight >= rectLodViewHeightMeters;
+    if (next === this.rectOnly) return;
+    this.rectOnly = next;
+    this.layout();
   }
 
   update(frame: VehicleFrame, cameraTarget: Vector3): void {
@@ -246,64 +387,82 @@ export class VehicleRenderer {
     ) {
       throw new RangeError("Vehicle camera target must be finite.");
     }
-
-    const counts = this.batches.map(() => [0, 0]);
-    if (this.lods.length < frame.count) this.lods = new Int8Array(frame.count);
-    const modelDistance = VEHICLE_RENDER.modelLodDistanceMeters;
-    const boxDistance = VEHICLE_RENDER.boxLodDistanceMeters;
     for (let vehicle = 0; vehicle < frame.count; vehicle += 1) {
       const offset = vehicle * COMPONENTS_PER_VEHICLE;
-      const x = values[offset];
-      const y = values[offset + 1];
-      const z = values[offset + 2];
-      const yaw = values[offset + 3];
-      const type = values[offset + 4];
+      const type = values[offset + 4]!;
       if (
-        x === undefined ||
-        y === undefined ||
-        z === undefined ||
-        yaw === undefined ||
-        type === undefined ||
-        !Number.isFinite(x) ||
-        !Number.isFinite(y) ||
-        !Number.isFinite(z) ||
-        !Number.isFinite(yaw) ||
+        !Number.isFinite(values[offset]!) ||
+        !Number.isFinite(values[offset + 1]!) ||
+        !Number.isFinite(values[offset + 2]!) ||
+        !Number.isFinite(values[offset + 3]!) ||
         !Number.isInteger(type) ||
         type < 0 ||
         type >= this.batches.length
       ) {
         throw new RangeError("Vehicle frame contains an invalid entry.");
       }
+    }
+    this.frameValues = values;
+    this.frameCount = frame.count;
+    this.frameShiftX = 0;
+    this.frameShiftZ = 0;
+    this.target.copyFrom(cameraTarget);
+    this.layout();
+  }
+
+  dispose(): void {
+    for (const batch of this.batches) {
+      batch.model.mesh.dispose(false, false);
+      batch.rect.mesh.dispose(false, false);
+    }
+    for (const template of this.templates) template.dispose(false, false);
+    for (const material of this.materials) material.dispose();
+  }
+
+  private layout(): void {
+    const values = this.frameValues;
+    const count = this.frameCount;
+    const counts = this.batches.map(() => [0, 0]);
+    if (this.lods.length < count) this.lods = new Int8Array(count);
+    const modelDistance = VEHICLE_RENDER.modelLodDistanceMeters;
+    const cullDistance = VEHICLE_RENDER.cullDistanceMeters;
+    for (let vehicle = 0; vehicle < count; vehicle += 1) {
+      const offset = vehicle * COMPONENTS_PER_VEHICLE;
       const distance = Math.hypot(
-        x - cameraTarget.x,
-        y - cameraTarget.y,
-        z - cameraTarget.z,
+        values[offset]! - this.target.x,
+        values[offset + 1]! - this.target.y,
+        values[offset + 2]! - this.target.z,
       );
       const lod =
-        distance <= modelDistance ? 0 : distance <= boxDistance ? 1 : -1;
+        distance > cullDistance
+          ? -1
+          : !this.rectOnly && distance <= modelDistance
+            ? 0
+            : 1;
       this.lods[vehicle] = lod;
-      if (lod >= 0) counts[type]![lod] += 1;
+      if (lod >= 0) counts[values[offset + 4]!]![lod] += 1;
     }
 
     for (let type = 0; type < this.batches.length; type += 1) {
       const group = this.batches[type]!;
       this.updateBatch(group.model, counts[type]![0]!);
-      this.updateBatch(group.box, counts[type]![1]!);
+      this.updateBatch(group.rect, counts[type]![1]!);
     }
 
     const written = this.batches.map(() => [0, 0]);
-    for (let vehicle = 0; vehicle < frame.count; vehicle += 1) {
-      const offset = vehicle * COMPONENTS_PER_VEHICLE;
-      const x = values[offset]!;
-      const y = values[offset + 1]!;
-      const z = values[offset + 2]!;
-      const yaw = values[offset + 3]!;
-      const type = values[offset + 4]!;
+    for (let vehicle = 0; vehicle < count; vehicle += 1) {
       const lod = this.lods[vehicle]!;
       if (lod < 0) continue;
-      const batch = this.batches[type]![lod === 0 ? "model" : "box"];
+      const offset = vehicle * COMPONENTS_PER_VEHICLE;
+      const yaw = values[offset + 3]!;
+      const type = values[offset + 4]!;
+      const batch = this.batches[type]![lod === 0 ? "model" : "rect"];
       const instanceIndex = written[type]![lod]!;
-      this.translation.set(x, y, z);
+      this.translation.set(
+        values[offset]! + this.frameShiftX,
+        values[offset + 1]!,
+        values[offset + 2]! + this.frameShiftZ,
+      );
       this.rotation.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
       Matrix.ComposeToRef(
         this.scale,
@@ -318,33 +477,23 @@ export class VehicleRenderer {
       written[type]![lod] = instanceIndex + 1;
     }
 
-    for (let type = 0; type < this.batches.length; type += 1) {
-      const group = this.batches[type]!;
-      if (group.model.count > 0) {
-        group.model.mesh.thinInstanceBufferUpdated("matrix");
-        group.model.mesh.thinInstanceRefreshBoundingInfo(true);
-      }
-      if (group.box.count > 0) {
-        group.box.mesh.thinInstanceBufferUpdated("matrix");
-        group.box.mesh.thinInstanceRefreshBoundingInfo(true);
+    for (const group of this.batches) {
+      for (const batch of [group.model, group.rect]) {
+        if (batch.count === 0) continue;
+        batch.mesh.thinInstanceBufferUpdated("matrix");
+        batch.mesh.thinInstanceRefreshBoundingInfo(true);
       }
     }
-  }
-
-  dispose(): void {
-    for (const batch of this.batches) {
-      batch.model.mesh.dispose(false, false);
-      batch.box.mesh.dispose(false, false);
-    }
-    for (const template of this.templates) template.dispose(false, false);
-    for (const material of this.materials) material.dispose();
   }
 
   private updateBatch(batch: InstanceBatch, count: number): void {
     batch.count = count;
     batch.mesh.position.copyFrom(batch.basePosition);
     batch.mesh.setEnabled(count > 0);
-    if (count === 0) return;
+    if (count === 0) {
+      if (batch.matrices.length > 0) batch.mesh.thinInstanceCount = 0;
+      return;
+    }
     const requiredLength = count * MATRIX_COMPONENTS;
     if (batch.matrices.length < requiredLength) {
       batch.matrices = new Float32Array(requiredLength);

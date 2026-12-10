@@ -388,26 +388,64 @@ pub mod traffic {
     }
     pub mod vehicle_render {
         pub const MODEL_LOD_DISTANCE_METERS: i32 = 300;
-        pub const BOX_LOD_DISTANCE_METERS: i32 = 640;
-        pub const BODY_HEIGHT_METERS: f64 = 0.55;
-        pub const BODY_CENTER_HEIGHT_METERS: f64 = 0.5;
-        pub const CABIN_HEIGHT_METERS: f64 = 0.58;
-        pub const CABIN_WIDTH_RATIO: f64 = 0.78;
-        pub const CABIN_LENGTH_RATIO: f64 = 0.4;
-        pub const CABIN_CENTER_HEIGHT_METERS: f64 = 1.02;
-        pub const CABIN_OFFSET_RATIO: f64 = 0.08;
-        pub const FRONT_LIGHT_WIDTH_RATIO: f64 = 0.56;
-        pub const FRONT_LIGHT_HEIGHT_METERS: f64 = 0.12;
-        pub const FRONT_LIGHT_CENTER_HEIGHT_METERS: f64 = 0.58;
-        pub const REAR_BUMPER_WIDTH_RATIO: f64 = 0.8;
-        pub const REAR_BUMPER_HEIGHT_METERS: f64 = 0.14;
-        pub const REAR_BUMPER_CENTER_HEIGHT_METERS: f64 = 0.42;
-        pub const WHEEL_RADIUS_METERS: f64 = 0.38;
-        pub const WHEEL_WIDTH_METERS: f64 = 0.24;
-        pub const WHEEL_OFFSET_RATIO: f64 = 0.32;
-        pub const WHEEL_TESSELLATION: i32 = 8;
-        pub const BOX_HEIGHT_METERS: f64 = 0.75;
-        pub const BOX_CENTER_HEIGHT_METERS: f64 = 0.4;
+        pub const CULL_DISTANCE_METERS: i32 = 640;
+        pub const RECT_LOD_VIEW_HEIGHT_METERS: i32 = 240;
+        pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
+        pub const RECT_HEIGHT_METERS: f64 = 0.6;
+        pub const WHEEL_TESSELLATION: i32 = 6;
+        pub mod models {
+            pub mod car_a {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.34;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.24;
+                pub const WHEEL_AXLES_Z: [f64; 2] = [-1.45, 1.45];
+                pub mod parts {
+                    pub const BODY: [f64; 5] = [1.8, 0.55, 4.5, 0.5, 0.0];
+                    pub const GLASS: [f64; 5] = [1.5, 0.48, 2.0, 1.01, -0.2];
+                    pub const ROOF: [f64; 5] = [1.42, 0.08, 1.7, 1.29, -0.25];
+                    pub const HEADLIGHTS: [f64; 5] = [1.4, 0.12, 0.08, 0.6, 2.27];
+                    pub const TAILLIGHTS: [f64; 5] = [1.4, 0.12, 0.08, 0.6, -2.27];
+                }
+            }
+            pub mod car_b {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.38;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.26;
+                pub const WHEEL_AXLES_Z: [f64; 2] = [-1.4, 1.4];
+                pub mod parts {
+                    pub const BODY: [f64; 5] = [1.8, 0.75, 4.5, 0.6, 0.0];
+                    pub const GLASS: [f64; 5] = [1.62, 0.6, 2.9, 1.27, -0.75];
+                    pub const ROOF: [f64; 5] = [1.52, 0.08, 2.75, 1.61, -0.8];
+                    pub const HEADLIGHTS: [f64; 5] = [1.4, 0.14, 0.08, 0.78, 2.27];
+                    pub const TAILLIGHTS: [f64; 5] = [1.5, 0.14, 0.08, 0.9, -2.27];
+                }
+            }
+            pub mod truck {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.5;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.3;
+                pub const WHEEL_AXLES_Z: [f64; 3] = [3.6, -2.6, -3.7];
+                pub mod parts {
+                    pub const CHASSIS: [f64; 5] = [2.2, 0.4, 10.0, 0.75, 0.0];
+                    pub const CAB: [f64; 5] = [2.4, 1.6, 2.0, 1.75, 3.95];
+                    pub const GLASS: [f64; 5] = [2.44, 0.6, 1.3, 2.15, 4.36];
+                    pub const CARGO: [f64; 5] = [2.4, 2.6, 7.4, 2.25, -1.2];
+                    pub const BUMPER: [f64; 5] = [2.3, 0.3, 0.15, 0.7, 4.95];
+                    pub const HEADLIGHTS: [f64; 5] = [2.0, 0.15, 0.08, 1.15, 4.98];
+                    pub const TAILLIGHTS: [f64; 5] = [2.2, 0.15, 0.08, 1.0, -4.96];
+                }
+            }
+            pub mod bus {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.5;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.3;
+                pub const WHEEL_AXLES_Z: [f64; 2] = [3.9, -3.4];
+                pub mod parts {
+                    pub const BODY: [f64; 5] = [2.5, 1.3, 12.0, 1.05, 0.0];
+                    pub const GLASS: [f64; 5] = [2.52, 0.9, 12.04, 2.15, 0.0];
+                    pub const ROOF: [f64; 5] = [2.5, 0.35, 12.0, 2.775, 0.0];
+                    pub const ROOF_UNIT: [f64; 5] = [1.4, 0.25, 2.5, 3.07, -2.0];
+                    pub const HEADLIGHTS: [f64; 5] = [2.1, 0.15, 0.08, 0.7, 6.02];
+                    pub const TAILLIGHTS: [f64; 5] = [2.1, 0.15, 0.08, 0.9, -6.02];
+                }
+            }
+        }
     }
 }
 

@@ -98,7 +98,10 @@ function findProperty(objectLiteral, name) {
 }
 
 function toJsonValue(expression) {
-  if (ts.isNumericLiteral(expression)) {
+  if (
+    ts.isNumericLiteral(expression) ||
+    ts.isPrefixUnaryExpression(expression)
+  ) {
     return parseNumericLiteral(expression);
   }
   if (expression.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -123,6 +126,13 @@ function toJsonValue(expression) {
 }
 
 function parseNumericLiteral(expression) {
+  if (
+    ts.isPrefixUnaryExpression(expression) &&
+    expression.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(expression.operand)
+  ) {
+    return -parseNumericLiteral(expression.operand);
+  }
   if (!ts.isNumericLiteral(expression)) {
     throw new Error("Constants may only contain numeric literals.");
   }

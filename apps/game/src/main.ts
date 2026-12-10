@@ -1574,6 +1574,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
       meshes.setTreeLodViewHeight(camera.orthoTop - camera.orthoBottom);
     }
+    if (camera.orthoTop !== null && camera.orthoBottom !== null) {
+      vehicleRenderer.setViewHeight(camera.orthoTop - camera.orthoBottom);
+    }
     meshes?.setWaterTime(
       scene.animationsEnabled ? performance.now() - animationStart : 0,
     );
