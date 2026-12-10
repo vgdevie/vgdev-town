@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::road_catalog::{RoadCurveSegment, RoadLaneDirection, RoadLaneType, RoadPiece};
+use crate::road_catalog::{
+    RoadCurveSegment, RoadLane, RoadLaneDirection, RoadLaneType, RoadPiece, RoadPoint,
+};
 use crate::road_profiles::road_profile;
 
 use super::{
@@ -219,6 +221,20 @@ fn world_point(road: &PlacedRoad, point: crate::road_catalog::RoadPoint) -> Grap
     }
 }
 
+fn lane_endpoints(lane: &RoadLane) -> Option<(RoadPoint, RoadPoint)> {
+    let RoadCurveSegment::Line { start, .. } = lane.segments.first()?;
+    let RoadCurveSegment::Line { end, .. } = lane.segments.last()?;
+    Some((*start, *end))
+}
+
+fn same_catalog_point(first: RoadPoint, second: RoadPoint) -> bool {
+    (first.x - second.x).abs() <= f64::EPSILON && (first.z - second.z).abs() <= f64::EPSILON
+}
+
+fn is_diagonal(start: RoadPoint, end: RoadPoint) -> bool {
+    ((start.x - end.x).abs() - (start.z - end.z).abs()).abs() <= f64::EPSILON
+}
+
 fn lane_geometry(road: &PlacedRoad, piece: &RoadPiece) -> Result<Vec<LaneGeometry>, WorldError> {
     let mut result = Vec::new();
     // Mixed junctions also contain lanes that must not all be reversed.
@@ -232,26 +248,39 @@ fn lane_geometry(road: &PlacedRoad, piece: &RoadPiece) -> Result<Vec<LaneGeometr
             piece.profile.as_str(),
             "street_oneway" | "transit_oneway" | "highway"
         );
-    for lane in piece
+    let drive_lanes = piece
         .lanes
         .iter()
-        .filter(|lane| matches!(lane.lane_type, RoadLaneType::Drive | RoadLaneType::Aux))
-    {
-        let Some(first) = lane.segments.first() else {
+        .filter(|lane| matches!(lane.lane_type, RoadLaneType::Drive | RoadLaneType::Aux));
+    let diagonal_lanes = drive_lanes
+        .clone()
+        .filter_map(lane_endpoints)
+        .filter(|&(start, end)| is_diagonal(start, end))
+        .collect::<Vec<_>>();
+    for lane in drive_lanes {
+        let Some((start, end)) = lane_endpoints(lane) else {
             continue;
         };
-        let Some(last) = lane.segments.last() else {
-            continue;
-        };
-        let RoadCurveSegment::Line { start, .. } = first;
-        let RoadCurveSegment::Line { end, .. } = last;
         if matches!(piece.shape.as_str(), "straight" | "slope")
             && (start.x - end.x).abs() > f64::EPSILON
             && (start.z - end.z).abs() > f64::EPSILON
         {
             continue;
         }
-        let mut points = vec![world_point(road, *start)];
+        // A crossing lane of a diagonal fan is an unchecked lane change: both of
+        // its ends are already served by parallel 45° lanes joined by LaneChange.
+        if matches!(piece.shape.as_str(), "diag" | "diag_in")
+            && !is_diagonal(start, end)
+            && diagonal_lanes
+                .iter()
+                .any(|&(from, _)| same_catalog_point(from, start))
+            && diagonal_lanes
+                .iter()
+                .any(|&(_, to)| same_catalog_point(to, end))
+        {
+            continue;
+        }
+        let mut points = vec![world_point(road, start)];
         points.extend(lane.segments.iter().map(|segment| match segment {
             RoadCurveSegment::Line { end, .. } => world_point(road, *end),
         }));

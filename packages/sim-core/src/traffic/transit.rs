@@ -363,6 +363,35 @@ mod tests {
     }
 
     #[test]
+    fn dense_highway_transit_keeps_flowing_through_diagonals_and_bridges() {
+        let world = regional_world();
+        let crate::roads::TrafficNetwork { graph, gates, .. } =
+            world.traffic_network(42, false).unwrap();
+        assert!(graph.lanes.iter().any(|lane| lane.id.contains("highway/diag")));
+        let mut sim = TrafficSimulation::new(graph, 42, 2048).unwrap();
+        sim.configure_transit(&gates, world.bounds()).unwrap();
+        sim.set_transit_regions((-2..=1).flat_map(|x| (-2..=1).map(move |z| [x, z])))
+            .unwrap();
+        let mut previous = vec![(0, 0.0); sim.capacity];
+        for tick in 0..3000 {
+            sim.tick().unwrap();
+            for slot in (0..sim.capacity).filter(|&slot| sim.active[slot]) {
+                let lane = &sim.lanes[sim.lane_id[slot] as usize].id;
+                if let Some((_, gap)) = sim.find_leader(slot) {
+                    assert!(gap >= 0.0, "overlap on {lane} at tick {tick}: gap={gap}");
+                }
+                let (id, speed) = previous[slot];
+                assert!(
+                    id != sim.vehicle_ids[slot] || speed < 2.0 || sim.speed[slot] >= 2.0,
+                    "free-flowing highway vehicle stopped on {lane} at tick {tick}"
+                );
+                previous[slot] = (sim.vehicle_ids[slot], sim.speed[slot]);
+            }
+        }
+        assert!(sim.active_count() > 50);
+    }
+
+    #[test]
     fn free_highway_traffic_crosses_bridges_without_braking() {
         let world = regional_world();
         let crate::roads::TrafficNetwork { graph, gates, .. } =
@@ -517,3 +546,4 @@ mod tests {
         assert_eq!(sim.active_count(), 0);
     }
 }
+
