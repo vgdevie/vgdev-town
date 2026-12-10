@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { composeRoadTexture } from "./road-material";
@@ -14,7 +15,9 @@ it("keeps asphalt noise fine, deterministic, and uniform across chunk boundaries
   );
   const west = composeRoadTexture(indices, palette, -1, 0);
   const east = composeRoadTexture(indices, palette, 0, 0);
-  expect(composeRoadTexture(indices, palette, -1, 0)).toEqual(west);
+  expect(
+    Buffer.compare(composeRoadTexture(indices, palette, -1, 0), west),
+  ).toBe(0);
   const column = (pixels: Uint8Array, x: number) =>
     Array.from({ length: width }, (_, z) => pixels[(z * width + x) * 4]);
   const westEdge = column(west, width - 1);
@@ -77,12 +80,20 @@ it("stacks atlas layers of crossing bridge decks with gutters, without mixing th
   const row = (atlasLayer: number, atlasRow: number) =>
     (atlasLayer * stride + gutter + atlasRow) * rowBytes;
   // The noise of every layer follows world texels, like the single layer.
-  expect(pixels.subarray(row(1, 0) + 8, row(1, width))).toEqual(
-    single.subarray(8),
-  );
-  expect(pixels.subarray(row(0, 0), row(0, width - 1))).toEqual(
-    single.subarray(0, (width - 1) * rowBytes),
-  );
+  expect(
+    Buffer.compare(
+      pixels.subarray(row(1, 0) + 8, row(1, width)),
+      single.subarray(8),
+    ),
+    "upper atlas layer matches the single-layer texture",
+  ).toBe(0);
+  expect(
+    Buffer.compare(
+      pixels.subarray(row(0, 0), row(0, width - 1)),
+      single.subarray(0, (width - 1) * rowBytes),
+    ),
+    "lower atlas layer matches the single-layer texture",
+  ).toBe(0);
   // A transparent texel bleeds from its own layer, not the layer below.
   expect(pixels.subarray(row(1, 0), row(1, 0) + 3)).toEqual(
     pixels.subarray(row(1, 1), row(1, 1) + 3),
