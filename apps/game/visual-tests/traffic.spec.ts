@@ -1,6 +1,87 @@
 import { expect, test } from "@playwright/test";
-import type { WorkerToMainMessage } from "@vgdev/shared";
+import type {
+  MainToSimWorkerMessage,
+  WorkerToMainMessage,
+} from "@vgdev/shared";
 import { waitForNextRenderedFrame } from "./render-helpers";
+
+test("traffic frames follow rendering without queuing behind a slow worker @traffic", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    const state = {
+      requests: 0,
+      views: 0,
+      inFlight: 0,
+      maximumInFlight: 0,
+      delayedFrames: 0,
+    };
+    Object.assign(window, { trafficFrameTest: state });
+    window.Worker = new Proxy(window.Worker, {
+      construct(target, args, newTarget) {
+        const worker = Reflect.construct(target, args, newTarget) as Worker;
+        if (args[1]?.name !== "sim-worker") return worker;
+        const post = worker.postMessage.bind(worker);
+        worker.postMessage = (message: MainToSimWorkerMessage) => {
+          if (message.t === "world.command") {
+            if (message.command.t === "view.update") state.views++;
+            if (message.command.t === "vehicles.request") {
+              state.requests++;
+              state.inFlight++;
+              state.maximumInFlight = Math.max(
+                state.maximumInFlight,
+                state.inFlight,
+              );
+            }
+          }
+          post(message);
+        };
+        const delayed = new WeakSet<Event>();
+        worker.addEventListener(
+          "message",
+          (event: MessageEvent<WorkerToMainMessage>) => {
+            if (event.data.t !== "vehicles.frame") return;
+            if (!delayed.has(event) && state.delayedFrames < 3) {
+              state.delayedFrames++;
+              event.stopImmediatePropagation();
+              const response = new MessageEvent("message", {
+                data: event.data,
+              });
+              delayed.add(response);
+              setTimeout(() => worker.dispatchEvent(response), 300);
+              return;
+            }
+            state.inFlight--;
+          },
+        );
+        return worker;
+      },
+    });
+  });
+  await page.goto("/?test=traffic_transit");
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const state = (
+            window as typeof window & {
+              trafficFrameTest: {
+                requests: number;
+                views: number;
+                maximumInFlight: number;
+                delayedFrames: number;
+              };
+            }
+          ).trafficFrameTest;
+          if (state.maximumInFlight > 1)
+            throw new Error("Vehicle frame requests accumulated.");
+          return state.delayedFrames === 3 && state.requests > state.views + 5;
+        }),
+      { timeout: 90000 },
+    )
+    .toBe(true);
+});
 
 test("generated regional traffic moves across the camera view @traffic", async ({
   page,

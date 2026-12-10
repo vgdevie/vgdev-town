@@ -632,11 +632,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let originX = 0;
   let originZ = 0;
   let lastTrafficView = -Infinity;
+  let trafficFramePending = false;
   let originRevision = 0;
   let acknowledgedOrigin = 0;
   let cityTrafficVisible = false;
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
+    trafficFramePending = false;
     if (acknowledgedOrigin !== originRevision) return;
     try {
       vehicleRenderer.update(frame, camera.target);
@@ -676,6 +678,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     // The ordered pong separates old-origin frames from the new stream.
     void client.ping().then(() => {
       acknowledgedOrigin = revision;
+      trafficFramePending = false;
     }, reportActionError);
   };
   const shadows = new TerrainShadows(scene, graphicsSettings.shadowMapSize);
@@ -1644,6 +1647,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             globalZ - cz * size,
           ],
         });
+      }
+      if (
+        liveTraffic &&
+        !trafficFramePending &&
+        acknowledgedOrigin === originRevision
+      ) {
+        client.sendCommand({ t: "vehicles.request" });
+        trafficFramePending = true;
       }
       miniMap?.updateCamera(globalX, globalZ);
       if (

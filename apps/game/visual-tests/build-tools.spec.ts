@@ -867,6 +867,10 @@ test("debug tools place, size and remove trip markers and toggle road graph @ui"
     ["shop", 3],
     ["work", 2],
   ]);
+  await expect(page.locator(".game-canvas")).toHaveScreenshot(
+    "trip-markers-placed.png",
+    { animations: "disabled", threshold: 0, maxDiffPixels: 0 },
+  );
 
   await openDebug();
   await toolPanel

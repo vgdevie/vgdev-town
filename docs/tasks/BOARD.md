@@ -12,8 +12,6 @@
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06, M1-11, M4-03, M1-12 | standard | done |
-| [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | standard | done |
-| [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | standard | done |
 | [M1-10](A-engine/M1-10.md) | LOD процедурных деревьев | A | agent | B-12, M0-03 | standard | review |
 | [M1-11](A-engine/M1-11.md) | Контракт сохранения ручного типа стены | A | agent | B-02, M1-01, M1-09 | heavy | done |
 | [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | heavy | done |
@@ -23,9 +21,6 @@
 
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
-| [B-04](B-maps/B-04.md) | Генератор и пресеты | B | agent | B-01, B-02 | standard | done |
-| [B-05](B-maps/B-05.md) | Генерация карты по seed в игре | B | agent+human | B-06, M1-07, M0-07 | standard | done |
-| [B-06](B-maps/B-06.md) | Генератор под градострой | B | agent+human | B-04, M1-06 | standard | done |
 | [B-07](B-maps/B-07.md) | Эрозия и реки конечных карт | B | agent | B-06, B-05, M1-06 | standard | done |
 | [B-08](B-maps/B-08.md) | Простейшее меню новой игры | B | agent+human | B-05 | standard | review |
 | [B-09](B-maps/B-09.md) | Автосохранение одного мира в браузере | B | agent+human | B-07, B-08 | standard | review |
@@ -123,6 +118,7 @@
 | [M5-15](A-engine/M5-15.md) | Баг: съезд не склеивается с региональной магистралью | A | agent | M4-39 | standard | review |
 | [M5-16](A-engine/M5-16.md) | Баг: пешеходные переходы выглядят сеткой поверх перекрёстка | A | agent | M4-35 | standard | review |
 | [M5-17](A-engine/M5-17.md) | Баг: постройка поверх рушит стыки; стыковка недоступна в фазе 2 | A | agent | M4-40, M4-26 | heavy | review |
+| [M5-18](A-engine/M5-18.md) | Плавные кадры трафика и видимые метки поездок | A | agent | — | heavy | review |
 
 ### M7
 

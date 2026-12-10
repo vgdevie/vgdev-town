@@ -51,7 +51,8 @@ let lastHistory: HistoryState | undefined;
 const residentChunks = new Set<string>();
 let trafficOrigin: [number, number] = [0, 0];
 let trafficNetworkDirty = true;
-let lastTrafficView: number | undefined;
+let lastTrafficFrame: number | undefined;
+let trafficRegions: Int32Array | undefined;
 let disconnectedHighways = "";
 
 function getErrorMessage(error: unknown): string {
@@ -579,7 +580,8 @@ async function handleMessage(input: unknown): Promise<void> {
     activeWorldId = input.worldId;
     trafficOrigin = [0, 0];
     trafficNetworkDirty = true;
-    lastTrafficView = undefined;
+    lastTrafficFrame = undefined;
+    trafficRegions = undefined;
     disconnectedHighways = "";
     residentChunks.clear();
     lastHistory = historyState(world);
@@ -842,13 +844,27 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     if (!(world instanceof GeneratedWorld)) return;
-    const currentWorld = world;
-    const regions = activeTrafficRegions(
+    trafficRegions = activeTrafficRegions(
       frustum,
       cameraLocal[1],
       trafficOrigin,
       generationBounds,
     );
+    return;
+  }
+
+  if (input.t === "vehicles.request") {
+    if (!(world instanceof GeneratedWorld)) {
+      workerScope.postMessage({
+        t: "vehicles.frame",
+        tick: 0,
+        count: 0,
+        buffer: new ArrayBuffer(0),
+      });
+      return;
+    }
+    if (!trafficRegions) throw new Error("Traffic view is not initialized.");
+    const currentWorld = world;
     const now = performance.now();
     if (trafficNetworkDirty) {
       const disconnected = changeWorld(() =>
@@ -863,14 +879,18 @@ async function handleMessage(input: unknown): Promise<void> {
       trafficNetworkDirty = false;
     }
     const elapsed =
-      lastTrafficView === undefined
+      lastTrafficFrame === undefined
         ? 0
         : Math.min(
-            (now - lastTrafficView) / 1000,
+            (now - lastTrafficFrame) / 1000,
             GAME_CONSTANTS.traffic.maxCatchUpSeconds,
           );
-    lastTrafficView = now;
-    const frame = currentWorld.transitFrame(elapsed, ...trafficOrigin, regions);
+    lastTrafficFrame = now;
+    const frame = currentWorld.transitFrame(
+      elapsed,
+      ...trafficOrigin,
+      trafficRegions,
+    );
     const [tick, count] = frame;
     if (
       !Number.isSafeInteger(tick) ||

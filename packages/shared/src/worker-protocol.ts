@@ -215,6 +215,7 @@ export type SimWorkerCommand =
     }
   | { t: "building.remove"; tile: TileCoordinate }
   | { t: "sim.speed"; value: number }
+  | { t: "vehicles.request" }
   | {
       t: "view.update";
       frustum: Float32Array;

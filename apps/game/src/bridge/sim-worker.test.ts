@@ -602,6 +602,8 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     };
     command({ t: "origin.set", chunk: view.cameraChunk });
     command(view);
+    expect(source.transitFrames).toHaveLength(0);
+    command({ t: "vehicles.request" });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(1));
     expect(source.transitFrames[0]).toEqual({
       elapsed: 0,
@@ -615,10 +617,13 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
       2, 0, 3, 0, 0,
     ]);
 
-    clock.mockReturnValue(200);
-    command(view);
+    clock.mockReturnValue(116);
+    command({ t: "vehicles.request" });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(2));
-    expect(source.transitFrames[1]?.elapsed).toBeCloseTo(0.1);
+    expect(source.transitFrames[1]?.elapsed).toBeCloseTo(0.016);
+    expect(source.transitFrames[1]?.regions).toEqual(
+      source.transitFrames[0]?.regions,
+    );
     expect(source.transitRebuilds).toBe(1);
 
     command({ t: "demolish.area", min: [0, 0], max: [1, 1] });
@@ -626,7 +631,7 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
       expect(messages.some(({ t }) => t === "demolish.result")).toBe(true),
     );
     clock.mockReturnValue(100000);
-    command(view);
+    command({ t: "vehicles.request" });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(3));
     expect(source.transitFrames[2]?.elapsed).toBe(
       GAME_CONSTANTS.traffic.maxCatchUpSeconds,
@@ -634,14 +639,19 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     expect(source.transitRebuilds).toBe(2);
 
     command({ t: "debug.marker.place", tile: [0, 2], kind: "home", size: 1 });
-    command(view);
+    command({ t: "vehicles.request" });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(4));
     expect(source.transitRebuilds).toBe(3);
 
     command({ t: "debug.marker.remove", tile: [0, 2] });
-    command(view);
+    command({ t: "vehicles.request" });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(5));
     expect(source.transitRebuilds).toBe(4);
+
+    command({ t: "origin.set", chunk: [0, 0] });
+    command({ t: "vehicles.request" });
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(6));
+    expect(source.transitFrames[5]?.origin).toEqual([0, 0]);
   } finally {
     clock.mockRestore();
   }

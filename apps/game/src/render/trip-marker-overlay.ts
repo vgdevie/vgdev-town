@@ -10,6 +10,8 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import type { Observer } from "@babylonjs/core/Misc/observable.js";
+import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import {
   GAME_CONSTANTS,
   type TripMarker,
@@ -86,7 +88,6 @@ function createBatch(
     scene,
   );
   mesh.material = material;
-  mesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
   mesh.isPickable = false;
   mesh.alwaysSelectAsActiveMesh = true;
   mesh.setEnabled(false);
@@ -98,10 +99,13 @@ export class TripMarkerOverlay {
   private markers: readonly TripMarker[] = [];
   private originX = 0;
   private originZ = 0;
+  private readonly rotation = Quaternion.Identity();
+  private readonly cameraRotation = Quaternion.Identity();
+  private readonly beforeRender: Observer<Scene>;
 
   constructor(
-    scene: Scene,
-    private readonly meshes: ChunkMeshSet,
+    private readonly scene: Scene,
+    private readonly meshes: Pick<ChunkMeshSet, "tileOutline">,
   ) {
     for (const kind of markerKinds) {
       for (
@@ -112,6 +116,14 @@ export class TripMarkerOverlay {
         this.batches.set(`${kind}:${size}`, createBatch(scene, kind, size));
       }
     }
+    this.beforeRender = scene.onBeforeRenderObservable.add(() => {
+      const camera = scene.activeCamera;
+      if (!camera) return;
+      camera.getWorldMatrix().decompose(undefined, this.cameraRotation);
+      if (this.rotation.equals(this.cameraRotation)) return;
+      this.rotation.copyFrom(this.cameraRotation);
+      this.refresh();
+    });
   }
 
   setMarkers(markers: readonly TripMarker[]): void {
@@ -146,12 +158,12 @@ export class TripMarkerOverlay {
       const key = `${marker.kind}:${marker.size}`;
       const transforms = instances.get(key) ?? [];
       const y =
-        outline.slice(0, -1).reduce((sum, point) => sum + point.y, 0) /
-          GAME_CONSTANTS.terrain.cornersPerTile +
-        GAME_CONSTANTS.debug.tripMarkerTerrainOffsetMeters;
+        Math.max(...outline.map((point) => point.y)) +
+        GAME_CONSTANTS.debug.tripMarkerTerrainOffsetMeters +
+        GAME_CONSTANTS.debug.tripMarkerIconSizeMeters / 2;
       const matrix = Matrix.Compose(
         Vector3.One(),
-        Quaternion.Identity(),
+        this.rotation,
         new Vector3(
           (marker.x + 0.5) * meters - this.originX,
           y,
@@ -179,6 +191,7 @@ export class TripMarkerOverlay {
   }
 
   dispose(): void {
+    this.scene.onBeforeRenderObservable.remove(this.beforeRender);
     for (const { mesh, material, texture } of this.batches.values()) {
       mesh.dispose();
       material.dispose();
