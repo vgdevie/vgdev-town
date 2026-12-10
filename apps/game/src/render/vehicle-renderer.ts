@@ -13,7 +13,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { VehicleFrameMessage } from "@vgdev/shared";
 
-const COMPONENTS_PER_VEHICLE = 5;
+const COMPONENTS_PER_VEHICLE = GAME_CONSTANTS.traffic.vehicleFrameComponents;
 const MATRIX_COMPONENTS = 16;
 const VEHICLE_RENDER = GAME_CONSTANTS.traffic.vehicleRender;
 const MODELS = VEHICLE_RENDER.models;
@@ -389,12 +389,13 @@ export class VehicleRenderer {
     }
     for (let vehicle = 0; vehicle < frame.count; vehicle += 1) {
       const offset = vehicle * COMPONENTS_PER_VEHICLE;
-      const type = values[offset + 4]!;
+      const type = values[offset + 5]!;
       if (
         !Number.isFinite(values[offset]!) ||
         !Number.isFinite(values[offset + 1]!) ||
         !Number.isFinite(values[offset + 2]!) ||
         !Number.isFinite(values[offset + 3]!) ||
+        !Number.isFinite(values[offset + 4]!) ||
         !Number.isInteger(type) ||
         type < 0 ||
         type >= this.batches.length
@@ -440,7 +441,7 @@ export class VehicleRenderer {
             ? 0
             : 1;
       this.lods[vehicle] = lod;
-      if (lod >= 0) counts[values[offset + 4]!]![lod] += 1;
+      if (lod >= 0) counts[values[offset + 5]!]![lod] += 1;
     }
 
     for (let type = 0; type < this.batches.length; type += 1) {
@@ -455,7 +456,8 @@ export class VehicleRenderer {
       if (lod < 0) continue;
       const offset = vehicle * COMPONENTS_PER_VEHICLE;
       const yaw = values[offset + 3]!;
-      const type = values[offset + 4]!;
+      const pitch = values[offset + 4]!;
+      const type = values[offset + 5]!;
       const batch = this.batches[type]![lod === 0 ? "model" : "rect"];
       const instanceIndex = written[type]![lod]!;
       this.translation.set(
@@ -463,7 +465,7 @@ export class VehicleRenderer {
         values[offset + 1]!,
         values[offset + 2]! + this.frameShiftZ,
       );
-      this.rotation.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
+      Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, this.rotation);
       Matrix.ComposeToRef(
         this.scale,
         this.rotation,

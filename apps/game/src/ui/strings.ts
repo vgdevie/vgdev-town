@@ -55,6 +55,11 @@ export const UI_STRINGS = {
     graphicsReload: "Reload",
     graphicsReset: "Reset to defaults",
     miniMapTitle: "Mini-map",
+    tripIntensity: "Trip intensity",
+    gameTime: "Time of day",
+    pauseTime: "Pause time",
+    resumeTime: "Resume time",
+    doubleTime: "Double speed",
     miniMapCanvasLabel:
       "Full-map snapshot; terrain updates as chunks are visited",
     miniMapNavigate: "Move camera on the mini-map. Use arrow keys to navigate.",
@@ -287,6 +292,11 @@ export const UI_STRINGS = {
     graphicsReload: "Перезагрузить",
     graphicsReset: "Сбросить настройки",
     miniMapTitle: "Мини-карта",
+    tripIntensity: "Интенсивность поездок",
+    gameTime: "Время суток",
+    pauseTime: "Пауза времени",
+    resumeTime: "Продолжить время",
+    doubleTime: "Двойная скорость",
     miniMapCanvasLabel:
       "Снимок всей карты; рельеф обновляется при посещении чанков",
     miniMapNavigate: "Переместить камеру по мини-карте. Используйте стрелки.",

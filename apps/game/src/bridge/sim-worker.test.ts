@@ -407,7 +407,7 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
         origin: [x, z],
         regions: [...regions],
       });
-      return Float64Array.of(5, 1, 2, 0, 3, 0, 0);
+      return Float64Array.of(5, 1, 2, 0, 3, 0, 0, 0);
     }
     static fromSave(
       seed: string,
@@ -622,7 +622,7 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     expect(frame?.count).toBe(1);
     expect(frame?.gameTimeSeconds).toBe(123);
     expect(frame && [...new Float64Array(frame.buffer)]).toEqual([
-      2, 0, 3, 0, 0,
+      2, 0, 3, 0, 0, 0,
     ]);
 
     clock.mockReturnValue(116);

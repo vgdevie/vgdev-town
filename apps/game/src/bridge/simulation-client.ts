@@ -569,7 +569,9 @@ export class SimulationClient {
         message.count > GAME_CONSTANTS.traffic.defaultAgentCapacity ||
         !(message.buffer instanceof ArrayBuffer) ||
         message.buffer.byteLength !==
-          message.count * 5 * Float64Array.BYTES_PER_ELEMENT
+          message.count *
+            GAME_CONSTANTS.traffic.vehicleFrameComponents *
+            Float64Array.BYTES_PER_ELEMENT
       ) {
         this.handleWorkerFailure(new Error("Invalid vehicle frame."));
         return;

@@ -927,7 +927,7 @@ async function handleMessage(input: unknown): Promise<void> {
       !Number.isFinite(gameTimeSeconds) ||
       gameTimeSeconds < 0 ||
       gameTimeSeconds >= GAME_CONSTANTS.traffic.gameDaySeconds ||
-      frame.length !== 2 + 5 * count
+      frame.length !== 2 + GAME_CONSTANTS.traffic.vehicleFrameComponents * count
     ) {
       throw new Error("WASM returned an invalid transit frame.");
     }

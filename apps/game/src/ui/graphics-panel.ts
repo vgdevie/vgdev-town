@@ -169,30 +169,50 @@ export function createGraphicsPanel(
     (value) => Number(value),
   );
 
-  const densityInput = document.createElement("input");
-  densityInput.type = "range";
-  densityInput.min = String(GAME_CONSTANTS.vegetation.densityMinPercent);
-  densityInput.max = String(GAME_CONSTANTS.vegetation.densityMaxPercent);
-  densityInput.step = String(
-    GAME_CONSTANTS.vegetation.densityControlStepPercent,
-  );
-  const densityValue = document.createElement("output");
-  const densityControl = document.createElement("span");
-  densityControl.append(densityInput, densityValue);
-  refreshers.push(() => {
-    densityInput.value = String(pending.decorationDensityPercent);
-    densityValue.value = `${pending.decorationDensityPercent}%`;
-  });
-  densityInput.addEventListener("input", () => {
-    densityValue.value = `${densityInput.value}%`;
-  });
-  densityInput.addEventListener("change", () => {
-    commit({
-      ...pending,
-      decorationDensityPercent: Number(densityInput.value),
+  const addRange = (
+    key: "decorationDensityPercent" | "tripIntensity",
+    label: string,
+    min: number,
+    max: number,
+    step: number,
+    suffix: string,
+  ) => {
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    const value = document.createElement("output");
+    const control = document.createElement("span");
+    control.append(input, value);
+    refreshers.push(() => {
+      input.value = String(pending[key]);
+      value.value = `${pending[key]}${suffix}`;
     });
-  });
-  addRow(strings.graphicsDecorationDensity, densityControl);
+    input.addEventListener("input", () => {
+      value.value = `${input.value}${suffix}`;
+    });
+    input.addEventListener("change", () => {
+      commit({ ...pending, [key]: Number(input.value) });
+    });
+    addRow(label, control);
+  };
+  addRange(
+    "decorationDensityPercent",
+    strings.graphicsDecorationDensity,
+    GAME_CONSTANTS.vegetation.densityMinPercent,
+    GAME_CONSTANTS.vegetation.densityMaxPercent,
+    GAME_CONSTANTS.vegetation.densityControlStepPercent,
+    "%",
+  );
+  addRange(
+    "tripIntensity",
+    strings.tripIntensity,
+    GAME_CONSTANTS.traffic.tripIntensity.minMultiplier,
+    GAME_CONSTANTS.traffic.tripIntensity.maxMultiplier,
+    GAME_CONSTANTS.traffic.tripIntensity.controlStep,
+    "×",
+  );
 
   const pixelRatio = document.createElement("p");
   const reloadNotice = document.createElement("p");

@@ -94,6 +94,24 @@ describe("parseGraphicsSettings", () => {
       }).invalidKeys,
     ).toEqual(["decorationDensityPercent"]);
   });
+
+  it("accepts a bounded trip multiplier and defaults old preferences to one", () => {
+    expect(parseGraphicsSettings({ msaa: false }).settings.tripIntensity).toBe(
+      1,
+    );
+    for (const value of [-1, 5.01, NaN, Infinity, "2"]) {
+      expect(
+        parseGraphicsSettings({ tripIntensity: value }).invalidKeys,
+      ).toEqual(["tripIntensity"]);
+    }
+    for (const tripIntensity of [0, 0.25, 2.5, 5]) {
+      const settings = { ...DEFAULT_GRAPHICS_SETTINGS, tripIntensity };
+      expect(
+        parseGraphicsSettings({ tripIntensity }).settings.tripIntensity,
+      ).toBe(tripIntensity);
+      expect(needsReload(DEFAULT_GRAPHICS_SETTINGS, settings)).toBe(false);
+    }
+  });
 });
 
 describe("getRenderPixelRatio", () => {

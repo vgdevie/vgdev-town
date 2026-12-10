@@ -280,8 +280,13 @@ pub mod roads {
 }
 
 pub mod traffic {
+    pub const VEHICLE_FRAME_COMPONENTS: i32 = 6;
     pub const SIMULATION_STEP_SECONDS: f64 = 0.1;
-    pub const GAME_DAY_SECONDS: i32 = 1440;
+    pub const GAME_DAY_SECONDS: i32 = 360;
+    pub const GAME_START_HOUR: i32 = 7;
+    pub const HOURS_PER_DAY: i32 = 24;
+    pub const MINUTES_PER_HOUR: i32 = 60;
+    pub const WARM_START_ROUTE_SEARCHES_PER_FRAME: i32 = 32;
     pub const TIME_SCALES: [i32; 3] = [1, 2, 4];
     pub const VIEW_UPDATE_INTERVAL_MS: i32 = 100;
     pub const MAX_CATCH_UP_SECONDS: f64 = 0.25;
@@ -315,12 +320,12 @@ pub mod traffic {
     }
     pub mod transit {
         pub const INTENSITY: i32 = 1;
-        pub const CAPACITY_SHARE: f64 = 0.25;
+        pub const CAPACITY_SHARE: i32 = 1;
         pub const LANE_CAPACITY_VPH: i32 = 1800;
         #[rustfmt::skip]
         pub const DAILY_CURVE: [f64; 24] =
             [0.4, 0.35, 0.3, 0.3, 0.35, 0.45, 0.65, 0.8, 0.9, 0.9, 0.85, 0.85, 0.85, 0.85, 0.85, 0.9, 0.95, 1.0, 1.0, 0.9, 0.75, 0.65, 0.55, 0.45];
-        pub const EXTERNAL_VEHICLE_MIX: [f64; 4] = [0.55, 0.3, 0.12, 0.03];
+        pub const EXTERNAL_VEHICLE_MIX: [f64; 4] = [0.18, 0.09, 0.7, 0.03];
     }
     pub const DEFAULT_AGENT_CAPACITY: i32 = 20000;
     pub const ROUTE_SEARCHES_PER_TICK: i32 = 32;

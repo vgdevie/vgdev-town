@@ -90,6 +90,27 @@ test("natural color correction is optional and persists across reloads @ui", asy
   await expect(correction).not.toBeChecked();
 });
 
+test("trip intensity persists without requiring a reload @ui @traffic", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("#settings").click();
+  const intensity = page.getByLabel("Trip intensity");
+  await expect(intensity).toHaveAttribute("min", "0");
+  await expect(intensity).toHaveAttribute("max", "5");
+  await intensity.fill("2.5");
+  await intensity.dispatchEvent("change");
+  await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
+  await page.reload();
+  await page.locator("#settings").click();
+  await expect(intensity).toHaveValue("2.5");
+  await intensity.fill("0");
+  await intensity.dispatchEvent("change");
+  await page.reload();
+  await page.locator("#settings").click();
+  await expect(intensity).toHaveValue("0");
+});
+
 test("the disabled islands preset cannot start a new world @ui", async ({
   page,
 }) => {

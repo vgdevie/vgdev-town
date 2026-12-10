@@ -5,6 +5,118 @@ import type {
 } from "@vgdev/shared";
 import { waitForNextRenderedFrame } from "./render-helpers";
 
+test("loaded routes already contain traffic and HUD controls pause and resume the clock @traffic @ui", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "vgdev.graphics-settings",
+      JSON.stringify({ tripIntensity: 1.75 }),
+    );
+    window.Worker = new Proxy(window.Worker, {
+      construct(target, args, newTarget) {
+        const worker = Reflect.construct(target, args, newTarget) as Worker;
+        if (args[1]?.name !== "sim-worker") return worker;
+        let sequence = 0;
+        const post = worker.postMessage.bind(worker);
+        worker.postMessage = (message: MainToSimWorkerMessage) => {
+          if (
+            message.t === "world.command" &&
+            message.command.t === "sim.intensity"
+          ) {
+            const root = document.querySelector<HTMLElement>("#app");
+            if (!root) throw new Error("Missing application root.");
+            root.dataset.tripIntensity = String(message.command.value);
+          }
+          post(message);
+        };
+        worker.addEventListener(
+          "message",
+          ({ data }: MessageEvent<WorkerToMainMessage>) => {
+            if (data.t !== "vehicles.frame") return;
+            const root = document.querySelector<HTMLElement>("#app");
+            if (!root) throw new Error("Missing application root.");
+            if (sequence === 0) {
+              root.dataset.firstTrafficCount = String(data.count);
+              root.dataset.firstGameTime = String(data.gameTimeSeconds);
+              const values = new Float64Array(data.buffer);
+              let minX = Infinity;
+              let maxX = -Infinity;
+              let minZ = Infinity;
+              let maxZ = -Infinity;
+              const stride = values.length / data.count;
+              for (let offset = 0; offset < values.length; offset += stride) {
+                minX = Math.min(minX, values[offset]);
+                maxX = Math.max(maxX, values[offset]);
+                minZ = Math.min(minZ, values[offset + 2]);
+                maxZ = Math.max(maxZ, values[offset + 2]);
+              }
+              root.dataset.firstTrafficSpan = String(
+                Math.max(maxX - minX, maxZ - minZ),
+              );
+            }
+            root.dataset.simTime = String(data.gameTimeSeconds);
+            root.dataset.simPositions = JSON.stringify([
+              ...new Float64Array(data.buffer),
+            ]);
+            root.dataset.simFrame = String(++sequence);
+          },
+        );
+        return worker;
+      },
+    });
+  });
+  await page.goto("/?map=128&preset=plain&seed=42");
+  const app = page.locator("#app");
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90000 });
+  expect(
+    Number(await app.getAttribute("data-first-traffic-count")),
+  ).toBeGreaterThan(8);
+  expect(
+    Number(await app.getAttribute("data-first-traffic-span")),
+  ).toBeGreaterThan(400);
+  await expect(app).toHaveAttribute("data-first-game-time", "105");
+  await expect(app).toHaveAttribute("data-trip-intensity", "1.75");
+  await page.getByRole("button", { name: "Mini-map", exact: true }).click();
+  const clock = page.locator(".mini-map__time");
+  await expect(clock).toBeVisible();
+  await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
+  const pause = page.getByRole("button", { name: "Pause time", exact: true });
+  await expect(pause).toHaveText("");
+  await pause.click();
+  const firstFrame = Number(await app.getAttribute("data-sim-frame"));
+  await expect
+    .poll(async () => Number(await app.getAttribute("data-sim-frame")))
+    .toBeGreaterThan(firstFrame + 3);
+  const pausedTime = await app.getAttribute("data-sim-time");
+  const pausedPositions = await app.getAttribute("data-sim-positions");
+  const pausedClock = await clock.textContent();
+  if (pausedTime === null || pausedPositions === null || pausedClock === null) {
+    throw new Error("Missing paused simulation state.");
+  }
+  const speed = page.getByRole("button", { name: "Double speed", exact: true });
+  await speed.click();
+  await expect(speed).toHaveAttribute("aria-pressed", "true");
+  const nextFrame = Number(await app.getAttribute("data-sim-frame"));
+  await expect
+    .poll(async () => Number(await app.getAttribute("data-sim-frame")))
+    .toBeGreaterThan(nextFrame + 6);
+  await expect(app).toHaveAttribute("data-sim-time", pausedTime);
+  await expect(app).toHaveAttribute("data-sim-positions", pausedPositions);
+  await expect(clock).toHaveText(pausedClock);
+  await page.screenshot({ path: testInfo.outputPath("time-controls.png") });
+  await page.getByRole("button", { name: "Resume time", exact: true }).click();
+  await expect
+    .poll(async () => Number(await app.getAttribute("data-sim-time")))
+    .toBeGreaterThan(Number(pausedTime));
+  await speed.click();
+  await expect(speed).toHaveAttribute("aria-pressed", "false");
+  expect(errors).toEqual([]);
+});
+
 test("traffic frames follow rendering without queuing behind a slow worker @traffic", async ({
   page,
 }) => {

@@ -6,6 +6,7 @@ use serde::Serialize;
 mod city;
 mod routing;
 mod transit;
+mod warm_start;
 use city::{Arrival, CityDemand};
 use routing::{RoutePlanner, RouteSearchMetrics};
 use transit::TransitDemand;
@@ -166,7 +167,9 @@ impl std::fmt::Display for TrafficError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self {
             Self::InvalidGraph => "lane graph contains invalid geometry or speed",
-            Self::InvalidTimeDelta => "elapsed time must be finite and non-negative",
+            Self::InvalidTimeDelta => {
+                "elapsed time must be finite, non-negative and fit the fixed-step budget"
+            }
             Self::InvalidTimeScale => "time scale must be 0, 1, 2, or 4",
             Self::InvalidTripIntensity => "trip intensity must be finite and between 0 and 5",
             Self::InvalidInterpolation => "interpolation alpha must be between 0 and 1",
@@ -265,7 +268,7 @@ struct SimManeuver {
 #[derive(Clone, Copy)]
 struct FrameEntry {
     vehicle_id: u64,
-    values: [f64; 5],
+    values: [f64; traffic_constants::VEHICLE_FRAME_COMPONENTS as usize],
 }
 
 struct FrameBuffer {
@@ -656,7 +659,9 @@ impl TrafficSimulation {
             next_vehicle_id: 1,
             time_scale: traffic_constants::TIME_SCALES[0] as u32,
             trip_intensity: f64::from(traffic_constants::trip_intensity::DEFAULT_MULTIPLIER),
-            game_time_seconds: 0.0,
+            game_time_seconds: f64::from(traffic_constants::GAME_DAY_SECONDS)
+                * f64::from(traffic_constants::GAME_START_HOUR)
+                / f64::from(traffic_constants::HOURS_PER_DAY),
             accumulator_seconds: 0.0,
             origin: [0.0; 3],
         };
@@ -691,10 +696,14 @@ impl TrafficSimulation {
         if self.active_regions != regions {
             self.update_active_regions(regions)?;
         }
+        if self.warm_start_city_trips() {
+            self.capture_frame();
+        }
         Ok(())
     }
 
     fn update_active_regions(&mut self, regions: BTreeSet<[i32; 2]>) -> Result<(), TrafficError> {
+        let added = regions.difference(&self.active_regions).copied().collect();
         self.active_regions = regions;
         self.transit
             .update_entries(&self.active_regions, &self.lanes);
@@ -726,6 +735,8 @@ impl TrafficSimulation {
                 }
             }
         }
+        self.warm_start_transit(&added);
+        self.queue_city_warm_start(&added);
         self.capture_frame();
         Ok(())
     }
@@ -763,6 +774,12 @@ impl TrafficSimulation {
         {
             return Err(TrafficError::InvalidTimeDelta);
         }
+        let accumulated = self.accumulator_seconds + elapsed_seconds * f64::from(self.time_scale);
+        let pending_steps = accumulated / traffic_constants::SIMULATION_STEP_SECONDS;
+        if pending_steps > f64::from(u32::MAX) {
+            return Err(TrafficError::InvalidTimeDelta);
+        }
+        let steps = (pending_steps + f64::EPSILON * pending_steps.max(1.0)).floor() as u32;
         let shift = [
             origin[0] - self.origin[0],
             origin[1] - self.origin[1],
@@ -778,13 +795,11 @@ impl TrafficSimulation {
             }
         }
         self.origin = origin;
-        self.accumulator_seconds += elapsed_seconds * f64::from(self.time_scale);
-        let mut steps = 0;
-        while self.accumulator_seconds >= traffic_constants::SIMULATION_STEP_SECONDS {
+        for _ in 0..steps {
             self.tick()?;
-            self.accumulator_seconds -= traffic_constants::SIMULATION_STEP_SECONDS;
-            steps += 1;
         }
+        self.accumulator_seconds =
+            (accumulated - f64::from(steps) * traffic_constants::SIMULATION_STEP_SECONDS).max(0.0);
         Ok(steps)
     }
 
@@ -1062,7 +1077,9 @@ impl TrafficSimulation {
         }
         let current = &self.frames[self.current_frame];
         let previous = &self.frames[1 - self.current_frame];
-        let mut output = Vec::with_capacity(2 + current.entries.len() * 5);
+        let mut output = Vec::with_capacity(
+            2 + current.entries.len() * traffic_constants::VEHICLE_FRAME_COMPONENTS as usize,
+        );
         output.push(current.tick as f64);
         output.push(current.entries.len() as f64);
         for entry in &current.entries {
@@ -1461,7 +1478,7 @@ impl TrafficSimulation {
             {
                 continue;
             }
-            let (point, _, _) = sample_lane(&self.lanes[from], self.pos_on_lane[slot]);
+            let (point, _, _, _) = sample_lane(&self.lanes[from], self.pos_on_lane[slot]);
             let position = closest_distance_along_lane(&self.lanes[to as usize], point);
             let gap_remaining = merging.then(|| merge_remaining.unwrap_or(f64::INFINITY));
             if !self.can_change_lane(slot, to as usize, position, gap_remaining) {
@@ -2329,7 +2346,7 @@ impl TrafficSimulation {
                 continue;
             }
             let lane = &lanes[lane_ids[slot] as usize];
-            let (point, dx, dz) = sample_lane(lane, positions[slot]);
+            let (point, dx, dy, dz) = sample_lane(lane, positions[slot]);
             output.entries.push(FrameEntry {
                 vehicle_id: vehicle_ids[slot],
                 values: [
@@ -2337,6 +2354,7 @@ impl TrafficSimulation {
                     point.y - origin[1],
                     point.z - origin[2],
                     dx.atan2(dz),
+                    -dy.atan2(dx.hypot(dz)),
                     vehicle_types[slot].type_index(),
                 ],
             });
@@ -2534,7 +2552,7 @@ fn point_distance(first: GraphPoint, second: GraphPoint) -> f64 {
         .hypot(second.z - first.z)
 }
 
-fn sample_lane(lane: &SimLane, position: f64) -> (GraphPoint, f64, f64) {
+fn sample_lane(lane: &SimLane, position: f64) -> (GraphPoint, f64, f64, f64) {
     let mut index = lane
         .distances
         .partition_point(|distance| *distance < position);
@@ -2554,11 +2572,16 @@ fn sample_lane(lane: &SimLane, position: f64) -> (GraphPoint, f64, f64) {
             z: start.z + (end.z - start.z) * fraction,
         },
         end.x - start.x,
+        end.y - start.y,
         end.z - start.z,
     )
 }
 
-fn interpolate_values(previous: [f64; 5], current: [f64; 5], alpha: f64) -> [f64; 5] {
+fn interpolate_values(
+    previous: [f64; traffic_constants::VEHICLE_FRAME_COMPONENTS as usize],
+    current: [f64; traffic_constants::VEHICLE_FRAME_COMPONENTS as usize],
+    alpha: f64,
+) -> [f64; traffic_constants::VEHICLE_FRAME_COMPONENTS as usize] {
     let yaw_delta = (current[3] - previous[3] + std::f64::consts::PI)
         .rem_euclid(std::f64::consts::TAU)
         - std::f64::consts::PI;
@@ -2567,7 +2590,8 @@ fn interpolate_values(previous: [f64; 5], current: [f64; 5], alpha: f64) -> [f64
         previous[1] + (current[1] - previous[1]) * alpha,
         previous[2] + (current[2] - previous[2]) * alpha,
         (previous[3] + yaw_delta * alpha).rem_euclid(std::f64::consts::TAU),
-        current[4],
+        previous[4] + (current[4] - previous[4]) * alpha,
+        current[5],
     ]
 }
 
@@ -3080,7 +3104,10 @@ mod tests {
             previous_detour_share = current_detour_share;
         }
 
-        assert!((simulation.game_time_seconds() - 120.0).abs() < 1e-8);
+        let start = f64::from(traffic_constants::GAME_DAY_SECONDS)
+            * f64::from(traffic_constants::GAME_START_HOUR)
+            / f64::from(traffic_constants::HOURS_PER_DAY);
+        assert!((simulation.game_time_seconds() - start - 120.0).abs() < 1e-8);
         assert!(previous_detour_share > initial_detour_share);
         assert!(previous_detour_share * 2 > buckets);
     }
@@ -3744,13 +3771,37 @@ mod tests {
     }
 
     #[test]
+    fn clock_starts_at_seven_and_wraps_after_a_six_minute_day() {
+        let mut sim = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
+        assert_eq!(sim.game_time_seconds(), 105.0);
+        sim.advance(360.0, [0.0; 3]).unwrap();
+        assert!((sim.game_time_seconds() - 105.0).abs() < 1e-8);
+    }
+
+    #[test]
     fn fixed_step_and_time_scale_advance_game_clock() {
         let mut simulation = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
         let start = simulation.game_time_seconds();
         simulation.set_time_scale(2).unwrap();
         assert_eq!(simulation.advance(0.25, [0.0; 3]).unwrap(), 5);
-        assert!((simulation.game_time_seconds() - start - 0.5).abs() < f64::EPSILON);
+        assert!((simulation.game_time_seconds() - start - 0.5).abs() < 1e-10);
         assert_eq!(simulation.frame(1.0).unwrap()[0], 5.0);
+    }
+
+    #[test]
+    fn oversized_time_delta_does_not_change_frames_origin_or_clock() {
+        let mut sim = TrafficSimulation::new(loop_graph(1000.0), 7, 8).unwrap();
+        sim.spawn_random(1);
+        sim.advance(0.15, [0.0; 3]).unwrap();
+        let hash = sim.state_hash();
+        let frame = sim.interpolated_frame().unwrap();
+        assert_eq!(
+            sim.advance(f64::MAX, [100.0; 3]),
+            Err(TrafficError::InvalidTimeDelta)
+        );
+        assert_eq!(sim.origin, [0.0; 3]);
+        assert_eq!(sim.state_hash(), hash);
+        assert_eq!(sim.interpolated_frame().unwrap(), frame);
     }
 
     #[test]
@@ -3862,7 +3913,58 @@ mod tests {
         assert_eq!(previous[0], 1.0);
         assert_eq!(previous[2], before[2]);
         assert!(current[2] > previous[2]);
-        assert_eq!(current.len(), 7);
+        assert_eq!(
+            current.len(),
+            2 + traffic_constants::VEHICLE_FRAME_COMPONENTS as usize
+        );
+    }
+
+    #[test]
+    fn render_frames_include_pitch_for_sloped_lanes() {
+        let step = f64::from(crate::constants::terrain::HEIGHT_STEP_METERS);
+        let tile = f64::from(crate::constants::grid::METERS_PER_TILE);
+        let simulation_lane = lane(
+            "slope",
+            vec![
+                GraphPoint {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                GraphPoint {
+                    x: 0.0,
+                    y: step,
+                    z: tile,
+                },
+                GraphPoint {
+                    x: 0.0,
+                    y: step,
+                    z: tile * 2.0,
+                },
+            ],
+            [0, 0],
+        );
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: vec![simulation_lane],
+                ..LaneGraph::default()
+            },
+            7,
+            1,
+        )
+        .unwrap();
+        assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
+        simulation.capture_frame();
+
+        let frame = simulation.frame(1.0).unwrap();
+        let expected_pitch = -(step / tile).atan();
+        assert!((frame[6] - expected_pitch).abs() < 1e-12);
+        assert_eq!(frame[7], VehicleType::CarA.type_index());
+
+        simulation.pos_on_lane[0] = simulation.lanes[0].distances[1] + 1.0;
+        simulation.capture_frame();
+        let interpolated = simulation.frame(0.5).unwrap();
+        assert!((interpolated[6] - expected_pitch / 2.0).abs() < 1e-12);
     }
 
     #[test]

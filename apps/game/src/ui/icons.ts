@@ -3,6 +3,9 @@ export type IconName =
   | "settings"
   | "terrain"
   | "menu"
+  | "pause"
+  | "play"
+  | "fast-forward"
   | "hammer"
   | "close"
   | "undo"
@@ -39,6 +42,9 @@ const paths: Record<IconName, string> = {
     "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0-5v2m0 13v2m9-8h-2m-14 0H3m15.36-6.36-1.42 1.42M7.06 16.94l-1.42 1.42m12.72 0-1.42-1.42M7.06 7.06 5.64 5.64",
   terrain: "m3 19 6-10 4 6 3-4 5 8H3Zm6-10 3-5 3 5",
   menu: "M4 6h16M4 12h16M4 18h16",
+  pause: "M7 5h3v14H7V5Zm7 0h3v14h-3V5Z",
+  play: "m7 4 13 8-13 8V4Z",
+  "fast-forward": "m3 5 9 7-9 7V5Zm9 0 9 7-9 7V5Z",
   hammer: "m14 4 2-2 5 5-2 2-1-1-8 8-2 4-4 1 1-4 8-8-1-1 2-2Z",
   close: "M5 5l14 14M19 5 5 19",
   undo: "M9 7 4 12l5 5M4 12h10a5 5 0 0 1 5 5",

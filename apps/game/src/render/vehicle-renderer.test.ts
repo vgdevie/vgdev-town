@@ -32,15 +32,15 @@ it("batches four vehicle types into model and rectangle LODs within eight draws"
   const renderer = new VehicleRenderer(scene);
   try {
     const entries = [
-      [5, 0, 6, 0, 0],
-      [10, 0, 0, 0, 1],
-      [20, 0, 0, 0, 2],
-      [30, 0, 0, 0, 3],
-      [400, 0, 0, 0, 0],
-      [410, 0, 0, 0, 1],
-      [420, 0, 0, 0, 2],
-      [430, 0, 0, 0, 3],
-      [700, 0, 0, 0, 0],
+      [5, 0, 6, 0, 0, 0],
+      [10, 0, 0, 0, 0, 1],
+      [20, 0, 0, 0, 0, 2],
+      [30, 0, 0, 0, 0, 3],
+      [400, 0, 0, 0, 0, 0],
+      [410, 0, 0, 0, 0, 1],
+      [420, 0, 0, 0, 0, 2],
+      [430, 0, 0, 0, 0, 3],
+      [700, 0, 0, 0, 0, 0],
     ];
     renderer.update(frame(entries), Vector3.Zero());
 
@@ -94,7 +94,7 @@ it("draws every vehicle as a rectangle once the camera zooms out", () => {
           .thinInstanceCount,
     );
   try {
-    renderer.update(frame([[0, 0, 0, 0, 2]]), Vector3.Zero());
+    renderer.update(frame([[0, 0, 0, 0, 0, 2]]), Vector3.Zero());
     expect(counts()).toEqual([1, 0]);
 
     renderer.setViewHeight(rectLodViewHeightMeters);
@@ -117,6 +117,44 @@ it("draws every vehicle as a rectangle once the camera zooms out", () => {
       -160,
     );
     expect(() => renderer.setViewHeight(0)).toThrow(RangeError);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+  }
+});
+
+it("tilts models and rectangle LODs to match uphill and downhill lanes", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const renderer = new VehicleRenderer(scene);
+  const slope = Math.atan2(
+    GAME_CONSTANTS.terrain.heightStepMeters,
+    GAME_CONSTANTS.grid.metersPerTile,
+  );
+  const frameData = frame([
+    [0, 0, 0, 0, -slope, 0],
+    [10, 0, 0, 0, slope, 1],
+  ]);
+  const forwardY = (name: string, index: number) => {
+    const mesh = scene.getMeshByName(name);
+    if (!(mesh instanceof Mesh)) {
+      throw new Error(`Missing vehicle instance mesh ${name}.`);
+    }
+    const matrix = mesh.thinInstanceGetWorldMatrices()[index];
+    if (!matrix) throw new Error(`Missing vehicle instance matrix ${index}.`);
+    return Vector3.TransformNormal(Vector3.Forward(), matrix).normalize().y;
+  };
+  try {
+    renderer.update(frameData, Vector3.Zero());
+    expect(forwardY("vehicles-car_a-model", 0)).toBeCloseTo(Math.sin(slope));
+    expect(forwardY("vehicles-car_b-model", 0)).toBeCloseTo(-Math.sin(slope));
+
+    renderer.setViewHeight(
+      GAME_CONSTANTS.traffic.vehicleRender.rectLodViewHeightMeters,
+    );
+    expect(forwardY("vehicles-car_a-rect", 0)).toBeCloseTo(Math.sin(slope));
+    expect(forwardY("vehicles-car_b-rect", 0)).toBeCloseTo(-Math.sin(slope));
   } finally {
     renderer.dispose();
     scene.dispose();
@@ -161,14 +199,17 @@ it("rebases existing vehicles until the next origin-relative frame arrives", () 
   const scene = new Scene(engine);
   const renderer = new VehicleRenderer(scene);
   try {
-    renderer.update(frame([[10, 0, 20, 0, 0]]), new Vector3(10, 0, 20));
+    renderer.update(frame([[10, 0, 20, 0, 0, 0]]), new Vector3(10, 0, 20));
     const model = scene.getMeshByName("vehicles-car_a-model");
     expect(model?.position.asArray()).toEqual([0, 0, 0]);
 
     renderer.setOrigin(160, -160);
     expect(model?.position.asArray()).toEqual([-160, 0, 160]);
 
-    renderer.update(frame([[-150, 0, 180, 0, 0]]), new Vector3(-150, 0, 180));
+    renderer.update(
+      frame([[-150, 0, 180, 0, 0, 0]]),
+      new Vector3(-150, 0, 180),
+    );
     expect(model?.position.asArray()).toEqual([0, 0, 0]);
   } finally {
     renderer.dispose();
@@ -195,7 +236,7 @@ it("rejects malformed frame data instead of rendering invalid positions", () => 
       ),
     ).toThrow("Vehicle frame buffer has an invalid length.");
     expect(() =>
-      renderer.update(frame([[0, 0, 0, 0, 4]]), Vector3.Zero()),
+      renderer.update(frame([[0, 0, 0, 0, 0, 4]]), Vector3.Zero()),
     ).toThrow("Vehicle frame contains an invalid entry.");
   } finally {
     renderer.dispose();

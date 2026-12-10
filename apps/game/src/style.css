@@ -163,6 +163,19 @@ body {
   pointer-events: none;
 }
 
+.mini-map__time {
+  position: absolute;
+  inset-block-end: 0.35rem;
+  inset-inline-start: 0.35rem;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.2rem;
+  background: #263634;
+  color: #f3f5f4;
+  font: 0.875rem sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .pwa-panel {
   margin-bottom: 0.75rem;
   padding: 0.6rem;
@@ -561,7 +574,8 @@ body {
 .new-game-menu input,
 .new-game-menu select,
 .new-game-menu button,
-.main-menu-button {
+.main-menu-button,
+.time-controls button {
   box-sizing: border-box;
   min-height: 2.75rem;
   border: 1px solid #263634;
@@ -642,10 +656,36 @@ body {
   cursor: pointer;
 }
 
+.time-controls {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: 1rem;
+  inset-inline-start: 4.25rem;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.time-controls button {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  padding: 0;
+  color: #f3f5f4;
+  background: #263634;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.time-controls button[aria-pressed="true"] {
+  background: #35784d;
+}
+
 .new-game-menu button:focus-visible,
 .new-game-menu input:focus-visible,
 .new-game-menu select:focus-visible,
-.main-menu-button:focus-visible {
+.main-menu-button:focus-visible,
+.time-controls button:focus-visible {
   outline: 3px solid #d9c46c;
   outline-offset: 2px;
 }

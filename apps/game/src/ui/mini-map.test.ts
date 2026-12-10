@@ -51,6 +51,14 @@ it("keeps the building mask while the mesh worker takes ownership of chunk buffe
     onError,
     vi.fn(),
   );
+  const clock = map.root.querySelector("time");
+  expect(clock?.textContent).toBe("07:00");
+  map.updateGameTime(180);
+  expect(clock?.textContent).toBe("12:00");
+  expect(clock?.dateTime).toBe("12:00");
+  map.updateGameTime(0);
+  expect(clock?.textContent).toBe("00:00");
+  expect(() => map.updateGameTime(NaN)).toThrow("Invalid simulation time.");
   const encoded = new ArrayBuffer(1);
   const mask = new Uint8Array((size * size) / 8);
   mask[0] = 1;

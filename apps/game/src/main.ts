@@ -44,6 +44,7 @@ import type { ActiveToolId } from "./ui/tools/registry";
 import { workerErrorReason } from "./ui/worker-error";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
+import { createTimeControls } from "./ui/time-controls";
 import {
   createMainMenuButton,
   createNewGameMenu,
@@ -263,6 +264,7 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
     newGameMenu?.setLocked(locked);
     if (graphicsPanel) graphicsPanel.root.inert = locked;
     if (mainMenuButton) mainMenuButton.root.disabled = locked;
+    if (timeControls) timeControls.root.inert = locked;
   });
 }
 // Test scenes ignore stored settings to stay deterministic.
@@ -295,6 +297,7 @@ let simulationClient: SimulationClient | undefined;
 let disposeStreaming: (() => void) | undefined;
 let activeRenderer: Awaited<ReturnType<typeof createRenderer>> | undefined;
 let mainMenuButton: ReturnType<typeof createMainMenuButton> | undefined;
+let timeControls: ReturnType<typeof createTimeControls> | undefined;
 let newGameMenu: NewGameMenu | undefined;
 let savedSlot: SavedWorldMetadata | undefined;
 let autosaveTimer: number | undefined;
@@ -326,6 +329,8 @@ function stopCurrentGame(): void {
   simulationClient = undefined;
   mainMenuButton?.dispose();
   mainMenuButton = undefined;
+  timeControls?.dispose();
+  timeControls = undefined;
   activeRenderer?.engine.stopRenderLoop();
   activeRenderer?.engine.dispose();
   activeRenderer = undefined;
@@ -485,6 +490,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
 
   const client = simulationClient;
   let fatalWorkerError: SimulationError | undefined;
+  client.sendCommand({
+    t: "sim.intensity",
+    value: graphicsSettings.tripIntensity,
+  });
   let reportWorkerFailure = (error: SimulationError) => {
     fatalWorkerError = error;
   };
@@ -645,15 +654,20 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     if (acknowledgedOrigin !== originRevision) return;
     try {
       vehicleRenderer.update(frame, camera.target);
+      miniMap?.updateGameTime(frame.gameTimeSeconds);
       if (testScene === "traffic_transit" || cityTrafficScene) {
         overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
       }
       if (cityTrafficScene && !cityTrafficVisible) {
         const data = new Float64Array(frame.buffer);
         const tile = GAME_CONSTANTS.grid.metersPerTile;
-        for (let offset = 0; offset < data.length; offset += 5) {
+        for (
+          let offset = 0;
+          offset < data.length;
+          offset += GAME_CONSTANTS.traffic.vehicleFrameComponents
+        ) {
           if (
-            data[offset + 4] ===
+            data[offset + 5] ===
               GAME_CONSTANTS.traffic.vehicles.truck.typeIndex &&
             Math.abs(data[offset] + originX) <= 2 * tile &&
             Math.abs(data[offset + 2] + originZ) <= tile
@@ -927,20 +941,24 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       0,
       Math.PI / 2,
       0,
+      0,
       15,
       height,
       0,
       (Math.PI * 3) / 2,
+      0,
       1,
       0,
       height,
       -15,
+      0,
       0,
       2,
       0,
       height,
       15,
       Math.PI,
+      0,
       3,
     ]);
     vehicleRenderer.update(
@@ -1003,8 +1021,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   const showPixelRatio = () =>
     graphicsPanel?.setRenderPixelRatio(graphics.getRenderPixelRatio());
   let activeTreeDensity = treeDensityPercent;
+  let activeTripIntensity = graphicsSettings.tripIntensity;
   const updateGraphics = (settings: GraphicsSettings) => {
     graphics.apply(settings);
+    if (settings.tripIntensity !== activeTripIntensity) {
+      client.sendCommand({ t: "sim.intensity", value: settings.tripIntensity });
+      activeTripIntensity = settings.tripIntensity;
+    }
     if (settings.decorationDensityPercent !== activeTreeDensity) {
       meshes?.setTreeDensityPercent(settings.decorationDensityPercent);
       activeTreeDensity = settings.decorationDensityPercent;
@@ -1458,6 +1481,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   };
   overlay.setRenderer(renderer);
   if (testScene === null && !waterPreview) {
+    timeControls?.dispose();
+    timeControls = createTimeControls(
+      applicationRoot,
+      (value) => client.sendCommand({ t: "sim.speed", value }),
+      reportActionError,
+    );
+    timeControls.root.inert = toolsLocked;
     mainMenuButton?.dispose();
     mainMenuButton = createMainMenuButton(applicationRoot, () => {
       if (mainMenuButton) mainMenuButton.root.disabled = true;

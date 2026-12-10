@@ -125,6 +125,7 @@ pub(super) struct CityDemand {
     next_departure: usize,
     main_component: Vec<bool>,
     in_flight: Vec<Option<Journey>>,
+    warm_regions: VecDeque<([i32; 2], usize)>,
 }
 
 impl CityDemand {
@@ -202,7 +203,7 @@ impl TrafficSimulation {
                         .take_while(|(id, _)| id.starts_with(&prefix))
                     {
                         let position = closest_distance_along_lane(&self.lanes[lane], center);
-                        let (point, _, _) = sample_lane(&self.lanes[lane], position);
+                        let (point, _, _, _) = sample_lane(&self.lanes[lane], position);
                         let distance = (point.x - marker_x).hypot(point.z - marker_z);
                         if best.is_none_or(|(previous, _)| distance < previous) {
                             best = Some((distance, Access { lane, position }));
@@ -259,7 +260,96 @@ impl TrafficSimulation {
             next_departure: 0,
             main_component,
             in_flight,
+            warm_regions: VecDeque::new(),
         };
+    }
+
+    pub(super) fn queue_city_warm_start(&mut self, regions: &BTreeSet<[i32; 2]>) {
+        self.city
+            .warm_regions
+            .retain(|(region, _)| self.active_regions.contains(region));
+        if !self.city.departures.is_empty() && self.trip_intensity > 0.0 {
+            self.city
+                .warm_regions
+                .extend(regions.iter().map(|&region| (region, 0)));
+        }
+    }
+
+    pub(super) fn warm_start_city_trips(&mut self) -> bool {
+        let mut spawned = false;
+        for _ in 0..traffic_constants::WARM_START_ROUTE_SEARCHES_PER_FRAME {
+            let Some(&(region, index)) = self.city.warm_regions.front() else {
+                break;
+            };
+            if !self.active_regions.contains(&region)
+                || index == self.city.departures.len()
+                || self.trip_intensity == 0.0
+                || self.free_slots.is_empty()
+            {
+                self.city.warm_regions.pop_front();
+                continue;
+            }
+            self.city
+                .warm_regions
+                .front_mut()
+                .expect("pending region")
+                .1 += 1;
+            let source = &self.city.departures[index];
+            let from = source.from;
+            let purpose = source.purpose;
+            let rate = source.tick_rate / traffic_constants::SIMULATION_STEP_SECONDS
+                * daily_factor(purpose.curve(), self.game_time_seconds)
+                * self.trip_intensity;
+            if rate == 0.0 || !purpose.can_depart(&self.city.zones[from]) {
+                continue;
+            }
+            let start = self.city.zones[from].access.expect("connected departure");
+            let sample = self.random_unit();
+            let Some((to, finish)) = self.city_target(from, start, purpose, sample) else {
+                continue;
+            };
+            let vehicle = purpose.vehicle(self.random_unit());
+            let Some(path) = self.city_route(start, finish, vehicle) else {
+                continue;
+            };
+            let seconds = self.route_planner.path_cost(
+                &self.lanes,
+                &self.next_lanes,
+                &self.lateral_lanes,
+                &self.lane_maneuvers,
+                &self.maneuvers,
+                &path,
+                vehicle,
+                0.0,
+            );
+            let positions = self.warm_route_positions(
+                &path,
+                start.position,
+                finish.position,
+                rate * (-purpose.beta() * seconds).exp(),
+                &BTreeSet::from([region]),
+            );
+            let journey = Journey {
+                from,
+                to,
+                purpose,
+                finish,
+            };
+            for (step, position) in positions {
+                if !purpose.can_depart(&self.city.zones[from])
+                    || purpose.target_capacity(&self.city.zones[to]) == 0
+                {
+                    break;
+                }
+                let vehicle = purpose.vehicle(self.random_unit());
+                if let Some(slot) = self.spawn_warm_agent(vehicle, &path, step, position) {
+                    self.city.in_flight[slot] = Some(journey);
+                    self.city.depart(journey);
+                    spawned = true;
+                }
+            }
+        }
+        spawned
     }
 
     fn main_city_component(&self) -> Vec<bool> {
@@ -582,27 +672,78 @@ mod tests {
             assert_eq!(work.departed, 0);
             let morning = (home.departed, work.arrived, sim.state_hash());
 
-            sim.advance(hour(4.0), [0.0; 3]).unwrap();
+            sim.advance(hour(6.0), [0.0; 3]).unwrap();
             let [home, work] = sim.city.zones.as_slice() else {
                 panic!("expected two zones");
             };
             assert_eq!(work.reserved_jobs, 0);
-            assert_eq!(work.at_work, work.units);
-            assert_eq!(home.departed, u64::from(work.units));
+            assert!(work.at_work > 0 && work.at_work <= work.units);
+            assert_eq!(home.departed, u64::from(work.at_work));
             assert_eq!(work.arrived, home.departed);
             assert_eq!(home.away, work.at_work);
+            let employed = work.at_work;
 
-            sim.advance(hour(11.0), [0.0; 3]).unwrap();
+            sim.advance(hour(10.0), [0.0; 3]).unwrap();
             let [home, work] = sim.city.zones.as_slice() else {
                 panic!("expected two zones");
             };
             assert!(home.arrived >= morning.1);
             assert_eq!(work.departed, home.arrived);
-            assert_eq!(home.away + work.departed as u32, work.units);
+            assert_eq!(home.away + work.departed as u32, employed);
             assert_eq!(home.offscreen + work.offscreen + home.lost + work.lost, 0);
             (morning, home.arrived, sim.state_hash())
         };
         assert_eq!(run(42), run(42));
+    }
+
+    #[test]
+    fn passenger_marker_demand_remains_off_at_midnight() {
+        let mut world = marked_world(&[(-3, -1, Home, 4), (3, 1, Work, 4), (0, 1, Shop, 4)]);
+        world
+            .build_road_path(&[(-5, 0), (5, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let mut sim = simulation(&world, 42);
+        sim.game_time_seconds = hour(0.0);
+        sim.advance(hour(2.0), [0.0; 3]).unwrap();
+        assert_eq!(sim.city.zones[0].departed, 0);
+        assert_eq!(sim.active_count(), 0);
+    }
+
+    #[test]
+    fn marker_routes_are_populated_on_load_and_arrivals_keep_capacity_balanced() {
+        let mut world = marked_world(&[(-25, -1, Home, 4), (25, 1, Work, 4)]);
+        world
+            .build_road_path(&[(-30, 0), (30, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let TrafficNetwork { graph, sites, .. } = world.traffic_network(42).unwrap();
+        let mut sim = TrafficSimulation::new(graph, 42, 256).unwrap();
+        sim.set_active_regions([]).unwrap();
+        sim.configure_city_trips(sites);
+        let time = sim.game_time_seconds();
+        sim.set_transit_regions([[-1, 0], [0, 0]]).unwrap();
+        assert!(sim.active_count() > 0);
+        assert_eq!(sim.game_time_seconds(), time);
+        assert!(sim.city.zones[1].reserved_jobs > 0);
+        let warmed = sim.city.zones[0].departed;
+        assert_eq!(warmed, u64::from(sim.city.zones[1].reserved_jobs));
+        assert!(sim.pos_on_lane.iter().enumerate().any(|(slot, &position)| {
+            sim.active[slot]
+                && sample_lane(&sim.lanes[sim.lane_id[slot] as usize], position)
+                    .0
+                    .x
+                    .abs()
+                    < 150.0
+        }));
+        let ids = sim.next_vehicle_id;
+        sim.set_transit_regions([[-1, 0], [0, 0]]).unwrap();
+        assert_eq!(sim.next_vehicle_id, ids);
+        sim.set_trip_intensity(0.0).unwrap();
+        sim.advance(100.0, [0.0; 3]).unwrap();
+        assert_eq!(sim.city.zones[1].reserved_jobs, 0);
+        assert_eq!(sim.city.zones[1].arrived, warmed);
+        assert_eq!(sim.city.zones[1].at_work, warmed as u32);
+        assert_eq!(sim.city.zones[0].away, warmed as u32);
+        assert_eq!(sim.city.zones[1].lost, 0);
     }
 
     #[test]

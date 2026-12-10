@@ -30,6 +30,34 @@ impl TransitDemand {
 }
 
 impl TrafficSimulation {
+    fn transit_trip_rate(&self) -> f64 {
+        use traffic_constants::transit::*;
+        f64::from(LANE_CAPACITY_VPH)
+            * f64::from(CAPACITY_SHARE)
+            * f64::from(INTENSITY)
+            * self.trip_intensity
+            * daily_factor(&DAILY_CURVE, self.game_time_seconds)
+            / SECONDS_PER_HOUR
+    }
+
+    pub(super) fn warm_start_transit(&mut self, regions: &BTreeSet<[i32; 2]>) {
+        let rate = self.transit_trip_rate();
+        if regions.is_empty() || rate == 0.0 {
+            return;
+        }
+        for index in 0..self.transit.routes.len() {
+            let path = self.transit.routes[index].lanes.clone();
+            let finish = self.lanes[*path.last().expect("transit exit") as usize].length_meters;
+            for (step, position) in self.warm_route_positions(&path, 0.0, finish, rate, regions) {
+                let vehicle = vehicle_from_mix(
+                    &traffic_constants::transit::EXTERNAL_VEHICLE_MIX,
+                    self.random_unit(),
+                );
+                self.spawn_warm_agent(vehicle, &path, step, position);
+            }
+        }
+    }
+
     pub(crate) fn configure_transit(
         &mut self,
         gates: &[RegionalGate],
@@ -145,14 +173,7 @@ impl TrafficSimulation {
         if count == 0 || self.free_slots.is_empty() {
             return;
         }
-        let daily_factor = daily_factor(&DAILY_CURVE, self.game_time_seconds);
-        let credit = f64::from(LANE_CAPACITY_VPH)
-            * CAPACITY_SHARE
-            * f64::from(INTENSITY)
-            * self.trip_intensity
-            * daily_factor
-            * traffic_constants::SIMULATION_STEP_SECONDS
-            / SECONDS_PER_HOUR;
+        let credit = self.transit_trip_rate() * traffic_constants::SIMULATION_STEP_SECONDS;
         for route in &mut self.transit.routes {
             if route.entry.is_some() {
                 // Keep at most one waiting departure per lane, not a burst after a jam.
@@ -175,6 +196,7 @@ impl TrafficSimulation {
             let slot = self.initialize_agent(vehicle, lane, 0.0, destination, true);
             self.routes[slot].clear();
             self.routes[slot].extend_from_slice(&self.transit.routes[index].lanes[entry..]);
+            self.speed[slot] = self.desired_speed(slot);
             self.register_agent_on_lane(slot, lane);
             self.transit.routes[index].credit = 0.0;
             *budget -= 1;
@@ -249,8 +271,10 @@ mod tests {
                 .all(|route| route.entry.is_some_and(|entry| entry > 0)));
             sim.advance(60.0, [0.0; 3]).unwrap();
             let departures = sim.next_vehicle_id - 1;
-            // At midnight each lane starts at 180 vehicles/hour, falling to 157.5 by 01:00.
-            assert_eq!(departures, 8);
+            assert!(
+                departures >= 80,
+                "morning transit should use the increased base demand"
+            );
             assert!(sim.active_count() > 0);
             let frame = sim.frame(1.0).unwrap();
             sim.set_active_regions([]).unwrap();
@@ -261,6 +285,142 @@ mod tests {
             frame
         };
         assert_eq!(run(42), run(42));
+    }
+
+    #[test]
+    fn new_active_regions_start_with_seeded_moving_transit_along_real_routes() {
+        let world = regional_world();
+        let run = || {
+            let crate::roads::TrafficNetwork { graph, gates, .. } =
+                world.traffic_network(42).unwrap();
+            let mut sim = TrafficSimulation::new(graph, 42, 256).unwrap();
+            sim.set_active_regions([]).unwrap();
+            sim.configure_transit(&gates, world.bounds()).unwrap();
+            let time = sim.game_time_seconds();
+            sim.set_time_scale(0).unwrap();
+            sim.set_transit_regions([[0, -1]]).unwrap();
+            assert!(sim.active_count() >= 4);
+            assert_eq!(sim.game_time_seconds(), time);
+            let mut points = Vec::new();
+            for slot in 0..sim.capacity {
+                if sim.active[slot] {
+                    let lane = &sim.lanes[sim.lane_id[slot] as usize];
+                    assert_eq!(lane.region, [0, -1]);
+                    assert!(sim.speed[slot] > 0.0);
+                    assert!(sim.scheduled_trip[slot]);
+                    let leader = sim.leader_of_agent[slot];
+                    let ahead = if leader == NO_AGENT {
+                        sim.across_lane_boundary(
+                            sim.lane_id[slot] as usize,
+                            lane.length_meters - sim.pos_on_lane[slot],
+                            true,
+                        )
+                    } else {
+                        Some((leader, sim.pos_on_lane[leader] - sim.pos_on_lane[slot]))
+                    };
+                    if let Some((leader, separation)) = ahead {
+                        let occupied = (sim.vehicle_type[slot].length_meters()
+                            + sim.vehicle_type[leader].length_meters())
+                            * 0.5;
+                        assert!(
+                            separation - occupied
+                                >= f64::from(traffic_constants::idm::MINIMUM_GAP_METERS),
+                            "warm agents must not overlap across lane boundaries"
+                        );
+                    }
+                    let destination = sim.destination_lane[slot];
+                    assert_eq!(sim.routes[slot].last(), Some(&destination));
+                    points.push(sample_lane(lane, sim.pos_on_lane[slot]).0);
+                }
+            }
+            assert!(points
+                .iter()
+                .any(|a| points.iter().any(|b| (a.x - b.x).hypot(a.z - b.z) > 200.0)));
+            let ids = sim.next_vehicle_id;
+            let frame = sim.interpolated_frame().unwrap();
+            sim.set_transit_regions([[0, -1]]).unwrap();
+            assert_eq!(
+                sim.next_vehicle_id, ids,
+                "unchanged view must not repopulate"
+            );
+            assert_eq!(sim.interpolated_frame().unwrap(), frame);
+            let all_regions: BTreeSet<_> = sim.lanes.iter().map(|lane| lane.region).collect();
+            sim.set_transit_regions(all_regions).unwrap();
+            assert!(
+                sim.next_vehicle_id > ids,
+                "new regions must be populated too"
+            );
+            sim.set_active_regions([]).unwrap();
+            assert_eq!(sim.active_count(), 0);
+            assert_eq!(sim.flow_balance(), [0; 4]);
+            sim.set_trip_intensity(0.0).unwrap();
+            sim.set_transit_regions([[0, -1]]).unwrap();
+            assert_eq!(sim.active_count(), 0);
+            frame
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn external_stream_is_four_times_the_old_base_and_seventy_percent_trucks() {
+        let run = |intensity| {
+            let graph = LaneGraph {
+                lanes: (0..4)
+                    .map(|index| GraphLane {
+                        id: format!("through-{index}"),
+                        road_id: format!("through-{index}"),
+                        profile: "highway".into(),
+                        lane_type: RoadLaneType::Drive,
+                        speed_kmh: 110.0,
+                        priority: 3,
+                        points: vec![
+                            GraphPoint {
+                                x: 0.0,
+                                y: 0.0,
+                                z: f64::from(index) * 4.0,
+                            },
+                            GraphPoint {
+                                x: 10_000.0,
+                                y: 0.0,
+                                z: f64::from(index) * 4.0,
+                            },
+                        ],
+                        kink45: false,
+                        closed: false,
+                        region: [0, 0],
+                    })
+                    .collect(),
+                ..LaneGraph::default()
+            };
+            let mut sim = TrafficSimulation::new(graph, 42, 512).unwrap();
+            sim.transit.routes = (0..4)
+                .map(|lane| TransitRoute {
+                    lanes: vec![lane],
+                    entry: Some(0),
+                    credit: 0.0,
+                })
+                .collect();
+            sim.set_trip_intensity(intensity).unwrap();
+            let mut seen = BTreeSet::new();
+            let mut trucks = 0;
+            for _ in 0..1800 {
+                sim.tick().unwrap();
+                for slot in 0..sim.capacity {
+                    if sim.active[slot] && seen.insert(sim.vehicle_ids[slot]) {
+                        trucks += usize::from(sim.vehicle_type[slot] == VehicleType::Truck);
+                    }
+                }
+            }
+            (seen.len(), trucks)
+        };
+        let (old, _) = run(0.25);
+        let (current, trucks) = run(1.0);
+        assert!(
+            current.abs_diff(4 * old) <= 16,
+            "old={old}, current={current}"
+        );
+        let share = trucks as f64 / current as f64;
+        assert!((0.63..=0.77).contains(&share), "truck share={share}");
     }
 
     #[test]
@@ -282,7 +442,9 @@ mod tests {
             departures
         };
         assert_eq!(run(0.0), 0);
-        assert!(run(2.0) >= 2 * run(1.0));
+        let lower = run(0.25);
+        let higher = run(0.5);
+        assert!(higher.abs_diff(2 * lower) <= 8);
     }
 
     #[test]

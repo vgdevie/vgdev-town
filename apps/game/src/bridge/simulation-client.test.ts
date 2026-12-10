@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  MainToSimWorkerMessage,
-  WorkerToMainMessage,
+import {
+  GAME_CONSTANTS,
+  type MainToSimWorkerMessage,
+  type WorkerToMainMessage,
 } from "@vgdev/shared";
 import { SimulationClient, SimulationError } from "./simulation-client";
 
@@ -114,7 +115,10 @@ describe("SimulationClient", () => {
       tick: 1,
       count: 1,
       gameTimeSeconds: 0,
-      buffer: new ArrayBuffer(5 * Float64Array.BYTES_PER_ELEMENT),
+      buffer: new ArrayBuffer(
+        GAME_CONSTANTS.traffic.vehicleFrameComponents *
+          Float64Array.BYTES_PER_ELEMENT,
+      ),
     } as const;
     worker.send(message);
     expect(received).not.toHaveBeenCalled();

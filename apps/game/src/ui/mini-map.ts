@@ -19,6 +19,7 @@ export interface MiniMap {
   startScan(): void;
   receiveChunk(message: ChunkDataMessage, encoded: ArrayBuffer): void;
   updateCamera(globalX: number, globalZ: number): void;
+  updateGameTime(seconds: number): void;
   refresh(): void;
   dispose(): void;
 }
@@ -75,7 +76,31 @@ export function createMiniMap(
   const marker = document.createElement("span");
   marker.className = "mini-map__camera";
   marker.setAttribute("aria-hidden", "true");
-  viewport.append(canvas, marker);
+  const clock = document.createElement("time");
+  clock.className = "mini-map__time";
+  clock.setAttribute("aria-label", strings.gameTime);
+  let displayedMinute = -1;
+  const updateGameTime = (seconds: number) => {
+    const { gameDaySeconds, hoursPerDay, minutesPerHour } =
+      GAME_CONSTANTS.traffic;
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds >= gameDaySeconds) {
+      throw new RangeError("Invalid simulation time.");
+    }
+    const minute = Math.floor(
+      (seconds * hoursPerDay * minutesPerHour) / gameDaySeconds,
+    );
+    if (minute === displayedMinute) return;
+    displayedMinute = minute;
+    const text = `${String(Math.floor(minute / minutesPerHour)).padStart(2, "0")}:${String(minute % minutesPerHour).padStart(2, "0")}`;
+    clock.dateTime = text;
+    clock.textContent = text;
+  };
+  updateGameTime(
+    (GAME_CONSTANTS.traffic.gameStartHour *
+      GAME_CONSTANTS.traffic.gameDaySeconds) /
+      GAME_CONSTANTS.traffic.hoursPerDay,
+  );
+  viewport.append(canvas, marker, clock);
   panel.append(viewport);
   root.append(toggle, panel);
   container.append(root);
@@ -229,6 +254,7 @@ export function createMiniMap(
 
   return {
     root,
+    updateGameTime,
     startScan() {
       if (scanStarted || disposed || failed) return;
       scanStarted = true;

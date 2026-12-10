@@ -21,6 +21,7 @@ export interface GraphicsSettings {
   shadowMapSize: number;
   shadowNormalBias: number;
   decorationDensityPercent: number;
+  tripIntensity: number;
 }
 
 export const RELOAD_REQUIRED_SETTINGS = [
@@ -45,6 +46,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
     shadowNormalBias: GAME_CONSTANTS.graphics.shadowNormalBias,
     decorationDensityPercent: GAME_CONSTANTS.vegetation.defaultDensityPercent,
+    tripIntensity: GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier,
   });
 
 const RENDER_SCALES: readonly number[] =
@@ -85,6 +87,11 @@ const validators: {
     Number.isInteger(value) &&
     value >= GAME_CONSTANTS.vegetation.densityMinPercent &&
     value <= GAME_CONSTANTS.vegetation.densityMaxPercent,
+  tripIntensity: (value) =>
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= GAME_CONSTANTS.traffic.tripIntensity.minMultiplier &&
+    value <= GAME_CONSTANTS.traffic.tripIntensity.maxMultiplier,
 };
 
 export interface ParsedGraphicsSettings {
