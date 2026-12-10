@@ -74,6 +74,7 @@ interface RenderedChunk {
 }
 
 export class ChunkMeshSet {
+  private readonly groundMeshes = new WeakSet<AbstractMesh>();
   private readonly roadProfiles = new WeakMap<
     AbstractMesh,
     readonly RoadProfileId[]
@@ -166,6 +167,7 @@ export class ChunkMeshSet {
       return;
     }
     const ground = new Mesh(`chunk-${id}`, this.scene);
+    this.groundMeshes.add(ground);
     this.applyGeometry(ground, geometry);
     const { material, texture } = createChunkTerrainMaterial(
       this.scene,
@@ -246,6 +248,7 @@ export class ChunkMeshSet {
     if (chunk.bridgeStructure) this.shadows?.remove(chunk.bridgeStructure);
     chunk.trees?.dispose();
     chunk.treesLod?.dispose();
+    this.groundMeshes.delete(chunk.ground);
     chunk.ground.dispose();
     chunk.water?.dispose();
     chunk.walls?.dispose();
@@ -405,12 +408,7 @@ export class ChunkMeshSet {
   }
 
   isGround(mesh: AbstractMesh): boolean {
-    for (const chunk of this.chunks.values()) {
-      if (chunk.ground === mesh) {
-        return true;
-      }
-    }
-    return false;
+    return this.groundMeshes.has(mesh);
   }
 
   isRoad(mesh: AbstractMesh): boolean {

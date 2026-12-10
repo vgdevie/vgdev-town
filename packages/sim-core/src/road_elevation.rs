@@ -55,6 +55,56 @@ fn sample(
     })
 }
 
+/// Cheap ruler estimate from the planner's height profile, without pieces, joins or piers.
+/// Returns whether the road changes height, terrain or crosses water, or the rejection code.
+pub(super) fn ruler_estimate(
+    chunks: &BTreeMap<(i32, i32), ChunkData>,
+    path: &ExpandedPath,
+    options: RoadLevelOptions,
+) -> Result<Result<bool, &'static str>, WorldError> {
+    let samples = path
+        .tiles
+        .iter()
+        .map(|&tile| sample(chunks, tile))
+        .collect::<Result<Vec<_>, _>>()?;
+    let levels = if options.start_level == 0
+        && options.end_level == 0
+        && !options.constant_height
+        && samples.iter().any(|sample| sample.water)
+    {
+        tile_height_profile(&samples, RoadHeightMode::Follow, 0)
+    } else {
+        tile_height_profile_levels(&samples, path, options)
+    };
+    let levels = match levels {
+        Ok(levels) => levels,
+        Err(code) => return Ok(Err(code)),
+    };
+    let mut changed = false;
+    for (position, sample) in samples.iter().enumerate() {
+        let deck = position
+            .checked_sub(1)
+            .map_or(levels[position], |previous| {
+                levels[previous].min(levels[position])
+            });
+        if deck - sample.height < -crate::constants::terrain::MAX_ROAD_RISE_STEPS_PER_TILE {
+            return Ok(Err("terrain_above_road"));
+        }
+        let top = i32::from(*sample.corners.iter().max().expect("four corners"));
+        if sample.water && deck < top + crate::constants::roads::BRIDGE_CLEARANCE_STEPS {
+            return Ok(Err("insufficient_bridge_clearance"));
+        }
+        changed |= sample.water
+            || levels[position] != sample.height
+            || position > 0 && levels[position] != levels[position - 1]
+            || sample
+                .corners
+                .iter()
+                .any(|&corner| i32::from(corner) != sample.height);
+    }
+    Ok(Ok(changed))
+}
+
 fn ground_height_profile(samples: &[TerrainSample]) -> Vec<i32> {
     let mut heights = samples
         .iter()

@@ -114,7 +114,6 @@ struct RoadPlanningContext {
     building_masks: BTreeMap<(i32, i32), Vec<u8>>,
     memo: PlannerMemo,
     invalid_ramps: Option<(BTreeSet<PlacedRoad>, std::rc::Rc<BTreeSet<PlacedRoad>>)>,
-    rulers: bool,
 }
 
 type TileSet = std::rc::Rc<BTreeSet<(i32, i32)>>;
@@ -2765,15 +2764,35 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 directions: Vec::new(),
             });
         }
+        road_profile(profile)
+            .ok_or_else(|| WorldError::InvalidEdit(format!("unknown road profile {profile}")))?;
+        let max_level = crate::constants::roads::ROAD_MAX_LEVEL;
+        if !(0..=max_level).contains(&options.start_level)
+            || !(0..=max_level).contains(&options.end_level)
+            || (options.constant_height && options.start_level != options.end_level)
+        {
+            return Ok(RoadRulersResult {
+                start_ok: false,
+                reason: Some("level_out_of_range"),
+                directions: Vec::new(),
+            });
+        }
+        let mut context = RoadPlanningContext::default();
+        if context.building_occupies(self, start)? {
+            return Ok(RoadRulersResult {
+                start_ok: false,
+                reason: Some("footprint_occupied"),
+                directions: Vec::new(),
+            });
+        }
+        // Rulers are a hint: only terrain, water, levels and obstacles on the line are checked.
+        // Joins, piers and road rules are validated by the build itself.
         let steps = crate::constants::roads::ROAD_RULER_MAX_TILES;
+        let mut terrain = BTreeMap::<(i32, i32), ChunkData>::new();
         let mut result = RoadRulersResult {
             start_ok: true,
             reason: None,
             directions: Vec::with_capacity(8),
-        };
-        let mut context = RoadPlanningContext {
-            rulers: true,
-            ..Default::default()
         };
         for (dx, dz) in [
             (0, 1),
@@ -2790,63 +2809,88 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 dz,
                 tiles: Vec::new(),
             };
-            if result.start_ok {
-                for distance in 1..=steps {
-                    let Some(x) = start.0.checked_add(dx * distance) else {
-                        break;
-                    };
-                    let Some(z) = start.1.checked_add(dz * distance) else {
-                        break;
-                    };
-                    let tile = (x, z);
-                    if !self.bounds().contains_tile(x, z) {
-                        break;
-                    }
-                    let preview = prepare_with_context(
-                        self,
-                        &[start, tile],
-                        profile,
-                        RoadPreparationOptions {
-                            height_mode: RoadHeightMode::Follow,
-                            level: 0.0,
-                            level_options: Some(options),
-                            companion: None,
-                        },
-                        &mut context,
-                    )?
-                    .preview;
-                    if preview.status == "red" {
-                        let reason = preview.reasons.first().map(|reason| reason.code);
-                        if reason == Some("start_level_mismatch") {
-                            result.start_ok = false;
-                            result.reason = reason;
-                            direction.tiles.clear();
-                            break;
-                        }
+            // Longer paths along one direction extend shorter ones, so each tile is checked once.
+            let mut checked = 0;
+            for distance in 1..=steps {
+                let Some(x) = start.0.checked_add(dx * distance) else {
+                    break;
+                };
+                let Some(z) = start.1.checked_add(dz * distance) else {
+                    break;
+                };
+                let tile = (x, z);
+                if !self.bounds().contains_tile(x, z) {
+                    break;
+                }
+                let path = match expand_path(self.bounds(), &[start, tile], true, false, false) {
+                    Ok(path) => path,
+                    Err(reason) => {
                         direction.tiles.push(RoadRulerTile {
                             tile,
                             class: "blocked",
-                            reason,
+                            reason: Some(reason.code),
                         });
-                        continue;
+                        break;
                     }
-                    let changed = preview.status == "yellow"
-                        || !preview.terrain_changes.is_empty()
-                        || !preview.bridges.is_empty()
-                        || preview.pieces.iter().any(|piece| {
-                            piece.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
-                        });
+                };
+                let mut obstacle = None;
+                for &(x, z) in &path.tiles[checked..] {
+                    if !self.bounds().contains_tile(x, z) {
+                        obstacle = Some("outside_world");
+                    } else if self.require_editable_tile(x, z).is_err() {
+                        obstacle = Some("fog_ring_locked");
+                    } else if context.building_occupies(self, (x, z))? {
+                        obstacle = Some("footprint_occupied");
+                    }
+                    if obstacle.is_some() {
+                        break;
+                    }
+                    load_ruler_terrain(self, &mut terrain, (x, z))?;
+                }
+                if let Some(reason) = obstacle {
                     direction.tiles.push(RoadRulerTile {
                         tile,
-                        class: if changed { "changed" } else { "flat" },
-                        reason: None,
+                        class: "blocked",
+                        reason: Some(reason),
                     });
+                    break;
                 }
+                checked = path.tiles.len();
+                let (class, reason) = match elevation::ruler_estimate(&terrain, &path, options)? {
+                    Ok(true) => ("changed", None),
+                    Ok(false) => ("flat", None),
+                    Err(code) => ("blocked", Some(code)),
+                };
+                direction.tiles.push(RoadRulerTile {
+                    tile,
+                    class,
+                    reason,
+                });
             }
             result.directions.push(direction);
         }
         Ok(result)
     }
+}
+
+fn load_ruler_terrain<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut BTreeMap<(i32, i32), ChunkData>,
+    tile: (i32, i32),
+) -> Result<(), WorldError> {
+    let key = (
+        tile.0.div_euclid(CHUNK_SIDE as i32),
+        tile.1.div_euclid(CHUNK_SIDE as i32),
+    );
+    if let std::collections::btree_map::Entry::Vacant(entry) = terrain.entry(key) {
+        let was_resident = world.is_resident(key.0, key.1);
+        let encoded = world.get(key.0, key.1)?.to_vec();
+        if !was_resident {
+            world.release(key.0, key.1);
+        }
+        entry.insert(decode_chunk(&encoded).map_err(|e| WorldError::InvalidChunk(e.to_string()))?);
+    }
+    Ok(())
 }
 
 fn resolve_bridge_supports<S: ChunkSource>(
@@ -4007,7 +4051,7 @@ fn prepare_path<S: ChunkSource>(
     }
     let height_mismatches = parallel_height_mismatches(index, &planned, &pieces, &original)?;
     let (edits, mut changed) =
-        match prepare_road_changes(world, &chunks, &pieces, &keys, !context.rulers) {
+        match prepare_road_changes(world, &chunks, &pieces, &keys) {
             Err(WorldError::EditRejected(EditRejection::FogRingLocked)) => {
                 return Ok(PreparedRoad::rejected(RoadPreview::red(
                     "fog_ring_locked",
@@ -4175,7 +4219,7 @@ mod tests {
     }
 
     #[test]
-    fn bridge_rulers_continue_when_a_ramp_endpoint_cannot_cross_the_lower_road() {
+    fn bridge_ruler_hint_past_a_lower_road_is_validated_by_the_build() {
         let mut world = make_world();
         let ground = RoadLevelOptions {
             start_level: 0,
@@ -4208,18 +4252,21 @@ mod tests {
         assert!(north
             .tiles
             .iter()
-            .any(|entry| entry.tile == (0, 4) && entry.class == "blocked"));
-        assert!(north
-            .tiles
-            .iter()
             .any(|entry| entry.tile == target && entry.class != "blocked"));
+        // Rulers do not check piers over lower roads; the build rejects such an end unchanged.
+        let before = central_chunks(&mut world);
+        assert!(matches!(
+            world.build_road_path_levels(&[(0, 0), (0, 4)], "street", bridge),
+            Err(WorldError::RoadRejected(_))
+        ));
+        assert_eq!(central_chunks(&mut world), before);
         world
             .build_road_path_levels(&[(0, 0), target], "street", bridge)
             .unwrap();
     }
 
     #[test]
-    fn bridge_rulers_match_each_endpoint_past_lower_roads() {
+    fn bridge_rulers_offer_each_valid_endpoint_past_lower_roads() {
         for profile in ["street", "highway"] {
             for distance in 1..=8 {
                 let mut world = make_world();
@@ -4259,12 +4306,8 @@ mod tests {
                         .iter()
                         .find(|entry| entry.tile == target)
                         .unwrap_or_else(|| panic!("{profile}, {distance}: missing {target:?}"));
-                    assert_eq!(entry.class == "blocked", preview.status == "red");
-                    assert_eq!(
-                        entry.reason,
-                        preview.reasons.first().map(|reason| reason.code)
-                    );
                     if preview.status != "red" {
+                        assert_ne!(entry.class, "blocked", "{profile}, {distance}: {target:?}");
                         world
                             .build_road_path_levels(&[(0, 0), target], "street", bridge)
                             .unwrap();
@@ -4412,6 +4455,7 @@ mod tests {
 
         let start = (8, 8);
         set_tile_terrain(&mut world, (8, 9), 1, false);
+        set_tile_terrain(&mut world, (8, 5), 4, false);
         let rulers = world.road_rulers(start, "street", flat_level).unwrap();
         assert!(rulers.start_ok);
         assert_eq!(rulers.directions.len(), 8);
@@ -4428,21 +4472,20 @@ mod tests {
                 let preview = world
                     .preview_road_levels(&[start, ruler_tile.tile], "street", flat_level)
                     .unwrap();
-                if preview.status == "red" {
-                    assert_eq!(ruler_tile.class, "blocked");
-                    assert_eq!(
-                        ruler_tile.reason,
-                        preview.reasons.first().map(|reason| reason.code)
-                    );
+                if ruler_tile.class == "blocked" {
+                    assert_eq!(preview.status, "red", "{ruler_tile:?}");
+                    assert!(ruler_tile.reason.is_some());
                     saw_blocked = true;
-                } else {
+                } else if preview.status != "red" {
                     let changed = preview.status == "yellow"
                         || !preview.terrain_changes.is_empty()
                         || !preview.bridges.is_empty()
                         || preview.pieces.iter().any(|piece| {
                             piece.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
                         });
-                    assert_eq!(ruler_tile.class, if changed { "changed" } else { "flat" });
+                    if changed {
+                        assert_eq!(ruler_tile.class, "changed", "{ruler_tile:?}");
+                    }
                     saw_changed |= changed;
                     assert!(ruler_tile.reason.is_none());
                 }
@@ -4450,6 +4493,36 @@ mod tests {
         }
         assert!(saw_changed);
         assert!(saw_blocked);
+    }
+
+    #[test]
+    #[cfg(not(debug_assertions))]
+    fn rulers_stay_within_a_few_milliseconds() {
+        let mut world = make_world();
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        world
+            .build_road_path_levels(&[(-5, 3), (5, 3)], "highway", options)
+            .unwrap();
+        for x in -10..10 {
+            set_tile_terrain(&mut world, (x, 7), x.rem_euclid(3) as i16, false);
+        }
+        let bridge = RoadLevelOptions {
+            start_level: 1,
+            ..options
+        };
+        let _ = world.road_rulers((0, 0), "street", options).unwrap();
+        let started = std::time::Instant::now();
+        for _ in 0..10 {
+            world.road_rulers((0, 0), "street", options).unwrap();
+            world.road_rulers((0, 0), "street", bridge).unwrap();
+        }
+        let average = started.elapsed() / 20;
+        assert!(average < std::time::Duration::from_millis(15), "{average:?}");
     }
 
     #[test]
@@ -5661,11 +5734,10 @@ mod tests {
             .build_road_path_levels(&[(-5, 3), (5, 3)], "street", options)
             .unwrap();
         let rulers = world.road_rulers((0, 0), "highway", options).unwrap();
-        assert!(rulers
-            .directions
+        assert!(rulers.directions[0]
+            .tiles
             .iter()
-            .flat_map(|direction| &direction.tiles)
-            .any(|tile| tile.class == "changed"));
+            .any(|tile| tile.tile == (0, 8) && tile.class != "blocked"));
         world
             .build_road_path_levels(&[(0, 0), (0, 8)], "highway", options)
             .unwrap();

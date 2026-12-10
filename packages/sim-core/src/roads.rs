@@ -2388,7 +2388,7 @@ fn commit_road_changes<S: ChunkSource>(
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
-    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched, true)?;
+    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
     apply_prepared_road_changes(world, edits)?;
     Ok(changed)
 }
@@ -2503,7 +2503,6 @@ fn prepare_road_changes<S: ChunkSource>(
     original_chunks: &BTreeMap<(i32, i32), ChunkData>,
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
-    serialize: bool,
 ) -> Result<PreparedRoadChanges, WorldError> {
     let mut edits = Vec::new();
     let mut changed = BTreeSet::new();
@@ -2544,20 +2543,15 @@ fn prepare_road_changes<S: ChunkSource>(
                 world.require_editable_tile(x, z)?;
             }
         }
-        let (before, terrain_changed) = if serialize {
-            let was_resident = world.is_resident(cx, cz);
-            let before = world.get(cx, cz)?.to_vec();
-            if !was_resident {
-                world.release(cx, cz);
-            }
-            let before_data = decode_chunk(&before)
-                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-            let terrain_changed =
-                before_data.heights != original.heights || before_data.edges != original.edges;
-            (before, terrain_changed)
-        } else {
-            (Vec::new(), true)
-        };
+        let was_resident = world.is_resident(cx, cz);
+        let before = world.get(cx, cz)?.to_vec();
+        if !was_resident {
+            world.release(cx, cz);
+        }
+        let before_data =
+            decode_chunk(&before).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let terrain_changed =
+            before_data.heights != original.heights || before_data.edges != original.edges;
         if current == current_placements && !terrain_changed {
             continue;
         }
@@ -2602,9 +2596,6 @@ fn prepare_road_changes<S: ChunkSource>(
         }
         TerrainChunk::from_chunk_data(next.clone())
             .map_err(|error| WorldError::InvalidChunk(format!("{error:?}")))?;
-        if !serialize {
-            continue;
-        }
         let after = encode_chunk(&next).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
         if before != after {
             changed.extend(changed_road_chunks(

@@ -189,10 +189,15 @@ export function createRoadTools(
         });
       }
     }
-    for (const className of ["flat", "changed", "blocked"] as const) {
-      const lines = [...rulerTiles.values()]
-        .filter((entry) => entry.class === className)
-        .map((entry) => createTileOutline(entry.tile));
+    const outlines = new Map<RulerTile, Vector3[]>();
+    for (const entry of rulerTiles.values()) {
+      outlines.set(entry, createTileOutline(entry.tile));
+    }
+    for (const className of ["flat", "changed"] as const) {
+      const lines: Vector3[][] = [];
+      for (const [entry, outline] of outlines) {
+        if (entry.class === className) lines.push(outline);
+      }
       if (lines.length === 0) continue;
       const mesh = MeshBuilder.CreateLineSystem(
         `road-ruler-${className}`,
@@ -204,8 +209,8 @@ export function createRoadTools(
       lineMeshes.push(mesh);
     }
     if (!startTile) return;
-    for (const entry of rulerTiles.values()) {
-      const outline = createTileOutline(entry.tile);
+    const fragment = document.createDocumentFragment();
+    for (const [entry, outline] of outlines) {
       const position = Vector3.Center(outline[0], outline[2]);
       const element = document.createElement("span");
       element.className = `road-ruler__distance road-ruler__distance--${entry.class}`;
@@ -216,35 +221,50 @@ export function createRoadTools(
           Math.abs(entry.tile[1] - startTile[1]),
         ),
       );
-      ruler.append(element);
+      fragment.append(element);
       rulerLabels.push({ element, position });
     }
+    ruler.append(fragment);
+    labelLayout = "";
   };
+  // Labels are repositioned only when the camera, render size or layout changes.
+  let labelLayout = "";
+  const projected = new Vector3();
   const labelObserver = scene.onBeforeRenderObservable.add(() => {
     const camera = scene.activeCamera;
     if (!camera || rulerLabels.length === 0) return;
     const engine = scene.getEngine();
     const width = engine.getRenderWidth();
     const height = engine.getRenderHeight();
+    const transform = scene.getTransformMatrix();
+    const layout = `${transform.updateFlag}:${width}:${height}:${canvas.clientWidth}:${canvas.clientHeight}`;
+    if (layout === labelLayout) return;
+    labelLayout = layout;
     const viewport = camera.viewport.toGlobal(width, height);
     const rect = canvas.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
+    const offsetX = rect.left - containerRect.left;
+    const offsetY = rect.top - containerRect.top;
+    const scaleX = rect.width / width;
+    const scaleY = rect.height / height;
     for (const { element, position } of rulerLabels) {
-      const point = Vector3.Project(
+      Vector3.ProjectToRef(
         position,
         Matrix.IdentityReadOnly,
-        scene.getTransformMatrix(),
+        transform,
         viewport,
+        projected,
       );
-      element.hidden =
-        point.z < 0 ||
-        point.z > 1 ||
-        point.x < 0 ||
-        point.x > width ||
-        point.y < 0 ||
-        point.y > height;
-      element.style.left = `${rect.left - containerRect.left + (point.x * rect.width) / width}px`;
-      element.style.top = `${rect.top - containerRect.top + (point.y * rect.height) / height}px`;
+      const hidden =
+        projected.z < 0 ||
+        projected.z > 1 ||
+        projected.x < 0 ||
+        projected.x > width ||
+        projected.y < 0 ||
+        projected.y > height;
+      if (element.hidden !== hidden) element.hidden = hidden;
+      if (hidden) continue;
+      element.style.transform = `translate(${offsetX + projected.x * scaleX}px, ${offsetY + projected.y * scaleY}px) translate(-50%, -50%)`;
     }
   });
   const refreshRulers = async () => {
