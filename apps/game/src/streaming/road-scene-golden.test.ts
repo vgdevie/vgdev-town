@@ -64,6 +64,11 @@ const frames = [
   { name: "road-ramp-diagonal-bridge", scene: "road_ramp_diagonal_bridge" },
   { name: "road-bridge-crossing", scene: "road_bridge_crossing" },
   {
+    name: "M5-19-bridge-junctions",
+    scene: "road_bridge_junctions",
+    lanes: true,
+  },
+  {
     name: "road-bridge-crossing-level-2",
     scene: "road_bridge_crossing",
     level: 2,
@@ -323,14 +328,9 @@ describe("road scene frame goldens", () => {
       let scene = scenes.get(frame.scene);
       if (!scene) {
         let graph: string | undefined;
-        const fixture = await roadMeshFixture(
-          frame.scene,
-          frame.scene === "road_surfaces"
-            ? (graphJson) => {
-                graph = graphJson;
-              }
-            : undefined,
-        );
+        const fixture = await roadMeshFixture(frame.scene, (graphJson) => {
+          graph = graphJson;
+        });
         for (const { cx, cz, buffer } of fixture)
           receive({
             data: {

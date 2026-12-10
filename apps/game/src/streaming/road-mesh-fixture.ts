@@ -10,6 +10,7 @@ export type RoadMeshScene =
   | "road_ramp_river"
   | "road_ramp_diagonal_bridge"
   | "road_bridge_crossing"
+  | "road_bridge_junctions"
   | "road_highway_mountains"
   | "road_highway_median_ramp"
   | "road_auxiliary_lanes"
@@ -199,6 +200,30 @@ export async function roadMeshFixture(
         world.buildRoadPathLevels(
           Int32Array.from(path),
           "ramp",
+          1,
+          1,
+          true,
+          true,
+        );
+      }
+    } else if (scene === "road_bridge_junctions") {
+      world.buildRoadPath(
+        Int32Array.from([-7, 6, 3, 6]),
+        "street",
+        "follow",
+        0,
+      );
+      for (const [profile, path] of [
+        ["transit", [-13, -7, -5, -7]],
+        ["ramp", [-9, -7, -9, -2]],
+        ["regional", [3, -7, 11, -7]],
+        ["street", [7, -11, 7, -3]],
+        ["transit", [-7, 6, -2, 6, -2, 11]],
+        ["ramp", [-2, 6, 3, 6]],
+      ] as const) {
+        world.buildRoadPathLevels(
+          Int32Array.from(path),
+          profile,
           1,
           1,
           true,

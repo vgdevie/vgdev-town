@@ -1167,6 +1167,45 @@ mod tests {
                 roads.extend((-1..=3).map(|z| road("core:ramp/straight", 1, z, 0)));
                 roads
             }),
+            ("M5-19-bridge-corner-ramp-branch", {
+                let mut world = crate::world::ChunkWorld::new(
+                    crate::world::WorldBounds {
+                        min_x: -16,
+                        min_z: -16,
+                        max_x: 15,
+                        max_z: 15,
+                    },
+                    crate::world::FlatSource::new().unwrap(),
+                )
+                .unwrap();
+                let options = crate::roads::RoadLevelOptions {
+                    start_level: 1,
+                    end_level: 1,
+                    constant_height: true,
+                    join: true,
+                };
+                world
+                    .build_road_path_levels(&[(-3, 0), (0, 0), (0, 3)], "transit", options)
+                    .unwrap();
+                world
+                    .build_road_path_levels(&[(0, 0), (3, 0)], "ramp", options)
+                    .unwrap();
+                [
+                    (-3, 0),
+                    (-2, 0),
+                    (-1, 0),
+                    (0, 0),
+                    (0, 1),
+                    (0, 2),
+                    (0, 3),
+                    (1, 0),
+                    (2, 0),
+                    (3, 0),
+                ]
+                .into_iter()
+                .flat_map(|(x, z)| world.road_pieces_at(x, z).unwrap())
+                .collect()
+            }),
         ];
         let actual = cases
             .into_iter()

@@ -1793,6 +1793,9 @@ fn require_flat_intersection(
     index: &CatalogIndex,
     road: &PlacedRoad,
 ) -> Result<(), WorldError> {
+    if road.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0 {
+        return Ok(());
+    }
     let mut height = None;
     for (x, z) in footprint_tiles(index, road)? {
         let key = (

@@ -211,7 +211,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 (1, 0)
             };
             let diagonal = is_diagonal_shape(shape);
-            let offsets = if diagonal {
+            let offsets = if !matches!(shape.shape.as_str(), "straight" | "dead_end" | "slope") {
                 shape
                     .connectors
                     .iter()

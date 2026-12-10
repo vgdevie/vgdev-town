@@ -426,10 +426,9 @@ fn assess_route<S: ChunkSource>(
         world.preview_road_levels(&reversed_second, "highway", regional_track_options())?;
     for preview in [&first_preview, &second_preview] {
         if preview.status == "red"
-            || preview
-                .reasons
-                .iter()
-                .any(|reason| reason.code == "parallel_height_mismatch")
+            || preview.reasons.iter().any(|reason| {
+                matches!(reason.code, "parallel_height_mismatch" | "highway_at_grade")
+            })
         {
             return Ok(None);
         }
@@ -965,7 +964,7 @@ fn track_is_previewable<S: ChunkSource>(
         && !preview
             .reasons
             .iter()
-            .any(|reason| reason.code == "parallel_height_mismatch")
+            .any(|reason| matches!(reason.code, "parallel_height_mismatch" | "highway_at_grade"))
         && (!require_diagonal || preview.pieces.iter().any(|road| road.id.contains("/diag"))))
 }
 

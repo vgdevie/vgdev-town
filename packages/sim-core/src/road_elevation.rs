@@ -822,10 +822,10 @@ fn apply_profile(
     }
     // Ramps keep their 45° diagonals on bridge decks; slopes still need straight pieces.
     let diagonal_bridges = profile == "ramp";
-    let has_unsupported_bridge = bridge_indices.iter().any(|&position| {
-        !(is_straight_piece(path, position)
-            || (diagonal_bridges && touches_diagonal_edge(path, position)))
-    });
+    let has_unsupported_bridge = !diagonal_bridges
+        && bridge_indices
+            .iter()
+            .any(|&position| touches_diagonal_edge(path, position));
     let has_unsupported_slope =
         start_entry.is_some_and(|entry| entry != levels[0] && !is_straight_piece(path, 0))
             || levels.windows(2).enumerate().any(|(position, pair)| {

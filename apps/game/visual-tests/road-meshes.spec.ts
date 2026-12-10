@@ -11,6 +11,16 @@ const showcases = [
     zoom: 300,
   },
   { scene: "road_bridges&shadows=on", image: "road-bridges-0", zoom: 300 },
+  {
+    scene: "road_bridge_junctions&lanes=1&shadows=on",
+    image: "road-bridge-junctions",
+    zoom: 300,
+  },
+  {
+    scene: "road_bridge_junctions&lanes=1&shadows=on&focus=-2,6",
+    image: "road-bridge-corner-ramp",
+    zoom: -900,
+  },
   { scene: "road_auxiliary_lanes", image: "road-auxiliary-lanes", zoom: 300 },
   {
     scene: "road_junction_corners&focus=-11,3",

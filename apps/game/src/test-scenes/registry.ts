@@ -126,6 +126,13 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "road_bridge_junctions",
+    description: "Mixed-profile T, X and corner branches on bridge decks",
+    area: "roads",
+    defaultCamera: "0",
+    viewport: ROAD_PREVIEW_VIEWPORT,
+  },
+  {
     id: "road_bridge_crossing",
     description: "Level 1 and level 2 bridges crossing on shared tiles",
     area: "roads",
