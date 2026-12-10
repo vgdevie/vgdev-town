@@ -846,6 +846,8 @@ pub struct GeneratedWorld {
     playable_bounds: WorldBounds,
     seed: u64,
     transit: Option<traffic::TrafficSimulation>,
+    transit_graph: Option<roads::LaneGraph>,
+    disconnected_transit: Vec<u16>,
     transit_time_scale: u32,
     trip_intensity: f64,
 }
@@ -886,6 +888,8 @@ impl GeneratedWorld {
             playable_bounds: bounds,
             seed,
             transit: None,
+            transit_graph: None,
+            disconnected_transit: Vec::new(),
             transit_time_scale: constants::traffic::TIME_SCALES[0] as u32,
             trip_intensity: f64::from(constants::traffic::trip_intensity::DEFAULT_MULTIPLIER),
         })
@@ -953,12 +957,23 @@ impl GeneratedWorld {
             sites,
         } = self
             .world
-            .traffic_network(self.seed)
+            .traffic_network(
+                self.seed,
+                self.transit
+                    .as_ref()
+                    .is_some_and(|transit| transit.active_count() > 0),
+            )
             .map_err(wasm_world_error)?;
+        if self.transit_graph.as_ref() == Some(&graph) {
+            if let Some(transit) = &mut self.transit {
+                transit.configure_city_trips(sites);
+                return Ok(self.disconnected_transit.clone());
+            }
+        }
         let seed = (self.seed ^ (self.seed >> u32::BITS)) as u32;
         let traffic_error = |error: traffic::TrafficError| JsValue::from_str(&error.to_string());
         let mut transit = traffic::TrafficSimulation::new(
-            graph,
+            graph.clone(),
             seed,
             constants::traffic::DEFAULT_AGENT_CAPACITY as usize,
         )
@@ -978,6 +993,8 @@ impl GeneratedWorld {
             .set_trip_intensity(self.trip_intensity)
             .map_err(traffic_error)?;
         self.transit = Some(transit);
+        self.transit_graph = Some(graph);
+        self.disconnected_transit = disconnected.clone();
         Ok(disconnected)
     }
 
@@ -1597,6 +1614,43 @@ mod tests {
         constants, core_version, decode_terrain_surfaces, decode_terrain_wall_metadata,
         echo_buffer, EdgeSide, EdgeWallType, FlatWorld, GeneratedWorld,
     };
+
+    #[test]
+    fn marker_edits_and_history_preserve_running_transit_frames() {
+        let mut world = GeneratedWorld::new("42", "river-valley", -64, -64, 63, 63, 0).unwrap();
+        world.rebuild_transit().unwrap();
+        let regions: Vec<_> = (-2..=1)
+            .flat_map(|x| (-2..=1).flat_map(move |z| [x, z]))
+            .collect();
+        world.transit_frame(1.05, 0.0, 0.0, &regions).unwrap();
+        let before = world.transit.as_ref().unwrap();
+        assert!(before.active_count() > 0);
+        let hash = before.state_hash();
+        let frame = before.interpolated_frame().unwrap();
+        let time = before.game_time_seconds();
+
+        for edit in 0..4 {
+            match edit {
+                0 => {
+                    world.place_trip_marker(0, 0, "home", 1).unwrap();
+                }
+                1 => {
+                    world.undo_with_kinds().unwrap();
+                }
+                2 => {
+                    world.redo_with_kinds().unwrap();
+                }
+                _ => {
+                    world.remove_trip_marker(0, 0).unwrap();
+                }
+            }
+            world.rebuild_transit().unwrap();
+            let after = world.transit.as_ref().unwrap();
+            assert_eq!(after.state_hash(), hash);
+            assert_eq!(after.interpolated_frame().unwrap(), frame);
+            assert_eq!(after.game_time_seconds(), time);
+        }
+    }
 
     #[test]
     fn exports_package_version() {

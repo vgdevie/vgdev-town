@@ -4,7 +4,7 @@ use super::*;
 use crate::constants::{grid, traffic::city_trips as config};
 use crate::roads::{allows_trip_access, TripSite};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Purpose {
     CommuteOut,
     CommuteBack,
@@ -82,6 +82,7 @@ struct Access {
 }
 
 struct Zone {
+    marker: world_format::TripMarker,
     kind: TripMarkerKind,
     access: Option<Access>,
     units: u32,
@@ -172,10 +173,6 @@ impl CityDemand {
 
 impl TrafficSimulation {
     pub(crate) fn configure_city_trips(&mut self, sites: Vec<TripSite>) {
-        if sites.is_empty() {
-            return;
-        }
-
         let main_component = self.main_city_component();
         let lane_ids: BTreeMap<_, _> = self
             .lanes
@@ -185,7 +182,7 @@ impl TrafficSimulation {
             .map(|(index, lane)| (lane.id.as_str(), index))
             .collect();
         let tile_size = f64::from(grid::METERS_PER_TILE);
-        let zones: Vec<_> = sites
+        let mut zones: Vec<_> = sites
             .into_iter()
             .map(|site| {
                 let kind = site.marker.kind;
@@ -222,6 +219,7 @@ impl TrafficSimulation {
                     access,
                     units: config::UNITS_PER_MARKER_SIZE[unit_index] as u32
                         * u32::from(site.marker.size),
+                    marker: site.marker,
                     away: 0,
                     at_work: 0,
                     reserved_jobs: 0,
@@ -235,6 +233,35 @@ impl TrafficSimulation {
                 }
             })
             .collect();
+        let mut previous = std::mem::take(&mut self.city);
+        let mut remap = vec![None; previous.zones.len()];
+        let mut old_zones: Vec<_> = previous.zones.into_iter().map(Some).collect();
+        for (index, zone) in zones.iter_mut().enumerate() {
+            if let Some(old_index) = old_zones
+                .iter()
+                .position(|old| old.as_ref().is_some_and(|old| old.marker == zone.marker))
+            {
+                let mut old = old_zones[old_index].take().expect("matched zone");
+                old.access = zone.access;
+                *zone = old;
+                remap[old_index] = Some(index);
+            }
+        }
+        // Retired endpoints live only while an existing journey needs their balance.
+        for trip in previous.in_flight.iter().flatten() {
+            for endpoint in [trip.from, trip.to] {
+                if remap[endpoint].is_none() {
+                    let mut zone = old_zones[endpoint].take().expect("journey endpoint");
+                    zone.access = None;
+                    remap[endpoint] = Some(zones.len());
+                    zones.push(zone);
+                }
+            }
+        }
+        for trip in previous.in_flight.iter_mut().flatten() {
+            trip.from = remap[trip.from].expect("retained origin");
+            trip.to = remap[trip.to].expect("retained destination");
+        }
         let mut departures = Vec::new();
         for purpose in Purpose::ALL {
             let curve = purpose.curve();
@@ -244,16 +271,22 @@ impl TrafficSimulation {
                 (zone.access.is_some() && purpose.has_origin(zone.kind)).then_some(Departure {
                     from,
                     purpose,
-                    credit: 0.0,
+                    credit: previous
+                        .departures
+                        .iter()
+                        .find_map(|old| {
+                            (remap[old.from] == Some(from) && old.purpose == purpose)
+                                .then_some(old.credit)
+                        })
+                        .unwrap_or(0.0),
                     tick_rate: f64::from(zone.units) * tick_rate,
                 })
             }));
         }
-        let in_flight = if departures.is_empty() {
-            Vec::new()
-        } else {
-            vec![None; self.capacity]
-        };
+        let mut in_flight = previous.in_flight;
+        if !departures.is_empty() {
+            in_flight.resize(self.capacity, None);
+        }
         self.city = CityDemand {
             zones,
             departures,
@@ -643,7 +676,8 @@ mod tests {
     }
 
     fn simulation(world: &ChunkWorld<FlatSource>, seed: u32) -> TrafficSimulation {
-        let TrafficNetwork { graph, sites, .. } = world.traffic_network(u64::from(seed)).unwrap();
+        let TrafficNetwork { graph, sites, .. } =
+            world.traffic_network(u64::from(seed), false).unwrap();
         let mut sim = TrafficSimulation::new(graph, seed, 128).unwrap();
         sim.configure_city_trips(sites);
         sim
@@ -715,7 +749,7 @@ mod tests {
         world
             .build_road_path(&[(-30, 0), (30, 0)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
-        let TrafficNetwork { graph, sites, .. } = world.traffic_network(42).unwrap();
+        let TrafficNetwork { graph, sites, .. } = world.traffic_network(42, false).unwrap();
         let mut sim = TrafficSimulation::new(graph, 42, 256).unwrap();
         sim.set_active_regions([]).unwrap();
         sim.configure_city_trips(sites);
@@ -744,6 +778,83 @@ mod tests {
         assert_eq!(sim.city.zones[1].at_work, warmed as u32);
         assert_eq!(sim.city.zones[0].away, warmed as u32);
         assert_eq!(sim.city.zones[1].lost, 0);
+    }
+
+    #[test]
+    fn marker_changes_preserve_journeys_and_retire_removed_endpoints() {
+        let mut world = marked_world(&[(-25, -1, Home, 4), (25, 1, Work, 4)]);
+        world
+            .build_road_path(&[(-30, 0), (30, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let mut sim = simulation(&world, 42);
+        sim.set_active_regions([]).unwrap();
+        sim.set_transit_regions([[-1, 0], [0, 0]]).unwrap();
+        let warmed = sim.city.zones[1].reserved_jobs;
+        assert!(warmed > 0);
+        let hash = sim.state_hash();
+        let frame = sim.interpolated_frame().unwrap();
+        world
+            .place_trip_marker(TripMarker {
+                x: 0,
+                z: 1,
+                kind: Shop,
+                size: 1,
+            })
+            .unwrap();
+        sim.configure_city_trips(world.traffic_network(42, true).unwrap().sites);
+        assert_eq!(sim.city.zones[1].reserved_jobs, warmed);
+        assert!(sim
+            .city
+            .zones
+            .iter()
+            .any(|zone| zone.kind == Shop && zone.access.is_some()));
+        assert_eq!(sim.state_hash(), hash);
+        assert_eq!(sim.interpolated_frame().unwrap(), frame);
+        world.remove_trip_marker(0, 1).unwrap();
+        world.remove_trip_marker(-25, -1).unwrap();
+        sim.configure_city_trips(world.traffic_network(42, true).unwrap().sites);
+        assert_eq!(sim.state_hash(), hash);
+        assert_eq!(sim.interpolated_frame().unwrap(), frame);
+        let work = sim
+            .city
+            .zones
+            .iter()
+            .position(|zone| zone.kind == Work)
+            .unwrap();
+        assert_eq!(sim.city.zones[work].reserved_jobs, warmed);
+        assert!(sim
+            .city
+            .departures
+            .iter()
+            .all(|departure| { sim.city.zones[departure.from].kind != Home }));
+
+        let graph = world.traffic_network(42, true).unwrap().graph;
+        world.remove_trip_marker(25, 1).unwrap();
+        let network = world.traffic_network(42, true).unwrap();
+        assert_eq!(
+            network.graph, graph,
+            "removing the last marker must not erase the road graph"
+        );
+        sim.configure_city_trips(network.sites);
+        assert_eq!(sim.state_hash(), hash);
+        assert!(sim.city.departures.is_empty());
+        let work = sim
+            .city
+            .zones
+            .iter()
+            .position(|zone| zone.kind == Work)
+            .unwrap();
+        let trips = sim.next_vehicle_id;
+        sim.set_trip_intensity(0.0).unwrap();
+        sim.advance(100.0, [0.0; 3]).unwrap();
+        assert_eq!(sim.next_vehicle_id, trips);
+        assert_eq!(sim.city.zones[work].reserved_jobs, 0);
+        assert_eq!(sim.city.zones[work].arrived, u64::from(warmed));
+        assert_eq!(sim.city.zones[work].at_work, warmed);
+        assert_eq!(sim.city.zones[work].lost, 0);
+        sim.configure_city_trips(world.traffic_network(42, false).unwrap().sites);
+        assert!(sim.city.zones.is_empty());
+        assert!(sim.city.departures.is_empty());
     }
 
     #[test]

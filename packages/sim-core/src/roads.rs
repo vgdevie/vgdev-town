@@ -941,7 +941,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.group_regional_gates(seed, roads)
     }
 
-    pub(crate) fn traffic_network(&self, seed: u64) -> Result<TrafficNetwork, WorldError> {
+    pub(crate) fn traffic_network(
+        &self,
+        seed: u64,
+        has_active_trips: bool,
+    ) -> Result<TrafficNetwork, WorldError> {
         let mut roads = Vec::new();
         let mut controls = BTreeMap::new();
         let mut gate_candidates = Vec::new();
@@ -970,7 +974,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         let gates = self.group_regional_gates(seed, gate_candidates)?;
         let sites = self.trip_sites(&roads)?;
-        let graph = if gates.is_empty() && sites.iter().all(|site| site.road.is_none()) {
+        let graph = if !has_active_trips
+            && gates.is_empty()
+            && sites.iter().all(|site| site.road.is_none())
+        {
             LaneGraph::default()
         } else {
             build_lane_graph_with_controls(&roads, &controls)?

@@ -1515,7 +1515,7 @@ impl TrafficSimulation {
     }
 
     fn planned_lane_change(&self, slot: usize) -> Option<(usize, u32)> {
-        if self.reroute_requested[slot] {
+        if self.route_is_invalid(slot) {
             return None;
         }
         let step = self.route_step[slot] as usize;
@@ -1675,7 +1675,7 @@ impl TrafficSimulation {
 
     fn next_forward_lane(&self, slot: usize) -> Option<(u32, bool)> {
         let lane = self.lane_id[slot] as usize;
-        if self.reroute_requested[slot] {
+        if self.route_is_invalid(slot) {
             return self.straight_lanes[lane].map(|next| (next, false));
         }
         let next = *self.routes[slot].get(self.route_step[slot] as usize + 1)?;
@@ -1770,17 +1770,8 @@ impl TrafficSimulation {
                 >= self.lanes[current_lane].length_meters
                     - f64::from(traffic_constants::CONGESTION_PORTAL_LOOKAHEAD_METERS)
         {
-            let lane_length = self.lanes[current_lane].length_meters;
-            let hold_position = (lane_length
-                - f64::from(traffic_constants::CONGESTION_PORTAL_LOOKAHEAD_METERS))
-            .max(self.pos_on_lane[slot])
-            .min((lane_length - f64::EPSILON).max(0.0));
             self.reroute_requested[slot] = true;
             self.congestion_reroute_requested[slot] = true;
-            self.pos_on_lane[slot] = hold_position;
-            self.speed[slot] = 0.0;
-            self.accel[slot] = 0.0;
-            return Ok(());
         }
         let mut remaining_transitions = self.lanes.len();
         while position >= self.lanes[self.lane_id[slot] as usize].length_meters
@@ -1844,6 +1835,10 @@ impl TrafficSimulation {
         Ok(())
     }
 
+    fn route_is_invalid(&self, slot: usize) -> bool {
+        self.reroute_requested[slot] && !self.congestion_reroute_requested[slot]
+    }
+
     fn desired_speed(&self, slot: usize) -> f64 {
         let lane_index = self.lane_id[slot] as usize;
         let lane = &self.lanes[lane_index];
@@ -1872,7 +1867,7 @@ impl TrafficSimulation {
         }
         let step = self.route_step[slot] as usize;
         let current = [lane_index as u32];
-        let route = if self.reroute_requested[slot] {
+        let route = if self.route_is_invalid(slot) {
             &current[..]
         } else {
             &self.routes[slot][step..]
@@ -1945,7 +1940,7 @@ impl TrafficSimulation {
         let route = &self.routes[slot];
         let step = self.route_step[slot] as usize;
         let mut distance_to_lane = self.lanes[lane].length_meters - self.pos_on_lane[slot];
-        if self.reroute_requested[slot]
+        if self.route_is_invalid(slot)
             || route
                 .get(step + 1)
                 .is_some_and(|next| !self.next_lanes[lane].contains(next))
@@ -2969,7 +2964,7 @@ mod tests {
     }
 
     #[test]
-    fn congestion_reroute_waits_at_a_region_portal() {
+    fn congestion_reroute_keeps_moving_through_a_region_portal() {
         let mut simulation = TrafficSimulation::new(
             LaneGraph {
                 lanes: vec![
@@ -3008,9 +3003,21 @@ mod tests {
         simulation.move_agent(slot, None, 0.1).unwrap();
 
         assert_eq!(simulation.lane_id[slot], 0);
-        assert!(simulation.pos_on_lane[slot] < simulation.lanes[0].length_meters);
+        assert!(simulation.pos_on_lane[slot] > 99.0);
+        assert!(simulation.speed[slot] >= 5.0);
         assert!(simulation.reroute_requested[slot]);
         assert!(simulation.congestion_reroute_requested[slot]);
+        assert_eq!(simulation.next_forward_lane(slot), Some((1, true)));
+        for _ in 0..3 {
+            simulation.move_agent(slot, None, 0.1).unwrap();
+        }
+        assert_eq!(simulation.lane_id[slot], 1);
+        assert_eq!(simulation.route_step[slot], 1);
+        assert!(simulation.speed[slot] >= 5.0);
+        simulation.enqueue_route_search(slot);
+        simulation.service_route_queue();
+        assert!(!simulation.reroute_requested[slot]);
+        assert_eq!(simulation.routes[slot].last(), Some(&1));
     }
 
     #[test]

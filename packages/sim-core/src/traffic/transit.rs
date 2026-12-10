@@ -230,7 +230,8 @@ mod tests {
     #[test]
     fn regional_gate_departures_are_bidirectional_bounded_and_seeded() {
         let world = regional_world();
-        let crate::roads::TrafficNetwork { graph, gates, .. } = world.traffic_network(42).unwrap();
+        let crate::roads::TrafficNetwork { graph, gates, .. } =
+            world.traffic_network(42, false).unwrap();
         assert_eq!(gates.len(), 2);
         let mut sim = TrafficSimulation::new(graph, 42, 128).unwrap();
         assert!(sim
@@ -260,7 +261,7 @@ mod tests {
         }
         let run = |seed| {
             let crate::roads::TrafficNetwork { graph, gates, .. } =
-                world.traffic_network(42).unwrap();
+                world.traffic_network(42, false).unwrap();
             let mut sim = TrafficSimulation::new(graph, seed, 128).unwrap();
             sim.configure_transit(&gates, world.bounds()).unwrap();
             sim.set_active_regions([[0, -1]]).unwrap();
@@ -292,7 +293,7 @@ mod tests {
         let world = regional_world();
         let run = || {
             let crate::roads::TrafficNetwork { graph, gates, .. } =
-                world.traffic_network(42).unwrap();
+                world.traffic_network(42, false).unwrap();
             let mut sim = TrafficSimulation::new(graph, 42, 256).unwrap();
             sim.set_active_regions([]).unwrap();
             sim.configure_transit(&gates, world.bounds()).unwrap();
@@ -362,6 +363,55 @@ mod tests {
     }
 
     #[test]
+    fn free_highway_traffic_crosses_bridges_without_braking() {
+        let world = regional_world();
+        let crate::roads::TrafficNetwork { graph, gates, .. } =
+            world.traffic_network(42, false).unwrap();
+        let mut routes = TrafficSimulation::new(graph.clone(), 42, 1).unwrap();
+        routes.configure_transit(&gates, world.bounds()).unwrap();
+        for route in &routes.transit.routes {
+            let mut sim = TrafficSimulation::new(graph.clone(), 42, 1).unwrap();
+            sim.set_trip_intensity(0.0).unwrap();
+            let path = &route.lanes;
+            assert!(
+                path.iter().any(|&lane| {
+                    sim.lanes[lane as usize]
+                        .points
+                        .windows(2)
+                        .any(|p| p[0].y != p[1].y)
+                }),
+                "fixture must cross a bridge ramp"
+            );
+            let slot = sim.initialize_agent(
+                VehicleType::CarA,
+                path[0] as usize,
+                0.0,
+                *path.last().unwrap(),
+                true,
+            );
+            sim.routes[slot].extend_from_slice(&path[1..]);
+            sim.register_agent_on_lane(slot, path[0] as usize);
+            let speed = sim.desired_speed(slot);
+            sim.speed[slot] = speed;
+            for _ in 0..2000 {
+                sim.tick().unwrap();
+                if !sim.active[slot] {
+                    break;
+                }
+                assert!(
+                    sim.speed[slot] >= speed * 0.99,
+                    "unobstructed highway slowed on {}: speed={}, desired={}, maneuvers={}",
+                    sim.lanes[sim.lane_id[slot] as usize].id,
+                    sim.speed[slot],
+                    sim.desired_speed(slot),
+                    sim.lane_maneuvers[sim.lane_id[slot] as usize].len(),
+                );
+            }
+            assert!(!sim.active[slot], "vehicle must reach the opposite gate");
+        }
+    }
+
+    #[test]
     fn external_stream_is_four_times_the_old_base_and_seventy_percent_trucks() {
         let run = |intensity| {
             let graph = LaneGraph {
@@ -428,7 +478,7 @@ mod tests {
         let world = regional_world();
         let run = |intensity| {
             let crate::roads::TrafficNetwork { graph, gates, .. } =
-                world.traffic_network(42).unwrap();
+                world.traffic_network(42, false).unwrap();
             let mut sim = TrafficSimulation::new(graph, 42, 256).unwrap();
             sim.configure_transit(&gates, world.bounds()).unwrap();
             sim.set_trip_intensity(intensity).unwrap();
@@ -455,7 +505,8 @@ mod tests {
             .chain((-64..64).map(|x| (x, 0)))
             .collect();
         assert!(!world.remove_roads(&cut).unwrap().is_empty());
-        let crate::roads::TrafficNetwork { graph, gates, .. } = world.traffic_network(42).unwrap();
+        let crate::roads::TrafficNetwork { graph, gates, .. } =
+            world.traffic_network(42, false).unwrap();
         assert_eq!(gates.len(), 2);
         let mut sim = TrafficSimulation::new(graph, 42, 128).unwrap();
         assert_eq!(
