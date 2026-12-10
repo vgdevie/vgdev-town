@@ -1733,7 +1733,8 @@ fn insert_end_joins(
     join: bool,
 ) -> Result<(), WorldError> {
     // Keep an existing endpoint when extending it; the transition belongs to the new segment.
-    if join && planned.len() > 1 {
+    // The endpoint lies on the existing road, so this applies regardless of the join toggle.
+    if planned.len() > 1 {
         for (endpoint, neighbor) in [(0, 1), (planned.len() - 1, planned.len() - 2)] {
             let end = planned[endpoint].clone();
             let next = planned[neighbor].clone();
@@ -1893,7 +1894,10 @@ fn insert_end_joins(
                 {
                     continue;
                 }
-                if !join {
+                let overlapped = original
+                    .iter()
+                    .any(|planned_road| (planned_road.x, planned_road.z) == (old_x, old_z));
+                if !join && !overlapped {
                     let mut connected_before = false;
                     for center_piece in existing {
                         if center_piece.position() != (road.x, road.z) {
@@ -1916,6 +1920,231 @@ fn insert_end_joins(
         }
         if let Some(candidate) = replacement {
             planned[position] = candidate;
+        }
+    }
+    Ok(())
+}
+
+/// Where the segment passes over an existing road of another profile, the tile becomes a
+/// junction of the existing profile with the union of both connector sets, and the new
+/// branches start with `end_join` on their next tile. This attaches the segment to the
+/// overlapped road whatever the join toggle is and never cuts the existing approaches.
+fn join_overlapped_roads(
+    index: &CatalogIndex,
+    profile: &str,
+    planned: &mut [PlacedRoad],
+    existing: &[GlobalRoadPiece],
+) -> Result<(), WorldError> {
+    let special = |profile: &str| matches!(profile, "highway" | "ramp");
+    if special(profile) {
+        return Ok(());
+    }
+    let side_offset = |side: RoadSide| match side {
+        RoadSide::North => (0, 1),
+        RoadSide::East => (1, 0),
+        RoadSide::South => (0, -1),
+        RoadSide::West => (-1, 0),
+    };
+    let side_between = |from: &PlacedRoad, to: &PlacedRoad| match (
+        i64::from(to.x) - i64::from(from.x),
+        i64::from(to.z) - i64::from(from.z),
+    ) {
+        (0, 1) => Some(RoadSide::North),
+        (1, 0) => Some(RoadSide::East),
+        (0, -1) => Some(RoadSide::South),
+        (-1, 0) => Some(RoadSide::West),
+        _ => None,
+    };
+    for position in 0..planned.len() {
+        let road = planned[position].clone();
+        if is_diagonal_road(&road.id) || definition(index, &road)?.footprint.mask.len() != 1 {
+            continue;
+        }
+        let mut path_neighbors = Vec::new();
+        for neighbor in [position.checked_sub(1), position.checked_add(1)]
+            .into_iter()
+            .flatten()
+        {
+            let Some(next) = planned.get(neighbor) else {
+                continue;
+            };
+            if let Some(side) = side_between(&road, next) {
+                path_neighbors.push((side, neighbor));
+            }
+        }
+        if path_neighbors.is_empty() {
+            continue;
+        }
+        for piece in existing {
+            if piece.position() != (road.x, road.z) {
+                continue;
+            }
+            let old = piece.placed();
+            if old.base_height != road.base_height
+                || is_diagonal_road(&old.id)
+                || old.flags & crate::constants::roads::BRIDGE_FLAG as u8 != 0
+            {
+                continue;
+            }
+            let old_shape = definition(index, &old)?;
+            if old_shape.footprint.mask.len() != 1
+                || old_shape.profile == profile
+                || special(&old_shape.profile)
+                || !matches!(
+                    old_shape.shape.as_str(),
+                    "dead_end" | "straight" | "turn_90" | "t"
+                )
+            {
+                continue;
+            }
+            let mut old_neighbors = Vec::new();
+            for neighbor in existing {
+                let neighbor = neighbor.placed();
+                if side_between(&old, &neighbor).is_none()
+                    || planned
+                        .iter()
+                        .any(|road| (road.x, road.z) == (neighbor.x, neighbor.z))
+                    || !roads_connected(&old, &neighbor)?
+                {
+                    continue;
+                }
+                old_neighbors.push(neighbor);
+            }
+            let mut attached = true;
+            for neighbor in &old_neighbors {
+                attached &= roads_connected(&road, neighbor)?;
+            }
+            for &(_, neighbor) in &path_neighbors {
+                attached &= roads_connected(&road, &planned[neighbor])?;
+            }
+            if attached {
+                break;
+            }
+            let mut sides = old_shape
+                .connectors
+                .iter()
+                .map(|connector| connector.side)
+                .collect::<Vec<_>>();
+            for &(side, _) in &path_neighbors {
+                if !sides.contains(&side) {
+                    sides.push(side);
+                }
+            }
+            let has = |side| sides.contains(&side);
+            let shape = match sides.len() {
+                2 if has(RoadSide::North) == has(RoadSide::South) => "straight",
+                2 => "turn_90",
+                3 => "t",
+                4 => "x",
+                _ => continue,
+            };
+            let id = format!("core:{}/{shape}", old_shape.profile);
+            let Some(variants) = index.variants.get(&id) else {
+                continue;
+            };
+            let flags = if road_profile(&old_shape.profile)
+                .is_some_and(|profile| profile.backward_lanes == 0)
+            {
+                vec![old.flags, old.flags ^ ONEWAY_REVERSE]
+            } else {
+                vec![old.flags]
+            };
+            let mut replacement = None;
+            'candidates: for (rotation, variant) in variants.iter().enumerate() {
+                if !sides.iter().all(|side| {
+                    variant
+                        .connectors
+                        .iter()
+                        .any(|connector| connector.side == *side)
+                }) || !variant
+                    .connectors
+                    .iter()
+                    .all(|connector| sides.contains(&connector.side))
+                {
+                    continue;
+                }
+                for &flags in &flags {
+                    let candidate = PlacedRoad {
+                        id: id.clone(),
+                        rot_mirror: rotation as u8 | (old.rot_mirror & !((1 << 3) - 1)),
+                        flags,
+                        ..old.clone()
+                    };
+                    let mut connected = true;
+                    for neighbor in &old_neighbors {
+                        connected &= roads_connected(&candidate, neighbor)?;
+                    }
+                    if !connected {
+                        continue;
+                    }
+                    let mut transitions = Vec::new();
+                    for &(side, neighbor) in &path_neighbors {
+                        let next = &planned[neighbor];
+                        if roads_connected(&candidate, next)? {
+                            continue;
+                        }
+                        let (dx, dz) = side_offset(side);
+                        let beyond = if neighbor > position {
+                            neighbor.checked_add(1)
+                        } else {
+                            neighbor.checked_sub(1)
+                        };
+                        let continuation = match beyond.and_then(|beyond| planned.get(beyond)) {
+                            Some(road) => road.clone(),
+                            None => {
+                                let (Some(x), Some(z)) =
+                                    (next.x.checked_add(dx), next.z.checked_add(dz))
+                                else {
+                                    continue 'candidates;
+                                };
+                                PlacedRoad {
+                                    x,
+                                    z,
+                                    ..next.clone()
+                                }
+                            }
+                        };
+                        let Some(transition) =
+                            end_join_between(index, next, &candidate, &continuation)?
+                        else {
+                            continue 'candidates;
+                        };
+                        // A transition may only cover an existing straight or dead end
+                        // along its own axis, never cut another road under the path.
+                        let transition_shape = definition(index, &transition)?;
+                        for piece in existing {
+                            if piece.position() != (next.x, next.z) {
+                                continue;
+                            }
+                            let under = piece.placed();
+                            if under.base_height != next.base_height {
+                                continue;
+                            }
+                            let under_shape = definition(index, &under)?;
+                            if !matches!(under_shape.shape.as_str(), "straight" | "dead_end")
+                                || !under_shape.connectors.iter().all(|connector| {
+                                    transition_shape
+                                        .connectors
+                                        .iter()
+                                        .any(|other| other.side == connector.side)
+                                })
+                            {
+                                continue 'candidates;
+                            }
+                        }
+                        transitions.push((neighbor, transition));
+                    }
+                    replacement = Some((candidate, transitions));
+                    break 'candidates;
+                }
+            }
+            if let Some((candidate, transitions)) = replacement {
+                planned[position] = candidate;
+                for (neighbor, transition) in transitions {
+                    planned[neighbor] = transition;
+                }
+                break;
+            }
         }
     }
     Ok(())
@@ -3660,9 +3889,7 @@ fn prepare_path<S: ChunkSource>(
     keep_higher_rank_roads(index, profile, &mut planned, &mut pieces)?;
     preserve_overlaid_intersections(index, &mut planned, &pieces)?;
     let join = level_options.is_none_or(|options| options.join);
-    if join {
-        insert_corner_branches(index, &mut planned, &pieces)?;
-    }
+    insert_corner_branches(index, &mut planned, &pieces)?;
     insert_end_joins(index, &mut planned, &pieces, level_options.is_some(), join)?;
     let before_intersections = planned.clone();
     let mut original;
@@ -3690,6 +3917,7 @@ fn prepare_path<S: ChunkSource>(
             &mut candidate_pieces,
             &mut context.memo,
         )?;
+        join_overlapped_roads(index, profile, &mut candidate_plan, &candidate_pieces)?;
         let candidate_tiles = collect_tiles(&candidate_plan)?;
         let next_affected = affected_tiles(&candidate_tiles.iter().copied().collect::<Vec<_>>());
         let query = affected_tiles(&next_affected.iter().copied().collect::<Vec<_>>());
@@ -4050,17 +4278,16 @@ fn prepare_path<S: ChunkSource>(
         )));
     }
     let height_mismatches = parallel_height_mismatches(index, &planned, &pieces, &original)?;
-    let (edits, mut changed) =
-        match prepare_road_changes(world, &chunks, &pieces, &keys) {
-            Err(WorldError::EditRejected(EditRejection::FogRingLocked)) => {
-                return Ok(PreparedRoad::rejected(RoadPreview::red(
-                    "fog_ring_locked",
-                    path.tiles,
-                    visible,
-                )));
-            }
-            result => result?,
-        };
+    let (edits, mut changed) = match prepare_road_changes(world, &chunks, &pieces, &keys) {
+        Err(WorldError::EditRejected(EditRejection::FogRingLocked)) => {
+            return Ok(PreparedRoad::rejected(RoadPreview::red(
+                "fog_ring_locked",
+                path.tiles,
+                visible,
+            )));
+        }
+        result => result?,
+    };
     if world.validate_edit_chunks(&edits).is_err() {
         return Ok(PreparedRoad::rejected(RoadPreview::red(
             "fog_ring_locked",
@@ -4522,7 +4749,10 @@ mod tests {
             world.road_rulers((0, 0), "street", bridge).unwrap();
         }
         let average = started.elapsed() / 20;
-        assert!(average < std::time::Duration::from_millis(15), "{average:?}");
+        assert!(
+            average < std::time::Duration::from_millis(15),
+            "{average:?}"
+        );
     }
 
     #[test]
@@ -8813,5 +9043,91 @@ mod tests {
                 .any(|road| definition(catalog().unwrap(), road).unwrap().shape == "t"),
             "{junction:?}"
         );
+    }
+
+    #[test]
+    fn segments_over_a_turn_t_or_dead_end_join_it_in_both_join_modes() {
+        let networks = [
+            ("turn", vec![vec![(0, -3), (0, 0), (3, 0)]]),
+            ("t", vec![vec![(0, -3), (0, 3)], vec![(0, 0), (3, 0)]]),
+            ("dead end", vec![vec![(0, -3), (0, 0)]]),
+        ];
+        let paths = [
+            vec![(-3, 0), (3, 0)],
+            vec![(0, 0), (-3, 0)],
+            vec![(-3, 0), (0, 0)],
+            vec![(0, 0), (0, 3)],
+            vec![(-3, 0), (0, 0), (0, 3)],
+        ];
+        let links = |roads: &BTreeSet<PlacedRoad>| {
+            let roads = roads.iter().collect::<Vec<_>>();
+            let mut links = BTreeSet::new();
+            for (position, first) in roads.iter().enumerate() {
+                for second in &roads[position + 1..] {
+                    if roads_connected(first, second).unwrap() {
+                        let pair = ((first.x, first.z), (second.x, second.z));
+                        links.insert(if pair.0 < pair.1 {
+                            pair
+                        } else {
+                            (pair.1, pair.0)
+                        });
+                    }
+                }
+            }
+            links
+        };
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        for (name, network) in &networks {
+            for path in &paths {
+                for (existing, profile) in [("street", "dirt"), ("dirt", "street")] {
+                    for join in [true, false] {
+                        let case = format!("{name} {existing} + {profile} {path:?} join={join}");
+                        let mut world = make_world();
+                        for segment in network {
+                            world
+                                .build_road_path_levels(segment, existing, options)
+                                .unwrap();
+                        }
+                        let before = links(&stored_roads(&world));
+                        world
+                            .build_road_path_levels(
+                                path,
+                                profile,
+                                RoadLevelOptions { join, ..options },
+                            )
+                            .unwrap_or_else(|error| panic!("{case}: {error:?}"));
+                        let after = links(&stored_roads(&world));
+                        assert!(
+                            before.is_subset(&after),
+                            "{case}: lost {:?}",
+                            before.difference(&after)
+                        );
+                        let mut tiles = vec![path[0]];
+                        for corner in &path[1..] {
+                            while tiles.last() != Some(corner) {
+                                let &(x, z) = tiles.last().unwrap();
+                                tiles.push((
+                                    x + (corner.0 - x).signum(),
+                                    z + (corner.1 - z).signum(),
+                                ));
+                            }
+                        }
+                        for pair in tiles.windows(2) {
+                            let pair = if pair[0] < pair[1] {
+                                (pair[0], pair[1])
+                            } else {
+                                (pair[1], pair[0])
+                            };
+                            assert!(after.contains(&pair), "{case}: {pair:?} not joined");
+                        }
+                    }
+                }
+            }
+        }
     }
 }
