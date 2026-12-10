@@ -44,7 +44,12 @@ export function changedFiles(base, cwd = root) {
   ];
   if (base !== undefined) {
     const resolve = (ref) =>
-      git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim();
+      git(
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        `${ref}^{commit}`,
+      ).trim();
     let commit;
     try {
       commit = resolve(base);
@@ -62,7 +67,13 @@ export function changedFiles(base, cwd = root) {
     commands.unshift(["diff", "--name-only", "-z", `${commit}...HEAD`]);
   }
   return [
-    ...new Set(commands.flatMap((args) => git(...args).split("\0").filter(Boolean))),
+    ...new Set(
+      commands.flatMap((args) =>
+        git(...args)
+          .split("\0")
+          .filter(Boolean),
+      ),
+    ),
   ].sort();
 }
 
@@ -70,8 +81,8 @@ export function affectedAreas(files) {
   if (!files.length)
     return {
       files,
-      areas: everyArea,
-      reasons: ["no changed files; run all areas"],
+      areas: [],
+      reasons: ["no changed files; no visual suites are affected"],
     };
   const normalized = files.map((file) =>
     file.replaceAll("\\", "/").replace(/^\.\//, ""),
@@ -81,9 +92,12 @@ export function affectedAreas(files) {
       /^(?:package\.json|pnpm-lock\.yaml)$/.test(file) ||
       file.startsWith("packages/shared/") ||
       /(^|\/)(worker-protocol|sim-worker|mesh-protocol)\.(ts|rs)$/.test(file) ||
-      /^apps\/game\/(?:package\.json|(?:playwright|vite)\.config\.ts|src\/(?:main|bridge\/simulation-client)\.ts)$/.test(file) ||
-      file.startsWith("apps/game/visual-tests/") ||
-      /^apps\/game\/src\/render\/(engine|scene|graphics|render-recovery)\.ts$/.test(file),
+      /^apps\/game\/(?:package\.json|(?:playwright|vite)\.config\.ts|src\/(?:main|bridge\/simulation-client)\.ts)$/.test(
+        file,
+      ) ||
+      /^apps\/game\/src\/render\/(engine|scene|graphics|render-recovery)\.ts$/.test(
+        file,
+      ),
   );
   if (allAreas.length) {
     return {
@@ -106,6 +120,20 @@ export function affectedAreas(files) {
     areas: matches.map(([area]) => area),
     reasons: matches.map(([area, paths]) => `${area}: ${paths.join(", ")}`),
   };
+}
+
+export function changedVisualSpecs(files, coveredAreas = []) {
+  return files
+    .map((file) => file.replaceAll("\\", "/").replace(/^\.\//, ""))
+    .filter((file) => /^apps\/game\/visual-tests\/.*\.spec\.ts$/.test(file))
+    .filter((file) => {
+      if (!coveredAreas.length) return true;
+      const absolute = path.join(root, file);
+      if (!fs.existsSync(absolute)) return true;
+      const contents = fs.readFileSync(absolute, "utf8");
+      return !coveredAreas.some((area) => contents.includes(`@${area}`));
+    })
+    .sort();
 }
 
 export { areas };

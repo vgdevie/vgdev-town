@@ -9,8 +9,9 @@ description: Рецепт изменения каталога, логики, м�
 3. Проследить цепочку: shared road pieces → `sim-core` merges/elevation/graph
    → chunk road geometry → road tools and lane rendering.
 4. Добавить focused Vitest/cargo tests и именованный golden-кейс для mesh/graph.
-5. Проверить `pnpm test:road-goldens`, `pnpm check:fast` и
-   `pnpm test:affected`.
+5. После логического шага проверить `pnpm check:fast --base origin/main`;
+   перед сдачей выполнить `pnpm test:affected`, который включает дорожные
+   goldens и область `@roads`.
 6. Намеренно обновлять golden-хэши только после проверки причины:
    `pnpm road-goldens:update`; приложить изменившиеся имена и обоснование к задаче.
 7. Для визуальных изменений проверить сцены через `pnpm scene` и Playwright `@roads`.

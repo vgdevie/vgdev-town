@@ -2,8 +2,10 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { testPort } from "../../../tools/testing/test-ports.mjs";
 
 const base = fileURLToPath(new URL("..", import.meta.url));
+const port = testPort(2);
 let release = "A";
 let wasmFault = "";
 const mime = {
@@ -17,7 +19,7 @@ const mime = {
 };
 
 createServer(async (request, response) => {
-  const url = new URL(request.url, "http://127.0.0.1:4189");
+  const url = new URL(request.url, `http://127.0.0.1:${port}`);
   if (request.method === "POST" && url.pathname === "/__test/release") {
     const next = url.searchParams.get("build");
     if (next !== "A" && next !== "B" && next !== "C" && next !== "native") {
@@ -65,4 +67,4 @@ createServer(async (request, response) => {
       response.writeHead(500).end("Server error");
     }
   }
-}).listen(4189, "127.0.0.1");
+}).listen(port, "127.0.0.1");

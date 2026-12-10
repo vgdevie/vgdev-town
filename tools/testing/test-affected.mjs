@@ -1,7 +1,11 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { affectedAreas, changedFiles } from "./affected.mjs";
+import {
+  affectedAreas,
+  changedFiles,
+  changedVisualSpecs,
+} from "./affected.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -26,14 +30,25 @@ if (!process.env.npm_execpath) {
 }
 const files = changedFiles(base);
 const { areas, reasons } = affectedAreas(files);
-run(["check:fast", "--base", base, ...(quiet ? ["--quiet"] : [])]);
+run([
+  "check:fast",
+  "--base",
+  base,
+  "--skip-if-current",
+  ...(quiet ? ["--quiet"] : []),
+]);
 console.log(`Affected areas: ${areas.join(", ") || "none"}`);
 for (const reason of reasons) console.log(`- ${reason}`);
 if (areas.includes("roads")) run(["test:road-goldens"]);
-if (!areas.length) {
-  console.log("No tagged Playwright areas are affected.");
-} else {
+if (areas.length) {
   const grep = areas.map((area) => `@${area}`).join("|");
   run(["test:visual", "--grep", grep]);
-  if (areas.includes("pwa")) run(["test:pwa", "--grep", "@pwa"]);
+}
+const visualSpecs = changedVisualSpecs(files, areas).map((file) =>
+  file.slice("apps/game/".length),
+);
+if (visualSpecs.length) run(["test:visual", ...visualSpecs]);
+if (areas.includes("pwa")) run(["test:pwa", "--grep", "@pwa"]);
+if (!areas.length && !visualSpecs.length) {
+  console.log("No tagged Playwright areas or visual specs are affected.");
 }

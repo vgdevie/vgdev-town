@@ -3,12 +3,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { changedFiles } from "./affected.mjs";
+import {
+  checkCacheMatches,
+  checkCachePath,
+  diffFingerprint,
+  saveCheckCache,
+} from "./check-fast-cache.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
 const quiet = process.argv.includes("--quiet");
+const skipIfCurrent = process.argv.includes("--skip-if-current");
 
 function run(label, command, args) {
   if (!quiet) console.log(`\n> ${label}`);
@@ -54,11 +61,49 @@ if (baseIndex >= 0 && (!base || base.startsWith("--"))) {
 }
 const changed = explicitFiles.length ? explicitFiles : changedFiles(base);
 const normalized = changed.map((file) => file.replaceAll("\\", "/"));
-const existing = normalized.filter((file) => fs.existsSync(path.join(root, file)));
+const existing = normalized.filter((file) =>
+  fs.existsSync(path.join(root, file)),
+);
 const tsFiles = existing.filter((file) => /\.(?:ts|tsx)$/.test(file));
 const toolingFiles = existing.filter((file) =>
-  /^tools\/(?:docs|tasks|testing)\/.*\.mjs$/.test(file),
+  /^tools\/(?:docs|tasks|testing)\/.*\.(?:mjs|js)$/.test(file),
 );
+
+function resolveBaseCommit() {
+  if (!base) return "";
+  const resolveCommit = (ref) =>
+    execFileSync(
+      "git",
+      ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`],
+      { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  try {
+    return resolveCommit(base);
+  } catch (error) {
+    if (base !== "origin/main") throw error;
+    const upstream = execFileSync(
+      "git",
+      ["rev-parse", "--abbrev-ref", "@{upstream}"],
+      { cwd: root, encoding: "utf8" },
+    ).trim();
+    return resolveCommit(upstream);
+  }
+}
+
+const checkFingerprint =
+  base && explicitFiles.length === 0
+    ? diffFingerprint(root, normalized, resolveBaseCommit())
+    : undefined;
+if (skipIfCurrent && checkFingerprint) {
+  const cache = checkCachePath(root);
+  if (checkCacheMatches(cache, checkFingerprint)) {
+    console.log(
+      "check:fast passed for the current diff; skipping duplicate checks.",
+    );
+    process.exit(0);
+  }
+}
+
 if (!quiet) {
   console.log(
     changed.length
@@ -67,8 +112,30 @@ if (!quiet) {
   );
 }
 
-run("generated constants", "pnpm", ["codegen:check"]);
-run("task metadata", "pnpm", ["task", "check"]);
+if (
+  changed.length === 0 ||
+  normalized.some((file) =>
+    [
+      "packages/shared/constants.ts",
+      "packages/shared/scripts/generate-rust-constants.mjs",
+      "packages/sim-core/src/constants.rs",
+      "packages/map-core/src/constants.rs",
+      "packages/world-format/src/constants.rs",
+      "packages/shared/generated/building-validation-constants.json",
+      "assets/roads/profiles.json",
+    ].includes(file),
+  )
+) {
+  run("generated constants", "pnpm", ["codegen:check"]);
+}
+if (
+  changed.length === 0 ||
+  normalized.some(
+    (file) => file.startsWith("docs/tasks/") || file.startsWith("tools/tasks/"),
+  )
+) {
+  run("task metadata", "pnpm", ["task", "check"]);
+}
 
 if (tsFiles.length || toolingFiles.length) {
   run("ESLint on changed files", "pnpm", [
@@ -82,7 +149,15 @@ if (tsFiles.length || toolingFiles.length) {
 if (
   normalized.some(
     (file) =>
-      file.startsWith("apps/game/") || file.startsWith("packages/shared/"),
+      /^apps\/game\/(?:src\/.*\.(?:ts|tsx)$|(?:package|tsconfig)\.json)$/.test(
+        file,
+      ) ||
+      /^packages\/shared\/.*\.ts$/.test(file) ||
+      [
+        "package.json",
+        "pnpm-lock.yaml",
+        "packages/shared/package.json",
+      ].includes(file),
   )
 ) {
   run("game TypeScript", "pnpm", [
@@ -93,8 +168,8 @@ if (
     "--noEmit",
   ]);
 }
-const gameSourceFiles = tsFiles.filter(
-  (file) => file.startsWith("apps/game/src/"),
+const gameSourceFiles = tsFiles.filter((file) =>
+  file.startsWith("apps/game/src/"),
 );
 if (normalized.some((file) => /^apps\/game\/src\/.*\.(?:ts|tsx)$/.test(file))) {
   run("related game unit tests", "pnpm", [
@@ -132,3 +207,6 @@ if (normalized.some((file) => file.startsWith("tools/building-description/"))) {
   run("building description tests", "pnpm", ["test:building-description"]);
 }
 if (!quiet) console.log("\ncheck:fast passed.");
+if (checkFingerprint) {
+  saveCheckCache(checkCachePath(root), checkFingerprint);
+}

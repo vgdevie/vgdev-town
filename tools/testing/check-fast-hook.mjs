@@ -27,10 +27,21 @@ try {
 }
 
 const editedPath = editedFilePath(event);
+const absolutePath = path.resolve(root, editedPath);
+const relativePath = path.relative(root, absolutePath);
+if (
+  relativePath === ".." ||
+  relativePath.startsWith(`..${path.sep}`) ||
+  path.isAbsolute(relativePath)
+) {
+  throw new Error(`Edited file is outside the repository: ${editedPath}`);
+}
+const normalizedPath = relativePath.replaceAll("\\", "/");
+if (!/\.(?:ts|tsx|mjs|js)$/.test(normalizedPath)) process.exit(0);
 
 const result = spawnSync(
   "pnpm",
-  ["check:fast", "--quiet", "--file", editedPath],
+  ["exec", "eslint", normalizedPath, "--max-warnings=0"],
   {
     cwd: root,
     env: process.env,

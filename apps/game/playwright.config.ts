@@ -1,12 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 import os from "node:os";
+import { testPort } from "../../tools/testing/test-ports.mjs";
 
 const preview = !!process.env.CI;
+const primaryPort = testPort();
+const sourcePort = testPort(1);
 // These specs exercise dev-only behavior or import source modules in the browser.
 const sourceSpecs =
   /(?:chunk-seams|dev-pwa|grid-basic|intersection-window|road-planner|terrain-history|touch-camera|wall-road-worker|water-worker)\.spec\.ts$/;
-const primaryUrl = "http://127.0.0.1:4173";
-const sourceUrl = "http://127.0.0.1:4174";
+const primaryUrl = `http://127.0.0.1:${primaryPort}`;
+const sourceUrl = `http://127.0.0.1:${sourcePort}`;
 
 export default defineConfig({
   testDir: "./visual-tests",
@@ -38,14 +41,14 @@ export default defineConfig({
     : undefined,
   webServer: [
     {
-      command: `vite ${preview ? "preview " : ""}--host 127.0.0.1 --port 4173 --strictPort`,
+      command: `vite ${preview ? "preview " : ""}--host 127.0.0.1 --port ${primaryPort} --strictPort`,
       url: primaryUrl,
       reuseExistingServer: !preview,
     },
     ...(preview
       ? [
           {
-            command: "vite --host 127.0.0.1 --port 4174 --strictPort",
+            command: `vite --host 127.0.0.1 --port ${sourcePort} --strictPort`,
             url: sourceUrl,
             reuseExistingServer: false,
           },

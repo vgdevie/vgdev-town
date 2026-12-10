@@ -18,7 +18,9 @@
     "paths": [
       "packages/sim-core/src/traffic.rs",
       "apps/game/src/render/lane-overlay.ts",
-      "apps/game/src/render/trip-marker-overlay.ts"
+      "apps/game/src/render/trip-marker-overlay.ts",
+      "apps/game/src/render/vehicle-*.ts",
+      "apps/game/src/traffic/**"
     ],
     "playwright": "@traffic",
     "vitest": ["traffic"],
