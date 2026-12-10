@@ -6610,6 +6610,69 @@ mod tests {
     }
 
     #[test]
+    fn junctions_on_inclined_bridge_tiles_fail_without_edits() {
+        let ramp = RoadLevelOptions {
+            start_level: 0,
+            end_level: 2,
+            constant_height: false,
+            join: true,
+        };
+        for profile in ["street", "ramp", "transit"] {
+            let mut world = make_world();
+            world
+                .build_road_path_levels(&[(0, 0), (0, 5)], profile, ramp)
+                .unwrap();
+            let original = stored_roads(&world);
+            for z in 1..5 {
+                let slope = world.road_pieces_at(0, z).unwrap().remove(0);
+                assert_eq!(
+                    definition(catalog().unwrap(), &slope).unwrap().shape,
+                    "slope"
+                );
+                assert_ne!(slope.flags & crate::constants::roads::BRIDGE_FLAG as u8, 0);
+                let low = i32::from(slope.base_height);
+                for level in 0..=2 {
+                    let options = RoadLevelOptions {
+                        start_level: level,
+                        end_level: level,
+                        constant_height: true,
+                        join: true,
+                    };
+                    let height = level * crate::constants::terrain::BRIDGE_LEVEL_STEPS;
+                    let meets_deck = (low..=low + 1).contains(&height);
+                    // T-branch ending on the inclined tile, then a full X crossing.
+                    for path in [vec![(3, z), (0, z)], vec![(-3, z), (3, z)]] {
+                        let label = format!("{profile} z={z} level={level} {path:?}");
+                        let chunks = world.modified_chunks();
+                        let preview = world.preview_road_levels(&path, profile, options).unwrap();
+                        let result = world.build_road_path_levels(&path, profile, options);
+                        if meets_deck {
+                            assert_eq!(preview.status, "red", "{label}");
+                            assert_eq!(preview.reasons[0].code, "footprint_occupied", "{label}");
+                            assert!(result.is_err(), "{label}");
+                            assert_eq!(world.modified_chunks(), chunks, "{label}");
+                        }
+                        if result.is_ok() {
+                            // Crossing over or under the incline is a separate layer, never a junction.
+                            let at_tile = world.road_pieces_at(0, z).unwrap();
+                            assert!(at_tile.contains(&slope), "{label}");
+                            assert!(
+                                at_tile.iter().all(|road| !matches!(
+                                    definition(catalog().unwrap(), road).unwrap().shape.as_str(),
+                                    "t" | "x" | "side_join"
+                                )),
+                                "{label}: {at_tile:?}"
+                            );
+                            world.undo().unwrap();
+                        }
+                        assert_eq!(stored_roads(&world), original, "{label}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bridge_junctions_match_ground_junctions_and_preserve_terrain() {
         for profile in ROAD_PROFILES {
             for shape in ["t", "x"] {
