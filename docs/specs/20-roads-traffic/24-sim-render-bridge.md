@@ -28,6 +28,7 @@
 { t: "building.place", assetId, size: [w, d], origin, rotation, terrace: "none" }   // M1-12
 { t: "building.remove", tile }                                                       // M1-12
 { t: "sim.speed", value }
+{ t: "sim.intensity", value }
 { t: "view.update", frustum: Float32Array(24), cameraChunk: [cx, cz], cameraLocal: [x, y, z] }  // ≤ 10 раз/с
 { t: "vehicles.request" }                           // один запрос в полёте, по циклу рендера
 { t: "origin.set", chunk: [cx, cz] }
@@ -71,6 +72,13 @@ removed: { roadPieces, buildings, props, markers, edgeOverrides } }` или
 `debug.marker.*` — метки поездок (`25`), поддерживают отмену. Область
 чертежа и отладочного слоя имеет формат `TerrainEditArea`.
 `debug.traffic.layers` содержит `load`, `selected_vehicle_route` и/или `counters`.
+
+`sim.speed.value` — 0 (пауза), 1, 2 или 4. Пауза останавливает движение
+и игровые часы, не накапливая время для последующего догоняющего прогона.
+`sim.intensity.value` — конечный коэффициент 0…5 для городского спроса и
+транзита. Ноль прекращает новые поездки, но не удаляет уже едущие машины.
+Оба параметра применяются без перестройки сети и сохраняются при её
+пересоздании после дорожных правок; формат сохранений не меняется.
 
 Необязательное булево `underBridge` в
 `road.remove` и `road.setOneway` выбирает нижнюю дорогу на каждом тайле;
@@ -139,6 +147,10 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
 - Ещё не реализованные дорожные команды проверяются Worker и отвечают ошибкой
   `code: "not_implemented"`; некорректные поля — `UNSUPPORTED_MESSAGE`.
 - Кадры машин: двойная буферизация, `[tick, count] + count × [x,y,z,yaw,type]` относительно `origin`.
+- Сообщение `vehicles.frame` содержит `tick`, `count`, `buffer` и
+  `gameTimeSeconds` — авторитетные часы ядра в диапазоне
+  `[0, GAME_DAY_SECONDS)`. Бинарный `buffer` по-прежнему содержит только
+  `count × [x,y,z,yaw,type]`; часы не вычисляются по времени браузера.
 - M5-01 экспортирует WASM-класс `WasmTrafficSimulation`: конструктор принимает
   сериализованный `LaneGraph` и seed, `advance` выполняет фиксированные тики,
   `setActiveRegions` задаёт регионы активной зоны, `frame(alpha)` возвращает

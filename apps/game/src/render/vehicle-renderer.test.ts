@@ -16,6 +16,7 @@ function frame(entries: readonly (readonly number[])[]) {
     t: "vehicles.frame" as const,
     tick: 1,
     count: entries.length,
+    gameTimeSeconds: 0,
     buffer,
   };
 }
@@ -187,6 +188,7 @@ it("rejects malformed frame data instead of rendering invalid positions", () => 
           t: "vehicles.frame",
           tick: 1,
           count: 1,
+          gameTimeSeconds: 0,
           buffer: new ArrayBuffer(0),
         },
         Vector3.Zero(),

@@ -215,6 +215,7 @@ export type SimWorkerCommand =
     }
   | { t: "building.remove"; tile: TileCoordinate }
   | { t: "sim.speed"; value: number }
+  | { t: "sim.intensity"; value: number }
   | { t: "vehicles.request" }
   | {
       t: "view.update";
@@ -412,6 +413,7 @@ export interface VehicleFrameMessage {
   t: "vehicles.frame";
   tick: number;
   count: number;
+  gameTimeSeconds: number;
   buffer: ArrayBuffer;
 }
 
@@ -526,6 +528,27 @@ const roadCommandTypes = new Set([
   "debug.lanes",
   "debug.traffic",
 ]);
+
+export function isSimulationControlCommand(
+  value: unknown,
+): value is Extract<SimWorkerCommand, { t: "sim.speed" | "sim.intensity" }> {
+  if (!isRecord(value) || typeof value.value !== "number") return false;
+  if (value.t === "sim.speed") {
+    return (
+      value.value === 0 ||
+      (GAME_CONSTANTS.traffic.timeScales as readonly number[]).includes(
+        value.value,
+      )
+    );
+  }
+  const { minMultiplier, maxMultiplier } = GAME_CONSTANTS.traffic.tripIntensity;
+  return (
+    value.t === "sim.intensity" &&
+    Number.isFinite(value.value) &&
+    value.value >= minMultiplier &&
+    value.value <= maxMultiplier
+  );
+}
 
 export function isEdgeOverrideCommand(
   value: unknown,

@@ -91,6 +91,7 @@ export {
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
+  isSimulationControlCommand,
   ROAD_PREVIEW_REASON_CODES,
   COMMAND_REJECTION_CODES,
 } from "./worker-protocol.js";

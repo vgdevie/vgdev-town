@@ -287,6 +287,12 @@ pub mod traffic {
     pub const MAX_CATCH_UP_SECONDS: f64 = 0.25;
     pub const ACTIVE_REGION_RINGS: i32 = 1;
     pub const TRIPS_PER_TICK: i32 = 32;
+    pub mod trip_intensity {
+        pub const DEFAULT_MULTIPLIER: i32 = 1;
+        pub const MIN_MULTIPLIER: i32 = 0;
+        pub const MAX_MULTIPLIER: i32 = 5;
+        pub const CONTROL_STEP: f64 = 0.25;
+    }
     pub mod city_trips {
         pub const ACCESS_RADIUS_TILES: i32 = 2;
         pub const UNITS_PER_MARKER_SIZE: [i32; 4] = [40, 40, 24, 16];

@@ -846,6 +846,8 @@ pub struct GeneratedWorld {
     playable_bounds: WorldBounds,
     seed: u64,
     transit: Option<traffic::TrafficSimulation>,
+    transit_time_scale: u32,
+    trip_intensity: f64,
 }
 
 impl GeneratedWorld {
@@ -884,6 +886,8 @@ impl GeneratedWorld {
             playable_bounds: bounds,
             seed,
             transit: None,
+            transit_time_scale: constants::traffic::TIME_SCALES[0] as u32,
+            trip_intensity: f64::from(constants::traffic::trip_intensity::DEFAULT_MULTIPLIER),
         })
     }
 }
@@ -967,8 +971,37 @@ impl GeneratedWorld {
         if let Some(previous) = &self.transit {
             transit.inherit_transit_clock(previous);
         }
+        transit
+            .set_time_scale(self.transit_time_scale)
+            .map_err(traffic_error)?;
+        transit
+            .set_trip_intensity(self.trip_intensity)
+            .map_err(traffic_error)?;
         self.transit = Some(transit);
         Ok(disconnected)
+    }
+
+    #[wasm_bindgen(js_name = setTransitControls)]
+    pub fn set_transit_controls(&mut self, scale: u32, intensity: f64) -> Result<(), JsValue> {
+        let traffic_error = |error: traffic::TrafficError| JsValue::from_str(&error.to_string());
+        traffic::validate_controls(scale, intensity).map_err(traffic_error)?;
+        self.transit_time_scale = scale;
+        self.trip_intensity = intensity;
+        if let Some(transit) = &mut self.transit {
+            transit.set_time_scale(scale).map_err(traffic_error)?;
+            transit
+                .set_trip_intensity(intensity)
+                .map_err(traffic_error)?;
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = transitGameTimeSeconds)]
+    pub fn transit_game_time_seconds(&self) -> Result<f64, JsValue> {
+        self.transit
+            .as_ref()
+            .map(traffic::TrafficSimulation::game_time_seconds)
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))
     }
 
     #[wasm_bindgen(js_name = transitFrame)]

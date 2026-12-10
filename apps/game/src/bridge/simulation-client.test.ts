@@ -113,6 +113,7 @@ describe("SimulationClient", () => {
       t: "vehicles.frame",
       tick: 1,
       count: 1,
+      gameTimeSeconds: 0,
       buffer: new ArrayBuffer(5 * Float64Array.BYTES_PER_ELEMENT),
     } as const;
     worker.send(message);

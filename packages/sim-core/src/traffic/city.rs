@@ -336,11 +336,11 @@ impl TrafficSimulation {
         for source in &mut self.city.departures {
             let zone = &self.city.zones[source.from];
             let factor = daily_factors[source.purpose as usize];
-            if factor == 0.0 || !source.purpose.can_depart(zone) {
+            if factor == 0.0 || self.trip_intensity == 0.0 || !source.purpose.can_depart(zone) {
                 source.credit = 0.0;
             } else {
-                source.credit =
-                    (source.credit + factor * source.tick_rate).min(f64::from(zone.units));
+                source.credit = (source.credit + factor * source.tick_rate * self.trip_intensity)
+                    .min(f64::from(zone.units));
             }
         }
         let mut attempts = 0;
@@ -603,6 +603,24 @@ mod tests {
             (morning, home.arrived, sim.state_hash())
         };
         assert_eq!(run(42), run(42));
+    }
+
+    #[test]
+    fn intensity_scales_marker_demand_and_zero_disables_departures() {
+        let mut world = marked_world(&[(-3, 1, Depot, 4), (3, -1, Shop, 4)]);
+        world
+            .build_road_path(&[(-5, 0), (5, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let run = |intensity| {
+            let mut sim = simulation(&world, 42);
+            sim.set_trip_intensity(intensity).unwrap();
+            sim.set_active_regions([]).unwrap();
+            sim.advance(60.0, [0.0; 3]).unwrap();
+            sim.city.zones.iter().map(|zone| zone.departed).sum::<u64>()
+        };
+        assert_eq!(run(0.0), 0);
+        assert!(run(1.0) > 0);
+        assert!(run(2.0) > run(1.0));
     }
 
     #[test]

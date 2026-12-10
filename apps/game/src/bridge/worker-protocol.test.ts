@@ -12,10 +12,31 @@ import {
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
+  isSimulationControlCommand,
   ROAD_PREVIEW_REASON_CODES,
   type RoadCommand,
   type WorkerToMainMessage,
 } from "@vgdev/shared";
+
+it("validates simulation speed and trip intensity without accepting non-finite values", () => {
+  for (const value of [0, 1, 2, 4]) {
+    expect(isSimulationControlCommand({ t: "sim.speed", value })).toBe(true);
+  }
+  for (const value of [0, 0.25, 1, 2.5, 5]) {
+    expect(isSimulationControlCommand({ t: "sim.intensity", value })).toBe(
+      true,
+    );
+  }
+  for (const value of [-1, 6, NaN, Infinity, "2", undefined]) {
+    expect(isSimulationControlCommand({ t: "sim.speed", value })).toBe(false);
+    expect(isSimulationControlCommand({ t: "sim.intensity", value })).toBe(
+      false,
+    );
+  }
+  expect(isSimulationControlCommand({ t: "sim.speed", value: 0.5 })).toBe(
+    false,
+  );
+});
 
 it("accepts highway carriageway and fog-ring rejections in ruler payloads", () => {
   for (const reason of ["highway_opposite_join", "fog_ring_locked"]) {

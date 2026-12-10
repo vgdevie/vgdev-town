@@ -28,6 +28,7 @@ import {
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
+  isSimulationControlCommand,
 } from "@vgdev/shared";
 import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
 import { activeTrafficRegions } from "./traffic-view";
@@ -54,6 +55,9 @@ let trafficNetworkDirty = true;
 let lastTrafficFrame: number | undefined;
 let trafficRegions: Int32Array | undefined;
 let disconnectedHighways = "";
+let trafficTimeScale: number = GAME_CONSTANTS.traffic.timeScales[0];
+let tripIntensity: number =
+  GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -583,6 +587,8 @@ async function handleMessage(input: unknown): Promise<void> {
     lastTrafficFrame = undefined;
     trafficRegions = undefined;
     disconnectedHighways = "";
+    trafficTimeScale = GAME_CONSTANTS.traffic.timeScales[0];
+    tripIntensity = GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
     residentChunks.clear();
     lastHistory = historyState(world);
     workerScope.postMessage({
@@ -853,12 +859,32 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
+  if (input.t === "sim.speed" || input.t === "sim.intensity") {
+    if (!isSimulationControlCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: `Invalid "${input.t}" command.`,
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    if (input.t === "sim.speed") trafficTimeScale = input.value;
+    else tripIntensity = input.value;
+    if (world instanceof GeneratedWorld) {
+      world.setTransitControls(trafficTimeScale, tripIntensity);
+    }
+    lastTrafficFrame = undefined;
+    return;
+  }
+
   if (input.t === "vehicles.request") {
     if (!(world instanceof GeneratedWorld)) {
       workerScope.postMessage({
         t: "vehicles.frame",
         tick: 0,
         count: 0,
+        gameTimeSeconds: 0,
         buffer: new ArrayBuffer(0),
       });
       return;
@@ -892,19 +918,24 @@ async function handleMessage(input: unknown): Promise<void> {
       trafficRegions,
     );
     const [tick, count] = frame;
+    const gameTimeSeconds = currentWorld.transitGameTimeSeconds();
     if (
       !Number.isSafeInteger(tick) ||
       !Number.isSafeInteger(count) ||
       tick < 0 ||
       count < 0 ||
+      !Number.isFinite(gameTimeSeconds) ||
+      gameTimeSeconds < 0 ||
+      gameTimeSeconds >= GAME_CONSTANTS.traffic.gameDaySeconds ||
       frame.length !== 2 + 5 * count
     ) {
       throw new Error("WASM returned an invalid transit frame.");
     }
     const { buffer } = frame.slice(2);
-    workerScope.postMessage({ t: "vehicles.frame", tick, count, buffer }, [
-      buffer,
-    ]);
+    workerScope.postMessage(
+      { t: "vehicles.frame", tick, count, gameTimeSeconds, buffer },
+      [buffer],
+    );
     return;
   }
 

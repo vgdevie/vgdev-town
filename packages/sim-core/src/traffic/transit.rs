@@ -136,6 +136,12 @@ impl TrafficSimulation {
     pub(super) fn spawn_transit_trips(&mut self, budget: &mut i32) {
         use traffic_constants::transit::*;
         let count = self.transit.routes.len();
+        if self.trip_intensity == 0.0 {
+            for route in &mut self.transit.routes {
+                route.credit = 0.0;
+            }
+            return;
+        }
         if count == 0 || self.free_slots.is_empty() {
             return;
         }
@@ -143,6 +149,7 @@ impl TrafficSimulation {
         let credit = f64::from(LANE_CAPACITY_VPH)
             * CAPACITY_SHARE
             * f64::from(INTENSITY)
+            * self.trip_intensity
             * daily_factor
             * traffic_constants::SIMULATION_STEP_SECONDS
             / SECONDS_PER_HOUR;
@@ -254,6 +261,28 @@ mod tests {
             frame
         };
         assert_eq!(run(42), run(42));
+    }
+
+    #[test]
+    fn intensity_scales_transit_departures_and_zero_stops_new_trips_only() {
+        let world = regional_world();
+        let run = |intensity| {
+            let crate::roads::TrafficNetwork { graph, gates, .. } =
+                world.traffic_network(42).unwrap();
+            let mut sim = TrafficSimulation::new(graph, 42, 256).unwrap();
+            sim.configure_transit(&gates, world.bounds()).unwrap();
+            sim.set_trip_intensity(intensity).unwrap();
+            sim.advance(60.0, [0.0; 3]).unwrap();
+            let departures = sim.next_vehicle_id - 1;
+            sim.set_trip_intensity(0.0).unwrap();
+            let active = sim.active_count();
+            sim.tick().unwrap();
+            assert_eq!(sim.next_vehicle_id - 1, departures);
+            assert!(sim.active_count() <= active);
+            departures
+        };
+        assert_eq!(run(0.0), 0);
+        assert!(run(2.0) >= 2 * run(1.0));
     }
 
     #[test]

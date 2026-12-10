@@ -69,6 +69,7 @@ const source = vi.hoisted(() => ({
   }[],
   restoredPresets: [] as string[],
   transitRebuilds: 0,
+  transitControls: [] as { scale: number; intensity: number }[],
   transitFrames: [] as {
     elapsed: number;
     origin: [number, number];
@@ -390,6 +391,12 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   },
   GeneratedWorld: class GeneratedWorldMock {
     setRegionalLocked() {}
+    setTransitControls(scale: number, intensity: number) {
+      source.transitControls.push({ scale, intensity });
+    }
+    transitGameTimeSeconds() {
+      return 123;
+    }
     rebuildTransit() {
       source.transitRebuilds++;
       return new Uint16Array();
@@ -613,6 +620,7 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     const frame = messages.find((message) => message.t === "vehicles.frame");
     expect(frame?.tick).toBe(5);
     expect(frame?.count).toBe(1);
+    expect(frame?.gameTimeSeconds).toBe(123);
     expect(frame && [...new Float64Array(frame.buffer)]).toEqual([
       2, 0, 3, 0, 0,
     ]);
@@ -626,6 +634,23 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     );
     expect(source.transitRebuilds).toBe(1);
 
+    command({ t: "sim.speed", value: 0 });
+    command({ t: "sim.intensity", value: 2.5 });
+    command({ t: "sim.speed", value: 2 });
+    await vi.waitFor(() =>
+      expect(source.transitControls.slice(-3)).toEqual([
+        { scale: 0, intensity: 1 },
+        { scale: 0, intensity: 2.5 },
+        { scale: 2, intensity: 2.5 },
+      ]),
+    );
+    command({ t: "sim.intensity", value: -1 });
+    await vi.waitFor(() =>
+      expect(messages).toContainEqual(
+        expect.objectContaining({ t: "error", code: "UNSUPPORTED_MESSAGE" }),
+      ),
+    );
+
     command({ t: "demolish.area", min: [0, 0], max: [1, 1] });
     await vi.waitFor(() =>
       expect(messages.some(({ t }) => t === "demolish.result")).toBe(true),
@@ -633,9 +658,7 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     clock.mockReturnValue(100000);
     command({ t: "vehicles.request" });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(3));
-    expect(source.transitFrames[2]?.elapsed).toBe(
-      GAME_CONSTANTS.traffic.maxCatchUpSeconds,
-    );
+    expect(source.transitFrames[2]?.elapsed).toBe(0);
     expect(source.transitRebuilds).toBe(2);
 
     command({ t: "debug.marker.place", tile: [0, 2], kind: "home", size: 1 });

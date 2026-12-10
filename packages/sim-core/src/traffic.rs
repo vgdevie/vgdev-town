@@ -156,6 +156,7 @@ pub enum TrafficError {
     InvalidGraph,
     InvalidTimeDelta,
     InvalidTimeScale,
+    InvalidTripIntensity,
     InvalidInterpolation,
     InvalidAgentCapacity,
     FlowBalanceOverflow,
@@ -166,7 +167,8 @@ impl std::fmt::Display for TrafficError {
         let message = match self {
             Self::InvalidGraph => "lane graph contains invalid geometry or speed",
             Self::InvalidTimeDelta => "elapsed time must be finite and non-negative",
-            Self::InvalidTimeScale => "time scale must be 1, 2, or 4",
+            Self::InvalidTimeScale => "time scale must be 0, 1, 2, or 4",
+            Self::InvalidTripIntensity => "trip intensity must be finite and between 0 and 5",
             Self::InvalidInterpolation => "interpolation alpha must be between 0 and 1",
             Self::InvalidAgentCapacity => "agent capacity exceeds the supported index range",
             Self::FlowBalanceOverflow => "flow-level vehicle balance overflow",
@@ -176,6 +178,19 @@ impl std::fmt::Display for TrafficError {
 }
 
 impl std::error::Error for TrafficError {}
+
+pub(crate) fn validate_controls(scale: u32, intensity: f64) -> Result<(), TrafficError> {
+    if scale != 0 && !traffic_constants::TIME_SCALES.contains(&(scale as i32)) {
+        return Err(TrafficError::InvalidTimeScale);
+    }
+    if !intensity.is_finite()
+        || intensity < f64::from(traffic_constants::trip_intensity::MIN_MULTIPLIER)
+        || intensity > f64::from(traffic_constants::trip_intensity::MAX_MULTIPLIER)
+    {
+        return Err(TrafficError::InvalidTripIntensity);
+    }
+    Ok(())
+}
 
 struct SimLane {
     id: String,
@@ -332,6 +347,7 @@ pub struct TrafficSimulation {
     random_state: u32,
     next_vehicle_id: u64,
     time_scale: u32,
+    trip_intensity: f64,
     game_time_seconds: f64,
     accumulator_seconds: f64,
     origin: [f64; 3],
@@ -639,6 +655,7 @@ impl TrafficSimulation {
             random_state: seed,
             next_vehicle_id: 1,
             time_scale: traffic_constants::TIME_SCALES[0] as u32,
+            trip_intensity: f64::from(traffic_constants::trip_intensity::DEFAULT_MULTIPLIER),
             game_time_seconds: 0.0,
             accumulator_seconds: 0.0,
             origin: [0.0; 3],
@@ -648,10 +665,14 @@ impl TrafficSimulation {
     }
 
     pub fn set_time_scale(&mut self, scale: u32) -> Result<(), TrafficError> {
-        if !traffic_constants::TIME_SCALES.contains(&(scale as i32)) {
-            return Err(TrafficError::InvalidTimeScale);
-        }
+        validate_controls(scale, self.trip_intensity)?;
         self.time_scale = scale;
+        Ok(())
+    }
+
+    pub fn set_trip_intensity(&mut self, intensity: f64) -> Result<(), TrafficError> {
+        validate_controls(self.time_scale, intensity)?;
+        self.trip_intensity = intensity;
         Ok(())
     }
 
@@ -772,6 +793,8 @@ impl TrafficSimulation {
         self.game_time_seconds = previous.game_time_seconds;
         self.accumulator_seconds = previous.accumulator_seconds;
         self.random_state = previous.random_state;
+        self.time_scale = previous.time_scale;
+        self.trip_intensity = previous.trip_intensity;
         self.capture_frame();
     }
 
@@ -1217,6 +1240,7 @@ impl TrafficSimulation {
         self.random_state.hash(&mut hasher);
         self.next_vehicle_id.hash(&mut hasher);
         self.time_scale.hash(&mut hasher);
+        self.trip_intensity.to_bits().hash(&mut hasher);
         self.game_time_seconds.to_bits().hash(&mut hasher);
         self.accumulator_seconds.to_bits().hash(&mut hasher);
         self.flow_level.balance().hash(&mut hasher);
@@ -3722,10 +3746,55 @@ mod tests {
     #[test]
     fn fixed_step_and_time_scale_advance_game_clock() {
         let mut simulation = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
+        let start = simulation.game_time_seconds();
         simulation.set_time_scale(2).unwrap();
         assert_eq!(simulation.advance(0.25, [0.0; 3]).unwrap(), 5);
-        assert!((simulation.game_time_seconds() - 0.5).abs() < f64::EPSILON);
+        assert!((simulation.game_time_seconds() - start - 0.5).abs() < f64::EPSILON);
         assert_eq!(simulation.frame(1.0).unwrap()[0], 5.0);
+    }
+
+    #[test]
+    fn pause_freezes_vehicles_and_clock_without_accumulating_elapsed_time() {
+        let mut sim = TrafficSimulation::new(loop_graph(1000.0), 7, 8).unwrap();
+        assert_eq!(sim.spawn_random(1), 1);
+        sim.advance(1.0, [0.0; 3]).unwrap();
+        sim.set_time_scale(0).unwrap();
+        let frame = sim.interpolated_frame().unwrap();
+        let time = sim.game_time_seconds();
+        let hash = sim.state_hash();
+        assert_eq!(sim.advance(180.0, [0.0; 3]).unwrap(), 0);
+        assert_eq!(sim.game_time_seconds(), time);
+        assert_eq!(sim.interpolated_frame().unwrap(), frame);
+        assert_eq!(sim.state_hash(), hash);
+        sim.set_time_scale(2).unwrap();
+        assert_eq!(sim.advance(0.1, [0.0; 3]).unwrap(), 2);
+        assert!((sim.game_time_seconds() - time - 0.2).abs() < 1e-10);
+    }
+
+    #[test]
+    fn controls_are_validated_and_inherited_with_the_network_clock() {
+        let mut sim = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
+        for scale in [3, u32::MAX] {
+            assert_eq!(
+                sim.set_time_scale(scale),
+                Err(TrafficError::InvalidTimeScale)
+            );
+        }
+        for intensity in [-1.0, 5.1, f64::INFINITY, f64::NAN] {
+            assert_eq!(
+                sim.set_trip_intensity(intensity),
+                Err(TrafficError::InvalidTripIntensity)
+            );
+        }
+        sim.set_time_scale(2).unwrap();
+        sim.set_trip_intensity(2.5).unwrap();
+        sim.advance(1.0, [0.0; 3]).unwrap();
+        sim.set_time_scale(0).unwrap();
+        let mut rebuilt = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
+        rebuilt.inherit_transit_clock(&sim);
+        assert_eq!(rebuilt.time_scale, 0);
+        assert_eq!(rebuilt.trip_intensity, 2.5);
+        assert_eq!(rebuilt.game_time_seconds(), sim.game_time_seconds());
     }
 
     #[test]

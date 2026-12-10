@@ -288,6 +288,12 @@ export const GAME_CONSTANTS = {
     maxCatchUpSeconds: 0.25,
     activeRegionRings: 1,
     tripsPerTick: 32,
+    tripIntensity: {
+      defaultMultiplier: 1,
+      minMultiplier: 0,
+      maxMultiplier: 5,
+      controlStep: 0.25,
+    },
     cityTrips: {
       accessRadiusTiles: 2,
       unitsPerMarkerSize: [40, 40, 24, 16],

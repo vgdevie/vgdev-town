@@ -944,7 +944,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       3,
     ]);
     vehicleRenderer.update(
-      { t: "vehicles.frame", tick: 0, count: 4, buffer: values.buffer },
+      {
+        t: "vehicles.frame",
+        tick: 0,
+        count: 4,
+        gameTimeSeconds: 0,
+        buffer: values.buffer,
+      },
       camera.target,
     );
     overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
