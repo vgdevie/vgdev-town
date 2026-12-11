@@ -1,0 +1,6 @@
+{
+  "git.worktreeIncludeFiles": [
+    "packages/sim-core/pkg/",
+    "packages/map-core/pkg/"
+  ]
+}

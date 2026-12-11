@@ -1,0 +1,26 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "worktree: setup",
+      "dependsOn": ["worktree: pnpm install", "worktree: wasm"],
+      "dependsOrder": "sequence",
+      "runOptions": { "runOn": "worktreeCreated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "worktree: pnpm install",
+      "type": "shell",
+      "command": "pnpm install --frozen-lockfile --prefer-offline",
+      "presentation": { "reveal": "silent", "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
+      "label": "worktree: wasm",
+      "type": "shell",
+      "command": "node tools/testing/wasm-stamp.mjs",
+      "presentation": { "reveal": "silent", "panel": "dedicated" },
+      "problemMatcher": []
+    }
+  ]
+}
