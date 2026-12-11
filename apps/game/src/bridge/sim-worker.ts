@@ -1513,6 +1513,7 @@ async function handleMessage(input: unknown): Promise<void> {
             laneLoads: [],
             counters: {
               stuckVehicles: 0,
+              activeVehicles: 0,
               stuckReroutes: 0,
               stuckRemovals: 0,
               removedLaneAgents: 0,
@@ -1525,6 +1526,7 @@ async function handleMessage(input: unknown): Promise<void> {
               mergeStops: 0,
               flowBalance: [0, 0, 0, 0],
               tripsPerMinute: 0,
+              simulationTick: 0,
             },
             sources: [],
             targets: [],
@@ -1551,28 +1553,46 @@ async function handleMessage(input: unknown): Promise<void> {
       ) as number[];
       const markers = JSON.parse(
         currentWorld.transitTripMarkers(),
-      ) as readonly { kind: string }[];
+      ) as TrafficDebugData["sources"];
       const sources = markers.filter(
         (marker) => marker.kind === "home" || marker.kind === "depot",
       );
       const targets = markers.filter(
         (marker) => marker.kind === "work" || marker.kind === "shop",
       );
-      const gates = JSON.parse(currentWorld.transitGates()) as unknown[];
+      const gates = JSON.parse(
+        currentWorld.transitGates(),
+      ) as TrafficDebugData["gates"];
       let selectedVehicle: TrafficDebugData["selectedVehicle"] = null;
       if (
         input.layers.includes("selected_vehicle_route") &&
         input.vehicleId !== undefined
       ) {
-        const route = JSON.parse(
-          currentWorld.transitDebugRoute(input.vehicleId),
-        ) as string[] | null;
-        selectedVehicle = { id: input.vehicleId, route };
+        const vehicle = JSON.parse(
+          currentWorld.transitDebugVehicle(input.vehicleId),
+        ) as {
+          vehicleType: string;
+          stuckTimeSeconds: number;
+          currentLaneId: string;
+          currentGoal: string | null;
+          route: string[];
+        } | null;
+        selectedVehicle = vehicle
+          ? { id: input.vehicleId, ...vehicle }
+          : {
+              id: input.vehicleId,
+              vehicleType: null,
+              stuckTimeSeconds: null,
+              currentLaneId: null,
+              currentGoal: null,
+              route: null,
+            };
       }
       const data: TrafficDebugData = {
         laneLoads: input.layers.includes("load") ? laneLoads : [],
         counters: input.layers.includes("counters")
           ? {
+              activeVehicles: Number(countersJson.active_vehicles ?? 0),
               stuckVehicles: Number(countersJson.stuck_vehicles ?? 0),
               stuckReroutes: Number(countersJson.stuck_reroutes ?? 0),
               stuckRemovals: Number(countersJson.stuck_removals ?? 0),
@@ -1590,9 +1610,11 @@ async function handleMessage(input: unknown): Promise<void> {
                 Number(flowBalance[2] ?? 0),
                 Number(flowBalance[3] ?? 0),
               ],
-              tripsPerMinute: 0,
+              tripsPerMinute: Number(countersJson.trips_per_minute ?? 0),
+              simulationTick: Number(countersJson.simulation_tick ?? 0),
             }
           : {
+              activeVehicles: 0,
               stuckVehicles: 0,
               stuckReroutes: 0,
               stuckRemovals: 0,
@@ -1606,6 +1628,7 @@ async function handleMessage(input: unknown): Promise<void> {
               mergeStops: 0,
               flowBalance: [0, 0, 0, 0],
               tripsPerMinute: 0,
+              simulationTick: 0,
             },
         sources,
         targets,

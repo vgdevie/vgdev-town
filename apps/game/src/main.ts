@@ -12,6 +12,8 @@ import type {
   RoadProfileId,
   RoadRulersResultMessage,
   SimWorkerCommand,
+  TrafficDebugData,
+  VehicleFrameMessage,
 } from "@vgdev/shared";
 import { ChunkMeshSet } from "./streaming/chunk-meshes";
 import { shiftedOrigin } from "./streaming/chunk-plan";
@@ -59,11 +61,17 @@ import {
   saveAutosave,
   type SavedWorldMetadata,
 } from "./ui/autosave";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum.js";
 import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
+import { TrafficGateOverlay } from "./render/traffic-gate-overlay";
 import { VehicleRenderer } from "./render/vehicle-renderer";
+import {
+  createTrafficDebugPanel,
+  type TrafficDebugPanel,
+  type TrafficDebugState,
+} from "./ui/traffic-debug-panel";
 import { createDebugTools, nextWallType } from "./ui/debug-tools";
 import { createIntersectionPanel } from "./ui/intersection-panel";
 import { attachRenderRecovery } from "./render/render-recovery";
@@ -655,12 +663,16 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let originRevision = 0;
   let acknowledgedOrigin = 0;
   let cityTrafficVisible = false;
+  let trafficDebugPanel: TrafficDebugPanel | undefined;
+  let latestVehicleFrame: VehicleFrameMessage | undefined;
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
     if (acknowledgedOrigin !== originRevision) return;
     try {
       vehicleRenderer.update(frame, camera.target);
+      latestVehicleFrame = frame;
+      trafficDebugPanel?.updateFrame(frame.tick, frame.count);
       miniMap?.updateGameTime(frame.gameTimeSeconds);
       if (testScene === "traffic_transit" || cityTrafficScene) {
         overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
@@ -746,6 +758,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   const markerOverlay = meshes
     ? new TripMarkerOverlay(scene, meshes)
     : undefined;
+  const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
   const meshQueue = meshes
     ? new TerrainMeshQueue(
         {
@@ -775,12 +788,34 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       )
     : undefined;
   const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
+  let laneBuffers: readonly ArrayBuffer[] = [];
+  let trafficDebugData: TrafficDebugData | undefined;
   const unsubscribeMarkers = markerOverlay
     ? client.onDebugMarkers((markers) => markerOverlay.setMarkers(markers))
     : undefined;
   let laneGraphVisible =
     parameters.get("lanes") === "1" || testScene === "traffic_congestion";
-  const setLaneGraphVisible = (visible: boolean) => {
+  let trafficLayerState: TrafficDebugState["layers"] = {
+    lanes: laneGraphVisible,
+    congestion: false,
+    markers: true,
+    gates: false,
+  };
+  const updateTrafficLaneOverlay = () => {
+    if (!laneGraphVisible || !laneOverlay) return;
+    const selectedVehicleId = trafficDebugPanel?.getState().selectedVehicleId;
+    const selectedVehicle = trafficDebugData?.selectedVehicle;
+    laneOverlay.update(
+      laneBuffers,
+      trafficLayerState.congestion ? trafficDebugData?.laneLoads : undefined,
+      selectedVehicle && selectedVehicle.id === selectedVehicleId
+        ? (selectedVehicle.route ?? [])
+        : [],
+      trafficLayerState.lanes,
+    );
+  };
+  const setLaneGraphVisible = (visible: boolean, updateLayer = true) => {
+    if (updateLayer) trafficLayerState.lanes = visible;
     if (visible === laneGraphVisible) return;
     if (!visible && client.isReady()) {
       client.sendCommand({
@@ -794,7 +829,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
     laneGraphVisible = visible;
     if (!visible) laneOverlay?.dispose();
-    else laneOverlay?.setOrigin(originX, originZ);
+    else {
+      laneOverlay?.setOrigin(originX, originZ);
+      updateTrafficLaneOverlay();
+    }
     buildTools?.setToggle("road-graph", visible);
   };
   if (laneOverlay) {
@@ -802,7 +840,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     const unsubscribe = client.onDebugLanes((message) => {
       if (!laneGraphVisible) return;
       try {
-        activeOverlay.update(message.buffers);
+        laneBuffers = message.buffers;
+        updateTrafficLaneOverlay();
       } catch (error) {
         activeOverlay.dispose();
         laneGraphVisible = false;
@@ -817,8 +856,64 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       activeOverlay.dispose();
       unsubscribeMarkers?.();
       markerOverlay?.dispose();
+      gateOverlay?.dispose();
+      unsubscribeTrafficDebug();
     });
   }
+  let trafficDebugPending = false;
+  let lastTrafficDebugRequest = -Infinity;
+  const requestTrafficDebug = (force = false) => {
+    if (
+      !trafficDebugPanel?.isOpen ||
+      !liveTraffic ||
+      !client.isReady() ||
+      trafficDebugPending
+    )
+      return;
+    const now = performance.now();
+    if (
+      !force &&
+      now - lastTrafficDebugRequest <
+        GAME_CONSTANTS.traffic.debugRefreshIntervalMs
+    )
+      return;
+    const state = trafficDebugPanel.getState();
+    const layers: ("counters" | "load" | "selected_vehicle_route")[] = [
+      "counters",
+      ...(state.layers.congestion ? (["load"] as const) : []),
+      ...(state.selectedVehicleId ? (["selected_vehicle_route"] as const) : []),
+    ];
+    trafficDebugPending = true;
+    lastTrafficDebugRequest = now;
+    try {
+      client.sendCommand({
+        t: "debug.traffic",
+        layers,
+        ...(state.selectedVehicleId
+          ? { vehicleId: state.selectedVehicleId }
+          : {}),
+      });
+    } catch (error) {
+      trafficDebugPending = false;
+      reportActionError(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  };
+  const unsubscribeTrafficDebug = client.onDebugTraffic(({ data }) => {
+    trafficDebugPending = false;
+    trafficDebugData = data;
+    trafficDebugPanel?.update(data);
+    markerOverlay?.setMarkers([...data.sources, ...data.targets]);
+    gateOverlay?.setGates(data.gates);
+    try {
+      updateTrafficLaneOverlay();
+    } catch (error) {
+      reportActionError(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  });
   if (meshQueue) {
     gridTexture.uScale = 1;
     gridTexture.vScale = 1;
@@ -865,6 +960,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               fogRing?.setOrigin(originX, originZ);
               meshes.setOrigin(originX, originZ);
               markerOverlay?.setOrigin(originX, originZ);
+              gateOverlay?.setOrigin(originX, originZ);
               sendOrigin();
             }
             camera.target.x = globalX - originX;
@@ -1527,6 +1623,123 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     });
   }
 
+  if (testScene === null && !waterPreview && liveTraffic) {
+    const reportMode = parameters.get("trafficReport") === "1";
+    trafficDebugPanel = createTrafficDebugPanel(applicationRoot, {
+      initialOpen: reportMode || parameters.get("trafficDebug") === "1",
+      initialReportMode: reportMode,
+      onChange: (state) => {
+        trafficLayerState = state.layers;
+        setLaneGraphVisible(
+          state.layers.lanes ||
+            state.layers.congestion ||
+            state.selectedVehicleId !== undefined,
+          false,
+        );
+        markerOverlay?.setVisible(state.layers.markers);
+        gateOverlay?.setVisible(state.layers.gates);
+        try {
+          updateTrafficLaneOverlay();
+        } catch (error) {
+          reportActionError(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        }
+        requestTrafficDebug(true);
+      },
+      onReportMode: (enabled) => {
+        if (enabled) applicationRoot.dataset.trafficScreenshot = "true";
+        else delete applicationRoot.dataset.trafficScreenshot;
+      },
+    });
+    let pointerStart: { pointerId: number; x: number; y: number } | undefined;
+    const handlePointerDown = (event: PointerEvent) => {
+      pointerStart = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+      };
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const start = pointerStart;
+      pointerStart = undefined;
+      if (
+        !trafficDebugPanel?.isOpen ||
+        !start ||
+        start.pointerId !== event.pointerId ||
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8
+      )
+        return;
+      const frame = latestVehicleFrame;
+      const rect = canvas.getBoundingClientRect();
+      if (!frame || rect.width <= 0 || rect.height <= 0) return;
+      camera.getViewMatrix();
+      camera.getProjectionMatrix();
+      const viewport = camera.viewport.toGlobal(
+        renderer.engine.getRenderWidth(),
+        renderer.engine.getRenderHeight(),
+      );
+      const transform = camera.getTransformationMatrix();
+      const identity = Matrix.Identity();
+      const projected = Vector3.Zero();
+      const data = new Float64Array(frame.buffer);
+      const pointerX =
+        ((event.clientX - rect.left) * renderer.engine.getRenderWidth()) /
+        rect.width;
+      const pointerY =
+        ((event.clientY - rect.top) * renderer.engine.getRenderHeight()) /
+        rect.height;
+      let selectedId: string | undefined;
+      let nearestDistance: number =
+        (GAME_CONSTANTS.traffic.vehicleSelectionRadiusPixels *
+          renderer.engine.getRenderWidth()) /
+        rect.width;
+      for (let index = 0; index < frame.count; index++) {
+        const offset = index * GAME_CONSTANTS.traffic.vehicleFrameComponents;
+        Vector3.ProjectToRef(
+          new Vector3(data[offset]!, data[offset + 1]!, data[offset + 2]!),
+          identity,
+          transform,
+          viewport,
+          projected,
+        );
+        if (projected.z < 0 || projected.z > 1) continue;
+        const distance = Math.hypot(
+          projected.x - pointerX,
+          projected.y - pointerY,
+        );
+        if (
+          distance <= nearestDistance &&
+          frame.vehicleIds[index] !== undefined
+        ) {
+          nearestDistance = distance;
+          selectedId = frame.vehicleIds[index]!.toString();
+        }
+      }
+      trafficDebugPanel.setSelectedVehicle(selectedId);
+      requestTrafficDebug(true);
+    };
+    const handlePointerCancel = () => {
+      pointerStart = undefined;
+    };
+    canvas.addEventListener("pointerdown", handlePointerDown);
+    canvas.addEventListener("pointerup", handlePointerUp);
+    canvas.addEventListener("pointercancel", handlePointerCancel);
+    const disposeTrafficDebug = () => {
+      canvas.removeEventListener("pointerdown", handlePointerDown);
+      canvas.removeEventListener("pointerup", handlePointerUp);
+      canvas.removeEventListener("pointercancel", handlePointerCancel);
+      trafficDebugPanel?.dispose();
+      trafficDebugPanel = undefined;
+    };
+    const previousDisposeStreaming = disposeStreaming;
+    disposeStreaming = () => {
+      disposeTrafficDebug();
+      unsubscribeTrafficDebug();
+      previousDisposeStreaming?.();
+    };
+  }
+
   if (testScene === "grid_basic") {
     scene.executeWhenReady(() => {
       scene.render();
@@ -1656,6 +1869,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         meshes.setOrigin(originX, originZ);
         laneOverlay?.setOrigin(originX, originZ);
         markerOverlay?.setOrigin(originX, originZ);
+        gateOverlay?.setOrigin(originX, originZ);
         sendOrigin();
       }
       if (
@@ -1708,6 +1922,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         client.sendCommand({ t: "vehicles.request" });
         trafficFramePending = true;
       }
+      requestTrafficDebug();
       miniMap?.updateCamera(globalX, globalZ);
       if (
         laneOverlay &&

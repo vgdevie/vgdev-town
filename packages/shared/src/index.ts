@@ -44,6 +44,7 @@ export type {
   DebugTrafficLayer,
   TrafficDebugCounters,
   TrafficDebugData,
+  TrafficDebugGate,
   TrafficDebugSelectedVehicle,
   TrafficLaneLoad,
   EdgeOverrideCommand,

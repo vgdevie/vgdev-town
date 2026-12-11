@@ -109,6 +109,7 @@ export interface TrafficLaneLoad {
   vehicleCount: number;
 }
 export interface TrafficDebugCounters {
+  activeVehicles: number;
   stuckVehicles: number;
   stuckReroutes: number;
   stuckRemovals: number;
@@ -122,17 +123,28 @@ export interface TrafficDebugCounters {
   mergeStops: number;
   flowBalance: readonly [number, number, number, number];
   tripsPerMinute: number;
+  simulationTick: number;
+}
+export interface TrafficDebugGate {
+  id: string;
+  x: number;
+  z: number;
+  baseHeight: number;
 }
 export interface TrafficDebugSelectedVehicle {
   id: string;
+  vehicleType: string | null;
+  stuckTimeSeconds: number | null;
+  currentLaneId: string | null;
+  currentGoal: string | null;
   route: readonly string[] | null;
 }
 export interface TrafficDebugData {
   laneLoads: readonly TrafficLaneLoad[];
   counters: TrafficDebugCounters;
-  sources: readonly unknown[];
-  targets: readonly unknown[];
-  gates: readonly unknown[];
+  sources: readonly TripMarker[];
+  targets: readonly TripMarker[];
+  gates: readonly TrafficDebugGate[];
   selectedVehicle: TrafficDebugSelectedVehicle | null;
 }
 export type TripMarkerKind = "home" | "work" | "shop" | "depot";
@@ -825,6 +837,24 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
     (!isRecord(value.selectedVehicle) ||
       typeof value.selectedVehicle.id !== "string" ||
       !/^[0-9]{1,20}$/.test(value.selectedVehicle.id) ||
+      !(
+        value.selectedVehicle.vehicleType === null ||
+        typeof value.selectedVehicle.vehicleType === "string"
+      ) ||
+      !(
+        value.selectedVehicle.stuckTimeSeconds === null ||
+        (typeof value.selectedVehicle.stuckTimeSeconds === "number" &&
+          Number.isFinite(value.selectedVehicle.stuckTimeSeconds) &&
+          value.selectedVehicle.stuckTimeSeconds >= 0)
+      ) ||
+      !(
+        value.selectedVehicle.currentLaneId === null ||
+        typeof value.selectedVehicle.currentLaneId === "string"
+      ) ||
+      !(
+        value.selectedVehicle.currentGoal === null ||
+        typeof value.selectedVehicle.currentGoal === "string"
+      ) ||
       (value.selectedVehicle.route !== null &&
         (!Array.isArray(value.selectedVehicle.route) ||
           !value.selectedVehicle.route.every(
@@ -835,6 +865,7 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
   }
   const counters = value.counters;
   const counterKeys = [
+    "activeVehicles",
     "stuckVehicles",
     "stuckReroutes",
     "stuckRemovals",
@@ -847,6 +878,7 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
     "mergeElapsedTicks",
     "mergeStops",
     "tripsPerMinute",
+    "simulationTick",
   ] as const;
   if (
     !counterKeys.every(
@@ -862,7 +894,32 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
   ) {
     return false;
   }
-  return value.laneLoads.every(
+  const isMarker = (marker: unknown) =>
+    isRecord(marker) &&
+    isTileCoordinate([marker.x, marker.z]) &&
+    (marker.kind === "home" ||
+      marker.kind === "work" ||
+      marker.kind === "shop" ||
+      marker.kind === "depot") &&
+    typeof marker.size === "number" &&
+    Number.isSafeInteger(marker.size) &&
+    marker.size >= GAME_CONSTANTS.worldFormat.minTripMarkerSize &&
+    marker.size <= GAME_CONSTANTS.worldFormat.maxTripMarkerSize;
+  return (
+    value.sources.every(isMarker) &&
+    value.targets.every(isMarker) &&
+    value.gates.every(
+      (gate: unknown) =>
+        isRecord(gate) &&
+        typeof gate.id === "string" &&
+        typeof gate.x === "number" &&
+        Number.isFinite(gate.x) &&
+        typeof gate.z === "number" &&
+        Number.isFinite(gate.z) &&
+        typeof gate.baseHeight === "number" &&
+        Number.isSafeInteger(gate.baseHeight),
+    ) &&
+    value.laneLoads.every(
     (lane: unknown) =>
       isRecord(lane) &&
       typeof lane.id === "string" &&
@@ -873,6 +930,7 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
       typeof lane.vehicleCount === "number" &&
       Number.isSafeInteger(lane.vehicleCount) &&
       lane.vehicleCount >= 0,
+    )
   );
 }
 

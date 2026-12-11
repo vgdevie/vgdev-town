@@ -281,6 +281,8 @@ pub mod roads {
 
 pub mod traffic {
     pub const VEHICLE_FRAME_COMPONENTS: i32 = 6;
+    pub const VEHICLE_SELECTION_RADIUS_PIXELS: i32 = 24;
+    pub const DEBUG_REFRESH_INTERVAL_MS: i32 = 500;
     pub const SIMULATION_STEP_SECONDS: f64 = 0.1;
     pub const GAME_DAY_SECONDS: i32 = 360;
     pub const GAME_START_HOUR: i32 = 7;

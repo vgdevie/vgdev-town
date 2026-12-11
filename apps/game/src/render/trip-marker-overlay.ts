@@ -97,6 +97,7 @@ function createBatch(
 export class TripMarkerOverlay {
   private readonly batches = new Map<string, MarkerBatch>();
   private markers: readonly TripMarker[] = [];
+  private visible = true;
   private originX = 0;
   private originZ = 0;
   private readonly rotation = Quaternion.Identity();
@@ -131,6 +132,12 @@ export class TripMarkerOverlay {
     this.refresh();
   }
 
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.refresh();
+  }
+
   setOrigin(originX: number, originZ: number): void {
     this.originX = originX;
     this.originZ = originZ;
@@ -152,7 +159,7 @@ export class TripMarkerOverlay {
   private refresh(): void {
     const instances = new Map<string, number[]>();
     const meters = GAME_CONSTANTS.grid.metersPerTile;
-    for (const marker of this.markers) {
+    for (const marker of this.visible ? this.markers : []) {
       const outline = this.meshes.tileOutline(marker.x, marker.z);
       if (!outline) continue;
       const key = `${marker.kind}:${marker.size}`;

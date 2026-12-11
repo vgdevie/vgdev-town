@@ -29,6 +29,15 @@ use world::{
 };
 use world_format::{EdgeSide, EdgeWallType, TripMarker, TripMarkerKind};
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrafficDebugGate {
+    id: String,
+    x: f64,
+    z: f64,
+    base_height: i16,
+}
+
 fn set_js_property(target: &JsValue, key: &str, value: &JsValue) {
     assert!(
         js_sys::Reflect::set(target, &JsValue::from_str(key), value)
@@ -1119,6 +1128,19 @@ impl GeneratedWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = transitDebugVehicle)]
+    pub fn transit_debug_vehicle(&self, vehicle_id: &str) -> Result<String, JsValue> {
+        let vehicle_id = vehicle_id
+            .parse::<u64>()
+            .map_err(|_| JsValue::from_str("invalid vehicle ID"))?;
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(&transit.debug_vehicle(vehicle_id))
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
     #[wasm_bindgen(js_name = transitTripMarkers)]
     pub fn transit_trip_markers(&self) -> Result<String, JsValue> {
         serde_json::to_string(&self.world.trip_markers())
@@ -1127,7 +1149,25 @@ impl GeneratedWorld {
 
     #[wasm_bindgen(js_name = transitGates)]
     pub fn transit_gates(&mut self) -> Result<String, JsValue> {
-        let gates = self.world.regional_gate_roads().map_err(wasm_world_error)?;
+        let gates = self
+            .world
+            .regional_gates(self.seed)
+            .map_err(wasm_world_error)?
+            .into_iter()
+            .filter_map(|gate| {
+                let count = gate.roads.len();
+                if count == 0 {
+                    return None;
+                }
+                let count = count as f64;
+                Some(TrafficDebugGate {
+                    id: format!("{}:{}", gate.regional_id, gate.number),
+                    x: gate.roads.iter().map(|road| f64::from(road.x)).sum::<f64>() / count,
+                    z: gate.roads.iter().map(|road| f64::from(road.z)).sum::<f64>() / count,
+                    base_height: gate.roads[0].base_height,
+                })
+            })
+            .collect::<Vec<_>>();
         serde_json::to_string(&gates).map_err(|error| JsValue::from_str(&error.to_string()))
     }
 

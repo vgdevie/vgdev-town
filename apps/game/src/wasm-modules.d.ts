@@ -12,6 +12,7 @@ declare module "*sim_core.js" {
     transitFlowBalance(): string;
     transitMergeMetrics(): string;
     transitDebugRoute(vehicleId: string): string;
+    transitDebugVehicle(vehicleId: string): string;
     transitTripMarkers(): string;
     transitGates(): string;
   }

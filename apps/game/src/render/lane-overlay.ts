@@ -71,6 +71,8 @@ export class LaneOverlay {
   update(
     buffers: readonly ArrayBuffer[],
     congestion?: readonly CongestionSegment[],
+    routeLaneIds: readonly string[] = [],
+    showLanes = true,
   ): void {
     this.dispose();
     if (buffers.length === 0) return;
@@ -115,6 +117,7 @@ export class LaneOverlay {
         throw new Error("Congestion data contains an invalid segment.");
       congestionBySegment.set(segment.id, segment.speedRatio);
     }
+    const route = new Set(routeLaneIds);
     const byId = new Map(lanes.map((lane) => [lane.id, lane]));
     const groups = new Map<string, Vector3[][]>();
     this.builtOriginX = this.originX;
@@ -136,14 +139,18 @@ export class LaneOverlay {
         segmentId === undefined
           ? undefined
           : congestionBySegment.get(segmentId);
-      const color =
-        speedRatio === undefined
+      if (!showLanes && speedRatio === undefined && !route.has(lane.id))
+        continue;
+      const color = route.has(lane.id)
+        ? "#00d5ff"
+        : speedRatio === undefined
           ? lane.type === "aux"
             ? "#f1a340"
             : "#fff2b0"
           : congestionColor(speedRatio);
       const points = lane.points.map(vector);
       add(color, points);
+      if (!showLanes && speedRatio === undefined) continue;
       const end = points[points.length - 1];
       const previous = points[points.length - 2];
       const direction = end.subtract(previous);
@@ -169,7 +176,7 @@ export class LaneOverlay {
         ),
       ]);
     }
-    for (const value of array(graph.connections)) {
+    for (const value of showLanes ? array(graph.connections) : []) {
       const connection = object(value);
       if (
         typeof connection.fromLane !== "string" ||
@@ -189,7 +196,7 @@ export class LaneOverlay {
         : to.points[0];
       add(change ? "#77b7c5" : "#a6d96a", [vector(fromPoint), vector(toPoint)]);
     }
-    for (const value of array(graph.conflicts)) {
+    for (const value of showLanes ? array(graph.conflicts) : []) {
       const center = vector(point(object(value).point));
       const radius = GAME_CONSTANTS.debug.roadCatalogPreviewArrowWidthMeters;
       add("#f46d43", [

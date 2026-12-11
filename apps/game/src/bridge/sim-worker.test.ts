@@ -422,6 +422,15 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     transitDebugRoute() {
       return '["lane-0"]';
     }
+    transitDebugVehicle() {
+      return JSON.stringify({
+        vehicleType: "car_a",
+        stuckTimeSeconds: 0,
+        currentLaneId: "lane-0",
+        currentGoal: "lane-1",
+        route: ["lane-0", "lane-1"],
+      });
+    }
     transitTripMarkers() {
       return "[]";
     }
@@ -661,7 +670,14 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
       expect(
         messages.find((message) => message.t === "debug.traffic.data")?.data
           .selectedVehicle,
-      ).toEqual({ id: "42", route: ["lane-0"] }),
+      ).toEqual({
+        id: "42",
+        vehicleType: "car_a",
+        stuckTimeSeconds: 0,
+        currentLaneId: "lane-0",
+        currentGoal: "lane-1",
+        route: ["lane-0", "lane-1"],
+      }),
     );
 
     clock.mockReturnValue(116);

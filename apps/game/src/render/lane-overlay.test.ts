@@ -87,3 +87,45 @@ it("colors lane segments by their measured speed ratio", () => {
     engine.dispose();
   }
 });
+
+it("keeps the selected vehicle route visible over the lane layer", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  try {
+    const overlay = new LaneOverlay(scene);
+    const buffer = new TextEncoder().encode(
+      JSON.stringify({
+        lanes: [
+          {
+            id: "route-lane",
+            laneType: "drive",
+            points: [
+              { x: 0, y: 0, z: 0 },
+              { x: 10, y: 0, z: 0 },
+            ],
+          },
+          {
+            id: "other-lane",
+            laneType: "drive",
+            points: [
+              { x: 0, y: 0, z: 5 },
+              { x: 10, y: 0, z: 5 },
+            ],
+          },
+        ],
+        connections: [],
+        conflicts: [],
+      }),
+    ).buffer;
+
+    overlay.update([buffer], undefined, ["route-lane"], false);
+
+    expect(scene.meshes.map((mesh) => mesh.name)).toEqual([
+      "lane-overlay-#00d5ff",
+    ]);
+    overlay.dispose();
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});

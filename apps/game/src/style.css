@@ -242,6 +242,181 @@ body {
   margin: 0.2rem;
 }
 
+.traffic-debug {
+  position: absolute;
+  z-index: 45;
+  inset-inline-end: max(0.75rem, env(safe-area-inset-right));
+  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  width: min(27rem, calc(100vw - 1.5rem));
+  color: #f3f5f4;
+  font: 0.8rem/1.35 sans-serif;
+  pointer-events: none;
+}
+
+.traffic-debug__toggle,
+.traffic-debug__panel {
+  border: 1px solid #71817e;
+  border-radius: 0.45rem;
+  color: inherit;
+  background: #263634;
+  box-shadow: 0 0.2rem 0.8rem rgb(0 0 0 / 35%);
+  pointer-events: auto;
+}
+
+.traffic-debug__toggle {
+  display: block;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin-inline-start: auto;
+  padding: 0.55rem 0.75rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.traffic-debug__panel {
+  max-height: min(55vh, 30rem);
+  overflow: auto;
+  margin-block-end: 0.5rem;
+  padding: 0.75rem;
+  touch-action: pan-y;
+}
+
+.traffic-debug__panel[hidden] {
+  display: none;
+}
+
+.traffic-debug__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-end: 0.6rem;
+}
+
+.traffic-debug__header h2,
+.traffic-debug__selection h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.traffic-debug button {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #71817e;
+  border-radius: 0.3rem;
+  color: inherit;
+  background: #314440;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.traffic-debug__report {
+  min-width: 2.75rem;
+}
+
+.traffic-debug__layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.traffic-debug__layer[aria-pressed="true"],
+.traffic-debug__report[aria-pressed="true"] {
+  border-color: #9de0ef;
+  background: #176f79;
+}
+
+.traffic-debug__hint {
+  margin: 0.5rem 0;
+  color: #d1d8d6;
+}
+
+.traffic-debug__selection {
+  margin-block: 0.6rem;
+  padding-block: 0.6rem;
+  border-block: 1px solid #71817e;
+}
+
+.traffic-debug__details,
+.traffic-debug__route {
+  margin: 0.35rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.traffic-debug__route {
+  color: #81d8f2;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+}
+
+.traffic-debug__clear {
+  margin-block-start: 0.4rem;
+}
+
+.traffic-debug__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.traffic-debug__stat {
+  min-width: 0;
+  padding: 0.4rem;
+  border-radius: 0.3rem;
+  background: #1d2b28;
+}
+
+.traffic-debug__stat dt {
+  color: #c2ceca;
+  font-size: 0.68rem;
+  overflow-wrap: anywhere;
+}
+
+.traffic-debug__stat dd {
+  margin: 0.12rem 0 0;
+  font:
+    700 0.95rem ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.traffic-debug button:focus-visible {
+  outline: 2px solid #fff3a6;
+  outline-offset: 2px;
+}
+
+.traffic-debug[data-report-mode="true"] .traffic-debug__toggle,
+.traffic-debug[data-report-mode="true"] .traffic-debug__layers,
+.traffic-debug[data-report-mode="true"] .traffic-debug__hint,
+.traffic-debug[data-report-mode="true"] .traffic-debug__clear {
+  display: none;
+}
+
+#app[data-traffic-screenshot="true"] .main-menu-button,
+#app[data-traffic-screenshot="true"] .build-tools__toggle,
+#app[data-traffic-screenshot="true"] .build-tools__current,
+#app[data-traffic-screenshot="true"] .mini-map,
+#app[data-traffic-screenshot="true"] .time-controls,
+#app[data-traffic-screenshot="true"] .debug-overlay {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .traffic-debug {
+    width: min(calc(100vw - 1rem), 27rem);
+    inset-inline-end: 0.5rem;
+    inset-block-end: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .traffic-debug__panel {
+    max-height: 45vh;
+  }
+}
+
 .mini-map__toggle:focus-visible,
 .mini-map__viewport:focus-visible {
   outline: 2px solid #fff3a6;

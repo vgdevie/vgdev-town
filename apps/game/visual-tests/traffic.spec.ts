@@ -117,6 +117,98 @@ test("loaded routes already contain traffic and HUD controls pause and resume th
   expect(errors).toEqual([]);
 });
 
+test("traffic debug layers and screenshot mode use Worker data @traffic @ui", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.addInitScript(() => {
+    const commands: MainToSimWorkerMessage[] = [];
+    Object.assign(window, { trafficDebugCommands: commands });
+    window.Worker = new Proxy(window.Worker, {
+      construct(target, args, newTarget) {
+        const worker = Reflect.construct(target, args, newTarget) as Worker;
+        if (args[1]?.name !== "sim-worker") return worker;
+        const post = worker.postMessage.bind(worker);
+        worker.postMessage = (message: MainToSimWorkerMessage) => {
+          if (message.t === "world.command") commands.push(message);
+          post(message);
+        };
+        return worker;
+      },
+    });
+  });
+  await page.goto("/?map=128&preset=plain&seed=42&trafficDebug=1");
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90000 });
+
+  const panel = page.getByRole("region", { name: "Traffic debug" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Lanes" })).toBeVisible();
+  await expect(panel.locator(".traffic-debug__stat").first()).toContainText(
+    "Vehicles",
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as typeof window & {
+            trafficDebugCommands: MainToSimWorkerMessage[];
+          }
+        ).trafficDebugCommands.some(
+          (message) =>
+            message.t === "world.command" &&
+            message.command.t === "debug.traffic" &&
+            message.command.layers.includes("counters"),
+        ),
+      ),
+    )
+    .toBe(true);
+
+  await panel.getByRole("button", { name: "Congestion" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as typeof window & {
+            trafficDebugCommands: MainToSimWorkerMessage[];
+          }
+        ).trafficDebugCommands.some(
+          (message) =>
+            message.t === "world.command" &&
+            message.command.t === "debug.traffic" &&
+            message.command.layers.includes("load"),
+        ),
+      ),
+    )
+    .toBe(true);
+  await panel.getByRole("button", { name: "Lanes" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as typeof window & {
+            trafficDebugCommands: MainToSimWorkerMessage[];
+          }
+        ).trafficDebugCommands.some(
+          (message) =>
+            message.t === "world.command" &&
+            message.command.t === "debug.lanes" &&
+            message.command.enabled,
+        ),
+      ),
+    )
+    .toBe(true);
+  await panel.getByRole("button", { name: "Screenshot mode" }).click();
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-traffic-screenshot",
+    "true",
+  );
+  await expect(page.locator(".main-menu-button")).toBeHidden();
+  await panel.getByRole("button", { name: "Screenshot mode" }).click();
+  await expect(page.locator("#app")).not.toHaveAttribute(
+    "data-traffic-screenshot",
+  );
+});
+
 test("traffic frames follow rendering without queuing behind a slow worker @traffic", async ({
   page,
 }) => {

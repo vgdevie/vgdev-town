@@ -280,6 +280,7 @@ const workerResponses: WorkerToMainMessage[] = [
     data: {
       laneLoads: [],
       counters: {
+        activeVehicles: 0,
         stuckVehicles: 0,
         stuckReroutes: 0,
         stuckRemovals: 0,
@@ -293,6 +294,7 @@ const workerResponses: WorkerToMainMessage[] = [
         mergeStops: 0,
         flowBalance: [0, 0, 0, 0],
         tripsPerMinute: 0,
+        simulationTick: 0,
       },
       sources: [],
       targets: [],

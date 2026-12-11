@@ -104,7 +104,7 @@
 | [M5-06](A-engine/M5-06.md) | Генерация поездок, часы пик и внешние связи | A | agent | M5-04, B-19, M4-29 | standard | in-progress |
 | [M5-07](A-engine/M5-07.md) | Анти-застревание и закрытие полос | A | agent | M5-02, M5-03 | standard | review |
 | [M5-08](A-engine/M5-08.md) | Отрисовка машин | A | agent | M5-01, M0-03 | standard | review |
-| [M5-09](A-engine/M5-09.md) | Отладочные оверлеи трафика | A | agent+human | M5-05, M5-06, M5-08, M5-25 | standard | in-progress |
+| [M5-09](A-engine/M5-09.md) | Отладочные оверлеи трафика | A | agent+human | M5-05, M5-06, M5-08, M5-25 | standard | review |
 | [M5-10](A-engine/M5-10.md) | Стресс-тест трафика на Android: S1, S2, S5, S4b | A | agent+human | M5-07, M5-08, M5-09, M4-14 | standard | todo |
 | [M5-11](A-engine/M5-11.md) | Баг: у рампы-моста на повороте 90° нет ограждения с одной стороны | A | agent | M4-37, M4-42 | standard | review |
 | [M5-12](A-engine/M5-12.md) | Баг: диагонали рампы уровня ≥ 1 доступны не всегда | A | agent | M4-37, M4-39 | heavy | review |

@@ -282,6 +282,8 @@ export const GAME_CONSTANTS = {
   },
   traffic: {
     vehicleFrameComponents: 6,
+    vehicleSelectionRadiusPixels: 24,
+    debugRefreshIntervalMs: 500,
     simulationStepSeconds: 0.1,
     gameDaySeconds: 360,
     gameStartHour: 7,

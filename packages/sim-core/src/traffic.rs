@@ -78,6 +78,15 @@ impl VehicleType {
         self as usize
     }
 
+    fn debug_name(self) -> &'static str {
+        match self {
+            Self::CarA => "car_a",
+            Self::CarB => "car_b",
+            Self::Truck => "truck",
+            Self::Bus => "bus",
+        }
+    }
+
     fn type_index(self) -> f64 {
         let index = match self {
             Self::CarA => traffic_constants::vehicles::car_a::TYPE_INDEX,
@@ -112,10 +121,13 @@ pub struct MergeMetrics {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct TrafficDebugCounters {
+    pub active_vehicles: usize,
     pub stuck_vehicles: usize,
     pub stuck_reroutes: u64,
     pub stuck_removals: u64,
     pub removed_lane_agents: u64,
+    pub trips_per_minute: usize,
+    pub simulation_tick: u64,
 }
 
 pub trait FlowLevel {
@@ -233,6 +245,16 @@ pub struct CongestionSegmentData {
     pub vehicle_count: usize,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectedVehicleDebugData {
+    pub vehicle_type: &'static str,
+    pub stuck_time_seconds: f64,
+    pub current_lane_id: String,
+    pub current_goal: Option<String>,
+    pub route: Vec<String>,
+}
+
 #[derive(Clone, Copy)]
 struct RouteRequest {
     slot: usize,
@@ -331,6 +353,7 @@ pub struct TrafficSimulation {
     vehicle_ids: Vec<u64>,
     routes: Vec<Vec<u32>>,
     route_requests: VecDeque<RouteRequest>,
+    trip_departure_ticks: VecDeque<u64>,
     route_searches_last_tick: usize,
     free_slots: Vec<usize>,
     spawn_positions: Vec<f64>,
@@ -636,6 +659,7 @@ impl TrafficSimulation {
             vehicle_ids: vec![0; capacity],
             routes: (0..capacity).map(|_| Vec::new()).collect(),
             route_requests: VecDeque::with_capacity(capacity),
+            trip_departure_ticks: VecDeque::new(),
             route_searches_last_tick: 0,
             free_slots: (0..capacity).rev().collect(),
             spawn_positions: vec![0.0; lane_count],
@@ -876,6 +900,7 @@ impl TrafficSimulation {
         }
 
         self.tick += 1;
+        self.prune_trip_departures();
         self.game_time_seconds += delta_seconds;
         if self.game_time_seconds >= traffic_constants::GAME_DAY_SECONDS as f64 {
             self.game_time_seconds %= traffic_constants::GAME_DAY_SECONDS as f64;
@@ -1114,9 +1139,12 @@ impl TrafficSimulation {
 
     pub fn debug_counters(&self) -> TrafficDebugCounters {
         TrafficDebugCounters {
+            active_vehicles: self.active_count(),
             stuck_vehicles: (0..self.capacity)
                 .filter(|&slot| self.active[slot] && self.stuck_time[slot] > 0.0)
                 .count(),
+            trips_per_minute: self.trip_departure_ticks.len(),
+            simulation_tick: self.tick,
             ..self.debug_counters
         }
     }
@@ -1239,6 +1267,28 @@ impl TrafficSimulation {
         )
     }
 
+    pub fn debug_vehicle(&self, vehicle_id: u64) -> Option<SelectedVehicleDebugData> {
+        let slot = (0..self.capacity)
+            .find(|&slot| self.active[slot] && self.vehicle_ids[slot] == vehicle_id)?;
+        let lane = self.lane_id[slot] as usize;
+        let current_goal = self
+            .lanes
+            .get(self.destination_lane[slot] as usize)
+            .map(|lane| lane.id.clone());
+        let route = self.routes[slot]
+            .iter()
+            .skip(self.route_step[slot] as usize)
+            .filter_map(|&lane| self.lanes.get(lane as usize).map(|lane| lane.id.clone()))
+            .collect();
+        Some(SelectedVehicleDebugData {
+            vehicle_type: self.vehicle_type[slot].debug_name(),
+            stuck_time_seconds: self.stuck_time[slot],
+            current_lane_id: self.lanes[lane].id.clone(),
+            current_goal,
+            route,
+        })
+    }
+
     pub fn pending_reroutes(&self) -> impl Iterator<Item = (u64, u32)> + '_ {
         (0..self.capacity)
             .filter(|&slot| self.active[slot] && self.reroute_requested[slot])
@@ -1264,6 +1314,7 @@ impl TrafficSimulation {
         }
         self.random_state.hash(&mut hasher);
         self.next_vehicle_id.hash(&mut hasher);
+        self.trip_departure_ticks.hash(&mut hasher);
         self.time_scale.hash(&mut hasher);
         self.trip_intensity.to_bits().hash(&mut hasher);
         self.game_time_seconds.to_bits().hash(&mut hasher);
@@ -1441,9 +1492,28 @@ impl TrafficSimulation {
         self.vehicle_ids[slot] = self.next_vehicle_id;
         self.route_weight_epoch[slot] = self.congestion_epoch;
         self.next_vehicle_id += 1;
+        self.record_trip_departure();
         self.routes[slot].clear();
         self.routes[slot].push(lane as u32);
         slot
+    }
+
+    fn record_trip_departure(&mut self) {
+        self.prune_trip_departures();
+        self.trip_departure_ticks.push_back(self.tick);
+    }
+
+    fn prune_trip_departures(&mut self) {
+        let window_ticks = (f64::from(traffic_constants::MINUTES_PER_HOUR)
+            / traffic_constants::SIMULATION_STEP_SECONDS) as u64;
+        let cutoff = self.tick.saturating_sub(window_ticks);
+        while self
+            .trip_departure_ticks
+            .front()
+            .is_some_and(|&tick| tick < cutoff)
+        {
+            self.trip_departure_ticks.pop_front();
+        }
     }
 
     fn prepare_lane_change(&mut self, slot: usize) {
@@ -3509,11 +3579,23 @@ mod tests {
         assert_eq!(simulation.frame_vehicle_ids(), vec![1]);
         assert_eq!(simulation.debug_route(1), Some(vec!["lane-0".into()]));
         assert_eq!(simulation.debug_route(999), None);
+        let selected = simulation.debug_vehicle(1).unwrap();
+        assert_eq!(selected.vehicle_type, "car_b");
+        assert_eq!(selected.current_lane_id, "lane-0");
+        assert_eq!(selected.current_goal.as_deref(), Some("lane-1"));
+        assert!(simulation.debug_vehicle(999).is_none());
+        assert_eq!(simulation.debug_counters().trips_per_minute, 1);
         simulation.tick().unwrap();
         assert_eq!(simulation.frame_vehicle_ids(), vec![1]);
         assert!(simulation
             .debug_route(1)
             .is_some_and(|route| route.len() >= 2));
+        let window_ticks = (f64::from(traffic_constants::MINUTES_PER_HOUR)
+            / traffic_constants::SIMULATION_STEP_SECONDS) as usize;
+        for _ in 0..window_ticks {
+            simulation.tick().unwrap();
+        }
+        assert_eq!(simulation.debug_counters().trips_per_minute, 0);
     }
 
     #[test]
