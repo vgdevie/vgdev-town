@@ -315,14 +315,18 @@ let activeWorldParameters:
 const loadingScreen = document.createElement("section");
 loadingScreen.className = "world-loading";
 loadingScreen.hidden = true;
-loadingScreen.setAttribute("role", "status");
-loadingScreen.setAttribute("aria-live", "polite");
-loadingScreen.textContent = navigator.language.toLowerCase().startsWith("ru")
-  ? UI_STRINGS.ru.worldLoading
-  : UI_STRINGS.en.worldLoading;
+const loadingStatus = document.createElement("span");
+loadingStatus.id = "world-loading-status";
+loadingStatus.setAttribute("role", "status");
+loadingStatus.textContent = uiStrings.worldLoading;
+const loadingProgress = document.createElement("progress");
+loadingProgress.className = "world-loading__progress";
+loadingProgress.setAttribute("aria-labelledby", loadingStatus.id);
+loadingScreen.append(loadingStatus, loadingProgress);
 app.append(loadingScreen);
 
 function stopCurrentGame(): void {
+  loadingScreen.hidden = true;
   disposeStreaming?.();
   disposeStreaming = undefined;
   simulationClient?.dispose();
@@ -396,7 +400,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     );
     return;
   }
-  if (!isTestMode && !waterPreview) loadingScreen.hidden = false;
+  if (!isTestMode && !waterPreview) {
+    loadingProgress.removeAttribute("value");
+    loadingScreen.hidden = false;
+  }
   const waterScene =
     previewScene ?? waterScenes.find((scene) => scene === testScene);
   if (
@@ -1607,6 +1614,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   };
   let renderedFrame = 0;
   renderer.engine.runRenderLoop(() => {
+    let loadingFinished = false;
     if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
       meshes.setTreeLodViewHeight(camera.orthoTop - camera.orthoBottom);
     }
@@ -1722,8 +1730,19 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           },
         });
       }
-      if (!loadingScreen.hidden && streamer.isReady() && scene.isReady()) {
-        loadingScreen.hidden = true;
+      if (!loadingScreen.hidden) {
+        const { completed, total } = streamer.getLoadingProgress();
+        if (total > 0) {
+          // Reserve the final step for a rendered frame with the scene ready.
+          const max = total + 1;
+          if (loadingProgress.max !== max) loadingProgress.max = max;
+          if (
+            loadingProgress.position < 0 ||
+            loadingProgress.value !== completed
+          )
+            loadingProgress.value = completed;
+        }
+        loadingFinished = streamer.isReady() && scene.isReady();
       }
       if (
         (testScene === "chunk_streaming" ||
@@ -1738,6 +1757,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
     shadows.update(camera);
     scene.render();
+    if (loadingFinished) {
+      loadingProgress.value = loadingProgress.max;
+      loadingScreen.hidden = true;
+    }
     if (isTestMode || waterPreview) {
       applicationRoot.dataset.renderFrame = String(++renderedFrame);
     }
@@ -1988,7 +2011,6 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function reportStartError(error: unknown): void {
-  loadingScreen.hidden = true;
   stopCurrentGame();
   newGameMenu?.show();
   const message = error instanceof Error ? error.message : String(error);

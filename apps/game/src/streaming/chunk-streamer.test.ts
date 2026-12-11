@@ -31,6 +31,7 @@ describe("chunk streaming", () => {
     const release = vi.fn();
     const setChunk = vi.fn();
     const remove = vi.fn();
+    const isRendered = vi.fn<(cx: number, cz: number) => boolean>(() => false);
     const streamer = new ChunkStreamer(
       1024,
       { want, release },
@@ -39,6 +40,7 @@ describe("chunk streaming", () => {
         setRenderable: vi.fn(),
         remove,
         updateCamera: vi.fn(),
+        isRendered,
         isIdle: () => true,
         dispose: vi.fn(),
       },
@@ -48,6 +50,9 @@ describe("chunk streaming", () => {
     const first = want.mock.calls[0]?.[0]?.[0];
     if (!first) throw new Error("Expected a chunk request.");
     const [cx, cz] = first;
+    const total =
+      want.mock.calls[0][0].length + planChunks(camera, 1024).length;
+    expect(streamer.getLoadingProgress()).toEqual({ completed: 0, total });
     expect(streamer.hasChunk(cx, cz)).toBe(true);
     const buffer = new ArrayBuffer(1);
     streamer.receive({
@@ -65,6 +70,9 @@ describe("chunk streaming", () => {
       true,
       expect.any(ArrayBuffer),
     );
+    expect(streamer.getLoadingProgress()).toEqual({ completed: 1, total });
+    isRendered.mockImplementation((x, z) => x === cx && z === cz);
+    expect(streamer.getLoadingProgress()).toEqual({ completed: 2, total });
     streamer.update({ ...camera, x: 5000 });
     expect(streamer.hasChunk(cx, cz)).toBe(false);
     expect(remove).toHaveBeenCalledWith(cx, cz);
@@ -78,6 +86,7 @@ describe("chunk streaming", () => {
       buffers: [buffer, buildingMask()],
     });
     expect(setChunk).toHaveBeenCalledTimes(1);
+    expect(streamer.getLoadingProgress().completed).toBe(0);
     streamer.dispose();
   });
 
@@ -92,6 +101,7 @@ describe("chunk streaming", () => {
         setRenderable: vi.fn(),
         remove: vi.fn(),
         updateCamera: vi.fn(),
+        isRendered: () => false,
         isIdle: () => true,
         dispose: vi.fn(),
       },
@@ -173,6 +183,7 @@ describe("chunk streaming", () => {
           live.delete(`${cx},${cz}`);
         },
         updateCamera: () => {},
+        isRendered: (cx, cz) => live.has(`${cx},${cz}`),
         isIdle: () => true,
         dispose: () => live.clear(),
       },
@@ -203,6 +214,7 @@ describe("chunk streaming", () => {
         setRenderable: vi.fn(),
         remove: vi.fn(),
         updateCamera: vi.fn(),
+        isRendered: () => false,
         isIdle: () => true,
         dispose: vi.fn(),
       },

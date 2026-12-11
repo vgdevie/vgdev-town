@@ -29,6 +29,7 @@ export interface ChunkMeshes {
   setRenderable(cx: number, cz: number, render: boolean): void;
   remove(cx: number, cz: number): void;
   updateCamera(camera: CameraFootprint): void;
+  isRendered(cx: number, cz: number): boolean;
   isIdle(): boolean;
   dispose(): void;
 }
@@ -186,6 +187,19 @@ export class ChunkStreamer {
       wanted.sort((a, b) => a[2] - b[2]);
       this.transport.want(wanted);
     }
+  }
+
+  getLoadingProgress(): { completed: number; total: number } {
+    let total = this.entries.size;
+    let completed = 0;
+    for (const { state, render, zone } of this.entries.values()) {
+      if (state === "resident") completed++;
+      if (render) {
+        total++;
+        if (this.meshes.isRendered(zone.cx, zone.cz)) completed++;
+      }
+    }
+    return { completed, total };
   }
 
   isReady(): boolean {

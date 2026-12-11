@@ -216,6 +216,57 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
   ).toBeGreaterThan(0);
 });
 
+test("world loading progress advances before the first ready frame @ui", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.addInitScript(() => {
+    const original = Worker.prototype.postMessage;
+    const pending = new Set(["world.init", "build"]);
+    for (const type of pending) {
+      window.addEventListener(`release:${type}`, () => pending.delete(type), {
+        once: true,
+      });
+    }
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (pending.has(message?.t)) {
+        window.addEventListener(
+          `release:${message.t}`,
+          () => original.call(this, message, ...args),
+          { once: true },
+        );
+        return;
+      }
+      return original.call(this, message, ...args);
+    };
+  });
+  await page.goto("/");
+  await page.locator("#new-map").click();
+  await page.locator('input[name="preset"][value="plain"]').check();
+  await page.locator("#create-world").click();
+
+  const screen = page.locator(".world-loading");
+  const progress = screen.locator("progress");
+  await expect(
+    page.getByRole("progressbar", { name: "Loading…" }),
+  ).toBeVisible();
+  await expect(progress).toHaveJSProperty("position", -1);
+
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("release:world.init")),
+  );
+  const fraction = () =>
+    progress.evaluate((element: HTMLProgressElement) => element.position);
+  await expect.poll(fraction, { timeout: 60_000 }).toBeGreaterThan(0);
+  expect(await fraction()).toBeLessThan(1);
+  await expect(screen).toBeVisible();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("release:build")));
+  await expect(screen).toBeHidden({ timeout: 60_000 });
+  await expect(progress).toHaveJSProperty("position", 1);
+});
+
 test("startup WASM failure returns to the menu with an error @ui", async ({
   page,
 }) => {

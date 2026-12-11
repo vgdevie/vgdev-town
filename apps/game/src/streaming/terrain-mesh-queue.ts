@@ -152,6 +152,10 @@ export class TerrainMeshQueue {
     });
   }
 
+  isRendered(cx: number, cz: number): boolean {
+    return this.entries.get(key(cx, cz))?.rendered === true;
+  }
+
   isIdle(): boolean {
     return (
       !this.disposed &&
