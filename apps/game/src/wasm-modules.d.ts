@@ -4,6 +4,17 @@ declare module "*sim_core.js" {
   export function echoBuffer(buffer: Uint8Array): Uint8Array;
   export function decodeTerrainHeights(buffer: Uint8Array): Int16Array;
   export function decodeTerrainSurfaces(buffer: Uint8Array): Uint8Array;
+  export class GeneratedWorld {
+    transitVehicleIds(): BigUint64Array;
+    transitCongestionData(): string;
+    transitDebugCounters(): string;
+    transitRouteMetrics(): string;
+    transitFlowBalance(): string;
+    transitMergeMetrics(): string;
+    transitDebugRoute(vehicleId: string): string;
+    transitTripMarkers(): string;
+    transitGates(): string;
+  }
   export class WasmTrafficSimulation {
     constructor(graphJson: string, seed: number);
     static withCapacity(
@@ -21,6 +32,7 @@ declare module "*sim_core.js" {
       originZ: number,
     ): number;
     frame(interpolation: number): Float64Array;
+    frameVehicleIds(interpolation: number): BigUint64Array;
     gameTimeSeconds(): number;
     activeCount(): number;
     flowBalance(): string;

@@ -975,6 +975,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         count: 4,
         gameTimeSeconds: 0,
         buffer: values.buffer,
+        vehicleIds: new BigUint64Array([1n, 2n, 3n, 4n]),
       },
       camera.target,
     );

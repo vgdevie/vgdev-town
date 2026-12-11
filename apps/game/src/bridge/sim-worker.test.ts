@@ -401,6 +401,33 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.transitRebuilds++;
       return new Uint16Array();
     }
+    transitVehicleIds() {
+      return new BigUint64Array([42n]);
+    }
+    transitCongestionData() {
+      return "[]";
+    }
+    transitDebugCounters() {
+      return '{"stuck_vehicles":0,"stuck_reroutes":0,"stuck_removals":0,"removed_lane_agents":0}';
+    }
+    transitRouteMetrics() {
+      return '{"searches":0,"cache_hits":0,"cache_misses":0,"invalidations":0}';
+    }
+    transitFlowBalance() {
+      return "[0,0,0,0]";
+    }
+    transitMergeMetrics() {
+      return '{"completed":0,"elapsed_ticks":0,"stops":0}';
+    }
+    transitDebugRoute() {
+      return '["lane-0"]';
+    }
+    transitTripMarkers() {
+      return "[]";
+    }
+    transitGates() {
+      return "[]";
+    }
     transitFrame(elapsed: number, x: number, z: number, regions: Int32Array) {
       source.transitFrames.push({
         elapsed,
@@ -621,9 +648,21 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     expect(frame?.tick).toBe(5);
     expect(frame?.count).toBe(1);
     expect(frame?.gameTimeSeconds).toBe(123);
+    expect(frame?.vehicleIds).toEqual(new BigUint64Array([42n]));
     expect(frame && [...new Float64Array(frame.buffer)]).toEqual([
       2, 0, 3, 0, 0, 0,
     ]);
+    command({
+      t: "debug.traffic",
+      layers: ["load", "selected_vehicle_route", "counters"],
+      vehicleId: "42",
+    });
+    await vi.waitFor(() =>
+      expect(
+        messages.find((message) => message.t === "debug.traffic.data")?.data
+          .selectedVehicle,
+      ).toEqual({ id: "42", route: ["lane-0"] }),
+    );
 
     clock.mockReturnValue(116);
     command({ t: "vehicles.request" });

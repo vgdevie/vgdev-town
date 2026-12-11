@@ -21,7 +21,7 @@ struct LocalRouteKey {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-pub(super) struct RouteSearchMetrics {
+pub(crate) struct RouteSearchMetrics {
     pub searches: u64,
     pub cache_hits: u64,
     pub cache_misses: u64,
@@ -352,7 +352,7 @@ impl RoutePlanner {
         removed
     }
 
-    pub(super) fn metrics(&self) -> &RouteSearchMetrics {
+    pub(crate) fn metrics(&self) -> &RouteSearchMetrics {
         &self.metrics
     }
 

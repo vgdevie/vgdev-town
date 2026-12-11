@@ -143,16 +143,23 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
   `flags`, `regionalId`, `overridesIndex`. План включает правки рельефа
   (`terrainChanges`) и мосты (`bridges`), если они нужны.
 - `{ t: "blueprint.saved", id }`.
-- `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", data }` — отладочные данные (transferable).
+- `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", data }` — отладочные данные.
+  `debug.traffic.data.data` типизирован: загрузка полос, счётчики ядра,
+  источники/цели/ворота и данные выбранной машины. Запрос
+  `{ t: "debug.traffic", layers, vehicleId? }` принимает десятичную строку
+  стабильного ID для выбора маршрута; устаревший или неизвестный ID даёт
+  `selectedVehicle: null` или `route: null`.
 - Ещё не реализованные дорожные команды проверяются Worker и отвечают ошибкой
   `code: "not_implemented"`; некорректные поля — `UNSUPPORTED_MESSAGE`.
 - Кадры машин: двойная буферизация, `[tick, count] + count ×
-  [x,y,z,yaw,pitch,type]` относительно `origin`. Размер одной записи задан
+[x,y,z,yaw,pitch,type]` относительно `origin`. Размер одной записи задан
   `GAME_CONSTANTS.traffic.vehicleFrameComponents`.
-- Сообщение `vehicles.frame` содержит `tick`, `count`, `buffer` и
+- Сообщение `vehicles.frame` содержит `tick`, `count`, `buffer`, `vehicleIds` и
   `gameTimeSeconds` — авторитетные часы ядра в диапазоне
   `[0, GAME_DAY_SECONDS)`. Бинарный `buffer` содержит только
   `count × [x,y,z,yaw,pitch,type]`; часы не вычисляются по времени браузера.
+  `vehicleIds` — отдельный transferable `BigUint64Array`, индексно выровненный
+  с записями `buffer`; ID создаётся при появлении машины и сохраняется до её удаления.
 - M5-01 экспортирует WASM-класс `WasmTrafficSimulation`: конструктор принимает
   сериализованный `LaneGraph` и seed, `advance` выполняет фиксированные тики,
   `setActiveRegions` задаёт регионы активной зоны, `frame(alpha)` возвращает

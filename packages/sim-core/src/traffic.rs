@@ -103,7 +103,7 @@ enum AgentState {
     WaitingForMerge,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize)]
 pub struct MergeMetrics {
     pub completed: u64,
     pub elapsed_ticks: u64,
@@ -1096,6 +1096,14 @@ impl TrafficSimulation {
         Ok(output)
     }
 
+    pub fn frame_vehicle_ids(&self) -> Vec<u64> {
+        self.frames[self.current_frame]
+            .entries
+            .iter()
+            .map(|entry| entry.vehicle_id)
+            .collect()
+    }
+
     pub fn game_time_seconds(&self) -> f64 {
         self.game_time_seconds
     }
@@ -1133,7 +1141,7 @@ impl TrafficSimulation {
         self.merge_metrics
     }
 
-    fn route_search_metrics(&self) -> &RouteSearchMetrics {
+    pub(crate) fn route_search_metrics(&self) -> &RouteSearchMetrics {
         self.route_planner.metrics()
     }
 
@@ -2654,6 +2662,11 @@ impl WasmTrafficSimulation {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = frameVehicleIds)]
+    pub fn frame_vehicle_ids(&self) -> Vec<u64> {
+        self.simulation.frame_vehicle_ids()
+    }
+
     #[wasm_bindgen(js_name = gameTimeSeconds)]
     pub fn game_time_seconds(&self) -> f64 {
         self.simulation.game_time_seconds()
@@ -3493,8 +3506,11 @@ mod tests {
     fn selected_vehicle_debug_route_returns_planned_lane_ids() {
         let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 1).unwrap();
         assert_eq!(simulation.spawn_random(1), 1);
+        assert_eq!(simulation.frame_vehicle_ids(), vec![1]);
         assert_eq!(simulation.debug_route(1), Some(vec!["lane-0".into()]));
+        assert_eq!(simulation.debug_route(999), None);
         simulation.tick().unwrap();
+        assert_eq!(simulation.frame_vehicle_ids(), vec![1]);
         assert!(simulation
             .debug_route(1)
             .is_some_and(|route| route.len() >= 2));

@@ -120,7 +120,7 @@
 | [M5-22](A-engine/M5-22.md) | Наклон транспорта на склонах и рампах | A | agent | M5-08 | standard | review |
 | [M5-23](A-engine/M5-23.md) | Баг: мигание машин при изменении маркеров и лишнее торможение на шоссе | A | agent | — | heavy | review |
 | [M5-24](A-engine/M5-24.md) | Баг: подвисание игры при показе линеек дороги | A | agent | — | heavy | review |
-| [M5-25](A-engine/M5-25.md) | Контракт отладки трафика Worker и стабильные ID машин | A | agent | M5-05, M5-06, M5-08 | standard | todo |
+| [M5-25](A-engine/M5-25.md) | Контракт отладки трафика Worker и стабильные ID машин | A | agent | M5-05, M5-06, M5-08 | standard | review |
 
 ### M7
 

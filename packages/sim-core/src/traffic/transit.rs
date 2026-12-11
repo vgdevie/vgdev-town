@@ -367,7 +367,10 @@ mod tests {
         let world = regional_world();
         let crate::roads::TrafficNetwork { graph, gates, .. } =
             world.traffic_network(42, false).unwrap();
-        assert!(graph.lanes.iter().any(|lane| lane.id.contains("highway/diag")));
+        assert!(graph
+            .lanes
+            .iter()
+            .any(|lane| lane.id.contains("highway/diag")));
         let mut sim = TrafficSimulation::new(graph, 42, 2048).unwrap();
         sim.configure_transit(&gates, world.bounds()).unwrap();
         sim.set_transit_regions((-2..=1).flat_map(|x| (-2..=1).map(move |z| [x, z])))
@@ -546,4 +549,3 @@ mod tests {
         assert_eq!(sim.active_count(), 0);
     }
 }
-

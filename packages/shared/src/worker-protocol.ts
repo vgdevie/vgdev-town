@@ -102,6 +102,39 @@ export interface CommandRejection {
   tiles?: readonly TileCoordinate[];
 }
 export type DebugTrafficLayer = "load" | "selected_vehicle_route" | "counters";
+export interface TrafficLaneLoad {
+  id: string;
+  speedRatio: number;
+  densityVehiclesPerLaneKm: number;
+  vehicleCount: number;
+}
+export interface TrafficDebugCounters {
+  stuckVehicles: number;
+  stuckReroutes: number;
+  stuckRemovals: number;
+  removedLaneAgents: number;
+  searches: number;
+  cacheHits: number;
+  cacheMisses: number;
+  invalidations: number;
+  completedMerge: number;
+  mergeElapsedTicks: number;
+  mergeStops: number;
+  flowBalance: readonly [number, number, number, number];
+  tripsPerMinute: number;
+}
+export interface TrafficDebugSelectedVehicle {
+  id: string;
+  route: readonly string[] | null;
+}
+export interface TrafficDebugData {
+  laneLoads: readonly TrafficLaneLoad[];
+  counters: TrafficDebugCounters;
+  sources: readonly unknown[];
+  targets: readonly unknown[];
+  gates: readonly unknown[];
+  selectedVehicle: TrafficDebugSelectedVehicle | null;
+}
 export type TripMarkerKind = "home" | "work" | "shop" | "depot";
 export interface TripMarker {
   x: number;
@@ -198,7 +231,11 @@ export type SimWorkerCommand =
       size: number;
     }
   | { t: "debug.marker.remove"; tile: TileCoordinate }
-  | { t: "debug.traffic"; layers: readonly DebugTrafficLayer[] }
+  | {
+      t: "debug.traffic";
+      layers: readonly DebugTrafficLayer[];
+      vehicleId?: string;
+    }
   | {
       t: "template.place";
       id: string;
@@ -406,7 +443,7 @@ export interface DebugLanesDataMessage {
 
 export interface DebugTrafficDataMessage {
   t: "debug.traffic.data";
-  data: unknown;
+  data: TrafficDebugData;
 }
 
 export interface VehicleFrameMessage {
@@ -415,6 +452,7 @@ export interface VehicleFrameMessage {
   count: number;
   gameTimeSeconds: number;
   buffer: ArrayBuffer;
+  vehicleIds: BigUint64Array;
 }
 
 interface ErrorMessageBase {
@@ -735,7 +773,10 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
         value.layers.every(
           (layer: unknown) =>
             typeof layer === "string" && debugTrafficLayers.has(layer),
-        )
+        ) &&
+        (value.vehicleId === undefined ||
+          (typeof value.vehicleId === "string" &&
+            /^[0-9]{1,20}$/.test(value.vehicleId)))
       );
     default:
       return false;
@@ -765,6 +806,73 @@ export function isBuildingCommand(value: unknown): value is BuildingCommand {
     isTileCoordinate(value.origin) &&
     isBuildingRotation(value.rotation) &&
     value.terrace === "none"
+  );
+}
+
+function isTrafficDebugData(value: unknown): value is TrafficDebugData {
+  if (!isRecord(value)) return false;
+  if (!Array.isArray(value.laneLoads) || !isRecord(value.counters))
+    return false;
+  if (
+    !Array.isArray(value.sources) ||
+    !Array.isArray(value.targets) ||
+    !Array.isArray(value.gates)
+  ) {
+    return false;
+  }
+  if (
+    value.selectedVehicle !== null &&
+    (!isRecord(value.selectedVehicle) ||
+      typeof value.selectedVehicle.id !== "string" ||
+      !/^[0-9]{1,20}$/.test(value.selectedVehicle.id) ||
+      (value.selectedVehicle.route !== null &&
+        (!Array.isArray(value.selectedVehicle.route) ||
+          !value.selectedVehicle.route.every(
+            (lane: unknown) => typeof lane === "string",
+          ))))
+  ) {
+    return false;
+  }
+  const counters = value.counters;
+  const counterKeys = [
+    "stuckVehicles",
+    "stuckReroutes",
+    "stuckRemovals",
+    "removedLaneAgents",
+    "searches",
+    "cacheHits",
+    "cacheMisses",
+    "invalidations",
+    "completedMerge",
+    "mergeElapsedTicks",
+    "mergeStops",
+    "tripsPerMinute",
+  ] as const;
+  if (
+    !counterKeys.every(
+      (key) =>
+        typeof counters[key] === "number" && Number.isFinite(counters[key]),
+    ) ||
+    !Array.isArray(counters.flowBalance) ||
+    counters.flowBalance.length !== 4 ||
+    !counters.flowBalance.every(
+      (value: unknown) =>
+        typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+    )
+  ) {
+    return false;
+  }
+  return value.laneLoads.every(
+    (lane: unknown) =>
+      isRecord(lane) &&
+      typeof lane.id === "string" &&
+      typeof lane.speedRatio === "number" &&
+      Number.isFinite(lane.speedRatio) &&
+      typeof lane.densityVehiclesPerLaneKm === "number" &&
+      Number.isFinite(lane.densityVehiclesPerLaneKm) &&
+      typeof lane.vehicleCount === "number" &&
+      Number.isSafeInteger(lane.vehicleCount) &&
+      lane.vehicleCount >= 0,
   );
 }
 
@@ -831,7 +939,7 @@ export function isRoadResponseMessage(
         value.buffers.every((buffer: unknown) => buffer instanceof ArrayBuffer)
       );
     case "debug.traffic.data":
-      return Object.hasOwn(value, "data");
+      return isTrafficDebugData(value.data);
     default:
       return false;
   }

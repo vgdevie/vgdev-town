@@ -18,6 +18,9 @@ function frame(entries: readonly (readonly number[])[]) {
     count: entries.length,
     gameTimeSeconds: 0,
     buffer,
+    vehicleIds: BigUint64Array.from(
+      entries.map((_, index) => BigInt(index + 1)),
+    ),
   };
 }
 
@@ -231,6 +234,7 @@ it("rejects malformed frame data instead of rendering invalid positions", () => 
           count: 1,
           gameTimeSeconds: 0,
           buffer: new ArrayBuffer(0),
+          vehicleIds: new BigUint64Array([1n]),
         },
         Vector3.Zero(),
       ),

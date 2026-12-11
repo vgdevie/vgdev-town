@@ -14,6 +14,7 @@ import type {
   TripMarker,
   WorldBounds,
   WorldInitMessage,
+  TrafficDebugData,
 } from "@vgdev/shared";
 import {
   GAME_CONSTANTS,
@@ -886,6 +887,7 @@ async function handleMessage(input: unknown): Promise<void> {
         count: 0,
         gameTimeSeconds: 0,
         buffer: new ArrayBuffer(0),
+        vehicleIds: new BigUint64Array(0),
       });
       return;
     }
@@ -932,9 +934,13 @@ async function handleMessage(input: unknown): Promise<void> {
       throw new Error("WASM returned an invalid transit frame.");
     }
     const { buffer } = frame.slice(2);
+    const vehicleIds = new BigUint64Array(currentWorld.transitVehicleIds());
+    if (vehicleIds.length !== count) {
+      throw new Error("WASM returned mismatched vehicle IDs.");
+    }
     workerScope.postMessage(
-      { t: "vehicles.frame", tick, count, gameTimeSeconds, buffer },
-      [buffer],
+      { t: "vehicles.frame", tick, count, gameTimeSeconds, buffer, vehicleIds },
+      [buffer, vehicleIds.buffer],
     );
     return;
   }
@@ -1476,6 +1482,137 @@ async function handleMessage(input: unknown): Promise<void> {
         { t: "debug.lanes.data", buffers: [buffer.buffer] },
         [buffer.buffer],
       );
+      return;
+    }
+    if (input.t === "debug.traffic") {
+      if (
+        !Array.isArray(input.layers) ||
+        input.layers.some(
+          (layer) =>
+            layer !== "load" &&
+            layer !== "selected_vehicle_route" &&
+            layer !== "counters",
+        ) ||
+        (input.vehicleId !== undefined &&
+          (typeof input.vehicleId !== "string" ||
+            !/^[0-9]{1,20}$/.test(input.vehicleId)))
+      ) {
+        postError({
+          t: "error",
+          code: "UNSUPPORTED_MESSAGE",
+          message: "Invalid traffic debug request.",
+          worldId: activeWorldId,
+        });
+        return;
+      }
+      const currentWorld = world;
+      if (!(currentWorld instanceof GeneratedWorld)) {
+        workerScope.postMessage({
+          t: "debug.traffic.data",
+          data: {
+            laneLoads: [],
+            counters: {
+              stuckVehicles: 0,
+              stuckReroutes: 0,
+              stuckRemovals: 0,
+              removedLaneAgents: 0,
+              searches: 0,
+              cacheHits: 0,
+              cacheMisses: 0,
+              invalidations: 0,
+              completedMerge: 0,
+              mergeElapsedTicks: 0,
+              mergeStops: 0,
+              flowBalance: [0, 0, 0, 0],
+              tripsPerMinute: 0,
+            },
+            sources: [],
+            targets: [],
+            gates: [],
+            selectedVehicle: null,
+          } satisfies TrafficDebugData,
+        });
+        return;
+      }
+      const laneLoads = JSON.parse(
+        currentWorld.transitCongestionData(),
+      ) as TrafficDebugData["laneLoads"];
+      const countersJson = JSON.parse(
+        currentWorld.transitDebugCounters(),
+      ) as Record<string, unknown>;
+      const routeMetrics = JSON.parse(
+        currentWorld.transitRouteMetrics(),
+      ) as Record<string, number>;
+      const mergeMetrics = JSON.parse(
+        currentWorld.transitMergeMetrics(),
+      ) as Record<string, number>;
+      const flowBalance = JSON.parse(
+        currentWorld.transitFlowBalance(),
+      ) as number[];
+      const markers = JSON.parse(
+        currentWorld.transitTripMarkers(),
+      ) as readonly { kind: string }[];
+      const sources = markers.filter(
+        (marker) => marker.kind === "home" || marker.kind === "depot",
+      );
+      const targets = markers.filter(
+        (marker) => marker.kind === "work" || marker.kind === "shop",
+      );
+      const gates = JSON.parse(currentWorld.transitGates()) as unknown[];
+      let selectedVehicle: TrafficDebugData["selectedVehicle"] = null;
+      if (
+        input.layers.includes("selected_vehicle_route") &&
+        input.vehicleId !== undefined
+      ) {
+        const route = JSON.parse(
+          currentWorld.transitDebugRoute(input.vehicleId),
+        ) as string[] | null;
+        selectedVehicle = { id: input.vehicleId, route };
+      }
+      const data: TrafficDebugData = {
+        laneLoads: input.layers.includes("load") ? laneLoads : [],
+        counters: input.layers.includes("counters")
+          ? {
+              stuckVehicles: Number(countersJson.stuck_vehicles ?? 0),
+              stuckReroutes: Number(countersJson.stuck_reroutes ?? 0),
+              stuckRemovals: Number(countersJson.stuck_removals ?? 0),
+              removedLaneAgents: Number(countersJson.removed_lane_agents ?? 0),
+              searches: Number(routeMetrics.searches ?? 0),
+              cacheHits: Number(routeMetrics.cache_hits ?? 0),
+              cacheMisses: Number(routeMetrics.cache_misses ?? 0),
+              invalidations: Number(routeMetrics.invalidations ?? 0),
+              completedMerge: Number(mergeMetrics.completed ?? 0),
+              mergeElapsedTicks: Number(mergeMetrics.elapsed_ticks ?? 0),
+              mergeStops: Number(mergeMetrics.stops ?? 0),
+              flowBalance: [
+                Number(flowBalance[0] ?? 0),
+                Number(flowBalance[1] ?? 0),
+                Number(flowBalance[2] ?? 0),
+                Number(flowBalance[3] ?? 0),
+              ],
+              tripsPerMinute: 0,
+            }
+          : {
+              stuckVehicles: 0,
+              stuckReroutes: 0,
+              stuckRemovals: 0,
+              removedLaneAgents: 0,
+              searches: 0,
+              cacheHits: 0,
+              cacheMisses: 0,
+              invalidations: 0,
+              completedMerge: 0,
+              mergeElapsedTicks: 0,
+              mergeStops: 0,
+              flowBalance: [0, 0, 0, 0],
+              tripsPerMinute: 0,
+            },
+        sources,
+        targets,
+        gates,
+        selectedVehicle,
+      };
+      workerScope.postMessage({ t: "debug.traffic.data", data });
       return;
     }
     postError({

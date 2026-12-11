@@ -1047,6 +1047,90 @@ impl GeneratedWorld {
         transit.interpolated_frame().map_err(traffic_error)
     }
 
+    #[wasm_bindgen(js_name = transitVehicleIds)]
+    pub fn transit_vehicle_ids(&self) -> Result<Vec<u64>, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        Ok(transit.frame_vehicle_ids())
+    }
+
+    #[wasm_bindgen(js_name = transitCongestionData)]
+    pub fn transit_congestion_data(&self) -> Result<String, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(&transit.congestion_data())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitDebugCounters)]
+    pub fn transit_debug_counters(&self) -> Result<String, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(&transit.debug_counters())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitRouteMetrics)]
+    pub fn transit_route_metrics(&self) -> Result<String, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(transit.route_search_metrics())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitFlowBalance)]
+    pub fn transit_flow_balance(&self) -> Result<String, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(&transit.flow_balance())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitMergeMetrics)]
+    pub fn transit_merge_metrics(&self) -> Result<String, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(&transit.merge_metrics())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitDebugRoute)]
+    pub fn transit_debug_route(&self, vehicle_id: &str) -> Result<String, JsValue> {
+        let vehicle_id = vehicle_id
+            .parse::<u64>()
+            .map_err(|_| JsValue::from_str("invalid vehicle ID"))?;
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        serde_json::to_string(&transit.debug_route(vehicle_id))
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitTripMarkers)]
+    pub fn transit_trip_markers(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.world.trip_markers())
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitGates)]
+    pub fn transit_gates(&mut self) -> Result<String, JsValue> {
+        let gates = self.world.regional_gate_roads().map_err(wasm_world_error)?;
+        serde_json::to_string(&gates).map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
     #[wasm_bindgen(js_name = getChunk)]
     pub fn get_chunk(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, JsValue> {
         self.world

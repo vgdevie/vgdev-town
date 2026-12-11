@@ -119,6 +119,7 @@ describe("SimulationClient", () => {
         GAME_CONSTANTS.traffic.vehicleFrameComponents *
           Float64Array.BYTES_PER_ELEMENT,
       ),
+      vehicleIds: new BigUint64Array([1n]),
     } as const;
     worker.send(message);
     expect(received).not.toHaveBeenCalled();

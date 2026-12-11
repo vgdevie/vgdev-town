@@ -9,6 +9,7 @@ import type {
   CommandRejection,
   DemolishResultMessage,
   DebugLanesDataMessage,
+  DebugTrafficDataMessage,
   ErrorMessage,
   HistoryState,
   IntersectionInfoMessage,
@@ -135,6 +136,9 @@ export class SimulationClient {
   private readonly laneListeners = new Set<
     (message: DebugLanesDataMessage) => void
   >();
+  private readonly trafficDebugListeners = new Set<
+    (message: DebugTrafficDataMessage) => void
+  >();
   private readonly vehicleFrameListeners = new Set<
     (message: VehicleFrameMessage) => void
   >();
@@ -246,6 +250,12 @@ export class SimulationClient {
   onDebugLanes(listener: (message: DebugLanesDataMessage) => void): () => void {
     this.laneListeners.add(listener);
     return () => this.laneListeners.delete(listener);
+  }
+  onDebugTraffic(
+    listener: (message: DebugTrafficDataMessage) => void,
+  ): () => void {
+    this.trafficDebugListeners.add(listener);
+    return () => this.trafficDebugListeners.delete(listener);
   }
 
   onVehicleFrame(listener: (message: VehicleFrameMessage) => void): () => void {
@@ -560,6 +570,12 @@ export class SimulationClient {
       return;
     }
 
+    if (message.t === "debug.traffic.data") {
+      if (!this.worldReady) return;
+      for (const listener of this.trafficDebugListeners) listener(message);
+      return;
+    }
+
     if (message.t === "vehicles.frame") {
       if (!this.worldReady) return;
       if (
@@ -571,7 +587,9 @@ export class SimulationClient {
         message.buffer.byteLength !==
           message.count *
             GAME_CONSTANTS.traffic.vehicleFrameComponents *
-            Float64Array.BYTES_PER_ELEMENT
+            Float64Array.BYTES_PER_ELEMENT ||
+        !(message.vehicleIds instanceof BigUint64Array) ||
+        message.vehicleIds.length !== message.count
       ) {
         this.handleWorkerFailure(new Error("Invalid vehicle frame."));
         return;
