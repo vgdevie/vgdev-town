@@ -2071,6 +2071,12 @@ fn connector_is_oneway(connector: &RoadConnector) -> bool {
     lanes.all(|lane| lane.direction == first.direction)
 }
 
+/// `ONEWAY_REVERSE` reverses every lane of a piece, which would move a two-way
+/// road's traffic to the wrong side; such junctions use their mirrored variant.
+fn reversible_piece(shape: &RoadPiece) -> bool {
+    shape.connectors.iter().all(connector_is_oneway)
+}
+
 pub fn roads_connected(left: &PlacedRoad, right: &PlacedRoad) -> Result<bool, WorldError> {
     let index = catalog()?;
     let left_shape = definition(index, left)?;

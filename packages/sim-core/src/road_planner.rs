@@ -2411,12 +2411,10 @@ fn insert_intersections(
                         if !valid || planned_indices.is_empty() {
                             continue;
                         }
-                        let flags = if road_profile(&shape.profile)
-                            .is_some_and(|profile| profile.backward_lanes == 0)
-                        {
+                        let flags = if super::reversible_piece(shape) {
                             vec![old.flags, old.flags ^ ONEWAY_REVERSE]
                         } else {
-                            vec![old.flags]
+                            vec![old.flags & !ONEWAY_REVERSE]
                         };
                         for flag in flags {
                             let mut candidate = candidate.clone();
@@ -2780,10 +2778,10 @@ fn insert_diagonal_intersections(
                         regional_id: source.regional_id,
                         overrides_index: source.overrides_index,
                     };
-                    let flags = if shape.connectors.iter().any(super::connector_is_oneway) {
+                    let flags = if super::reversible_piece(shape) {
                         vec![source.flags, source.flags ^ ONEWAY_REVERSE]
                     } else {
-                        vec![source.flags]
+                        vec![source.flags & !ONEWAY_REVERSE]
                     };
                     for flags in flags {
                         let mut candidate = candidate.clone();
@@ -7576,6 +7574,61 @@ mod tests {
                         world
                             .build_road_path_levels(&path, second.id, options)
                             .unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_way_side_joins_keep_lane_directions_on_either_highway_flow() {
+        let same = |a: &super::road_graph::GraphPoint, b: &super::road_graph::GraphPoint| {
+            (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6 && (a.z - b.z).abs() < 1e-6
+        };
+        for highway in [[(0, -3), (0, 3)], [(0, 3), (0, -3)]] {
+            for profile in ["transit", "street", "dirt"] {
+                for start_x in [-3, 3] {
+                    let mut world = make_world();
+                    world
+                        .build_road_path(&highway, "highway", RoadHeightMode::Follow, 0.0)
+                        .unwrap();
+                    world
+                        .build_road_path(
+                            &[(start_x, 0), (0, 0)],
+                            profile,
+                            RoadHeightMode::Follow,
+                            0.0,
+                        )
+                        .unwrap();
+                    let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+                    let graph = super::super::road_graph::build_lane_graph(&roads).unwrap();
+                    let joins = graph
+                        .lanes
+                        .iter()
+                        .filter(|lane| lane.road_id.contains("/side_join_"))
+                        .collect::<Vec<_>>();
+                    assert!(!joins.is_empty(), "{highway:?} {profile} {start_x}");
+                    // A reversed two-way junction leaves lanes that nothing feeds or
+                    // that lead nowhere.
+                    for lane in joins {
+                        let start = lane.points.first().unwrap();
+                        let end = lane.points.last().unwrap();
+                        assert!(
+                            graph
+                                .lanes
+                                .iter()
+                                .any(|other| same(other.points.last().unwrap(), start)),
+                            "{highway:?} {profile} {start_x}: {} is unreachable",
+                            lane.id
+                        );
+                        assert!(
+                            graph
+                                .lanes
+                                .iter()
+                                .any(|other| same(other.points.first().unwrap(), end)),
+                            "{highway:?} {profile} {start_x}: {} is a dead end",
+                            lane.id
+                        );
                     }
                 }
             }
