@@ -134,6 +134,7 @@
 | [C-06](C-buildings/C-06.md) | Стартовая библиотека модулей фасадов | C | human | C-03 | standard | todo |
 | [C-07](C-buildings/C-07.md) | MCP-сервер инструментов | C | agent | C-01, C-02, C-03, C-04 | standard | todo |
 | [C-08](C-buildings/C-08.md) | Агентный флоу, критик, галерея | C | agent+human | C-07, C-05 | standard | todo |
+| [C-09](C-buildings/C-09.md) | Необязательная атрибуция своих и CC0-референсов | C | agent | C-01 | standard | review |
 
 ### Поток E
 

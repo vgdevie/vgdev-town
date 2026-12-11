@@ -30,7 +30,7 @@ core.building.res_lowrise_03/
   "trip_profile": { "residents": 40, "jobs": 0, "visitors": 0, "freight": 0, "vehicle_mix": { "car_a": 0.6, "car_b": 0.4 } },
   "lods": [{ "node": "LOD0", "tris": 1800 }, { "node": "LOD1", "tris": 300 }, { "node": "LOD2", "tris": 12 }],
   "sockets": [{ "id": "roof_ac", "pos_px": [20, 48, 30], "tags": ["roof", "hvac"] }],
-  "source": { "type": "own_photo", "author": "…", "rights": "owned" },
+  "source": { "type": "own_photo", "rights": "owned" },
   "release_blocked": false,
   "palette": "core"
 }

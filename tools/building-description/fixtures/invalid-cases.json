@@ -376,9 +376,23 @@
     "code": "INVALID_SOURCE"
   },
   {
-    "name": "owned source missing author",
-    "op": "delete",
-    "path": "/source/author",
+    "name": "CC BY source missing author",
+    "op": "set-many",
+    "values": {
+      "/source/type": "licensed_photo",
+      "/source/rights": "cc_by",
+      "/source/license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "/source/author": null
+    },
+    "code": "INVALID_SOURCE"
+  },
+  {
+    "name": "CC0 source missing license url",
+    "op": "set-many",
+    "values": {
+      "/source/type": "licensed_photo",
+      "/source/rights": "cc0"
+    },
     "code": "INVALID_SOURCE"
   },
   {

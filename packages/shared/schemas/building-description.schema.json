@@ -398,10 +398,7 @@
           "if": {
             "properties": { "type": { "enum": ["own_photo", "own_drawing"] } }
           },
-          "then": {
-            "properties": { "rights": { "const": "owned" } },
-            "required": ["author"]
-          }
+          "then": { "properties": { "rights": { "const": "owned" } } }
         },
         {
           "if": { "properties": { "type": { "const": "licensed_photo" } } },
@@ -409,7 +406,11 @@
             "properties": {
               "rights": { "enum": ["licensed", "cc_by", "cc0"] }
             },
-            "required": ["author", "license_url"]
+            "required": ["license_url"],
+            "if": {
+              "properties": { "rights": { "enum": ["licensed", "cc_by"] } }
+            },
+            "then": { "required": ["author"] }
           }
         },
         {

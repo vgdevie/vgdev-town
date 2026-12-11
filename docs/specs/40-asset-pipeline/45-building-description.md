@@ -44,7 +44,7 @@
   "colors": { "brick_red": { "sample": "s1" }, "roof_tile_red": { "palette": 37 } },
   "sockets": [{ "id": "roof_ac", "mass": "main", "on": "roof", "tags": ["hvac"] }],
   "confidence": { "floors": 0.95, "roof.type": 0.7, "facades.e": 0.4 },
-  "source": { "type": "own_photo", "author": "…", "rights": "owned" }
+  "source": { "type": "own_photo", "rights": "owned" }
 }
 ```
 
@@ -98,10 +98,13 @@
 - `confidence` — объект «путь → число 0…1»; путь — точечная нотация по полям описания (`roof.type`, `facades.e`, `masses.main.floors`). Путь к несуществующему полю — **предупреждение**, не ошибка.
 
 ### Источник (Q62)
+`source.type` и `source.rights` обязательны. Дополнительные требования:
+
 | `source.type` | `rights` | обязательно |
 |---|---|---|
-| `own_photo`, `own_drawing` | `owned` | `author` |
-| `licensed_photo` | `licensed`, `cc_by`, `cc0` | `author`, `license_url` |
+| `own_photo`, `own_drawing` | `owned` | — |
+| `licensed_photo` | `licensed`, `cc_by` | `author`, `license_url` |
+| `licensed_photo` | `cc0` | `license_url` |
 | `public_domain` | `public_domain` | — |
 | `game_screenshot_reference` | `reference_only` | в `asset.json` обязательно `release_blocked: true` |
 

@@ -68,6 +68,24 @@ test("accepts the valid description fixture with no warnings", async () => {
   assert.deepEqual(result, { errors: [], warnings: [] });
 });
 
+test("accepts owned references and CC0 photos without author attribution", async () => {
+  for (const source of [
+    { type: "own_photo", rights: "owned" },
+    { type: "own_drawing", rights: "owned" },
+    {
+      type: "licensed_photo",
+      rights: "cc0",
+      license_url: "https://creativecommons.org/publicdomain/zero/1.0/",
+    },
+  ]) {
+    const result = await validateBuildingDescription({
+      ...validDescription,
+      source,
+    });
+    assert.deepEqual(result, { errors: [], warnings: [] }, source.type);
+  }
+});
+
 test("rejects every invalid description fixture with its stable code", async () => {
   for (const fixture of invalidCases) {
     const result = await validateBuildingDescription(
