@@ -1,7 +1,88 @@
 import { expect, test } from "@playwright/test";
+import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 
 test.setTimeout(120_000);
 const sceneReady = { timeout: 60_000 };
+
+test("receivers beyond the shadow depth range stay lit during rotation @terrain", async ({
+  page,
+}) => {
+  await page.goto("/?test=grid_basic");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    sceneReady,
+  );
+  const samples = await page.evaluate(async () => {
+    const { createRenderer } = await import("/src/render/engine.ts");
+    const { createGameScene } = await import("/src/render/scene.ts");
+    const { createCamera } = await import("/src/camera/camera-controller.ts");
+    const { TerrainShadows, receiveTerrainShadows } =
+      await import("/src/render/terrain-shadows.ts");
+    const { DEFAULT_GRAPHICS_SETTINGS } =
+      await import("/src/render/graphics-settings.ts");
+    const canvas = document.createElement("canvas");
+    canvas.style.width = "128px";
+    canvas.style.height = "128px";
+    document.body.append(canvas);
+    const { engine } = await createRenderer(canvas, {
+      ...DEFAULT_GRAPHICS_SETTINGS,
+      backend: "webgl2",
+      msaa: false,
+    });
+    const { scene, ground } = createGameScene(engine, 4);
+    const shadows = new TerrainShadows(scene, 512);
+    try {
+      const camera = createCamera("shadow-depth-camera", scene, canvas);
+      scene.activeCamera = camera;
+      camera.orthoLeft = camera.orthoBottom = -10;
+      camera.orthoRight = camera.orthoTop = 10;
+      const material = ground.material as StandardMaterial;
+      material.emissiveTexture = null;
+      material.diffuseColor.set(0, 0, 0);
+      material.specularColor.set(0, 0, 0);
+      material.emissiveColor.set(100 / 255, 140 / 255, 80 / 255);
+      receiveTerrainShadows(material);
+      ground.receiveShadows = true;
+      const caster = ground.clone("near-caster");
+      if (!caster) throw new Error("Missing shadow caster");
+      caster.computeWorldMatrix(true);
+      shadows.add(caster);
+      shadows.setEnabled(true);
+      shadows.update(camera);
+      const sun = scene.getLightByName("terrain-sun");
+      if (!sun || !("direction" in sun)) throw new Error("Missing sun");
+      const direction = sun.direction as typeof camera.position;
+      const receiver = direction.scale(camera.radius * 4);
+      ground.position.copyFrom(receiver);
+      camera.target.copyFrom(receiver);
+      await scene.whenReadyAsync();
+      const samples: number[][] = [];
+      for (let step = 0; step < 8; step++) {
+        camera.alpha = (step * Math.PI) / 4;
+        scene.render();
+        const pixels = await engine.readPixels(
+          Math.floor(engine.getRenderWidth() / 2),
+          Math.floor(engine.getRenderHeight() / 2),
+          1,
+          1,
+        );
+        samples.push(
+          Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, 3)),
+        );
+      }
+      return samples;
+    } finally {
+      shadows.dispose();
+      scene.dispose();
+      engine.dispose();
+      canvas.remove();
+    }
+  });
+  for (const sample of samples) {
+    expect(sample).toEqual([100, 140, 80]);
+  }
+});
 
 test("grid_basic visual regression @chunks", async ({ page }) => {
   await page.goto("/?test=grid_basic");
