@@ -31,28 +31,25 @@ interface PlacedNode {
   loaded: LoadedBuilding;
 }
 
-type Lod = 0 | 1 | 2;
+type Lod = 0 | 1;
 
 export function buildingLod(viewHeight: number, current: Lod): Lod {
-  const {
-    boxViewHeightMeters,
-    simplifiedViewHeightMeters,
-    lodHysteresisFraction,
-  } = GAME_CONSTANTS.building;
-  const release = 1 - lodHysteresisFraction;
-  const far = boxViewHeightMeters * (current === 2 ? release : 1);
-  const middle = simplifiedViewHeightMeters * (current !== 0 ? release : 1);
-  return viewHeight >= far ? 2 : viewHeight >= middle ? 1 : 0;
+  const { simplifiedViewHeightMeters, lodHysteresisFraction } =
+    GAME_CONSTANTS.building;
+  const threshold =
+    simplifiedViewHeightMeters *
+    (current === 1 ? 1 - lodHysteresisFraction : 1);
+  return viewHeight >= threshold ? 1 : 0;
 }
 
-// Load all generated roots together instead of letting MSFT_lod replace them asynchronously.
+// Load only the in-game roots instead of letting MSFT_lod switch to the box.
 function exposeLods({ json }: { json: object }): void {
   const gltf = json as {
     scene: number;
     scenes: { nodes: number[] }[];
     nodes: { name: string }[];
   };
-  gltf.scenes[gltf.scene].nodes = ["LOD0", "LOD1", "LOD2"].map((name) => {
+  gltf.scenes[gltf.scene].nodes = ["LOD0", "LOD1"].map((name) => {
     const index = gltf.nodes.findIndex((node) => node.name === name);
     if (index < 0) throw new Error(`Building GLB is missing ${name}`);
     return index;
@@ -245,7 +242,6 @@ export class BuildingLayer {
         root.position.set(-halfWidth, 0, -halfDepth);
       }
     }
-    if (this.lod === 2) return;
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
     const parked = fillParking(
       loaded.metadata.parking ?? [],

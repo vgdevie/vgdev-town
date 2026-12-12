@@ -756,9 +756,7 @@ export const GAME_CONSTANTS = {
   },
   building: {
     simplifiedViewHeightMeters: 240,
-    boxViewHeightMeters: 480,
     lodHysteresisFraction: 0.1,
-    boxAmbientFraction: 0.35,
     sectionVersion: 1,
     maxBuildingsPerChunk: 128,
     maxFootprintTiles: 8,

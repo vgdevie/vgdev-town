@@ -6,15 +6,17 @@ import { expect, it } from "vitest";
 import { LotPropTemplates, placeLotProps } from "./building-assets";
 import { buildingLod } from "./building-layer";
 
-it("keeps the current building LOD near each threshold and handles zoom jumps", () => {
-  const { simplifiedViewHeightMeters: mid, boxViewHeightMeters: far } =
+it("keeps the simplified building at far zoom and preserves zoom hysteresis", () => {
+  const { simplifiedViewHeightMeters, lodHysteresisFraction } =
     GAME_CONSTANTS.building;
-  expect(buildingLod(mid, 0)).toBe(1);
-  expect(buildingLod(mid - 1, 1)).toBe(1);
-  expect(buildingLod(far, 0)).toBe(2);
-  expect(buildingLod(far - 1, 2)).toBe(2);
-  expect(buildingLod(mid, 2)).toBe(1);
-  expect(buildingLod(mid / 2, 2)).toBe(0);
+  const release = simplifiedViewHeightMeters * (1 - lodHysteresisFraction);
+  const far = GAME_CONSTANTS.grid.metersPerSimulationRegionEdge;
+  expect(buildingLod(far, 0)).toBe(1);
+  expect(buildingLod(far, 1)).toBe(1);
+  expect(buildingLod(simplifiedViewHeightMeters, 0)).toBe(1);
+  expect(buildingLod(simplifiedViewHeightMeters - 1, 0)).toBe(0);
+  expect(buildingLod(release, 1)).toBe(1);
+  expect(buildingLod(release - 1, 1)).toBe(0);
 });
 
 it("batches lot props by model and simplifies geometry without moving stalls", () => {

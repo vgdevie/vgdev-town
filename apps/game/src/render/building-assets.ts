@@ -180,14 +180,6 @@ export class BuildingMaterials {
   }
 
   assign(mesh: AbstractMesh, inWorld = false): void {
-    if (inWorld && mesh.name === "lod2_box") {
-      const box = this.flat(mesh.name, this.metadata.detailColor);
-      box.emissiveColor = box.diffuseColor.scale(
-        GAME_CONSTANTS.building.boxAmbientFraction,
-      );
-      mesh.material = box;
-      return;
-    }
     if (mesh.name.includes("_walls") || mesh.name.includes("_plinth")) {
       mesh.material = this.facade;
       return;

@@ -753,9 +753,7 @@ pub mod rotation {
 
 pub mod building {
     pub const SIMPLIFIED_VIEW_HEIGHT_METERS: i32 = 240;
-    pub const BOX_VIEW_HEIGHT_METERS: i32 = 480;
     pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
-    pub const BOX_AMBIENT_FRACTION: f64 = 0.35;
     pub const SECTION_VERSION: i32 = 1;
     pub const MAX_BUILDINGS_PER_CHUNK: i32 = 128;
     pub const MAX_FOOTPRINT_TILES: i32 = 8;
