@@ -66,6 +66,8 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum.js";
 import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
+import { BuildingLayer } from "./render/building-layer";
+import { decodeChunkBuildings } from "./streaming/chunk-buildings";
 import { TrafficGateOverlay } from "./render/traffic-gate-overlay";
 import { VehicleRenderer } from "./render/vehicle-renderer";
 import {
@@ -765,6 +767,18 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   const markerOverlay = meshes
     ? new TripMarkerOverlay(scene, meshes)
     : undefined;
+  const buildingLayer =
+    meshes && isStreaming
+      ? new BuildingLayer(
+          scene,
+          Number(BigInt.asUintN(32, BigInt(seed))),
+          reportActionError,
+          (count) => {
+            applicationRoot.dataset.renderedBuildings = String(count);
+          },
+        )
+      : undefined;
+  buildingLayer?.setOrigin(originX, originZ);
   const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
   const meshQueue = meshes
     ? new TerrainMeshQueue(
@@ -776,8 +790,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           remove: (cx, cz) => {
             meshes.remove(cx, cz);
             markerOverlay?.refreshChunk(cx, cz);
+            buildingLayer?.removeChunk(cx, cz);
           },
-          dispose: () => meshes.dispose(),
+          dispose: () => {
+            buildingLayer?.dispose();
+            meshes.dispose();
+          },
         },
         reportMeshError,
         isFixture
@@ -968,6 +986,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               meshes.setOrigin(originX, originZ);
               markerOverlay?.setOrigin(originX, originZ);
               gateOverlay?.setOrigin(originX, originZ);
+              buildingLayer?.setOrigin(originX, originZ);
               sendOrigin();
             }
             camera.target.x = globalX - originX;
@@ -1091,6 +1110,16 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         const encoded = message.buffers[0];
         if (miniMap && encoded instanceof ArrayBuffer) {
           miniMap.receiveChunk(message, encoded.slice(0));
+        }
+        if (buildingLayer && encoded instanceof ArrayBuffer) {
+          const { cx, cz } = message;
+          decodeChunkBuildings(encoded.slice(0), cx, cz).then(
+            (instances) => buildingLayer.setChunk(cx, cz, instances),
+            (error: unknown) =>
+              reportActionError(
+                error instanceof Error ? error : new Error(String(error)),
+              ),
+          );
         }
         streamer.receive(message);
       } catch (error) {
@@ -1278,6 +1307,42 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                 ]);
               };
               updateMarkerSubmenu();
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
+            if (tool === "school") {
+              const updateRotationSubmenu = () => {
+                const rotation = debugTools?.getBuildingRotation() ?? 0;
+                buildTools?.setSubmenuRows([
+                  {
+                    id: "building-rotation",
+                    label: uiStrings.debugBuildingRotation,
+                    value: `${rotation * 90}°`,
+                    buttons: [
+                      {
+                        id: "building-rotation-previous",
+                        label: uiStrings.debugBuildingRotatePrevious,
+                        icon: "undo",
+                        onPress: () => {
+                          debugTools?.setBuildingRotation(rotation - 1);
+                          updateRotationSubmenu();
+                        },
+                      },
+                      {
+                        id: "building-rotation-next",
+                        label: uiStrings.debugBuildingRotateNext,
+                        icon: "redo",
+                        onPress: () => {
+                          debugTools?.setBuildingRotation(rotation + 1);
+                          updateRotationSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                ]);
+              };
+              updateRotationSubmenu();
               roadTools?.deactivate();
               tools?.setTool("navigate");
               return;
@@ -1878,6 +1943,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         laneOverlay?.setOrigin(originX, originZ);
         markerOverlay?.setOrigin(originX, originZ);
         gateOverlay?.setOrigin(originX, originZ);
+        buildingLayer?.setOrigin(originX, originZ);
         sendOrigin();
       }
       if (

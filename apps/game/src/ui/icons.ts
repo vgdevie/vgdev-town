@@ -34,6 +34,7 @@ export type IconName =
   | "warehouse"
   | "remove-marker"
   | "wall"
+  | "school"
   | "graph";
 
 const paths: Record<IconName, string> = {
@@ -79,6 +80,7 @@ const paths: Record<IconName, string> = {
   "remove-marker":
     "M12 21s-6-5-6-11a6 6 0 1 1 12 0c0 6-6 11-6 11Zm-2-13 4 4m0-4-4 4",
   wall: "M3 5h18v14H3V5Zm0 5h18M3 15h18M9 5v5m6 0v5m-6 0v4",
+  school: "M3 20h18M5 20V10h14v10M3 10l9-6 9 6M10 20v-5h4v5M7 13h1m8 0h1M12 4V2h3",
   graph: "M5 5h14v14H5V5Zm0 7h14M12 5v14M5 5l7 7 7-7m-14 14 7-7 7 7",
 };
 

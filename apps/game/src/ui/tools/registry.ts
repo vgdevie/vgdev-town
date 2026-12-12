@@ -29,6 +29,7 @@ export type ToolLabelKey =
   | "debugWallQuay"
   | "debugWallTypePrevious"
   | "debugWallTypeNext"
+  | "debugSchool"
   | "buildToolRoadGraph";
 
 type ToolCategoryId = "roads" | "terrain" | "debug";
@@ -195,6 +196,13 @@ export const TOOL_REGISTRY = [
     parent: "debug",
     icon: "wall",
     labelKey: "debugWallType",
+    kind: "tool",
+  },
+  {
+    id: "school",
+    parent: "debug",
+    icon: "school",
+    labelKey: "debugSchool",
     kind: "tool",
   },
   {

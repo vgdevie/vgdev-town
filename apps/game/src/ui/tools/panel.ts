@@ -69,6 +69,7 @@ export function createBuildToolsPanel(
     debugWallQuay: strings.debugWallQuay,
     debugWallTypePrevious: strings.debugWallTypePrevious,
     debugWallTypeNext: strings.debugWallTypeNext,
+    debugSchool: strings.debugSchool,
     buildToolRoadGraph: strings.buildToolRoadGraph,
   };
   const root = document.createElement("section");

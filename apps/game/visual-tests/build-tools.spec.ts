@@ -216,6 +216,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "Warehouse",
     "Remove marker",
     "Wall type",
+    "School",
     "Road graph",
   ]);
   const graph = panel.getByRole("button", { name: "Road graph" });
@@ -922,4 +923,44 @@ test.describe("Russian locale", () => {
       "street",
     );
   });
+});
+
+test("debug school tool levels the lot and renders a placed school @ui", async ({
+  page,
+}) => {
+  await page.addInitScript(observeHistoryWorker);
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 60000 },
+  );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const toolPanel = page.getByRole("dialog", { name: "Tools" });
+  await toolPanel.getByRole("button", { name: "Debug", exact: true }).click();
+  await toolPanel.getByRole("button", { name: "School", exact: true }).click();
+  const rotationRow = page.locator(
+    '.tool-submenu [data-row="building-rotation"]',
+  );
+  await expect(rotationRow.locator(".tool-submenu__value")).toHaveText("0°");
+  await rotationRow.getByRole("button", { name: "Rotate clockwise" }).click();
+  await expect(rotationRow.locator(".tool-submenu__value")).toHaveText("90°");
+  await rotationRow
+    .getByRole("button", { name: "Rotate counter-clockwise" })
+    .click();
+  await expect(rotationRow.locator(".tool-submenu__value")).toHaveText("0°");
+  await page.touchscreen.tap(400, 300);
+  await expect
+    .poll(() => page.evaluate(() => window.historyTestState.deltaCount))
+    .toBeGreaterThan(0);
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-rendered-buildings",
+    "1",
+    { timeout: 30000 },
+  );
+  expect(await page.evaluate(() => window.historyTestState.errors)).toEqual([]);
+  await expect(page.locator(".game-canvas")).toHaveScreenshot(
+    "debug-school-placed.png",
+    { animations: "disabled", timeout: 20000 },
+  );
 });

@@ -29,6 +29,9 @@ importers:
       '@babylonjs/loaders':
         specifier: 8.56.2
         version: 8.56.2(@babylonjs/core@8.56.2)(babylonjs-gltf2interface@8.56.2)
+      '@vgdev/building-gen':
+        specifier: workspace:*
+        version: link:../../packages/building-gen
       '@vgdev/shared':
         specifier: workspace:*
         version: link:../../packages/shared

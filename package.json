@@ -36,6 +36,7 @@
     "road-catalog:validate": "node tools/road-catalog/validate.mjs",
     "building": "node --experimental-strip-types tools/building-description/cli.mjs",
     "render": "node tools/render-headless/cli.mjs",
+    "building:game-assets": "node tools/render-headless/game-assets.mjs",
     "building:facade-stubs": "node --experimental-strip-types tools/building-description/generate-facade-stubs.mjs",
     "test:map-wasm": "wasm-pack build packages/map-core --target nodejs --out-dir ../../target/map-core-node --release && node packages/map-core/tests/wasm-smoke.mjs target/map-core-node",
     "test:visual": "pnpm --filter @vgdev/game test:visual",

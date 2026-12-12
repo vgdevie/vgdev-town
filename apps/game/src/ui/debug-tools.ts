@@ -7,10 +7,18 @@ import {
 import type { ActiveToolId } from "./tools/registry";
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
+import { buildingCatalogEntry } from "../render/building-catalog";
+
+export const DEBUG_SCHOOL_ASSET_ID = "core:building/school_4x4";
+
+type BuildingRotation = Extract<
+  SimWorkerCommand,
+  { t: "building.place" }
+>["rotation"];
 
 type DebugTool = Extract<
   ActiveToolId,
-  "home" | "work" | "shop" | "warehouse" | "remove-marker" | "wall"
+  "home" | "work" | "shop" | "warehouse" | "remove-marker" | "wall" | "school"
 >;
 
 const wallTypes: readonly EdgeOverrideWallType[] = [
@@ -39,6 +47,16 @@ export function nearestWallEdge(
   ).edge;
 }
 
+/** Origin tile that centres a footprint of `size` (at rotation 0) on `tile`. */
+export function centredBuildingOrigin(
+  tile: readonly [number, number],
+  size: readonly [number, number],
+  rotation: number,
+): [number, number] {
+  const [width, depth] = rotation % 2 === 0 ? size : [size[1], size[0]];
+  return [tile[0] - Math.floor(width / 2), tile[1] - Math.floor(depth / 2)];
+}
+
 export function createDebugTools(
   canvas: HTMLCanvasElement,
   scene: Scene,
@@ -54,11 +72,14 @@ export function createDebugTools(
   setMarkerSize(size: number): void;
   getWallType(): EdgeOverrideWallType;
   setWallType(type: EdgeOverrideWallType): void;
+  getBuildingRotation(): number;
+  setBuildingRotation(rotation: number): void;
   dispose(): void;
 } {
   let tool: DebugTool | undefined;
   let markerSize: number = GAME_CONSTANTS.worldFormat.minTripMarkerSize;
   let wallType: EdgeOverrideWallType = "retaining_wall";
+  let buildingRotation: BuildingRotation = 0;
   let activePointer: number | undefined;
   let start: readonly [number, number] | undefined;
 
@@ -134,7 +155,39 @@ export function createDebugTools(
       onUnavailable();
       return;
     }
-    if (tool === "remove-marker") {
+    if (tool === "school") {
+      const entry = buildingCatalogEntry(DEBUG_SCHOOL_ASSET_ID);
+      if (!entry) return;
+      const origin = centredBuildingOrigin(
+        selected.tile,
+        entry.size,
+        buildingRotation,
+      );
+      const [occupiedX, occupiedZ] =
+        buildingRotation % 2 === 0
+          ? entry.size
+          : [entry.size[1], entry.size[0]];
+      // Buildings support only terrace "none", so the debug tool levels the lot first.
+      run({
+        t: "terrain.edit",
+        op: "flatten",
+        area: {
+          kind: "area",
+          min: origin,
+          max: [origin[0] + occupiedX - 1, origin[1] + occupiedZ - 1],
+        },
+        amount: GAME_CONSTANTS.terrain.maxCornerHeightDifferenceSteps,
+        sharp: false,
+      });
+      run({
+        t: "building.place",
+        assetId: entry.assetId,
+        size: [entry.size[0], entry.size[1]],
+        origin,
+        rotation: buildingRotation,
+        terrace: "none",
+      });
+    } else if (tool === "remove-marker") {
       run({ t: "debug.marker.remove", tile: selected.tile });
     } else if (tool === "wall") {
       run({
@@ -188,6 +241,12 @@ export function createDebugTools(
         throw new RangeError(`Unsupported wall type: ${type}`);
       wallType = type;
     },
+    getBuildingRotation: () => buildingRotation,
+    setBuildingRotation(rotation) {
+      if (!Number.isInteger(rotation))
+        throw new RangeError(`Unsupported building rotation: ${rotation}`);
+      buildingRotation = (((rotation % 4) + 4) % 4) as BuildingRotation;
+    },
     dispose() {
       cancel();
       canvas.removeEventListener("pointerdown", down);
@@ -204,7 +263,8 @@ function isDebugTool(tool: ActiveToolId | null): tool is DebugTool {
     tool === "shop" ||
     tool === "warehouse" ||
     tool === "remove-marker" ||
-    tool === "wall"
+    tool === "wall" ||
+    tool === "school"
   );
 }
 

@@ -126,7 +126,17 @@ function nearestPaletteIndex(palette, rgb) {
   return selected;
 }
 
-async function createPreviewMetadata(description, assetDirectory, seed) {
+/**
+ * Writes `preview.json` next to the generated asset. In `game` mode the
+ * parking areas are kept instead of a pre-filled vehicle list, because the
+ * game fills them per placed instance.
+ */
+export async function createPreviewMetadata(
+  description,
+  assetDirectory,
+  seed,
+  { game = false } = {},
+) {
   const palettePath = path.join(root, "assets", "palette", "core.png");
   const palette = PNG.sync.read(await readFile(palettePath)).data;
   let evidence;
@@ -209,20 +219,24 @@ async function createPreviewMetadata(description, assetDirectory, seed) {
       palette.subarray(markingOffset, markingOffset + 3),
     );
     preview.trees = lotProps.trees;
-    preview.vehicles = JSON.parse(
-      execFileSync(
-        process.execPath,
-        [
-          "--experimental-strip-types",
-          "tools/building-description/cli.mjs",
-          "fill-parking",
-          lotPropsPath,
-          "--seed",
-          String(seed),
-        ],
-        { cwd: root, encoding: "utf8" },
-      ),
-    );
+    if (game) {
+      preview.parking = lotProps.parking;
+    } else {
+      preview.vehicles = JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            "--experimental-strip-types",
+            "tools/building-description/cli.mjs",
+            "fill-parking",
+            lotPropsPath,
+            "--seed",
+            String(seed),
+          ],
+          { cwd: root, encoding: "utf8" },
+        ),
+      );
+    }
   }
   await writeFile(
     path.join(assetDirectory, "preview.json"),

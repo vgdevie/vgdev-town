@@ -161,7 +161,7 @@
 - `kind: "tree"`: `cell = [x, z]`. Дерево — проп, оно не запекается в GLB.
 - `kind: "parking"` — плейсхолдер парковки: `cells = [x, z, ширина, глубина]`, `vehicle_class` ∈ {`car`, `truck`, `bus`}, `aisle` ∈ {`n`, `e`, `s`, `w`} — сторона проезда, `occupancy` 0…1 (по умолчанию `building.defaultParkingOccupancy`). Место занимает `parkingCarStallCells` / `parkingTruckStallCells` / `parkingBusStallCells` клеток (ширина × длина). Длина прямоугольника поперёк проезда равна длине места, ширина кратна ширине места. Машины стоят носом от проезда. Разметка мест (`parkingMarkingWidthPixels`, цвет палитры `parkingMarkingPaletteIndex`) рисуется в плите.
 - Нарушения — `INVALID_LOT`.
-- Сборка пишет `lot_props.json`: деревья (`pos_px`) и парковки с местами (`pos_px`, `heading`). Машины на местах выбирает `fillParking(parking, seed)`: занятость и модель зависят только от seed. Seed размещённого здания — `parkingSeed(worldSeed, origin)`. CLI: `building fill-parking <lot_props.json> --seed <uint32>`; превью — `pnpm render views … --seed <uint32>` (по умолчанию 1).
+- Сборка пишет `lot_props.json`: деревья (`pos_px`) и парковки с местами (`pos_px`, `heading`). Машины на местах выбирает `fillParking(parking, seed)`: занятость и модель зависят только от seed. Seed размещённого здания — `parkingSeed(worldSeed, origin)`, где `worldSeed` — младшие 32 бита u64 seed мира. CLI: `building fill-parking <lot_props.json> --seed <uint32>`; превью — `pnpm render views … --seed <uint32>` (по умолчанию 1).
 
 ### Источник (Q62)
 

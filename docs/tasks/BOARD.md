@@ -140,6 +140,7 @@
 | [C-10](C-buildings/C-10.md) | Территория участка здания: покрытия и деревья | C | agent | C-04 | standard | review |
 | [C-11](C-buildings/C-11.md) | Плейсхолдер парковки со случайным заполнением по типу транспорта | C | agent | C-10 | standard | review |
 | [C-12](C-buildings/C-12.md) | Школа 4×4 тайла по референсу | C | agent | C-10, C-11 | standard | review |
+| [C-13](C-buildings/C-13.md) | Debug-размещение зданий и их рендер на карте | C | agent | C-12 | standard | review |
 
 ### Поток E
 
