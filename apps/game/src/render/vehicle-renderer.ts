@@ -205,10 +205,21 @@ function createModel(
 }
 
 /** Disabled template of a vehicle model by id (`car_a`, `car_b`, `truck`, `bus`); +Z is the front. */
-export function createVehicleModel(scene: Scene, id: string): Mesh {
+export function createVehicleModel(
+  scene: Scene,
+  id: string,
+  simplified = false,
+): Mesh {
   const type = VEHICLE_TYPES.find((candidate) => candidate.id === id);
   if (!type) throw new Error(`Unknown vehicle model: ${id}`);
-  return createModel(scene, type).mesh;
+  const model = createModel(scene, type);
+  if (!simplified) return model.mesh;
+  const color = averageVehicleColor(model.mesh);
+  model.mesh.dispose(false, true);
+  const rect = createRect(scene, type, color).mesh;
+  rect.bakeCurrentTransformIntoVertices();
+  rect.position.setAll(0);
+  return rect;
 }
 
 /**

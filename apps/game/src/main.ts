@@ -1907,6 +1907,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
     if (camera.orthoTop !== null && camera.orthoBottom !== null) {
       vehicleRenderer.setViewHeight(camera.orthoTop - camera.orthoBottom);
+      buildingLayer?.setViewHeight(camera.orthoTop - camera.orthoBottom);
     }
     meshes?.setWaterTime(
       scene.animationsEnabled ? performance.now() - animationStart : 0,

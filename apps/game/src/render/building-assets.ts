@@ -177,7 +177,7 @@ export class BuildingMaterials {
     this.detail.diffuseColor = colorFromRgb(metadata.detailColor);
   }
 
-  assign(mesh: AbstractMesh): void {
+  assign(mesh: AbstractMesh, inWorld = false): void {
     if (mesh.name.includes("_walls") || mesh.name.includes("_plinth")) {
       mesh.material = this.facade;
       return;
@@ -186,6 +186,8 @@ export class BuildingMaterials {
       mesh.material = this.flat(
         mesh.name,
         this.metadata.markingColor ?? [0, 0, 0],
+        true,
+        inWorld,
       );
       return;
     }
@@ -194,6 +196,8 @@ export class BuildingMaterials {
       mesh.material = this.flat(
         mesh.name,
         this.metadata.lotColors?.[lotMatch[1]] ?? this.metadata.detailColor,
+        true,
+        inWorld,
       );
       return;
     }
@@ -216,11 +220,21 @@ export class BuildingMaterials {
     for (const texture of this.textures) texture.dispose();
   }
 
-  private flat(name: string, color: Rgb, matte = true): StandardMaterial {
+  private flat(
+    name: string,
+    color: Rgb,
+    matte = true,
+    inWorld = false,
+  ): StandardMaterial {
     let material = this.named.get(name);
     if (!material) {
       material = new StandardMaterial(`${this.prefix}-${name}`, this.scene);
       material.diffuseColor = colorFromRgb(color);
+      if (inWorld) {
+        material.emissiveColor = material.diffuseColor.scale(
+          GAME_CONSTANTS.building.lotAmbientFraction,
+        );
+      }
       if (matte) material.specularColor = Color3.Black();
       this.named.set(name, material);
     }
@@ -233,10 +247,13 @@ export class LotPropTemplates {
   private tree?: Mesh;
   private readonly vehicles = new Map<string, Mesh>();
 
-  constructor(private readonly scene: Scene) {}
+  constructor(
+    private readonly scene: Scene,
+    private readonly simplified = false,
+  ) {}
 
   createTree(name: string, parent: TransformNode | null): Mesh {
-    this.tree ??= createTreeTemplate(this.scene);
+    this.tree ??= createTreeTemplate(this.scene, this.simplified);
     const mesh = this.tree.clone(name, parent);
     mesh.setEnabled(true);
     mesh.isVisible = true;
@@ -250,7 +267,7 @@ export class LotPropTemplates {
   ): Mesh {
     let template = this.vehicles.get(model);
     if (!template) {
-      template = createVehicleModel(this.scene, model);
+      template = createVehicleModel(this.scene, model, this.simplified);
       this.vehicles.set(model, template);
     }
     const mesh = template.clone(name, parent);
@@ -259,8 +276,9 @@ export class LotPropTemplates {
   }
 
   dispose(): void {
-    this.tree?.dispose();
-    for (const template of this.vehicles.values()) template.dispose();
+    this.tree?.dispose(false, true);
+    for (const template of this.vehicles.values())
+      template.dispose(false, true);
     this.vehicles.clear();
     this.tree = undefined;
   }

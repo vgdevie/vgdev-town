@@ -929,7 +929,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   page,
 }) => {
   await page.addInitScript(observeHistoryWorker);
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&shadows=on&colorCorrection=on");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
@@ -959,6 +959,64 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
     { timeout: 30000 },
   );
   expect(await page.evaluate(() => window.historyTestState.errors)).toEqual([]);
+  const lods = await page.evaluate(async () => {
+    const { BuildingLayer } = await import("/src/render/building-layer.ts");
+    const original = BuildingLayer.prototype.setViewHeight;
+    const observed: { layer?: InstanceType<typeof BuildingLayer> } = {};
+    BuildingLayer.prototype.setViewHeight = function (height) {
+      Reflect.set(observed, "layer", this);
+      original.call(this, height);
+    };
+    try {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+      const { layer } = observed;
+      if (!layer)
+        throw new Error("Building layer did not receive camera updates.");
+      const current = Reflect.get(layer, "lod");
+      const chunks = Reflect.get(layer, "chunks") as Map<
+        string,
+        {
+          anchor: import("@babylonjs/core/Meshes/transformNode.js").TransformNode;
+        }[]
+      >;
+      const node = [...chunks.values()].flat()[0];
+      if (!node) throw new Error("Missing placed building.");
+      const sample = (height: number) => {
+        original.call(layer, height);
+        const meshes = node.anchor
+          .getChildMeshes()
+          .filter((mesh) => mesh.isEnabled() && mesh.getTotalIndices() > 0);
+        return {
+          triangles: meshes.reduce(
+            (sum, mesh) => sum + mesh.getTotalIndices() / 3,
+            0,
+          ),
+          buildingTriangles: meshes
+            .filter((mesh) => mesh.name.includes("-mass_"))
+            .reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0),
+          trees: meshes.filter((mesh) => mesh.name.includes("-tree-")).length,
+          cars: meshes.filter((mesh) => mesh.name.includes("-vehicle-")).length,
+        };
+      };
+      const near = sample(1);
+      const far = sample(10000);
+      const restored = sample(1);
+      original.call(layer, current === 0 ? 1 : 10000);
+      return { near, far, restored };
+    } finally {
+      BuildingLayer.prototype.setViewHeight = original;
+    }
+  });
+  expect(lods.near.trees).toBeGreaterThan(0);
+  expect(lods.near.cars).toBeGreaterThan(0);
+  expect(lods.far.trees).toBe(lods.near.trees);
+  expect(lods.far.cars).toBe(lods.near.cars);
+  expect(lods.far.buildingTriangles).toBeGreaterThan(0);
+  expect(lods.far.buildingTriangles).toBeLessThan(lods.near.buildingTriangles);
+  expect(lods.far.triangles).toBeLessThan(lods.near.triangles);
+  expect(lods.restored).toEqual(lods.near);
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "debug-school-placed.png",
     { animations: "disabled", timeout: 20000 },

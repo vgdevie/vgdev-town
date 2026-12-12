@@ -723,13 +723,13 @@ pub mod graphics {
     pub const SHADOW_MAP_SIZE_OPTIONS: [i32; 3] = [512, 1024, 2048];
     pub const SHADOW_NORMAL_BIAS_OPTIONS: [f64; 6] =
         [0.0, 0.078125, 0.15625, 0.3125, 0.625, 0.9375];
-    pub const SHADOW_DARKNESS: f64 = 0.5;
+    pub const SHADOW_DARKNESS: f64 = 0.7;
     pub const SHADOW_BIAS: f64 = 0.001;
     pub const SHADOW_NORMAL_BIAS: f64 = 0.15625;
     pub const SHADOW_PLUGIN_PRIORITY: i32 = 200;
     pub const FOG_COLOR_RGB: [i32; 3] = [181, 195, 192];
     pub const HILL_SHADE_STRENGTH: f64 = 0.45;
-    pub const HILL_SHADE_MIN: f64 = 0.6;
+    pub const HILL_SHADE_MIN: f64 = 0.8;
     pub const HILL_SHADE_MAX: f64 = 1.2;
     pub const HILL_SHADE_STEP: f64 = 0.1;
     pub const RENDER_SCALE_OPTIONS: [f64; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
@@ -752,6 +752,9 @@ pub mod rotation {
 }
 
 pub mod building {
+    pub const LOD_VIEW_HEIGHT_METERS: i32 = 240;
+    pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
+    pub const LOT_AMBIENT_FRACTION: f64 = 0.3;
     pub const SECTION_VERSION: i32 = 1;
     pub const MAX_BUILDINGS_PER_CHUNK: i32 = 128;
     pub const MAX_FOOTPRINT_TILES: i32 = 8;

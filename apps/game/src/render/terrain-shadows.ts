@@ -63,6 +63,7 @@ if (pixelShadowNdl > 0.) {
   pixelShadowDepth0 += pixelShadowPlaneDelta / light0.depthValues.y;
 #endif
 }
+let pixelShadowInRange0 = pixelShadowDepth0 >= 0. && pixelShadowDepth0 <= 1.;
 #endif
 `
     : `#ifdef SHADOW0
@@ -99,6 +100,7 @@ if (pixelShadowNdl > 0.) {
   pixelShadowDepth0 += pixelShadowPlaneDelta / light0.depthValues.y;
 #endif
 }
+bool pixelShadowInRange0 = pixelShadowDepth0 >= 0. && pixelShadowDepth0 <= 1.;
 #endif
 `;
 }
@@ -185,14 +187,14 @@ if (dot(normalW, -light0.vLightData.xyz) < 0.) { normalW = -normalW; }
         ? {
             "!computeShadow\\(fragmentInputs\\.vPositionFromLight0,fragmentInputs\\.vDepthMetric0,(shadowTexture0,shadowTexture0Sampler,light0\\.shadowsInfo\\.x,light0\\.shadowsInfo\\.w)\\);":
               this.twoSided
-                ? "computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1);"
-                : "select(computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),light0.shadowsInfo.x,pixelShadowNdl<=0.);",
+                ? "select(1.,computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),pixelShadowInRange0);"
+                : "select(select(1.,computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),pixelShadowInRange0),light0.shadowsInfo.x,pixelShadowNdl<=0.);",
           }
         : {
             "!computeShadow\\(vPositionFromLight0,vDepthMetric0,(shadowTexture0,light0\\.shadowsInfo\\.x,light0\\.shadowsInfo\\.w)\\);":
               this.twoSided
-                ? "computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1);"
-                : "(pixelShadowNdl<=0.?light0.shadowsInfo.x:computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1));",
+                ? "(pixelShadowInRange0?computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1):1.);"
+                : "(pixelShadowNdl<=0.?light0.shadowsInfo.x:(pixelShadowInRange0?computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1):1.));",
           }),
       CUSTOM_FRAGMENT_BEFORE_FOG:
         (language === ShaderLanguage.WGSL
