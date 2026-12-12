@@ -1,0 +1,15 @@
+{
+  "schema": "facade-module/1",
+  "id": "cornice_white",
+  "type": "cornice",
+  "size_px": [8, 2],
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "trim": {
+      "base_palette_index": 94,
+      "palette_indices": [92, 93, 94, 95]
+    }
+  },
+  "albedo": "albedo.png"
+}

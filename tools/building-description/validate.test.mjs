@@ -460,3 +460,60 @@ test("building CLI writes a GLB from a validated description", async (t) => {
     ["n", "e", "s", "w"],
   );
 });
+
+test("validates sized pattern tokens, mass facades and roof units", async () => {
+  const base = structuredClone(validDescription);
+  base.details = [];
+  const [mass] = base.masses;
+  mass.roof = { type: "flat", material: "roof_tile_red", parapet_px: 2 };
+  mass.facades = {
+    s: {
+      material: "brick_red",
+      bay_width_px: 8,
+      pattern: "B@4 C*3 B@4",
+      modules: { C: "win_curtain_glass" },
+    },
+    n: { copy_of: "s" },
+  };
+  base.details = [
+    { kind: "roof_unit", mass: "main", rect_px: [4, 4, 8, 6], height_px: 3 },
+    {
+      kind: "awning",
+      mass: "main",
+      facade: "s",
+      bays: [2, 3],
+      floor: 1,
+      material: "awning_simple",
+    },
+  ];
+  assert.deepEqual(await validateBuildingDescription(base), {
+    errors: [],
+    warnings: [],
+  });
+  const cases = [
+    ["/masses/0/facades/s/pattern", "B@4 X*3 B@4", "INVALID_PATTERN"],
+    ["/masses/0/facades/s/pattern", "B@4 C*2 B@4", "FACADE_LENGTH_MISMATCH"],
+    ["/masses/0/facades/s/pattern", "B@4 C*3 B@8", "FACADE_LENGTH_MISMATCH"],
+    ["/masses/0/facades/n", { copy_of: "w" }, "INVALID_FACADE_REFERENCE"],
+    ["/details/0/rect_px", [28, 4, 8, 6], "INVALID_DETAIL"],
+    ["/details/0/mass", "missing", "INVALID_DETAIL"],
+    ["/details/1/bays", [5, 6], "INVALID_DETAIL"],
+  ];
+  for (const [path, value, code] of cases) {
+    const description = structuredClone(base);
+    setPointer(description, path, value);
+    const { errors } = await validateBuildingDescription(description);
+    assert.ok(
+      errors.some((issue) => issue.code === code),
+      `${path}=${JSON.stringify(value)}: ${JSON.stringify(errors)}`,
+    );
+  }
+  const gable = structuredClone(base);
+  gable.masses[0].roof = validDescription.masses[0].roof;
+  assert.ok(
+    (await validateBuildingDescription(gable)).errors.some(
+      (issue) =>
+        issue.code === "INVALID_DETAIL" && issue.path === "/details/0/mass",
+    ),
+  );
+});

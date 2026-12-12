@@ -9,7 +9,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 import { buildingCatalogEntry } from "../render/building-catalog";
 
-export const DEBUG_SCHOOL_ASSET_ID = "core:building/school_4x4";
+export const DEBUG_SCHOOL_ASSET_ID = "core:building/school_5x3";
 
 type BuildingRotation = Extract<
   SimWorkerCommand,

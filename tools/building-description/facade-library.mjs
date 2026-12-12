@@ -97,6 +97,8 @@ export async function loadFacadeLibrary(directory, paletteRgba) {
       typeof metadata.type !== "string" ||
       (metadata.material_id !== undefined &&
         typeof metadata.material_id !== "string") ||
+      (metadata.fit !== undefined &&
+        !["center", "tile"].includes(metadata.fit)) ||
       !Array.isArray(metadata.size_px) ||
       metadata.size_px.length !== 2 ||
       !metadata.size_px.every(
@@ -153,6 +155,7 @@ export async function loadFacadeLibrary(directory, paletteRgba) {
       id,
       type: metadata.type,
       ...(metadata.material_id ? { materialId: metadata.material_id } : {}),
+      ...(metadata.fit ? { fit: metadata.fit } : {}),
       width,
       height,
       pixels,

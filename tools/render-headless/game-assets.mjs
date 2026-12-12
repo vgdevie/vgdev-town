@@ -9,7 +9,7 @@ import { createPreviewMetadata } from "./cli.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const outputRoot = path.join(root, "apps", "game", "public", "buildings");
-const GAME_BUILDINGS = ["school_4x4"];
+const GAME_BUILDINGS = ["school_5x3"];
 const GAME_FILES = ["model.glb", "albedo.png", "emissive.png", "preview.json"];
 
 async function buildInto(name, directory) {

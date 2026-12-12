@@ -1,6 +1,6 @@
 {
   "schema": "facade-module-library/1",
-  "modules_version": "0.3.0",
+  "modules_version": "0.4.0",
   "modules": [
     "win_1960_double",
     "win_tall_single",
@@ -14,6 +14,13 @@
     "cornice_simple",
     "balcony_concrete",
     "awning_simple",
-    "roof_tile_red"
+    "roof_tile_red",
+    "win_curtain_glass",
+    "col_pilotis",
+    "win_ribbon_core",
+    "door_glass_double",
+    "wall_panel_white",
+    "wall_brick_modern",
+    "cornice_white"
   ]
 }

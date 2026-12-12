@@ -47,14 +47,20 @@ export type Roof =
       readonly count: number;
     };
 
+export type FacadeSide = "n" | "e" | "s" | "w";
+
 export interface BuildingMass extends MassDimensions {
   readonly id: string;
   readonly roof: Roof;
+  /** Per-side facades of this mass; sides not listed use the building facades. */
+  readonly facades?: Readonly<Partial<Record<FacadeSide, Facade>>>;
 }
 
 export interface Facade {
   readonly material?: string;
   readonly pattern?: string;
+  /** Extra pattern letters mapped to facade module ids. */
+  readonly modules?: Readonly<Record<string, string>>;
   readonly bay_width_px?: number;
   readonly ground_floor?: {
     readonly kind: "plain" | "entrance" | "shopfront" | "garage" | "arcade";
@@ -88,6 +94,20 @@ export interface BuildingAwning {
   readonly bays: readonly number[];
   readonly floor: number;
   readonly material: string;
+  /** Limits the awning to one mass; otherwise every mass facing the side gets it. */
+  readonly mass?: string;
+}
+
+export interface BuildingRoofUnit {
+  readonly kind: "roof_unit";
+  readonly mass: string;
+  readonly rect_px: readonly [
+    x: number,
+    z: number,
+    width: number,
+    depth: number,
+  ];
+  readonly height_px: number;
 }
 
 export interface BuildingSign {
@@ -98,7 +118,7 @@ export interface BuildingSign {
   readonly texture_request: string;
 }
 
-export type BuildingDetail = BuildingAwning | BuildingSign;
+export type BuildingDetail = BuildingAwning | BuildingSign | BuildingRoofUnit;
 
 export type ParkingVehicleClass = "car" | "truck" | "bus";
 

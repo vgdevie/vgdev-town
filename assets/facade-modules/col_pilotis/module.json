@@ -1,0 +1,22 @@
+{
+  "schema": "facade-module/1",
+  "id": "col_pilotis",
+  "type": "colonnade",
+  "size_px": [8, 16],
+  "fit": "tile",
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "column": {
+      "base_palette_index": 94,
+      "palette_indices": [92, 93, 94, 95]
+    },
+    "glass": {
+      "base_palette_index": 97,
+      "palette_indices": [96, 97, 98, 99],
+      "emissive": true
+    }
+  },
+  "albedo": "albedo.png",
+  "emissive": "emissive.png"
+}

@@ -42,7 +42,9 @@ const ajv = new Ajv2020({
 const validateDescriptionSchema = ajv.compile(descriptionSchema);
 const validateEvidenceSchema = ajv.compile(evidenceSchema);
 const sides = ["n", "e", "s", "w"];
-const patternToken = /^([WDSGBA])(?:\*([1-9][0-9]*))?$/;
+const patternToken = /^([A-Z])(?:@([1-9][0-9]*))?(?:\*([1-9][0-9]*))?$/;
+const builtInLetters = ["W", "D", "S", "G", "B", "A"];
+const maxTokenWidth = 64;
 
 function pointer(path) {
   return path.replace(/~/g, "~0").replace(/\//g, "~1");
@@ -154,35 +156,23 @@ function stableIssues(issues) {
   );
 }
 
-function parsePattern(pattern) {
+function parsePattern(pattern, facade, bayWidth) {
   if (typeof pattern !== "string" || pattern.trim() !== pattern) return;
   const tokens = pattern.split(" ");
   if (tokens.some((token) => !token)) return;
-  let count = 0;
+  const widths = [];
   for (const token of tokens) {
     const match = patternToken.exec(token);
     if (!match) return;
-    const repeat = match[2] === undefined ? 1 : Number(match[2]);
-    if (repeat > 64) return;
-    count += repeat;
+    const letter = match[1];
+    if (!builtInLetters.includes(letter) && !facade.modules?.[letter]) return;
+    const width = match[2] === undefined ? bayWidth : Number(match[2]);
+    const repeat = match[3] === undefined ? 1 : Number(match[3]);
+    if (repeat > 64 || width > maxTokenWidth) return;
+    for (let index = 0; index < repeat; index += 1) widths.push(width);
   }
-  return count;
+  return widths;
 }
-
-function longestWallLength(description, side) {
-  const widthField = side === "n" || side === "s" ? 2 : 3;
-  return Math.max(
-    ...description.masses.map((mass) => mass.rect_px[widthField]),
-  );
-}
-
-function resolveFacade(description, side) {
-  const facade = description.facades[side];
-  if (facade.copy_of) return description.facades[facade.copy_of];
-  if (facade.mirror_of) return description.facades[facade.mirror_of];
-  return facade;
-}
-
 function confidencePathExists(description, path) {
   const parts = path.split(".");
   let current = description;
@@ -337,72 +327,107 @@ function semanticIssues(description, evidence, evidenceIsValid) {
     }
   }
 
-  for (const side of sides) {
-    const facade = description.facades[side];
-    const referenceSide = facade.copy_of ?? facade.mirror_of;
-    if (referenceSide) {
-      const target = description.facades[referenceSide];
-      if (target.copy_of || target.mirror_of) {
-        error(
-          "INVALID_FACADE_REFERENCE",
-          `/facades/${side}`,
-          "copy_of and mirror_of must reference a directly defined facade",
+  // Facade scopes: the building facades and the per-mass overrides.
+  const scopes = [
+    {
+      key: "",
+      path: "/facades",
+      lookup: (side) => description.facades[side],
+      own: (side) => Object.hasOwn(description.facades, side),
+      wallLength: (side) => {
+        const field = side === "n" || side === "s" ? 2 : 3;
+        const users = description.masses.filter(
+          (mass) => !mass.facades?.[side],
         );
-      }
-    }
-  }
+        return users.length
+          ? Math.max(...users.map((mass) => mass.rect_px[field]))
+          : undefined;
+      },
+      maxFloors: Math.max(...description.masses.map((mass) => mass.floors)),
+    },
+    ...description.masses.flatMap((mass, index) =>
+      mass.facades
+        ? [
+            {
+              key: mass.id,
+              path: `/masses/${index}/facades`,
+              lookup: (side) => mass.facades[side] ?? description.facades[side],
+              own: (side) => Object.hasOwn(mass.facades, side),
+              wallLength: (side) =>
+                mass.rect_px[side === "n" || side === "s" ? 2 : 3],
+              maxFloors: mass.floors,
+            },
+          ]
+        : [],
+    ),
+  ];
 
   const facadeCounts = new Map();
-  for (const side of sides) {
-    const facade = resolveFacade(description, side);
-    const path = `/facades/${side}`;
-    const bayWidth = facade.bay_width_px ?? building.defaultFacadeBayPixels;
-    const checkPattern = (pattern, patternPath) => {
-      const count = parsePattern(pattern);
-      if (count === undefined) {
-        error(
-          "INVALID_PATTERN",
-          patternPath,
-          "pattern must contain space-separated W, D, S, G, B, or A tokens with optional *1..64 repeats",
-        );
-        return;
-      }
-      const wallLength = longestWallLength(description, side);
-      const occupied = count * bayWidth;
-      if (occupied > wallLength || wallLength - occupied >= bayWidth) {
-        error(
-          "FACADE_LENGTH_MISMATCH",
-          patternPath,
-          `pattern occupies ${occupied}px; the longest ${side} wall is ${wallLength}px`,
-        );
-      }
-      return count;
-    };
-    const count = checkPattern(facade.pattern, `${path}/pattern`);
-    if (count !== undefined) facadeCounts.set(side, count);
-    const groundPattern = facade.ground_floor?.pattern ?? facade.pattern;
-    checkPattern(groundPattern, `${path}/ground_floor/pattern`);
-    if (facade.balconies) {
-      const maxFloors = Math.max(
-        ...description.masses.map((mass) => mass.floors),
-      );
-      for (const floor of facade.balconies.floors) {
-        if (floor > maxFloors) {
+  for (const scope of scopes) {
+    for (const side of sides) {
+      if (!scope.own(side)) continue;
+      const path = `${scope.path}/${side}`;
+      let facade = scope.lookup(side);
+      const referenceSide = facade.copy_of ?? facade.mirror_of;
+      if (referenceSide) {
+        facade = scope.lookup(referenceSide);
+        if (facade.copy_of || facade.mirror_of) {
           error(
-            "INVALID_BALCONY",
-            `${path}/balconies/floors`,
-            `floor ${floor} exceeds the building's ${maxFloors} floors`,
+            "INVALID_FACADE_REFERENCE",
+            path,
+            "copy_of and mirror_of must reference a directly defined facade",
           );
-          break;
+          continue;
         }
       }
-      const maxBays = count ?? 0;
-      if (facade.balconies.bays.some((bay) => bay > maxBays)) {
-        error(
-          "INVALID_BALCONY",
-          `${path}/balconies/bays`,
-          `bay indices must not exceed ${maxBays}`,
-        );
+      const bayWidth = facade.bay_width_px ?? building.defaultFacadeBayPixels;
+      const wallLength = scope.wallLength(side);
+      const checkPattern = (pattern, patternPath) => {
+        const widths = parsePattern(pattern, facade, bayWidth);
+        if (widths === undefined) {
+          error(
+            "INVALID_PATTERN",
+            patternPath,
+            "pattern must contain space-separated W, D, S, G, B, A or `modules` letters with optional @width and *1..64 repeats",
+          );
+          return;
+        }
+        const occupied = widths.reduce((sum, width) => sum + width, 0);
+        if (
+          wallLength !== undefined &&
+          (occupied > wallLength || wallLength - occupied >= bayWidth)
+        ) {
+          error(
+            "FACADE_LENGTH_MISMATCH",
+            patternPath,
+            `pattern occupies ${occupied}px; the ${side} wall is ${wallLength}px`,
+          );
+        }
+        return widths.length;
+      };
+      const count = checkPattern(facade.pattern, `${path}/pattern`);
+      if (count !== undefined) facadeCounts.set(`${scope.key}:${side}`, count);
+      const groundPattern = facade.ground_floor?.pattern ?? facade.pattern;
+      checkPattern(groundPattern, `${path}/ground_floor/pattern`);
+      if (facade.balconies) {
+        for (const floor of facade.balconies.floors) {
+          if (floor > scope.maxFloors) {
+            error(
+              "INVALID_BALCONY",
+              `${path}/balconies/floors`,
+              `floor ${floor} exceeds the building's ${scope.maxFloors} floors`,
+            );
+            break;
+          }
+        }
+        const maxBays = count ?? 0;
+        if (facade.balconies.bays.some((bay) => bay > maxBays)) {
+          error(
+            "INVALID_BALCONY",
+            `${path}/balconies/bays`,
+            `bay indices must not exceed ${maxBays}`,
+          );
+        }
       }
     }
   }
@@ -410,7 +435,48 @@ function semanticIssues(description, evidence, evidenceIsValid) {
   const maxFloors = Math.max(...description.masses.map((mass) => mass.floors));
   for (const [index, detail] of description.details.entries()) {
     const path = `/details/${index}`;
-    const count = facadeCounts.get(detail.facade) ?? 0;
+    if (detail.kind === "roof_unit" || detail.mass !== undefined) {
+      const mass = description.masses.find(({ id }) => id === detail.mass);
+      if (!mass) {
+        error(
+          "INVALID_DETAIL",
+          `${path}/mass`,
+          `mass "${detail.mass}" does not exist`,
+        );
+        continue;
+      }
+      if (detail.kind === "roof_unit") {
+        const [x, z, width, depth] = detail.rect_px;
+        const [mx, mz, mw, md] = mass.rect_px;
+        if (mass.roof.type !== "flat") {
+          error(
+            "INVALID_DETAIL",
+            `${path}/mass`,
+            "roof units need a flat roof",
+          );
+        } else if (
+          x < mx ||
+          z < mz ||
+          x + width > mx + mw ||
+          z + depth > mz + md
+        ) {
+          error(
+            "INVALID_DETAIL",
+            `${path}/rect_px`,
+            "roof unit must lie on the roof of its mass",
+          );
+        }
+        continue;
+      }
+    }
+    const scopeKey =
+      detail.mass !== undefined &&
+      description.masses.find(({ id }) => id === detail.mass)?.facades?.[
+        detail.facade
+      ]
+        ? detail.mass
+        : "";
+    const count = facadeCounts.get(`${scopeKey}:${detail.facade}`) ?? 0;
     const bays = detail.kind === "sign" ? [detail.bay] : detail.bays;
     if (bays.some((bay) => bay > count)) {
       error(
@@ -427,7 +493,6 @@ function semanticIssues(description, evidence, evidenceIsValid) {
       );
     }
   }
-
   const socketIds = new Set();
   for (const [index, socket] of description.sockets.entries()) {
     const path = `/sockets/${index}`;

@@ -26,7 +26,7 @@ core.building.res_lowrise_03/
   "size_px": [64, 48, 64],
   "description_hash": "…",
   "generator_version": "0.3.0",
-  "modules_version": "0.3.0",
+  "modules_version": "0.4.0",
   "facades": ["n", "e", "s", "w", "roof"],
   "slope_shape": null,
   "tags": ["residential", "lowrise", "brick", "1960s"],

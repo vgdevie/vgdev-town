@@ -12,6 +12,7 @@ import { buildMassShell } from "./mass.ts";
 import type { PointXZ, PointXYZ } from "./mass.ts";
 import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
 import { buildLotMeshes, buildLotProps } from "./lot.ts";
+import { massFacade } from "./pattern.ts";
 import type { LotProps } from "./lot.ts";
 
 export interface BuildingLod {
@@ -298,7 +299,7 @@ function addFacadeDetails(
   const mesh = new MeshBuilder(`mass_${mass.id}_details`);
   const shell = buildMassShell(mass);
   for (const side of facadeSides) {
-    const facade: Facade = description.facades[side];
+    const facade: Facade = massFacade(description, mass, side);
     const { a, b, normal, length } = facingEdge(shell.topOutline, side);
     const tangent = normalize([b[0] - a[0], b[1] - a[1]]);
     const bayWidth = facade.bay_width_px ?? 10;
@@ -347,18 +348,53 @@ function addFacadeDetails(
 
     for (const awning of description.details) {
       if (awning.kind !== "awning" || awning.facade !== side) continue;
-      for (const bay of awning.bays) {
-        const center = (bay - 0.5) * bayWidth;
+      if (awning.mass !== undefined && awning.mass !== mass.id) continue;
+      // Adjacent bays share one continuous canopy.
+      const bays = [...awning.bays].sort((left, right) => left - right);
+      for (let index = 0; index < bays.length;) {
+        let last = index;
+        while (last + 1 < bays.length && bays[last + 1] === bays[last] + 1) {
+          last += 1;
+        }
+        const first = bays[index];
+        index = last + 1;
+        const center = (first - 0.5) * bayWidth;
         if (center > length) continue;
-        const width = Math.min(bayWidth - 2, length - center + bayWidth / 2);
+        const width =
+          first === bays[last]
+            ? Math.min(bayWidth - 2, length - center + bayWidth / 2)
+            : Math.min(
+                (bays[last] - first + 1) * bayWidth - 2,
+                length - center + bayWidth / 2,
+              );
+        const from =
+          first === bays[last]
+            ? center - width / 2
+            : center - (bayWidth - 2) / 2;
         const start: PointXZ = [
-          a[0] + tangent[0] * (center - width / 2),
-          a[1] + tangent[1] * (center - width / 2),
+          a[0] + tangent[0] * from,
+          a[1] + tangent[1] * from,
         ];
         const y = floorHeight(mass, awning.floor);
         addOrientedBox(mesh, start, tangent, normal, width, 2, y + 2, y + 3);
       }
     }
+  }
+  for (const unit of description.details) {
+    if (unit.kind !== "roof_unit" || unit.mass !== mass.id) continue;
+    if (mass.roof.type !== "flat") {
+      throw new Error(`Roof unit on mass ${mass.id} needs a flat roof`);
+    }
+    const [x, z, width, depth] = unit.rect_px;
+    const roofTop = shell.eaveHeightPx;
+    addBox(mesh, [
+      x,
+      roofTop,
+      z,
+      x + width,
+      roofTop + unit.height_px,
+      z + depth,
+    ]);
   }
   const details = mesh.finish();
   return details.indices.length ? [details] : [];

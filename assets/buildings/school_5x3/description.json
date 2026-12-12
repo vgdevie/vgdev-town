@@ -1,0 +1,261 @@
+{
+  "schema": "building-description/1",
+  "id": "core:building/school_5x3",
+  "class": {
+    "type": "civic",
+    "subtype": "school",
+    "era": "2000s",
+    "region_style": "generic_modern"
+  },
+  "footprint_tiles": [5, 3],
+  "masses": [
+    {
+      "id": "wing_w",
+      "rect_px": [16, 36, 48, 40],
+      "floors": 3,
+      "floor_height_px": 12,
+      "ground_floor_height_px": 16,
+      "roof": { "type": "flat", "material": "roof_membrane", "parapet_px": 2 },
+      "facades": {
+        "s": {
+          "material": "brick_modern",
+          "bay_width_px": 8,
+          "pattern": "B@4 C*5 B@4",
+          "ground_floor": { "kind": "arcade", "pattern": "B@4 K*5 B@4" },
+          "modules": { "C": "win_curtain_glass", "K": "col_pilotis" },
+          "cornice": "cornice_white",
+          "inferred": false
+        },
+        "n": { "copy_of": "s", "inferred": true }
+      }
+    },
+    {
+      "id": "core",
+      "rect_px": [64, 28, 24, 52],
+      "floors": 4,
+      "floor_height_px": 12,
+      "ground_floor_height_px": 16,
+      "roof": { "type": "flat", "material": "roof_membrane", "parapet_px": 2 },
+      "facades": {
+        "s": {
+          "material": "white_panel",
+          "bay_width_px": 12,
+          "pattern": "B@4 R@16 B@4",
+          "ground_floor": { "kind": "entrance", "pattern": "B@4 E@16 B@4" },
+          "modules": { "R": "win_ribbon_core", "E": "door_glass_double" },
+          "cornice": "cornice_white",
+          "inferred": false
+        },
+        "e": {
+          "material": "white_panel",
+          "bay_width_px": 12,
+          "pattern": "B@2 R@16 B@16 R@16 B@2",
+          "ground_floor": { "kind": "plain", "pattern": "B@52" },
+          "modules": { "R": "win_ribbon_core" },
+          "cornice": "cornice_white",
+          "inferred": true
+        },
+        "w": { "mirror_of": "e", "inferred": true },
+        "n": {
+          "material": "white_panel",
+          "bay_width_px": 12,
+          "pattern": "B@24",
+          "cornice": "cornice_white",
+          "inferred": false
+        }
+      }
+    },
+    {
+      "id": "wing_e",
+      "rect_px": [88, 36, 56, 40],
+      "floors": 3,
+      "floor_height_px": 12,
+      "ground_floor_height_px": 16,
+      "roof": { "type": "flat", "material": "roof_membrane", "parapet_px": 2 }
+    }
+  ],
+  "facades": {
+    "s": {
+      "material": "brick_modern",
+      "bay_width_px": 8,
+      "pattern": "B@4 C*6 B@4",
+      "ground_floor": { "kind": "arcade", "pattern": "B@4 K*6 B@4" },
+      "modules": { "C": "win_curtain_glass", "K": "col_pilotis" },
+      "cornice": "cornice_white",
+      "inferred": false
+    },
+    "w": {
+      "material": "brick_modern",
+      "bay_width_px": 8,
+      "pattern": "B@4 C*4 B@4",
+      "ground_floor": { "kind": "arcade", "pattern": "B@4 K*4 B@4" },
+      "modules": { "C": "win_curtain_glass", "K": "col_pilotis" },
+      "cornice": "cornice_white",
+      "inferred": false
+    },
+    "e": { "mirror_of": "w", "inferred": false },
+    "n": { "copy_of": "s", "inferred": false }
+  },
+  "details": [
+    {
+      "kind": "awning",
+      "mass": "core",
+      "facade": "s",
+      "bays": [1, 2],
+      "floor": 1,
+      "material": "awning_simple"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "rect_px": [68, 40, 16, 12],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_w",
+      "rect_px": [26, 42, 10, 8],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_w",
+      "rect_px": [24, 60, 4, 4],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_w",
+      "rect_px": [44, 54, 4, 4],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_w",
+      "rect_px": [52, 66, 4, 4],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [96, 42, 6, 6],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [104, 42, 6, 6],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [124, 42, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [130, 42, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [136, 42, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [124, 52, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [130, 52, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [136, 52, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [124, 62, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [130, 62, 4, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "wing_e",
+      "rect_px": [136, 62, 4, 6],
+      "height_px": 3
+    }
+  ],
+  "colors": {
+    "trim_white": { "palette": 94 },
+    "brick_modern": { "palette": 19 },
+    "white_panel": { "palette": 94 },
+    "roof_membrane": { "palette": 86 },
+    "grass": { "palette": 10 },
+    "paving": { "palette": 62 },
+    "asphalt": { "palette": 66 }
+  },
+  "sockets": [
+    { "id": "roof_hvac_w", "mass": "wing_w", "on": "roof", "tags": ["hvac"] },
+    { "id": "roof_hvac_c", "mass": "core", "on": "roof", "tags": ["hvac"] },
+    { "id": "roof_hvac_e", "mass": "wing_e", "on": "roof", "tags": ["hvac"] }
+  ],
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      { "material": "asphalt", "rect_px": [0, 0, 160, 24] },
+      { "material": "paving", "rect_px": [0, 24, 160, 12] },
+      { "material": "paving", "rect_px": [0, 36, 16, 44] },
+      { "material": "asphalt", "rect_px": [144, 36, 16, 44] },
+      { "material": "paving", "rect_px": [16, 76, 128, 4] }
+    ],
+    "props": [
+      {
+        "kind": "parking",
+        "id": "front_w",
+        "cells": [1, 1, 4, 2],
+        "vehicle_class": "car",
+        "aisle": "s"
+      },
+      {
+        "kind": "parking",
+        "id": "front_e",
+        "cells": [11, 1, 8, 2],
+        "vehicle_class": "car",
+        "aisle": "s"
+      },
+      { "kind": "tree", "id": "rear_1", "cell": [1, 10] },
+      { "kind": "tree", "id": "rear_4", "cell": [4, 10] },
+      { "kind": "tree", "id": "rear_7", "cell": [7, 10] },
+      { "kind": "tree", "id": "rear_10", "cell": [10, 10] },
+      { "kind": "tree", "id": "rear_13", "cell": [13, 10] },
+      { "kind": "tree", "id": "rear_16", "cell": [16, 10] },
+      { "kind": "tree", "id": "rear_19", "cell": [19, 10] },
+      { "kind": "tree", "id": "plaza_w", "cell": [0, 6] }
+    ]
+  },
+  "confidence": {
+    "masses.core.floors": 0.9,
+    "masses.wing_w.floors": 0.9,
+    "masses.wing_e.floors": 0.9,
+    "facades.n": 0.7,
+    "facades.e": 0.7
+  },
+  "source": { "type": "own_drawing", "rights": "owned" }
+}

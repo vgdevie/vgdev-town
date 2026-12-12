@@ -10,9 +10,9 @@ export interface BuildingCatalogEntry {
 
 export const BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
   {
-    assetId: "core:building/school_4x4",
-    directory: `${import.meta.env.BASE_URL}buildings/school_4x4`,
-    size: [6, 7],
+    assetId: "core:building/school_5x3",
+    directory: `${import.meta.env.BASE_URL}buildings/school_5x3`,
+    size: [5, 3],
   },
 ];
 

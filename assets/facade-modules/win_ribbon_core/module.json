@@ -1,0 +1,21 @@
+{
+  "schema": "facade-module/1",
+  "id": "win_ribbon_core",
+  "type": "window",
+  "size_px": [16, 8],
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "frame": {
+      "base_palette_index": 89,
+      "palette_indices": [87, 88, 89, 90]
+    },
+    "glass": {
+      "base_palette_index": 97,
+      "palette_indices": [96, 97, 98, 99],
+      "emissive": true
+    }
+  },
+  "albedo": "albedo.png",
+  "emissive": "emissive.png"
+}

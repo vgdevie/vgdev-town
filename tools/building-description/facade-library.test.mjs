@@ -24,9 +24,9 @@ const description = JSON.parse(
 );
 
 test("loads the temporary module set using only the indexed core palette", () => {
-  assert.equal(moduleLibrary.modulesVersion, "0.3.0");
+  assert.equal(moduleLibrary.modulesVersion, "0.4.0");
   const modules = moduleLibrary.modules;
-  assert.equal(Object.keys(modules).length, 13);
+  assert.equal(Object.keys(modules).length, 20);
   assert.equal(modules.wall_brick_red.materialId, "brick_red");
   for (const module of Object.values(modules)) {
     assert.equal(module.pixels.length, module.width * module.height);
@@ -89,4 +89,48 @@ test("maps sampled facade colors to the nearest core palette entry", () => {
       (index) => index < GAME_CONSTANTS.palette.coreColorCount,
     ),
   );
+});
+
+test("tiles whole-bay modules over sized tokens on a mass facade override", () => {
+  const custom = structuredClone(description);
+  custom.details = [];
+  const [mass] = custom.masses;
+  Object.assign(mass, {
+    floors: 2,
+    floor_height_px: 12,
+    ground_floor_height_px: 12,
+    roof: { type: "flat", material: "roof_tile_red", parapet_px: 0 },
+    facades: {
+      s: {
+        material: "brick_red",
+        bay_width_px: 8,
+        pattern: "B@4 C*3 B@4",
+        modules: { C: "win_curtain_glass" },
+      },
+    },
+  });
+  const atlas = buildFacadeAtlas(custom, moduleLibrary.modules, palette);
+  const curtain = moduleLibrary.modules.win_curtain_glass;
+  const region = atlas.regions.find(({ facade }) => facade === "s");
+  const pixelAt = (x, y) =>
+    atlas.pixels[(region.y + y) * atlas.width + region.x + x];
+  for (let y = 0; y < 24; y += 1) {
+    for (let x = 4; x < 28; x += 1) {
+      const expected =
+        curtain.pixels[(y % curtain.height) * curtain.width + ((x - 4) % 8)];
+      assert.equal(pixelAt(x, y), expected, `pixel ${x},${y}`);
+    }
+  }
+  const curtainIndices = new Set(curtain.pixels);
+  assert.ok(!curtainIndices.has(pixelAt(1, 6)));
+  const north = atlas.regions.find(({ facade }) => facade === "n");
+  const northPixels = [];
+  for (let y = 0; y < north.height; y += 1) {
+    for (let x = 0; x < north.width; x += 1) {
+      northPixels.push(atlas.pixels[(north.y + y) * atlas.width + north.x + x]);
+    }
+  }
+  // The highlight pixel only exists in the curtain module.
+  assert.ok(!northPixels.includes(curtain.pixels[1 * curtain.width + 2]));
+  assert.ok(pixelAt(6, 1) === curtain.pixels[1 * curtain.width + 2]);
 });

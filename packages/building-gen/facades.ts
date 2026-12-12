@@ -1,10 +1,18 @@
 import type { BuildingDescription, Facade } from "./description.ts";
 import { GAME_CONSTANTS } from "../shared/constants.ts";
+import {
+  facadeModuleFor,
+  parseFacadePattern,
+  resolveMassFacade,
+  visibleTokens,
+} from "./pattern.ts";
 
 export interface FacadeModule {
   readonly id: string;
   readonly type: string;
   readonly materialId?: string;
+  /** `tile` repeats the module over the whole bay instead of centring one copy. */
+  readonly fit?: "center" | "tile";
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8Array;
@@ -45,13 +53,6 @@ export interface FacadeEvidence {
 }
 
 const facadeSides = ["n", "e", "s", "w"] as const;
-const defaultModules: Readonly<Record<string, string>> = {
-  W: "win_1960_double",
-  D: "door_entrance_metal",
-  S: "win_shopfront",
-  G: "garage_single",
-  A: "arch_simple",
-};
 const transparent = 255;
 const atlasPadding = GAME_CONSTANTS.buildingTextures.atlasPaddingPixels;
 const paletteRampWidth =
@@ -122,28 +123,6 @@ function shadeIndex(index: number, delta: number): number {
     Math.min(paletteRampWidth - 1, (index % paletteRampWidth) + delta),
   );
   return ramp * paletteRampWidth + shade;
-}
-
-function parsePattern(pattern: string): string[] {
-  return pattern.split(/\s+/).flatMap((token) => {
-    const match = /^([WDSGBA])(?:\*([1-9][0-9]*))?$/.exec(token);
-    if (!match) throw new Error(`Invalid facade pattern token: ${token}`);
-    return Array(Number(match[2] ?? 1)).fill(match[1]);
-  });
-}
-
-function resolvedFacade(
-  facades: BuildingDescription["facades"],
-  side: (typeof facadeSides)[number],
-): { facade: Facade; mirrored: boolean } {
-  const current = facades[side];
-  if (current.copy_of) {
-    return { facade: facades[current.copy_of], mirrored: false };
-  }
-  if (current.mirror_of) {
-    return { facade: facades[current.mirror_of], mirrored: true };
-  }
-  return { facade: current, mirrored: false };
 }
 
 function resolveMaterial(
@@ -247,6 +226,44 @@ function drawModule(
   }
 }
 
+/** Repeats a module from the top-left corner of the bay, clipped to the bay. */
+function drawTiled(
+  target: Uint8Array,
+  emissive: Uint8Array,
+  covered: Uint8Array,
+  targetWidth: number,
+  x: number,
+  y: number,
+  bayWidth: number,
+  floorHeight: number,
+  module: FacadeModule,
+  materialIndex: number,
+  palette: Uint8Array,
+): void {
+  const targetHeight = target.length / targetWidth;
+  for (let bayY = 0; bayY < floorHeight; bayY += 1) {
+    const destinationY = y + bayY;
+    if (destinationY < 0 || destinationY >= targetHeight) continue;
+    for (let bayX = 0; bayX < bayWidth; bayX += 1) {
+      const destinationX = x + bayX;
+      if (destinationX < 0 || destinationX >= targetWidth) continue;
+      const sourceIndex =
+        (bayY % module.height) * module.width + (bayX % module.width);
+      const paletteIndex = module.pixels[sourceIndex];
+      if (paletteIndex === transparent) continue;
+      const destinationIndex = destinationY * targetWidth + destinationX;
+      target[destinationIndex] = recolorModulePixel(
+        module,
+        paletteIndex,
+        materialIndex,
+        palette,
+      );
+      emissive[destinationIndex] = module.emissive[sourceIndex] ? 255 : 0;
+      covered[destinationIndex] = 1;
+    }
+  }
+}
+
 function buildFacadeImage(
   description: BuildingDescription,
   massId: string,
@@ -257,15 +274,15 @@ function buildFacadeImage(
   palette: Uint8Array,
   evidence?: FacadeEvidence,
 ): { pixels: Uint8Array; emissive: Uint8Array } {
-  const { facade, mirrored } = resolvedFacade(description.facades, side);
+  const mass = description.masses.find(({ id }) => id === massId);
+  if (!mass) throw new Error(`Unknown building mass: ${massId}`);
+  const { facade, mirrored } = resolveMassFacade(description, mass, side);
   const materialIndex = resolveMaterial(facade, description, palette, evidence);
   const bayWidth =
     facade.bay_width_px ?? GAME_CONSTANTS.building.defaultFacadeBayPixels;
   const pixels = new Uint8Array(width * height).fill(materialIndex);
   const emissive = new Uint8Array(width * height);
   const covered = new Uint8Array(width * height);
-  const mass = description.masses.find(({ id }) => id === massId);
-  if (!mass) throw new Error(`Unknown building mass: ${massId}`);
 
   const wallModule = Object.values(modules).find(
     (module) => module.type === "wall" && module.materialId === facade.material,
@@ -293,42 +310,53 @@ function buildFacadeImage(
   }
 
   const groundHeight = mass.ground_floor_height_px ?? mass.floor_height_px;
-  const floorPattern = (pattern: string, count: number, floor: number) => {
-    const tokens = parsePattern(pattern);
+  const floorPattern = (pattern: string, floor: number) => {
+    const parsed = parseFacadePattern(pattern, bayWidth);
     // A wall shorter than the pattern shows its central bays.
-    const drawn = Math.min(tokens.length, count);
-    const firstToken = Math.floor((tokens.length - drawn) / 2);
-    const startX = Math.floor((width - drawn * bayWidth) / 2);
+    const { tokens, startX } = visibleTokens(
+      mirrored ? parsed.reverse() : parsed,
+      width,
+    );
     const floorHeight = floor === 1 ? groundHeight : mass.floor_height_px;
     const floorBase =
       floor === 1 ? 0 : groundHeight + (floor - 2) * mass.floor_height_px;
     const topY = height - floorBase - floorHeight;
-    for (let bay = 0; bay < drawn; bay += 1) {
-      const tokenIndex = firstToken + bay;
-      const token =
-        tokens[mirrored ? tokens.length - 1 - tokenIndex : tokenIndex];
-      const moduleId =
-        token === "W"
-          ? (facade.window_module ?? defaultModules.W)
-          : token === "D"
-            ? (facade.door_module ?? defaultModules.D)
-            : defaultModules[token];
-      if (token === "B") continue;
+    let bayX = startX;
+    for (const token of tokens) {
+      const moduleId = facadeModuleFor(facade, token.letter);
+      const x = bayX;
+      bayX += token.width;
+      if (moduleId === undefined) continue;
       const module = modules[moduleId];
       if (!module) {
         throw new Error(
-          `Facade module "${moduleId}" is missing for token "${token}"`,
+          `Facade module "${moduleId}" is missing for token "${token.letter}"`,
         );
       }
-      const bayX = startX + bay * bayWidth;
+      if (module.fit === "tile") {
+        drawTiled(
+          pixels,
+          emissive,
+          covered,
+          width,
+          x,
+          topY,
+          token.width,
+          floorHeight,
+          module,
+          materialIndex,
+          palette,
+        );
+        continue;
+      }
       drawModule(
         pixels,
         emissive,
         covered,
         width,
-        bayX,
+        x,
         topY,
-        bayWidth,
+        token.width,
         floorHeight,
         module,
         materialIndex,
@@ -337,13 +365,11 @@ function buildFacadeImage(
     }
   };
 
-  const bayCount = Math.floor(width / bayWidth);
   const pattern = facade.pattern ?? "";
   const groundPattern = facade.ground_floor?.pattern ?? pattern;
   for (let floor = 1; floor <= mass.floors; floor += 1) {
-    floorPattern(floor === 1 ? groundPattern : pattern, bayCount, floor);
+    floorPattern(floor === 1 ? groundPattern : pattern, floor);
   }
-
   if (facade.cornice) {
     const cornice = modules[facade.cornice];
     if (!cornice) {
