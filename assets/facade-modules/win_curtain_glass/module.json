@@ -2,18 +2,39 @@
   "schema": "facade-module/1",
   "id": "win_curtain_glass",
   "type": "curtain",
-  "size_px": [8, 12],
+  "size_px": [
+    8,
+    12
+  ],
   "fit": "tile",
-  "epochs": ["prototype"],
-  "styles": ["placeholder"],
+  "epochs": [
+    "prototype"
+  ],
+  "styles": [
+    "placeholder"
+  ],
   "color_slots": {
     "frame": {
       "base_palette_index": 94,
-      "palette_indices": [92, 93, 94, 95]
+      "palette_indices": [
+        92,
+        93,
+        94,
+        95
+      ]
     },
     "glass": {
-      "base_palette_index": 105,
-      "palette_indices": [104, 105, 106, 108, 110, 88],
+      "base_palette_index": 123,
+      "palette_indices": [
+        120,
+        121,
+        122,
+        123,
+        124,
+        125,
+        126,
+        127
+      ],
       "emissive": true
     }
   },

@@ -2,13 +2,24 @@
   "schema": "facade-module/1",
   "id": "roof_tile_red",
   "type": "roof",
-  "size_px": [10, 10],
-  "epochs": ["prototype"],
-  "styles": ["placeholder"],
+  "size_px": [
+    10,
+    10
+  ],
+  "epochs": [
+    "prototype"
+  ],
+  "styles": [
+    "placeholder"
+  ],
   "color_slots": {
     "wall": {
       "base_palette_index": 21,
-      "palette_indices": [20, 21, 22],
+      "palette_indices": [
+        20,
+        21,
+        22
+      ],
       "color_property": "material"
     }
   },

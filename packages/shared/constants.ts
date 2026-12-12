@@ -803,8 +803,11 @@ export const GAME_CONSTANTS = {
   palette: {
     coreColorCountMin: 96,
     coreColorCountMax: 128,
-    coreColorCount: 112,
-    coreRampCount: 7,
+    coreColorCount: 128,
+    coreRampCount: 8,
+    terrainRampCount: 6,
+    waterRampIndex: 6,
+    buildingRampIndex: 7,
   },
   debug: {
     testCliffRadiusTiles: 4,

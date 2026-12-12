@@ -24,7 +24,7 @@ const description = JSON.parse(
 );
 
 test("loads the temporary module set using only the indexed core palette", () => {
-  assert.equal(moduleLibrary.modulesVersion, "0.4.0");
+  assert.equal(moduleLibrary.modulesVersion, "0.5.0");
   const modules = moduleLibrary.modules;
   assert.equal(Object.keys(modules).length, 20);
   assert.equal(modules.wall_brick_red.materialId, "brick_red");

@@ -285,11 +285,7 @@ export function createWaterMaterial(
   texture: RawTexture;
   setTime(time: number): void;
 } {
-  const start = (palette.coreColorCount - paletteWidth) * 4;
-  const colors = art.palette.slice(start);
-  if (colors.length !== paletteWidth * 4) {
-    throw new RangeError("Invalid water palette.");
-  }
+  const colors = waterPaletteColors(art.palette);
   const texture = RawTexture.CreateRGBATexture(
     colors,
     paletteWidth,
@@ -312,4 +308,12 @@ export function createWaterMaterial(
       water.time = time;
     },
   };
+}
+
+export function waterPaletteColors(paletteColors: Uint8Array): Uint8Array {
+  if (paletteColors.length !== palette.coreColorCount * 4) {
+    throw new RangeError("Invalid water palette.");
+  }
+  const start = palette.waterRampIndex * paletteWidth * 4;
+  return paletteColors.slice(start, start + paletteWidth * 4);
 }

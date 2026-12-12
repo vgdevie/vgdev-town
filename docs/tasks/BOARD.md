@@ -142,6 +142,7 @@
 | [C-12](C-buildings/C-12.md) | Школа 4×4 тайла по референсу | C | agent | C-10, C-11 | standard | review |
 | [C-13](C-buildings/C-13.md) | Debug-размещение зданий и их рендер на карте | C | agent | C-12 | standard | review |
 | [C-14](C-buildings/C-14.md) | Школа 5×3 по листу дизайна: фасады масс и новые модули | C | agent | C-13 | standard | review |
+| [C-15](C-buildings/C-15.md) | Добавить палитру материалов зданий | C | agent | C-14 | standard | review |
 
 ### Поток E
 

@@ -1,6 +1,6 @@
 {
   "schema": "facade-module-library/1",
-  "modules_version": "0.4.0",
+  "modules_version": "0.5.0",
   "modules": [
     "win_1960_double",
     "win_tall_single",

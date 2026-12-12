@@ -24,7 +24,12 @@ const paletteSize = GAME_CONSTANTS.palette.coreColorCount;
 const paletteHeight = GAME_CONSTANTS.palette.coreRampCount;
 const paletteWidth = paletteSize / paletteHeight;
 if (
-  paletteHeight !== surfaceNames.length + 1 ||
+  GAME_CONSTANTS.palette.terrainRampCount !== surfaceNames.length ||
+  GAME_CONSTANTS.palette.waterRampIndex !==
+    GAME_CONSTANTS.palette.terrainRampCount ||
+  GAME_CONSTANTS.palette.buildingRampIndex !==
+    GAME_CONSTANTS.palette.waterRampIndex + 1 ||
+  paletteHeight !== GAME_CONSTANTS.palette.buildingRampIndex + 1 ||
   !Number.isInteger(paletteWidth)
 ) {
   throw new Error(

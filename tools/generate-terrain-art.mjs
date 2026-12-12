@@ -21,10 +21,10 @@ const paletteWidth =
   readSharedNumber("coreColorCount") / readSharedNumber("coreRampCount");
 const paletteHeight = readSharedNumber("coreRampCount");
 const paletteSize = readSharedNumber("coreColorCount");
+const terrainRampCount = readSharedNumber("terrainRampCount");
+const waterRampIndex = readSharedNumber("waterRampIndex");
+const buildingRampIndex = readSharedNumber("buildingRampIndex");
 const tileSize = readSharedNumber("texturePixelsPerTile");
-if (!Number.isInteger(paletteWidth)) {
-  throw new Error("The shared palette size must divide evenly into its ramps.");
-}
 const surfaces = [
   { name: "grass", hue: 92, saturation: 24, lightness: [22, 58] },
   { name: "dirt", hue: 27, saturation: 32, lightness: [30, 69] },
@@ -34,6 +34,20 @@ const surfaces = [
   // Display-only surface for peaks above the snow line (B-14); cold blue shadows.
   { name: "snow", hue: 214, saturation: 20, lightness: [58, 92] },
 ];
+const buildingMaterials = [
+  { hue: 12, saturation: 38, lightness: [24, 58] },
+  { hue: 207, saturation: 31, lightness: [22, 64] },
+];
+if (
+  !Number.isInteger(paletteWidth) ||
+  paletteWidth % buildingMaterials.length !== 0 ||
+  terrainRampCount !== surfaces.length ||
+  waterRampIndex !== terrainRampCount ||
+  buildingRampIndex !== waterRampIndex + 1 ||
+  paletteHeight !== buildingRampIndex + 1
+) {
+  throw new Error("The shared palette layout does not match its color ramps.");
+}
 
 const crcTable = new Uint32Array(256);
 for (let index = 0; index < crcTable.length; index++) {
@@ -128,6 +142,20 @@ for (const surface of surfaces) {
 for (let shade = 0; shade < paletteWidth; shade++) {
   const t = shade / (paletteWidth - 1);
   palette.push([...hslToRgb(205 + 5 * t, 17, 18 + 46 * t), 255]);
+}
+const buildingShades = paletteWidth / buildingMaterials.length;
+for (const material of buildingMaterials) {
+  for (let shade = 0; shade < buildingShades; shade++) {
+    const t = shade / (buildingShades - 1);
+    const lightness =
+      material.lightness[0] +
+      (material.lightness[1] - material.lightness[0]) * t;
+    const hue = material.hue - 8 + 13 * t;
+    palette.push([...hslToRgb(hue, material.saturation, lightness), 255]);
+  }
+}
+if (palette.length !== paletteSize) {
+  throw new Error("Generated palette size does not match shared constants.");
 }
 
 const palettePixels = new Uint8Array(paletteSize * 4);

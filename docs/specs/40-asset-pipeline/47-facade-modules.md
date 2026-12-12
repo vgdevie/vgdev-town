@@ -35,6 +35,10 @@ facade-modules/win_1960_double/
 Загрузчик проверяет размеры изображения, индексы и совпадение PLTE с
 `assets/palette/core.png`.
 
+Core-палитра содержит отдельные архитектурные рампы: кирпич 112–119 и
+стекло 120–127. Эти индексы сохраняются в `color_slots` и пикселях
+индексированных PNG.
+
 Временные заглушки C-03: `win_1960_double`, `win_tall_single`,
 `win_shopfront`, `door_entrance_metal`, `door_simple_wood`, `arch_simple`,
 `garage_single`, `wall_brick_red`, `wall_plaster`, `cornice_simple`,

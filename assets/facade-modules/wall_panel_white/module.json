@@ -2,14 +2,26 @@
   "schema": "facade-module/1",
   "id": "wall_panel_white",
   "type": "wall",
-  "size_px": [12, 12],
+  "size_px": [
+    12,
+    12
+  ],
   "material_id": "white_panel",
-  "epochs": ["prototype"],
-  "styles": ["placeholder"],
+  "epochs": [
+    "prototype"
+  ],
+  "styles": [
+    "placeholder"
+  ],
   "color_slots": {
     "wall": {
       "base_palette_index": 94,
-      "palette_indices": [92, 93, 94, 95],
+      "palette_indices": [
+        92,
+        93,
+        94,
+        95
+      ],
       "color_property": "material"
     }
   },

@@ -351,7 +351,7 @@
     "name": "invalid palette index",
     "op": "set",
     "path": "/colors/brick_red/palette",
-    "value": 112,
+    "value": 128,
     "code": "INVALID_COLOR_REFERENCE"
   },
   {

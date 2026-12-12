@@ -139,8 +139,11 @@ function makeModule(id, type, width, height, materialSlot) {
 
 // Hand-drawn modules for modern facades: whole-bay glazing, pilotis and panels.
 const whiteTrim = { base: 94, indices: [92, 93, 94, 95] };
-const blueGlass = { base: 105, indices: [104, 105, 106, 108, 110, 88] };
-const darkGlass = { base: 97, indices: [96, 97, 98, 99] };
+const blueGlass = {
+  base: 123,
+  indices: [120, 121, 122, 123, 124, 125, 126, 127],
+};
+const darkGlass = { base: 122, indices: [120, 121, 122, 123] };
 const greyFrame = { base: 89, indices: [87, 88, 89, 90] };
 
 function slot(colorsSlot, extra = {}) {
@@ -173,13 +176,13 @@ const detailedModules = [
           // Diagonal sky reflections running across neighbouring bays.
           const band = (x + y * 2) % 16;
           module.pixels[y * width + x] =
-            band < 2 ? 110 : band < 5 ? 108 : y < 4 ? 106 : 105;
+            band < 2 ? 127 : band < 5 ? 125 : y < 4 ? 123 : 122;
         }
       }
       rectangle(module.pixels, width, height, 0, 0, width, 1, 94);
       rectangle(module.pixels, width, height, 0, 0, 1, height, 93);
       rectangle(module.pixels, width, height, 1, 8, width, 9, 92);
-      module.pixels[1 * width + 2] = 88;
+      module.pixels[1 * width + 2] = 127;
       markEmissive(module, blueGlass.indices);
     },
   },
@@ -193,14 +196,14 @@ const detailedModules = [
       glass: slot(darkGlass, { emissive: true }),
     },
     draw(module, width, height) {
-      rectangle(module.pixels, width, height, 0, 0, width, height, 98);
-      rectangle(module.pixels, width, height, 0, 0, width, 2, 96);
-      rectangle(module.pixels, width, height, 2, 2, 3, height, 96);
-      rectangle(module.pixels, width, height, 5, 2, 6, height, 97);
+      rectangle(module.pixels, width, height, 0, 0, width, height, 122);
+      rectangle(module.pixels, width, height, 0, 0, width, 2, 120);
+      rectangle(module.pixels, width, height, 2, 2, 3, height, 120);
+      rectangle(module.pixels, width, height, 5, 2, 6, height, 121);
       rectangle(module.pixels, width, height, 0, 0, 2, height, 94);
       rectangle(module.pixels, width, height, 1, 0, 2, height, 93);
-      rectangle(module.pixels, width, height, 3, 3, 5, 6, 99);
-      markEmissive(module, [98, 99]);
+      rectangle(module.pixels, width, height, 3, 3, 5, 6, 123);
+      markEmissive(module, [122, 123]);
     },
   },
   {
@@ -213,14 +216,14 @@ const detailedModules = [
     },
     draw(module, width, height) {
       rectangle(module.pixels, width, height, 0, 0, width, height, 88);
-      rectangle(module.pixels, width, height, 1, 1, width - 1, height - 1, 98);
-      rectangle(module.pixels, width, height, 1, 1, width - 1, 2, 99);
+      rectangle(module.pixels, width, height, 1, 1, width - 1, height - 1, 122);
+      rectangle(module.pixels, width, height, 1, 1, width - 1, 2, 123);
       for (const x of [5, 10]) {
         rectangle(module.pixels, width, height, x, 1, x + 1, height - 1, 89);
       }
-      module.pixels[2 * width + 2] = 99;
-      module.pixels[2 * width + 7] = 99;
-      markEmissive(module, [98, 99]);
+      module.pixels[2 * width + 2] = 123;
+      module.pixels[2 * width + 7] = 123;
+      markEmissive(module, [122, 123]);
     },
   },
   {
@@ -233,13 +236,13 @@ const detailedModules = [
     },
     draw(module, width, height) {
       rectangle(module.pixels, width, height, 0, 0, width, height, 89);
-      rectangle(module.pixels, width, height, 1, 1, width - 1, height, 97);
-      rectangle(module.pixels, width, height, 1, 1, width - 1, 4, 99);
+      rectangle(module.pixels, width, height, 1, 1, width - 1, height, 121);
+      rectangle(module.pixels, width, height, 1, 1, width - 1, 4, 123);
       rectangle(module.pixels, width, height, 1, 4, width - 1, 5, 88);
       rectangle(module.pixels, width, height, 7, 4, 9, height, 88);
       rectangle(module.pixels, width, height, 5, 8, 6, 10, 90);
       rectangle(module.pixels, width, height, 10, 8, 11, 10, 90);
-      markEmissive(module, [99]);
+      markEmissive(module, [123]);
     },
   },
   {
@@ -367,7 +370,7 @@ await writeFile(
   `${JSON.stringify(
     {
       schema: "facade-module-library/1",
-      modules_version: "0.4.0",
+      modules_version: "0.5.0",
       modules: allModules.map(({ id }) => id),
     },
     null,

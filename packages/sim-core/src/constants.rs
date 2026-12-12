@@ -802,8 +802,11 @@ pub mod building_textures {
 pub mod palette {
     pub const CORE_COLOR_COUNT_MIN: i32 = 96;
     pub const CORE_COLOR_COUNT_MAX: i32 = 128;
-    pub const CORE_COLOR_COUNT: i32 = 112;
-    pub const CORE_RAMP_COUNT: i32 = 7;
+    pub const CORE_COLOR_COUNT: i32 = 128;
+    pub const CORE_RAMP_COUNT: i32 = 8;
+    pub const TERRAIN_RAMP_COUNT: i32 = 6;
+    pub const WATER_RAMP_INDEX: i32 = 6;
+    pub const BUILDING_RAMP_INDEX: i32 = 7;
 }
 
 pub mod debug {
