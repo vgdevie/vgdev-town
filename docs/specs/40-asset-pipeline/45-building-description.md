@@ -50,7 +50,8 @@
 
 ## Перечисления (расширяемые данными)
 - `roof.type`: `flat`, `gable`, `hip`, `shed`, `mansard`, `pyramid`, `sawtooth`.
-- `pitch`: `low`, `medium`, `steep` (фиксированные уклоны, дающие высоты кратно px).
+- `pitch`: `low`, `medium`, `steep`; отношения подъёма к горизонтальному пробегу
+  — 1:4, 1:2 и 1:1. Подъём округляется до ближайшего px, минимум 1 px (ADR 0025).
 - `masses[].shape` (опц.): `box` (по умолчанию), `cyl8` (восьмигранник), `cyl12` — для башен.
 - `ground_floor.kind`: `plain`, `entrance`, `shopfront`, `garage`, `arcade`.
 - Модули и материалы — ID из библиотеки (`47`).
@@ -82,6 +83,11 @@
   | `shed` | `material`, `slope_dir` (`n/e/s/w`), `pitch` | `overhang_px` |
   | `hip`, `pyramid`, `mansard` | `material`, `pitch` | `overhang_px` |
   | `sawtooth` | `material`, `ridge_axis`, `pitch`, `count` 2…12 | — |
+- Для `sawtooth` нужен минимум 1 px ширины на зубец: `count` не больше глубины
+  массы при `ridge_axis: "x"` и ширины при `ridge_axis: "z"`. Нарушение —
+  `INVALID_ROOF` на поле `count`.
+- `setback_px` симметрично уменьшает контур верха массы; значение 0 сохраняет
+  вертикальные стены (ADR 0025).
 
 ### Фасады (Q46, Q58)
 - Ключи `n/e/s/w` — стороны здания при `rotation = 0`. Фасад описывает **все наружные стены масс с этой ориентацией**; раскладку по массам делает генератор (C-02), валидатор проверяет длину по самой длинной такой стене.

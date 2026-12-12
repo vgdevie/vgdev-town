@@ -239,6 +239,16 @@ function semanticIssues(description, evidence, evidenceIsValid) {
         "setback_px must not exceed half the smaller mass side",
       );
     }
+    if (mass.roof.type === "sawtooth") {
+      const span = mass.roof.ridge_axis === "x" ? depth : width;
+      if (mass.roof.count > span) {
+        error(
+          "INVALID_ROOF",
+          `${path}/roof/count`,
+          `sawtooth count (${mass.roof.count}) exceeds the span across the ridge axis (${span} px); each tooth requires at least 1 px`,
+        );
+      }
+    }
   }
 
   for (const side of sides) {

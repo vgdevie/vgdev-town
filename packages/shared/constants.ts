@@ -778,6 +778,16 @@ export const GAME_CONSTANTS = {
     maxFacadeBayPixels: 12,
     facadeBayIncrementPixels: 1,
   },
+  buildingTextures: {
+    atlasPaddingPixels: 4,
+    dirtBandPixels: 2,
+    noiseDenominator: 29,
+    dripLengthMinPixels: 1,
+    dripLengthMaxPixels: 3,
+    paletteShadeStep: 1,
+    dripShadeSteps: 2,
+    dirtShadeStartSteps: 2,
+  },
   palette: {
     coreColorCountMin: 96,
     coreColorCountMax: 128,
@@ -800,6 +810,12 @@ export const GAME_CONSTANTS = {
     roadCatalogPreviewLaneHeightMeters: 0.16,
     roadCatalogPreviewLabelOffsetMeters: 0.2,
     roadCatalogPreviewLabelFontPixels: 28,
+    buildingPreviewCameraDistanceMultiplier: 2,
+    buildingPreviewCameraViewScale: 1.6,
+    buildingPreviewTopBetaRadians: 0.001,
+    buildingPreviewHemisphericLightIntensity: 0.6,
+    buildingPreviewDirectionalLightIntensity: 0.35,
+    buildingPreviewEmissiveIntensity: 0.35,
   },
 } as const;
 

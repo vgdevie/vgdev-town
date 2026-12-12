@@ -84,10 +84,18 @@
   "buildings": {
     "paths": [
       "packages/shared/schemas/building-**",
+      "packages/building-gen/**",
       "packages/sim-core/src/buildings.rs",
+      "apps/game/src/main.ts",
+      "apps/game/src/render/building-preview.ts",
+      "apps/game/src/test-scenes/registry.ts",
       "apps/game/src/buildings/**",
+      "apps/game/visual-tests/building-preview.spec.ts",
+      "tools/render-headless/**",
+      "tools/testing/scene.mjs",
       "tools/building-description/**",
-      "assets/buildings/**"
+      "assets/buildings/**",
+      "assets/facade-modules/**"
     ],
     "playwright": "@buildings",
     "vitest": ["buildings"],

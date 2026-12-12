@@ -7,7 +7,10 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { runCli } from "./cli.mjs";
+import { decodeGrayscalePng, decodeIndexedPng } from "./indexed-png.mjs";
 import { validateBuildingDescription } from "./validate.mjs";
+import { glbMeshSummary } from "../../packages/building-gen/glb.ts";
+import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const fixtures = resolve(root, "tools/building-description/fixtures");
@@ -84,6 +87,39 @@ test("accepts owned references and CC0 photos without author attribution", async
     });
     assert.deepEqual(result, { errors: [], warnings: [] }, source.type);
   }
+});
+
+test("requires at least one pixel across the ridge per sawtooth", async () => {
+  const description = structuredClone(validDescription);
+  const [mass] = description.masses;
+  mass.rect_px = [0, 0, 8, 12];
+  description.facades.s = {
+    material: "brick_red",
+    bay_width_px: 8,
+    pattern: "W",
+  };
+  description.facades.e = { ...description.facades.s };
+  description.details = [];
+  mass.roof = {
+    type: "sawtooth",
+    material: "roof_tile_red",
+    ridge_axis: "x",
+    pitch: "medium",
+    count: 12,
+  };
+  assert.deepEqual((await validateBuildingDescription(description)).errors, []);
+
+  mass.roof.ridge_axis = "z";
+  assert.deepEqual((await validateBuildingDescription(description)).errors, [
+    {
+      code: "INVALID_ROOF",
+      path: "/masses/0/roof/count",
+      message:
+        "sawtooth count (12) exceeds the span across the ridge axis (8 px); each tooth requires at least 1 px",
+    },
+  ]);
+  mass.roof.count = 8;
+  assert.deepEqual((await validateBuildingDescription(description)).errors, []);
 });
 
 test("rejects every invalid description fixture with its stable code", async () => {
@@ -313,4 +349,64 @@ test("CLI emits deterministic JSON and uses the documented exit codes", async (t
   assert.equal(secondCode, 2);
   const failed = JSON.parse(stdout.value);
   assert.equal(failed[0].errors[0].code, "FILE_READ_ERROR");
+});
+
+test("building CLI writes a GLB from a validated description", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-build-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  const outputDirectory = resolve(assetDirectory, "build");
+  let stdout = "";
+  let stderr = "";
+  const exitCode = await runCli(
+    ["build", resolve(fixtures, "valid.json"), outputDirectory],
+    {
+      stdout: { write: (text) => (stdout += text) },
+      stderr: { write: (text) => (stderr += text) },
+    },
+  );
+  assert.equal(exitCode, 0, stderr);
+  const outputPath = resolve(outputDirectory, "model.glb");
+  assert.equal(stdout.trim(), outputPath);
+  const glb = new Uint8Array(await readFile(outputPath));
+  const summary = glbMeshSummary(glb);
+  assert.ok(summary.meshNames.includes("lod2_box"));
+  assert.ok(summary.nodeNames.includes("LOD0"));
+  const glbView = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const jsonLength = glbView.getUint32(12, true);
+  const glbJson = JSON.parse(
+    new TextDecoder().decode(glb.subarray(20, 20 + jsonLength)),
+  );
+  const facadeMesh = glbJson.meshes.find(({ name }) => name.endsWith("_walls"));
+  assert.ok(facadeMesh, "GLB includes facade wall geometry");
+  assert.ok(
+    facadeMesh.primitives[0].attributes.TEXCOORD_0 !== undefined,
+    "facade geometry has atlas UVs",
+  );
+  assert.equal(
+    glbJson.accessors[facadeMesh.primitives[0].attributes.TEXCOORD_0].count,
+    glbJson.accessors[facadeMesh.primitives[0].attributes.POSITION].count,
+    "each facade vertex has one UV coordinate",
+  );
+  const atlas = decodeIndexedPng(
+    await readFile(resolve(outputDirectory, "albedo.png")),
+  );
+  assert.equal(atlas.palette.length, 3 * GAME_CONSTANTS.palette.coreColorCount);
+  assert.ok(
+    atlas.pixels.every(
+      (index) => index < GAME_CONSTANTS.palette.coreColorCount,
+    ),
+  );
+  const emissive = decodeGrayscalePng(
+    await readFile(resolve(outputDirectory, "emissive.png")),
+  );
+  assert.equal(emissive.width, atlas.width);
+  assert.equal(emissive.height, atlas.height);
+  const atlasMetadata = JSON.parse(
+    await readFile(resolve(outputDirectory, "facade_atlas.json"), "utf8"),
+  );
+  assert.equal(atlasMetadata.schema, "facade-atlas/1");
+  assert.deepEqual(
+    atlasMetadata.regions.map(({ facade }) => facade),
+    ["n", "e", "s", "w"],
+  );
 });

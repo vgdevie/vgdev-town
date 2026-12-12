@@ -1,0 +1,463 @@
+import { GAME_CONSTANTS } from "../shared/constants.ts";
+import { addBox, MeshBuilder, wallFacing } from "./mesh.ts";
+import type { MeshData } from "./mesh.ts";
+import type {
+  BuildingDescription,
+  BuildingMass,
+  BuildingSocket,
+  Facade,
+} from "./description.ts";
+import type { FacadeAtlas, FacadeRegion } from "./facades.ts";
+import { buildMassShell } from "./mass.ts";
+import type { PointXZ, PointXYZ } from "./mass.ts";
+import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
+
+export interface BuildingLod {
+  readonly name: "LOD0" | "LOD1" | "LOD2";
+  readonly meshes: readonly MeshData[];
+}
+
+export interface BuildingGeometry {
+  readonly lods: readonly BuildingLod[];
+  readonly sockets: readonly {
+    readonly id: string;
+    readonly pos_px: PointXYZ;
+    readonly tags: readonly string[];
+  }[];
+  readonly size_px: readonly [width: number, height: number, depth: number];
+}
+
+const facadeSides = ["n", "e", "s", "w"] as const;
+type FacadeSide = (typeof facadeSides)[number];
+type Vec2 = readonly [number, number];
+
+function lerpOutline(
+  bottom: readonly PointXZ[],
+  top: readonly PointXZ[],
+  amount: number,
+): PointXZ[] {
+  return bottom.map(([x, z], index) => [
+    Math.round(x + (top[index][0] - x) * amount),
+    Math.round(z + (top[index][1] - z) * amount),
+  ]);
+}
+
+function facadeUv(
+  point: PointXYZ,
+  side: FacadeSide,
+  mass: BuildingMass,
+  region: FacadeRegion,
+  atlas: FacadeAtlas,
+): readonly [number, number] {
+  const [x, z, width, depth] = mass.rect_px;
+  const horizontal =
+    side === "n"
+      ? point[0] - x
+      : side === "s"
+        ? x + width - point[0]
+        : side === "e"
+          ? z + depth - point[2]
+          : point[2] - z;
+  const u =
+    (region.x + Math.max(0, Math.min(region.width, horizontal))) / atlas.width;
+  const imageY =
+    region.y + region.height - Math.max(0, Math.min(region.height, point[1]));
+  return [u, 1 - imageY / atlas.height];
+}
+
+function facadeSideForNormal(facing: readonly number[]): FacadeSide {
+  if (Math.abs(facing[0]) > Math.abs(facing[2])) {
+    return facing[0] > 0 ? "e" : "w";
+  }
+  return facing[2] > 0 ? "n" : "s";
+}
+
+function buildMassMeshes(
+  mass: BuildingMass,
+  includeRoof: boolean,
+  facadeAtlas?: FacadeAtlas,
+): MeshData[] {
+  const shell = buildMassShell(mass);
+  const plinth = new MeshBuilder(`mass_${mass.id}_plinth`);
+  const walls = new MeshBuilder(`mass_${mass.id}_walls`);
+  const regions = new Map(
+    facadeAtlas?.regions
+      .filter((region) => region.mass === mass.id)
+      .map((region) => [region.facade, region]),
+  );
+  const plinthHeight = Math.min(10, shell.eaveHeightPx);
+  const plinthTop = lerpOutline(
+    shell.outline,
+    shell.topOutline,
+    shell.eaveHeightPx === 0 ? 1 : plinthHeight / shell.eaveHeightPx,
+  );
+  for (let index = 0; index < shell.outline.length; index += 1) {
+    const next = (index + 1) % shell.outline.length;
+    const [x0, z0] = shell.outline[index];
+    const [x1, z1] = shell.outline[next];
+    const [mx0, mz0] = plinthTop[index];
+    const [mx1, mz1] = plinthTop[next];
+    const [tx0, tz0] = shell.topOutline[index];
+    const [tx1, tz1] = shell.topOutline[next];
+    const facing = wallFacing([x0, z0], [x1, z1]);
+    const side = facadeSideForNormal(facing);
+    const region = regions.get(side);
+    plinth.addQuad(
+      [x0, 0, z0],
+      [x1, 0, z1],
+      [mx1, plinthHeight, mz1],
+      [mx0, plinthHeight, mz0],
+      facing,
+      region && facadeAtlas
+        ? [
+            facadeUv([x0, 0, z0], side, mass, region, facadeAtlas),
+            facadeUv([x1, 0, z1], side, mass, region, facadeAtlas),
+            facadeUv([mx1, plinthHeight, mz1], side, mass, region, facadeAtlas),
+            facadeUv([mx0, plinthHeight, mz0], side, mass, region, facadeAtlas),
+          ]
+        : undefined,
+    );
+    if (shell.eaveHeightPx > plinthHeight) {
+      walls.addQuad(
+        [mx0, plinthHeight, mz0],
+        [mx1, plinthHeight, mz1],
+        [tx1, shell.eaveHeightPx, tz1],
+        [tx0, shell.eaveHeightPx, tz0],
+        facing,
+        region && facadeAtlas
+          ? [
+              facadeUv(
+                [mx0, plinthHeight, mz0],
+                side,
+                mass,
+                region,
+                facadeAtlas,
+              ),
+              facadeUv(
+                [mx1, plinthHeight, mz1],
+                side,
+                mass,
+                region,
+                facadeAtlas,
+              ),
+              facadeUv(
+                [tx1, shell.eaveHeightPx, tz1],
+                side,
+                mass,
+                region,
+                facadeAtlas,
+              ),
+              facadeUv(
+                [tx0, shell.eaveHeightPx, tz0],
+                side,
+                mass,
+                region,
+                facadeAtlas,
+              ),
+            ]
+          : undefined,
+      );
+    }
+  }
+  plinth.addConvexPolygon(
+    shell.outline.map(([x, z]) => [x, 0, z]),
+    [0, -1, 0],
+  );
+  const result = [plinth.finish(), walls.finish()];
+  if (includeRoof) {
+    result.push(
+      buildRoofMesh(
+        `mass_${mass.id}_roof`,
+        shell.topOutline,
+        shell.eaveHeightPx,
+        mass.roof,
+      ),
+    );
+  }
+  return result.filter((mesh) => mesh.indices.length > 0);
+}
+
+function normalize([x, z]: Vec2): Vec2 {
+  const length = Math.hypot(x, z);
+  return length === 0 ? [0, 0] : [x / length, z / length];
+}
+
+function desiredFacing(side: FacadeSide): Vec2 {
+  switch (side) {
+    case "n":
+      return [0, 1];
+    case "e":
+      return [1, 0];
+    case "s":
+      return [0, -1];
+    case "w":
+      return [-1, 0];
+  }
+}
+
+function facingEdge(outline: readonly PointXZ[], side: FacadeSide) {
+  const target = desiredFacing(side);
+  let best:
+    | { a: PointXZ; b: PointXZ; normal: Vec2; length: number; score: number }
+    | undefined;
+  for (let index = 0; index < outline.length; index += 1) {
+    const a = outline[index];
+    const b = outline[(index + 1) % outline.length];
+    const normal = normalize([b[1] - a[1], a[0] - b[0]]);
+    const score = normal[0] * target[0] + normal[1] * target[1];
+    if (!best || score > best.score) {
+      best = {
+        a,
+        b,
+        normal,
+        length: Math.hypot(b[0] - a[0], b[1] - a[1]),
+        score,
+      };
+    }
+  }
+  if (!best) throw new Error("Building mass has no outline edges");
+  return best;
+}
+
+function addOrientedBox(
+  mesh: MeshBuilder,
+  start: PointXZ,
+  tangent: Vec2,
+  normal: Vec2,
+  width: number,
+  depth: number,
+  minY: number,
+  maxY: number,
+): void {
+  const p = (u: number, v: number, y: number): PointXYZ => [
+    start[0] + tangent[0] * u + normal[0] * v,
+    y,
+    start[1] + tangent[1] * u + normal[1] * v,
+  ];
+  const outward: readonly [number, number, number] = [normal[0], 0, normal[1]];
+  mesh.addQuad(
+    p(0, 0, minY),
+    p(width, 0, minY),
+    p(width, depth, minY),
+    p(0, depth, minY),
+    [0, -1, 0],
+  );
+  mesh.addQuad(
+    p(0, 0, maxY),
+    p(0, depth, maxY),
+    p(width, depth, maxY),
+    p(width, 0, maxY),
+    [0, 1, 0],
+  );
+  mesh.addQuad(
+    p(0, 0, minY),
+    p(0, 0, maxY),
+    p(width, 0, maxY),
+    p(width, 0, minY),
+    [-normal[0], 0, -normal[1]],
+  );
+  mesh.addQuad(
+    p(0, depth, minY),
+    p(width, depth, minY),
+    p(width, depth, maxY),
+    p(0, depth, maxY),
+    outward,
+  );
+  mesh.addQuad(
+    p(0, 0, minY),
+    p(0, depth, minY),
+    p(0, depth, maxY),
+    p(0, 0, maxY),
+    [-tangent[0], 0, -tangent[1]],
+  );
+  mesh.addQuad(
+    p(width, 0, minY),
+    p(width, 0, maxY),
+    p(width, depth, maxY),
+    p(width, depth, minY),
+    [tangent[0], 0, tangent[1]],
+  );
+}
+
+function floorHeight(mass: BuildingMass, floor: number): number {
+  return (
+    (mass.ground_floor_height_px ?? mass.floor_height_px) +
+    Math.max(0, floor - 1) * mass.floor_height_px
+  );
+}
+
+function addFacadeDetails(
+  description: BuildingDescription,
+  mass: BuildingMass,
+): MeshData[] {
+  const mesh = new MeshBuilder(`mass_${mass.id}_details`);
+  const shell = buildMassShell(mass);
+  for (const side of facadeSides) {
+    const facade: Facade = description.facades[side];
+    const { a, b, normal, length } = facingEdge(shell.topOutline, side);
+    const tangent = normalize([b[0] - a[0], b[1] - a[1]]);
+    const bayWidth = facade.bay_width_px ?? 10;
+    if (facade.cornice) {
+      addOrientedBox(
+        mesh,
+        [a[0] - tangent[0], a[1] - tangent[1]],
+        tangent,
+        normal,
+        length + 2,
+        1,
+        shell.eaveHeightPx - 1,
+        shell.eaveHeightPx + 1,
+      );
+    }
+
+    if (facade.balconies) {
+      for (const floor of facade.balconies.floors) {
+        const y = floorHeight(mass, floor);
+        for (const bay of facade.balconies.bays) {
+          const center = (bay - 0.5) * bayWidth;
+          if (center > length) continue;
+          const width = Math.min(bayWidth - 2, length - center + bayWidth / 2);
+          const start: PointXZ = [
+            a[0] + tangent[0] * (center - width / 2),
+            a[1] + tangent[1] * (center - width / 2),
+          ];
+          addOrientedBox(mesh, start, tangent, normal, width, 3, y, y + 1);
+          const railStart: PointXZ = [
+            start[0] + tangent[0] * 0.5 + normal[0] * 2,
+            start[1] + tangent[1] * 0.5 + normal[1] * 2,
+          ];
+          addOrientedBox(
+            mesh,
+            railStart,
+            tangent,
+            normal,
+            width - 1,
+            1,
+            y + 1,
+            y + 2,
+          );
+        }
+      }
+    }
+
+    for (const awning of description.details) {
+      if (awning.kind !== "awning" || awning.facade !== side) continue;
+      for (const bay of awning.bays) {
+        const center = (bay - 0.5) * bayWidth;
+        if (center > length) continue;
+        const width = Math.min(bayWidth - 2, length - center + bayWidth / 2);
+        const start: PointXZ = [
+          a[0] + tangent[0] * (center - width / 2),
+          a[1] + tangent[1] * (center - width / 2),
+        ];
+        const y = floorHeight(mass, awning.floor);
+        addOrientedBox(mesh, start, tangent, normal, width, 2, y + 2, y + 3);
+      }
+    }
+  }
+  const details = mesh.finish();
+  return details.indices.length ? [details] : [];
+}
+
+function socketPosition(socket: BuildingSocket, mass: BuildingMass): PointXYZ {
+  const shell = buildMassShell(mass);
+  const xs = shell.topOutline.map(([x]) => x);
+  const zs = shell.topOutline.map(([, z]) => z);
+  const centerX = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const centerZ = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const height =
+    mass.roof.type === "flat"
+      ? shell.eaveHeightPx + (mass.roof.parapet_px ?? 0)
+      : shell.eaveHeightPx +
+        maximumRoofRise(
+          mass.roof,
+          Math.max(...xs) - Math.min(...xs),
+          Math.max(...zs) - Math.min(...zs),
+        );
+  switch (socket.on) {
+    case "ground":
+      return [centerX, 0, centerZ];
+    case "roof":
+      return [centerX, height, centerZ];
+    case "facade_n":
+      return [centerX, shell.eaveHeightPx / 2, Math.max(...zs)];
+    case "facade_e":
+      return [Math.max(...xs), shell.eaveHeightPx / 2, centerZ];
+    case "facade_s":
+      return [centerX, shell.eaveHeightPx / 2, Math.min(...zs)];
+    case "facade_w":
+      return [Math.min(...xs), shell.eaveHeightPx / 2, centerZ];
+  }
+}
+
+export function buildBuildingGeometry(
+  description: BuildingDescription,
+  facadeAtlas?: FacadeAtlas,
+): BuildingGeometry {
+  const lod0: MeshData[] = [];
+  const lod1: MeshData[] = [];
+  let highestPoint = 0;
+  for (const mass of description.masses) {
+    const shell = buildMassShell(mass);
+    const xs = shell.topOutline.map(([x]) => x);
+    const zs = shell.topOutline.map(([, z]) => z);
+    highestPoint = Math.max(
+      highestPoint,
+      shell.eaveHeightPx +
+        maximumRoofRise(
+          mass.roof,
+          Math.max(...xs) - Math.min(...xs),
+          Math.max(...zs) - Math.min(...zs),
+        ),
+    );
+    lod0.push(...buildMassMeshes(mass, true, facadeAtlas));
+    lod0.push(...addFacadeDetails(description, mass));
+    lod1.push(...buildMassMeshes(mass, true, facadeAtlas));
+  }
+
+  const [tileWidth, tileDepth] = description.footprint_tiles;
+  const widthPx = tileWidth * GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const depthPx = tileDepth * GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
+  let minX = 0;
+  let maxX = widthPx;
+  let minZ = 0;
+  let maxZ = depthPx;
+  let maxY = highestPoint;
+  for (const mesh of lod0) {
+    for (let index = 0; index < mesh.positions.length; index += 3) {
+      const x = Math.round(mesh.positions[index] / metersPerPixel);
+      const y = Math.round(mesh.positions[index + 1] / metersPerPixel);
+      const z = Math.round(-mesh.positions[index + 2] / metersPerPixel);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  const lod2 = new MeshBuilder("lod2_box");
+  addBox(lod2, [minX, 0, minZ, maxX, maxY, maxZ]);
+  const massById = new Map(description.masses.map((mass) => [mass.id, mass]));
+  const sockets = description.sockets.map((socket) => {
+    const mass = massById.get(socket.mass);
+    if (!mass)
+      throw new Error(
+        `Socket ${socket.id} references missing mass ${socket.mass}`,
+      );
+    return {
+      id: socket.id,
+      pos_px: socketPosition(socket, mass),
+      tags: socket.tags,
+    };
+  });
+  return {
+    lods: [
+      { name: "LOD0", meshes: lod0 },
+      { name: "LOD1", meshes: lod1 },
+      { name: "LOD2", meshes: [lod2.finish()] },
+    ],
+    sockets,
+    size_px: [maxX - minX, maxY, maxZ - minZ],
+  };
+}

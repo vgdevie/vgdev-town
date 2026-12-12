@@ -129,9 +129,9 @@
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
 | [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | heavy | done |
-| [C-02](C-buildings/C-02.md) | Генератор: геометрия | C | agent | C-01 | standard | todo |
-| [C-03](C-buildings/C-03.md) | Генератор: текстуры фасадов | C | agent | C-02 | standard | todo |
-| [C-04](C-buildings/C-04.md) | Headless-рендер | C | agent | M0-07, C-02 | standard | todo |
+| [C-02](C-buildings/C-02.md) | Генератор: геометрия | C | agent | C-01 | standard | review |
+| [C-03](C-buildings/C-03.md) | Генератор: текстуры фасадов | C | agent | C-02 | standard | review |
+| [C-04](C-buildings/C-04.md) | Headless-рендер | C | agent | M0-07, C-02 | standard | review |
 | [C-05](C-buildings/C-05.md) | Тестовые описания зданий | C | agent+human | C-01, C-02, C-03 | standard | todo |
 | [C-06](C-buildings/C-06.md) | Стартовая библиотека модулей фасадов | C | human | C-03 | standard | todo |
 | [C-07](C-buildings/C-07.md) | MCP-сервер инструментов | C | agent | C-01, C-02, C-03, C-04 | standard | todo |

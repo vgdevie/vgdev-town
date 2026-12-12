@@ -1,0 +1,15 @@
+{
+  "schema": "facade-module/1",
+  "id": "garage_single",
+  "type": "garage",
+  "size_px": [10, 10],
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "metal": {
+      "base_palette_index": 58,
+      "palette_indices": [57, 58, 59]
+    }
+  },
+  "albedo": "albedo.png"
+}

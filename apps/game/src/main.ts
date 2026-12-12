@@ -36,6 +36,7 @@ import {
   createRoadCatalogPreview,
   createRoadPathPreview,
 } from "./render/road-catalog-preview";
+import { createBuildingPreview } from "./render/building-preview";
 import { roadPathExamples } from "./test-scenes/road-previews";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
@@ -397,6 +398,10 @@ function reportSaveError(error: unknown): void {
 
 async function startGame(options?: WorldStartOptions): Promise<void> {
   const testScene = parameters.get("test");
+  if (testScene === "building_preview") {
+    await startBuildingPreview();
+    return;
+  }
   if (
     testScene === "road_catalog" ||
     testScene === "road_paths" ||
@@ -2207,6 +2212,101 @@ async function startRoadCatalogPreview(
     if (isTestMode || waterPreview) {
       applicationRoot.dataset.renderFrame = String(++renderedFrame);
     }
+  });
+  scene.executeWhenReady(() => {
+    applicationRoot.dataset.testReady = "true";
+  });
+}
+
+async function startBuildingPreview(): Promise<void> {
+  const assetDirectory = parameters.get("asset");
+  if (
+    !assetDirectory ||
+    !/^\/render-headless-[a-f0-9-]+$/.test(assetDirectory)
+  ) {
+    throw new Error(
+      "Building preview requires a render-headless asset directory.",
+    );
+  }
+  const renderer = await createRenderer(canvas, graphicsSettings);
+  activeRenderer = renderer;
+  canvas.hidden = false;
+  overlay.root.style.display = "none";
+  const { scene, ground } = createGameScene(renderer.engine);
+  ground.isVisible = false;
+  scene.animationsEnabled = false;
+  const layout = await createBuildingPreview(scene, assetDirectory);
+  const camera = createCamera("building-preview-camera", scene, canvas);
+  camera.target.copyFrom(layout.center);
+  const view = parameters.get("view") ?? "iso";
+  const sideCameraAngles: Record<string, number> = {
+    north: Math.PI / 2,
+    east: 0,
+    south: -Math.PI / 2,
+    west: Math.PI,
+  };
+  if (
+    view !== "custom" &&
+    view !== "iso" &&
+    view !== "top" &&
+    !(view in sideCameraAngles)
+  ) {
+    throw new Error(`Unknown building preview view: ${view}`);
+  }
+  if (view === "top") {
+    camera.beta = GAME_CONSTANTS.debug.buildingPreviewTopBetaRadians;
+  } else if (view === "custom") {
+    const alphaValue = parameters.get("alpha");
+    const betaValue = parameters.get("beta");
+    const alphaDegrees = Number(alphaValue);
+    const betaDegrees = Number(betaValue);
+    if (
+      alphaValue === null ||
+      betaValue === null ||
+      !Number.isFinite(alphaDegrees) ||
+      !Number.isFinite(betaDegrees) ||
+      betaDegrees < 0 ||
+      betaDegrees > 90
+    ) {
+      throw new Error(
+        "Custom building camera requires alpha and beta degrees.",
+      );
+    }
+    camera.alpha = (alphaDegrees * Math.PI) / 180;
+    camera.beta = Math.max(
+      GAME_CONSTANTS.debug.buildingPreviewTopBetaRadians,
+      Math.PI / 2 - (betaDegrees * Math.PI) / 180,
+    );
+  } else if (view !== "iso") {
+    camera.alpha = sideCameraAngles[view];
+  }
+  camera.lowerBetaLimit = camera.beta;
+  camera.upperBetaLimit = camera.beta;
+  const maxDimension = Math.max(layout.width, layout.height, layout.depth);
+  camera.radius =
+    maxDimension * GAME_CONSTANTS.debug.buildingPreviewCameraDistanceMultiplier;
+  applyTestRotation(camera);
+  scene.activeCamera = camera;
+
+  const resize = () => {
+    renderer.engine.resize();
+    const aspectRatio = canvas.clientWidth / canvas.clientHeight;
+    const viewHeight =
+      maxDimension * GAME_CONSTANTS.debug.buildingPreviewCameraViewScale;
+    const viewWidth = viewHeight * aspectRatio;
+    camera.orthoLeft = -viewWidth / 2;
+    camera.orthoRight = viewWidth / 2;
+    camera.orthoTop = viewHeight / 2;
+    camera.orthoBottom = -viewHeight / 2;
+  };
+  resize();
+  window.addEventListener("resize", resize);
+  disposeStreaming = () => window.removeEventListener("resize", resize);
+  applicationRoot.dataset.worldStatus = "ready";
+  let renderedFrame = 0;
+  renderer.engine.runRenderLoop(() => {
+    scene.render();
+    applicationRoot.dataset.renderFrame = String(++renderedFrame);
   });
   scene.executeWhenReady(() => {
     applicationRoot.dataset.testReady = "true";

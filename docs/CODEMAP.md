@@ -11,6 +11,7 @@ Game client
 - [bridge/road-templates.ts](../apps/game/src/bridge/road-templates.ts) — No module summary.
 - [bridge/sim-worker.ts](../apps/game/src/bridge/sim-worker.ts) — No module summary.
 - [bridge/simulation-client.ts](../apps/game/src/bridge/simulation-client.ts) — No module summary.
+- [bridge/traffic-view.ts](../apps/game/src/bridge/traffic-view.ts) — No module summary.
 - [camera/camera-controller.ts](../apps/game/src/camera/camera-controller.ts) — No module summary.
 - [camera/camera-math.ts](../apps/game/src/camera/camera-math.ts) — No module summary.
 - [camera/touch-tap.ts](../apps/game/src/camera/touch-tap.ts) — No module summary.
@@ -20,6 +21,7 @@ Game client
 - [pwa/fullscreen.ts](../apps/game/src/pwa/fullscreen.ts) — No module summary.
 - [pwa/pwa-ui.ts](../apps/game/src/pwa/pwa-ui.ts) — No module summary.
 - [pwa/update-manager.ts](../apps/game/src/pwa/update-manager.ts) — No module summary.
+- [render/building-preview.ts](../apps/game/src/render/building-preview.ts) — No module summary.
 - [render/engine.ts](../apps/game/src/render/engine.ts) — No module summary.
 - [render/fog-ring.ts](../apps/game/src/render/fog-ring.ts) — No module summary.
 - [render/graphics-settings.ts](../apps/game/src/render/graphics-settings.ts) — No module summary.
@@ -31,7 +33,9 @@ Game client
 - [render/scene.ts](../apps/game/src/render/scene.ts) — No module summary.
 - [render/terrain-material.ts](../apps/game/src/render/terrain-material.ts) — No module summary.
 - [render/terrain-shadows.ts](../apps/game/src/render/terrain-shadows.ts) — No module summary.
+- [render/traffic-gate-overlay.ts](../apps/game/src/render/traffic-gate-overlay.ts) — No module summary.
 - [render/trip-marker-overlay.ts](../apps/game/src/render/trip-marker-overlay.ts) — No module summary.
+- [render/vehicle-renderer.ts](../apps/game/src/render/vehicle-renderer.ts) — No module summary.
 - [render/water-material.ts](../apps/game/src/render/water-material.ts) — No module summary.
 - [streaming/bridge-geometry.ts](../apps/game/src/streaming/bridge-geometry.ts) — No module summary.
 - [streaming/chunk-fixture.ts](../apps/game/src/streaming/chunk-fixture.ts) — No module summary.
@@ -66,9 +70,11 @@ Game client
 - [ui/road-tools.ts](../apps/game/src/ui/road-tools.ts) — No module summary.
 - [ui/strings.ts](../apps/game/src/ui/strings.ts) — No module summary.
 - [ui/terrain-tools.ts](../apps/game/src/ui/terrain-tools.ts) — No module summary.
+- [ui/time-controls.ts](../apps/game/src/ui/time-controls.ts) — No module summary.
 - [ui/tools/panel.ts](../apps/game/src/ui/tools/panel.ts) — No module summary.
 - [ui/tools/registry.ts](../apps/game/src/ui/tools/registry.ts) — No module summary.
 - [ui/tools/submenu.ts](../apps/game/src/ui/tools/submenu.ts) — No module summary.
+- [ui/traffic-debug-panel.ts](../apps/game/src/ui/traffic-debug-panel.ts) — No module summary.
 - [ui/worker-error.ts](../apps/game/src/ui/worker-error.ts) — No module summary.
 - [wasm-modules.d.ts](../apps/game/src/wasm-modules.d.ts) — No module summary.
 
@@ -94,9 +100,9 @@ Rust simulation and road graph
 - [markers.rs](../packages/sim-core/src/markers.rs) — No module summary.
 - [props.rs](../packages/sim-core/src/props.rs) — Prepare removal on a working chunk, without committing it or modifying history.
 - [regional_highways.rs](../packages/sim-core/src/regional_highways.rs) — Computes a virtual city's attractiveness without storing it in the world.
-- [road_bridge.rs](../packages/sim-core/src/road_bridge.rs) — No module summary.
+- [road_bridge.rs](../packages/sim-core/src/road_bridge.rs) — 45° pieces whose deck crosses a corner triangle of the tile.
 - [road_catalog.rs](../packages/sim-core/src/road_catalog.rs) — No module summary.
-- [road_elevation.rs](../packages/sim-core/src/road_elevation.rs) — Diagonal stretch of a ramp that cannot lie on the ground and is raised as a flat bridge deck.
+- [road_elevation.rs](../packages/sim-core/src/road_elevation.rs) — Cheap ruler estimate from the planner's height profile, without pieces, joins or piers.
 - [road_graph.rs](../packages/sim-core/src/road_graph.rs) — Builds deterministic lane graphs, road connections, and conflict zones.
 - [road_lane_layout.rs](../packages/sim-core/src/road_lane_layout.rs) — Равномерная раскладка полос склеенных попутных проезжих частей.
 - [road_merge.rs](../packages/sim-core/src/road_merge.rs) — A ramp dead end beside a highway is the taper tile of the auxiliary lane, so it
@@ -105,7 +111,11 @@ Rust simulation and road graph
 - [roads.rs](../packages/sim-core/src/roads.rs) — Правка чанка: сбрасывает зависящие от него области, а построенные регионы
 - [terrain.rs](../packages/sim-core/src/terrain.rs) — No module summary.
 - [terrain_edit.rs](../packages/sim-core/src/terrain_edit.rs) — Inclusive rectangle of global tile coordinates.
-- [traffic.rs](../packages/sim-core/src/traffic.rs) — No module summary.
+- [traffic.rs](../packages/sim-core/src/traffic.rs) — Drop cached portal-to-portal paths for every graph region that changed.
+- [traffic/city.rs](../packages/sim-core/src/traffic/city.rs) — No module summary.
+- [traffic/routing.rs](../packages/sim-core/src/traffic/routing.rs) — Region-level portal routing with cached A* paths inside each region.
+- [traffic/transit.rs](../packages/sim-core/src/traffic/transit.rs) — No module summary.
+- [traffic/warm_start.rs](../packages/sim-core/src/traffic/warm_start.rs) — No module summary.
 - [vegetation.rs](../packages/sim-core/src/vegetation.rs) — No module summary.
 - [water.rs](../packages/sim-core/src/water.rs) — A rational position on an edge, from its first corner to its second.
 - [world.rs](../packages/sim-core/src/world.rs) — Guarantees that unloaded chunks only reference the built-in road catalog.
@@ -164,6 +174,9 @@ Chunked world serialization
 - [render/road-material.test.ts](../apps/game/src/render/road-material.test.ts)
 - [render/terrain-material.test.ts](../apps/game/src/render/terrain-material.test.ts)
 - [render/terrain-shadows.test.ts](../apps/game/src/render/terrain-shadows.test.ts)
+- [render/trip-marker-overlay.test.ts](../apps/game/src/render/trip-marker-overlay.test.ts)
+- [render/vehicle-renderer.test.ts](../apps/game/src/render/vehicle-renderer.test.ts)
+- [streaming/bridge-crossing.test.ts](../apps/game/src/streaming/bridge-crossing.test.ts)
 - [streaming/bridge-geometry.test.ts](../apps/game/src/streaming/bridge-geometry.test.ts)
 - [streaming/chunk-streamer.test.ts](../apps/game/src/streaming/chunk-streamer.test.ts)
 - [streaming/origin.test.ts](../apps/game/src/streaming/origin.test.ts)
@@ -184,12 +197,15 @@ Chunked world serialization
 - [ui/new-game-menu.test.ts](../apps/game/src/ui/new-game-menu.test.ts)
 - [ui/road-tools.test.ts](../apps/game/src/ui/road-tools.test.ts)
 - [ui/terrain-tools.test.ts](../apps/game/src/ui/terrain-tools.test.ts)
+- [ui/time-controls.test.ts](../apps/game/src/ui/time-controls.test.ts)
 - [ui/tools/panel.test.ts](../apps/game/src/ui/tools/panel.test.ts)
 - [ui/tools/submenu.test.ts](../apps/game/src/ui/tools/submenu.test.ts)
+- [ui/traffic-debug-panel.test.ts](../apps/game/src/ui/traffic-debug-panel.test.ts)
 
 ### apps/game/visual-tests
 
 - [build-tools.spec.ts](../apps/game/visual-tests/build-tools.spec.ts)
+- [building-preview.spec.ts](../apps/game/visual-tests/building-preview.spec.ts)
 - [chunk-seams.spec.ts](../apps/game/visual-tests/chunk-seams.spec.ts)
 - [chunk-streaming.spec.ts](../apps/game/visual-tests/chunk-streaming.spec.ts)
 - [dev-pwa.spec.ts](../apps/game/visual-tests/dev-pwa.spec.ts)
@@ -205,6 +221,7 @@ Chunked world serialization
 - [terrain-shadows.spec.ts](../apps/game/visual-tests/terrain-shadows.spec.ts)
 - [terrain-tools.spec.ts](../apps/game/visual-tests/terrain-tools.spec.ts)
 - [touch-camera.spec.ts](../apps/game/visual-tests/touch-camera.spec.ts)
+- [traffic.spec.ts](../apps/game/visual-tests/traffic.spec.ts)
 - [wall-road-worker.spec.ts](../apps/game/visual-tests/wall-road-worker.spec.ts)
 - [water-worker.spec.ts](../apps/game/visual-tests/water-worker.spec.ts)
 - [water.spec.ts](../apps/game/visual-tests/water.spec.ts)
@@ -222,7 +239,9 @@ Chunked world serialization
 ### tools/testing
 
 - [areas.test.mjs](../tools/testing/areas.test.mjs)
+- [check-fast-cache.test.mjs](../tools/testing/check-fast-cache.test.mjs)
 - [check-fast-hook.test.mjs](../tools/testing/check-fast-hook.test.mjs)
+- [test-ports.test.mjs](../tools/testing/test-ports.test.mjs)
 
 ## Test scenes
 
@@ -233,13 +252,21 @@ Chunked world serialization
 - `fog_ring` (`chunks`) — Playable boundary and fog ring
 - `cliff_corners` (`terrain`) — Terrain cliff corner geometry
 - `road_catalog` (`roads`) — Road piece catalog reference
+- `building_preview` (`buildings`) — Generated building with facade atlas materials
 - `road_paths` (`roads`) — Road path planning references
 - `road_diagonal_intersections` (`roads`) — Diagonal road intersection references
 - `road_surfaces` (`roads`) — Road surface mesh reference
 - `road_connections` (`roads`) — Road connection and merge geometry
+- `traffic_intersection` (`traffic`) — Deterministic low-poly vehicles at a four-way junction
+- `traffic_congestion` (`traffic`) — Lane congestion overlay by measured speed ratio
+- `traffic_transit` (`traffic`) — Live gate-to-gate traffic on a generated regional highway
+- `traffic_city` (`traffic`) — Live freight trips between depot and shop markers
 - `road_median_diagonal` (`roads`) — Highway median on diagonal roads
 - `road_levels` (`roads`) — Roads at multiple elevation levels
 - `road_ramp_river` (`roads`) — Road ramps beside a river
+- `road_ramp_diagonal_bridge` (`roads`) — Diagonal ramp bridges on columns
+- `road_bridge_junctions` (`roads`) — Mixed-profile T, X and corner branches on bridge decks
+- `road_bridge_crossing` (`roads`) — Level 1 and level 2 bridges crossing on shared tiles
 - `road_highway_mountains` (`roads`) — Highway through mountain terrain
 - `road_highway_median_ramp` (`roads`) — Highway median and ramp geometry
 - `road_auxiliary_lanes` (`roads`) — Acceleration and deceleration lanes

@@ -206,6 +206,15 @@ if (normalized.some((file) => file.startsWith("tools/road-catalog/"))) {
 if (normalized.some((file) => file.startsWith("tools/building-description/"))) {
   run("building description tests", "pnpm", ["test:building-description"]);
 }
+if (normalized.some((file) => file.startsWith("packages/building-gen/"))) {
+  run("building geometry TypeScript", "pnpm", [
+    "--filter",
+    "@vgdev/building-gen",
+    "exec",
+    "tsc",
+  ]);
+  run("building geometry tests", "pnpm", ["test:building-gen"]);
+}
 if (!quiet) console.log("\ncheck:fast passed.");
 if (checkFingerprint) {
   saveCheckCache(checkCachePath(root), checkFingerprint);

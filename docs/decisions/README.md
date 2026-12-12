@@ -27,3 +27,5 @@
 | [0021](0021-agent-tooling.md) | Инструменты агентов: задачи как данные, уровни проверок, навигация |
 | [0022](0022-highway-median-barriers.md) | Отбойник между встречными шоссе |
 | [0023](0023-traffic-debug-worker-contract.md) | Отладка трафика Worker и стабильные ID машин |
+| [0024](0024-building-generator-typescript.md) | Генератор зданий на TypeScript |
+| [0025](0025-building-geometry.md) | Пиксельная геометрия крыш и отступов зданий |

@@ -1,0 +1,113 @@
+import type { MassDimensions } from "./mass.js";
+
+export type Pitch = "low" | "medium" | "steep";
+export type Roof =
+  | {
+      readonly type: "flat";
+      readonly material: string;
+      readonly parapet_px?: number;
+    }
+  | {
+      readonly type: "gable";
+      readonly material: string;
+      readonly ridge_axis: "x" | "z";
+      readonly pitch: Pitch;
+      readonly overhang_px?: number;
+    }
+  | {
+      readonly type: "shed";
+      readonly material: string;
+      readonly slope_dir: "n" | "e" | "s" | "w";
+      readonly pitch: Pitch;
+      readonly overhang_px?: number;
+    }
+  | {
+      readonly type: "hip";
+      readonly material: string;
+      readonly pitch: Pitch;
+      readonly overhang_px?: number;
+    }
+  | {
+      readonly type: "pyramid";
+      readonly material: string;
+      readonly pitch: Pitch;
+      readonly overhang_px?: number;
+    }
+  | {
+      readonly type: "mansard";
+      readonly material: string;
+      readonly pitch: Pitch;
+      readonly overhang_px?: number;
+    }
+  | {
+      readonly type: "sawtooth";
+      readonly material: string;
+      readonly ridge_axis: "x" | "z";
+      readonly pitch: Pitch;
+      readonly count: number;
+    };
+
+export interface BuildingMass extends MassDimensions {
+  readonly id: string;
+  readonly roof: Roof;
+}
+
+export interface Facade {
+  readonly material?: string;
+  readonly pattern?: string;
+  readonly bay_width_px?: number;
+  readonly ground_floor?: {
+    readonly kind: "plain" | "entrance" | "shopfront" | "garage" | "arcade";
+    readonly pattern?: string;
+  };
+  readonly window_module?: string;
+  readonly door_module?: string;
+  readonly cornice?: string;
+  readonly copy_of?: "n" | "e" | "s" | "w";
+  readonly mirror_of?: "n" | "e" | "s" | "w";
+  readonly simplify?: boolean;
+  readonly balconies?: {
+    readonly module: string;
+    readonly floors: readonly number[];
+    readonly bays: readonly number[];
+  };
+  readonly inferred?: boolean;
+}
+
+export interface BuildingSocket {
+  readonly id: string;
+  readonly mass: string;
+  readonly on:
+    "roof" | "facade_n" | "facade_e" | "facade_s" | "facade_w" | "ground";
+  readonly tags: readonly string[];
+}
+
+export interface BuildingAwning {
+  readonly kind: "awning";
+  readonly facade: "n" | "e" | "s" | "w";
+  readonly bays: readonly number[];
+  readonly floor: number;
+  readonly material: string;
+}
+
+export interface BuildingSign {
+  readonly kind: "sign";
+  readonly facade: "n" | "e" | "s" | "w";
+  readonly bay: number;
+  readonly floor: number;
+  readonly texture_request: string;
+}
+
+export type BuildingDetail = BuildingAwning | BuildingSign;
+
+export interface BuildingDescription {
+  readonly id: string;
+  readonly footprint_tiles: readonly [width: number, depth: number];
+  readonly masses: readonly BuildingMass[];
+  readonly facades: Readonly<Record<"n" | "e" | "s" | "w", Facade>>;
+  readonly details: readonly BuildingDetail[];
+  readonly sockets: readonly BuildingSocket[];
+  readonly colors: Readonly<
+    Record<string, { readonly palette?: number; readonly sample?: string }>
+  >;
+}

@@ -1,0 +1,15 @@
+{
+  "schema": "facade-module/1",
+  "id": "door_entrance_metal",
+  "type": "door",
+  "size_px": [8, 10],
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "door": {
+      "base_palette_index": 25,
+      "palette_indices": [24, 25, 26]
+    }
+  },
+  "albedo": "albedo.png"
+}

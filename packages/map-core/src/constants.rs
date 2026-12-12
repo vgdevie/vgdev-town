@@ -776,6 +776,17 @@ pub mod building {
     pub const FACADE_BAY_INCREMENT_PIXELS: i32 = 1;
 }
 
+pub mod building_textures {
+    pub const ATLAS_PADDING_PIXELS: i32 = 4;
+    pub const DIRT_BAND_PIXELS: i32 = 2;
+    pub const NOISE_DENOMINATOR: i32 = 29;
+    pub const DRIP_LENGTH_MIN_PIXELS: i32 = 1;
+    pub const DRIP_LENGTH_MAX_PIXELS: i32 = 3;
+    pub const PALETTE_SHADE_STEP: i32 = 1;
+    pub const DRIP_SHADE_STEPS: i32 = 2;
+    pub const DIRT_SHADE_START_STEPS: i32 = 2;
+}
+
 pub mod palette {
     pub const CORE_COLOR_COUNT_MIN: i32 = 96;
     pub const CORE_COLOR_COUNT_MAX: i32 = 128;
@@ -799,4 +810,10 @@ pub mod debug {
     pub const ROAD_CATALOG_PREVIEW_LANE_HEIGHT_METERS: f64 = 0.16;
     pub const ROAD_CATALOG_PREVIEW_LABEL_OFFSET_METERS: f64 = 0.2;
     pub const ROAD_CATALOG_PREVIEW_LABEL_FONT_PIXELS: i32 = 28;
+    pub const BUILDING_PREVIEW_CAMERA_DISTANCE_MULTIPLIER: i32 = 2;
+    pub const BUILDING_PREVIEW_CAMERA_VIEW_SCALE: f64 = 1.6;
+    pub const BUILDING_PREVIEW_TOP_BETA_RADIANS: f64 = 0.001;
+    pub const BUILDING_PREVIEW_HEMISPHERIC_LIGHT_INTENSITY: f64 = 0.6;
+    pub const BUILDING_PREVIEW_DIRECTIONAL_LIGHT_INTENSITY: f64 = 0.35;
+    pub const BUILDING_PREVIEW_EMISSIVE_INTENSITY: f64 = 0.35;
 }

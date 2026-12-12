@@ -52,6 +52,13 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "building_preview",
+    description: "Generated building with facade atlas materials",
+    area: "buildings",
+    defaultCamera: "iso",
+    viewport: { width: 1200, height: 900 },
+  },
+  {
     id: "road_paths",
     description: "Road path planning references",
     area: "roads",

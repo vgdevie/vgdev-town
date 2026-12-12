@@ -1,0 +1,15 @@
+{
+  "schema": "facade-module/1",
+  "id": "balcony_concrete",
+  "type": "balcony",
+  "size_px": [10, 3],
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "trim": {
+      "base_palette_index": 28,
+      "palette_indices": [27, 28, 29]
+    }
+  },
+  "albedo": "albedo.png"
+}

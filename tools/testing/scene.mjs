@@ -52,6 +52,24 @@ async function renderScene(input) {
     cwd: root,
     stdio: "inherit",
   });
+  if (scene.id === "building_preview") {
+    execFileSync(
+      process.execPath,
+      [
+        "tools/render-headless/cli.mjs",
+        "views",
+        "tools/building-description/fixtures/valid.json",
+        "--views",
+        camera,
+        "--png",
+        output,
+        "--rotate",
+        rotation,
+      ],
+      { cwd: root, stdio: "inherit" },
+    );
+    return;
+  }
 
   const { chromium } = requireFromGame("@playwright/test");
   const serverResponse = await fetch("http://127.0.0.1:5173").catch(

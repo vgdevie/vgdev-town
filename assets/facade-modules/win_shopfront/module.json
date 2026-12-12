@@ -1,0 +1,21 @@
+{
+  "schema": "facade-module/1",
+  "id": "win_shopfront",
+  "type": "shopfront",
+  "size_px": [10, 8],
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "frame": {
+      "base_palette_index": 22,
+      "palette_indices": [21, 22, 23]
+    },
+    "glass": {
+      "base_palette_index": 103,
+      "palette_indices": [101, 103, 105],
+      "emissive": true
+    }
+  },
+  "albedo": "albedo.png",
+  "emissive": "emissive.png"
+}

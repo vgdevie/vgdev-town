@@ -1,0 +1,17 @@
+{
+  "schema": "facade-module/1",
+  "id": "wall_brick_red",
+  "type": "wall",
+  "size_px": [10, 10],
+  "material_id": "brick_red",
+  "epochs": ["prototype"],
+  "styles": ["placeholder"],
+  "color_slots": {
+    "wall": {
+      "base_palette_index": 21,
+      "palette_indices": [20, 21, 22],
+      "color_property": "material"
+    }
+  },
+  "albedo": "albedo.png"
+}

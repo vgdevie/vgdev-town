@@ -1,0 +1,19 @@
+{
+  "schema": "facade-module-library/1",
+  "modules_version": "0.3.0",
+  "modules": [
+    "win_1960_double",
+    "win_tall_single",
+    "win_shopfront",
+    "door_entrance_metal",
+    "door_simple_wood",
+    "arch_simple",
+    "garage_single",
+    "wall_brick_red",
+    "wall_plaster",
+    "cornice_simple",
+    "balcony_concrete",
+    "awning_simple",
+    "roof_tile_red"
+  ]
+}
