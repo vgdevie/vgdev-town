@@ -2183,22 +2183,17 @@ fn neighbors_for_tile_road(
                         )
                     })
             };
-            let bridge_flag = crate::constants::roads::BRIDGE_FLAG as u8;
-            // Recalculating an overpass must not grow lateral branches between its ramps.
-            if profile == "ramp"
-                && other_profile == profile
-                && current.flags & other.flags & bridge_flag != 0
-                && current.base_height == other.base_height
-                && runs_alongside(current_shape)
-                && runs_alongside(other_shape)
-            {
-                continue;
-            }
-            if matches!(
+            let preserve_parallel = matches!(
                 mode,
                 RecalcMode::PreserveParallel | RecalcMode::PreserveParallelNoJoin(_)
-            ) && profile == other_profile
-                && road_profile(profile).is_some_and(|profile| profile.mergeable)
+            );
+            let bridge_flag = crate::constants::roads::BRIDGE_FLAG as u8;
+            let keep_separate_ramps = profile == "ramp"
+                && (preserve_parallel || current.flags & other.flags & bridge_flag != 0);
+            if profile == other_profile
+                && (keep_separate_ramps
+                    || preserve_parallel
+                        && road_profile(profile).is_some_and(|profile| profile.mergeable))
                 && current.base_height == other.base_height
                 && runs_alongside(current_shape)
                 && runs_alongside(other_shape)

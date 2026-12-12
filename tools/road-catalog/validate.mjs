@@ -15,6 +15,7 @@ const allowedShapes = new Set([
   "x",
   "side_join",
   "end_join",
+  "ramp_junction",
   "diag",
   "diag_in",
   "diag_t",

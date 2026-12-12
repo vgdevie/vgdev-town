@@ -1196,6 +1196,15 @@ mod tests {
                 roads.extend((-1..=3).map(|z| road("core:ramp/straight", 1, z, 0)));
                 roads
             }),
+            (
+                "M5-29-highway-parallel-ramp-split",
+                vec![
+                    road("core:highway/straight", 0, -1, 0),
+                    road("core:highway/ramp_junction", 0, 0, 0),
+                    road("core:ramp/straight", 0, 1, 0),
+                    road("core:ramp/straight", 1, 1, 0),
+                ],
+            ),
             ("M5-19-bridge-corner-ramp-branch", {
                 let mut world = crate::world::ChunkWorld::new(
                     crate::world::WorldBounds {

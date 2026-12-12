@@ -434,6 +434,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "road_highway_mountains" &&
     testScene !== "road_highway_median_ramp" &&
     testScene !== "road_auxiliary_lanes" &&
+    testScene !== "road_highway_ramp_split" &&
     testScene !== "road_junction_corners" &&
     testScene !== "road_bridges" &&
     testScene !== "traffic_intersection" &&
@@ -586,6 +587,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene === "road_highway_mountains" ||
     testScene === "road_highway_median_ramp" ||
     testScene === "road_auxiliary_lanes" ||
+    testScene === "road_highway_ramp_split" ||
     testScene === "road_junction_corners" ||
     testScene === "road_bridges" ||
     testScene === "traffic_intersection" ||
@@ -1006,6 +1008,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               testScene === "road_highway_mountains" ||
               testScene === "road_highway_median_ramp" ||
               testScene === "road_auxiliary_lanes" ||
+              testScene === "road_highway_ramp_split" ||
               testScene === "road_junction_corners" ||
               testScene === "traffic_intersection" ||
               testScene === "traffic_congestion"

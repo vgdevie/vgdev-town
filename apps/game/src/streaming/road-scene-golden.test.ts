@@ -77,6 +77,11 @@ const frames = [
   { name: "road-highway-median-ramp", scene: "road_highway_median_ramp" },
   { name: "road-auxiliary-lanes", scene: "road_auxiliary_lanes" },
   {
+    name: "M5-29-highway-ramp-split",
+    scene: "road_highway_ramp_split",
+    lanes: true,
+  },
+  {
     name: "road-junction-ramp-90",
     scene: "road_junction_corners",
     focus: [-11, 3],

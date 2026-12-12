@@ -837,6 +837,61 @@ for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
   }
 }
 
+{
+  const center = tilePixels / 2;
+  const inlet = makeConnector("highway", "south", false, center);
+  const exits = ["left", "right"].map((id, index) => ({
+    ...makeConnector("ramp", "north", false, center + index * tilePixels),
+    id,
+  }));
+  const mask = [
+    [0, 0],
+    [1, 0],
+  ];
+  pieces.push({
+    schemaVersion: roads.catalogSchemaVersion,
+    id: "core:highway/ramp_junction",
+    profile: "highway",
+    shape: "ramp_junction",
+    heights: { baseSteps: 0 },
+    footprint: {
+      widthTiles: 2,
+      heightTiles: 1,
+      mask,
+      triangles: mask.flatMap(([x, z]) =>
+        ["n", "e", "s", "w"].map((side) => [x, z, side]),
+      ),
+    },
+    connectors: [inlet, ...exits],
+    lanes: exits.map((outlet, index) => ({
+      id: `lane_${index}`,
+      type: "drive",
+      direction: "forward",
+      speedKmh: profiles.ramp.speedKmh,
+      from: inlet.id,
+      to: outlet.id,
+      segments: [
+        {
+          type: "line",
+          start: boundaryPoint(
+            inlet,
+            inlet.signature.lanes[index],
+            2 * tilePixels,
+            tilePixels,
+          ),
+          end: boundaryPoint(
+            outlet,
+            outlet.signature.lanes[0],
+            2 * tilePixels,
+            tilePixels,
+          ),
+        },
+      ],
+    })),
+    mesh_hints: {},
+  });
+}
+
 mkdirSync(outputDirectory, { recursive: true });
 for (const entry of readdirSync(outputDirectory)) {
   if (entry.endsWith(".json")) rmSync(resolve(outputDirectory, entry));

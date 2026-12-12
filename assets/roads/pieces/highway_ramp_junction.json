@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 3,
+  "id": "core:highway/ramp_junction",
+  "profile": "highway",
+  "shape": "ramp_junction",
+  "heights": {
+    "baseSteps": 0
+  },
+  "footprint": {
+    "widthTiles": 2,
+    "heightTiles": 1,
+    "mask": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ]
+    ],
+    "triangles": [
+      [
+        0,
+        0,
+        "n"
+      ],
+      [
+        0,
+        0,
+        "e"
+      ],
+      [
+        0,
+        0,
+        "s"
+      ],
+      [
+        0,
+        0,
+        "w"
+      ],
+      [
+        1,
+        0,
+        "n"
+      ],
+      [
+        1,
+        0,
+        "e"
+      ],
+      [
+        1,
+        0,
+        "s"
+      ],
+      [
+        1,
+        0,
+        "w"
+      ]
+    ]
+  },
+  "connectors": [
+    {
+      "id": "south",
+      "side": "south",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "highway",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": -5
+          },
+          {
+            "type": "drive",
+            "direction": "in",
+            "lateralOffsetPx": 5
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "left",
+      "side": "north",
+      "offsetPx": 16,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    },
+    {
+      "id": "right",
+      "side": "north",
+      "offsetPx": 48,
+      "signature": {
+        "profile": "ramp",
+        "lanes": [
+          {
+            "type": "drive",
+            "direction": "out",
+            "lateralOffsetPx": 0
+          }
+        ]
+      },
+      "heightSteps": 0
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_0",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "south",
+      "to": "left",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 11,
+            "z": 32
+          },
+          "end": {
+            "x": 16,
+            "z": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "lane_1",
+      "type": "drive",
+      "direction": "forward",
+      "speedKmh": 60,
+      "from": "south",
+      "to": "right",
+      "segments": [
+        {
+          "type": "line",
+          "start": {
+            "x": 21,
+            "z": 32
+          },
+          "end": {
+            "x": 48,
+            "z": 0
+          }
+        }
+      ]
+    }
+  ],
+  "mesh_hints": {}
+}

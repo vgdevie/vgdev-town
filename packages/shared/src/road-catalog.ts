@@ -18,7 +18,8 @@ export type RoadShape =
   | "diag_t"
   | "diag_x"
   | "side_join"
-  | "end_join";
+  | "end_join"
+  | "ramp_junction";
 
 export interface RoadPoint {
   x: number;

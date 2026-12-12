@@ -157,6 +157,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "road_highway_ramp_split",
+    description: "Two highway lanes split into parallel one-lane ramps",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
     id: "road_junction_corners",
     description: "Road junction corner details",
     area: "roads",

@@ -109,6 +109,7 @@ test("generates every required profile and piece family", () => {
     "diag_t",
     "diag_x",
     "end_join",
+    "ramp_junction",
     "side_join",
     "slope",
     "straight",
