@@ -1,6 +1,7 @@
 /** Shared loading of generated building assets: metadata, materials and lot props. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import type { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, type Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import { Material } from "@babylonjs/core/Materials/material.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
@@ -12,6 +13,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { LotParkingOutput } from "@vgdev/building-gen/lot";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createVehicleModel } from "./vehicle-renderer";
+import { receiveTerrainShadows } from "./terrain-shadows";
 
 export type Rgb = [number, number, number];
 export type Side = "n" | "e" | "s" | "w";
@@ -177,24 +179,28 @@ export class BuildingMaterials {
     this.detail.diffuseColor = colorFromRgb(metadata.detailColor);
   }
 
-  assign(mesh: AbstractMesh): void {
+  assign(mesh: AbstractMesh, inWorld = false): void {
+    if (inWorld && mesh.name === "lod2_box") {
+      const box = this.flat(mesh.name, this.metadata.detailColor);
+      box.emissiveColor = box.diffuseColor.scale(
+        GAME_CONSTANTS.building.boxAmbientFraction,
+      );
+      mesh.material = box;
+      return;
+    }
     if (mesh.name.includes("_walls") || mesh.name.includes("_plinth")) {
       mesh.material = this.facade;
       return;
     }
-    if (mesh.name === "lot_marking") {
-      mesh.material = this.flat(
-        mesh.name,
-        this.metadata.markingColor ?? [0, 0, 0],
-      );
-      return;
-    }
     const lotMatch = /^lot_(.+)$/.exec(mesh.name);
     if (lotMatch) {
-      mesh.material = this.flat(
-        mesh.name,
-        this.metadata.lotColors?.[lotMatch[1]] ?? this.metadata.detailColor,
-      );
+      const color: Rgb =
+        mesh.name === "lot_marking"
+          ? (this.metadata.markingColor ?? [0, 0, 0])
+          : (this.metadata.lotColors?.[lotMatch[1]] ??
+            this.metadata.detailColor);
+      mesh.material = this.flat(mesh.name, color, true, inWorld);
+      mesh.receiveShadows = inWorld;
       return;
     }
     const roofMatch = /^mass_(.+)_roof/.exec(mesh.name);
@@ -216,11 +222,23 @@ export class BuildingMaterials {
     for (const texture of this.textures) texture.dispose();
   }
 
-  private flat(name: string, color: Rgb, matte = true): StandardMaterial {
+  private flat(
+    name: string,
+    color: Rgb,
+    matte = true,
+    terrain = false,
+  ): StandardMaterial {
     let material = this.named.get(name);
     if (!material) {
       material = new StandardMaterial(`${this.prefix}-${name}`, this.scene);
-      material.diffuseColor = colorFromRgb(color);
+      if (terrain) {
+        // Match the terrain's baked palette; only shadow coverage modulates it.
+        material.emissiveColor = colorFromRgb(color);
+        material.diffuseColor = Color3.Black();
+        receiveTerrainShadows(material, true);
+      } else {
+        material.diffuseColor = colorFromRgb(color);
+      }
       if (matte) material.specularColor = Color3.Black();
       this.named.set(name, material);
     }
@@ -233,10 +251,13 @@ export class LotPropTemplates {
   private tree?: Mesh;
   private readonly vehicles = new Map<string, Mesh>();
 
-  constructor(private readonly scene: Scene) {}
+  constructor(
+    private readonly scene: Scene,
+    private readonly simplified = false,
+  ) {}
 
   createTree(name: string, parent: TransformNode | null): Mesh {
-    this.tree ??= createTreeTemplate(this.scene);
+    this.tree ??= createTreeTemplate(this.scene, this.simplified);
     const mesh = this.tree.clone(name, parent);
     mesh.setEnabled(true);
     mesh.isVisible = true;
@@ -250,7 +271,7 @@ export class LotPropTemplates {
   ): Mesh {
     let template = this.vehicles.get(model);
     if (!template) {
-      template = createVehicleModel(this.scene, model);
+      template = createVehicleModel(this.scene, model, this.simplified);
       this.vehicles.set(model, template);
     }
     const mesh = template.clone(name, parent);
@@ -259,11 +280,18 @@ export class LotPropTemplates {
   }
 
   dispose(): void {
-    this.tree?.dispose();
-    for (const template of this.vehicles.values()) template.dispose();
+    this.tree?.dispose(false, true);
+    for (const template of this.vehicles.values())
+      template.dispose(false, true);
     this.vehicles.clear();
     this.tree = undefined;
   }
+}
+
+function setLotInstances(mesh: Mesh, matrices: Matrix[]): void {
+  const data = new Float32Array(matrices.length * 16);
+  matrices.forEach((matrix, index) => matrix.copyToArray(data, index * 16));
+  mesh.thinInstanceSetBuffer("matrix", data, 16, true);
 }
 
 /** Places lot trees and vehicles; `toSpace` maps description pixels into the parent space. */
@@ -276,19 +304,29 @@ export function placeLotProps(
   prefix: string,
 ): Mesh[] {
   const meshes: Mesh[] = [];
-  for (const [index, tree] of (props.trees ?? []).entries()) {
-    const mesh = templates.createTree(`${prefix}-tree-${index}`, parent);
-    mesh.position.copyFrom(toSpace(tree.pos_px));
-    meshes.push(mesh);
-  }
-  for (const [index, vehicle] of (props.vehicles ?? []).entries()) {
-    const mesh = templates.createVehicle(
-      `${prefix}-vehicle-${index}`,
-      vehicle.model,
-      parent,
+  if (props.trees?.length) {
+    const trees = templates.createTree(`${prefix}-trees`, parent);
+    setLotInstances(
+      trees,
+      props.trees.map((tree) =>
+        Matrix.Identity().setTranslation(toSpace(tree.pos_px)),
+      ),
     );
-    mesh.position.copyFrom(toSpace(vehicle.pos_px));
-    mesh.rotation.y = headingAngle(vehicle.heading);
+    meshes.push(trees);
+  }
+  const vehicles = new Map<string, Matrix[]>();
+  for (const vehicle of props.vehicles ?? []) {
+    const matrices = vehicles.get(vehicle.model) ?? [];
+    matrices.push(
+      Matrix.RotationY(headingAngle(vehicle.heading)).setTranslation(
+        toSpace(vehicle.pos_px),
+      ),
+    );
+    vehicles.set(vehicle.model, matrices);
+  }
+  for (const [model, matrices] of vehicles) {
+    const mesh = templates.createVehicle(`${prefix}-${model}`, model, parent);
+    setLotInstances(mesh, matrices);
     meshes.push(mesh);
   }
   return meshes;

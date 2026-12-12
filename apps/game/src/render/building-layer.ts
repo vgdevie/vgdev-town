@@ -28,6 +28,35 @@ interface LoadedBuilding {
 interface PlacedNode {
   anchor: TransformNode;
   instance: PlacedBuildingInstance;
+  loaded: LoadedBuilding;
+}
+
+type Lod = 0 | 1 | 2;
+
+export function buildingLod(viewHeight: number, current: Lod): Lod {
+  const {
+    boxViewHeightMeters,
+    simplifiedViewHeightMeters,
+    lodHysteresisFraction,
+  } = GAME_CONSTANTS.building;
+  const release = 1 - lodHysteresisFraction;
+  const far = boxViewHeightMeters * (current === 2 ? release : 1);
+  const middle = simplifiedViewHeightMeters * (current !== 0 ? release : 1);
+  return viewHeight >= far ? 2 : viewHeight >= middle ? 1 : 0;
+}
+
+// Load all generated roots together instead of letting MSFT_lod replace them asynchronously.
+function exposeLods({ json }: { json: object }): void {
+  const gltf = json as {
+    scene: number;
+    scenes: { nodes: number[] }[];
+    nodes: { name: string }[];
+  };
+  gltf.scenes[gltf.scene].nodes = ["LOD0", "LOD1", "LOD2"].map((name) => {
+    const index = gltf.nodes.findIndex((node) => node.name === name);
+    if (index < 0) throw new Error(`Building GLB is missing ${name}`);
+    return index;
+  });
 }
 
 /** Anchor transform of a placed building: footprint centre at the base height. */
@@ -54,6 +83,8 @@ export class BuildingLayer {
   private readonly chunks = new Map<string, PlacedNode[]>();
   private readonly versions = new Map<string, number>();
   private readonly templates: LotPropTemplates;
+  private readonly simpleTemplates: LotPropTemplates;
+  private lod: Lod = 0;
   private originX = 0;
   private originZ = 0;
   private disposed = false;
@@ -65,6 +96,20 @@ export class BuildingLayer {
     private readonly onRenderedCount: (count: number) => void = () => {},
   ) {
     this.templates = new LotPropTemplates(scene);
+    this.simpleTemplates = new LotPropTemplates(scene, true);
+  }
+
+  setViewHeight(height: number): void {
+    const next = buildingLod(height, this.lod);
+    if (next === this.lod) return;
+    this.lod = next;
+    for (const nodes of this.chunks.values()) {
+      for (const node of nodes) {
+        for (const child of node.anchor.getChildren())
+          child.dispose(false, false);
+        this.populate(node);
+      }
+    }
   }
 
   /** Replaces the buildings whose origin lies in chunk `(cx, cz)`. */
@@ -93,7 +138,8 @@ export class BuildingLayer {
         this.chunks.set(key, nodes);
         void this.whenDrawn(nodes).then(() => {
           if (this.chunks.get(key) === nodes) this.reportCount();
-        });      })
+        });
+      })
       .catch((error: unknown) =>
         this.onError(error instanceof Error ? error : new Error(String(error))),
       );
@@ -117,6 +163,7 @@ export class BuildingLayer {
     this.disposed = true;
     for (const key of [...this.chunks.keys()]) this.removeNodes(key);
     this.templates.dispose();
+    this.simpleTemplates.dispose();
     for (const asset of this.assets.values()) {
       void asset.then(
         ({ container, materials }) => {
@@ -141,9 +188,8 @@ export class BuildingLayer {
           LoadAssetContainerAsync(`${entry.directory}/model.glb`, this.scene, {
             pluginOptions: {
               gltf: {
-                // Progressive MSFT_lod swaps meshes after the container resolves,
-                // so clones could miss facade meshes; load only the detailed LOD0.
-                extensionOptions: { MSFT_lod: { maxLODsToLoad: 1 } },
+                onParsed: exposeLods,
+                extensionOptions: { MSFT_lod: { enabled: false } },
               },
             },
           }),
@@ -156,7 +202,7 @@ export class BuildingLayer {
         );
         for (const mesh of container.meshes) {
           mesh.isPickable = false;
-          if (mesh.getTotalVertices() > 0) materials.assign(mesh);
+          if (mesh.getTotalVertices() > 0) materials.assign(mesh, true);
         }
         await materials.ready;
         return { container, materials, metadata };
@@ -172,10 +218,23 @@ export class BuildingLayer {
   ): PlacedNode {
     const name = `building-${instance.originX},${instance.originZ}`;
     const anchor = new TransformNode(name, this.scene);
+    const node = { anchor, instance, loaded };
+    this.position(node);
+    this.populate(node);
+    return node;
+  }
+
+  private populate({ anchor, instance, loaded }: PlacedNode): void {
+    const name = anchor.name;
+    const level = `LOD${this.lod}`;
     const entries = loaded.container.instantiateModelsToScene(
       (source) => `${name}-${source}`,
       false,
-      { doNotInstantiate: true },
+      {
+        doNotInstantiate: true,
+        predicate: (node) =>
+          !node.name.startsWith("LOD") || node.name === level,
+      },
     );
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     const halfWidth = (instance.width * tile) / 2;
@@ -186,13 +245,14 @@ export class BuildingLayer {
         root.position.set(-halfWidth, 0, -halfDepth);
       }
     }
+    if (this.lod === 2) return;
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
     const parked = fillParking(
       loaded.metadata.parking ?? [],
       parkingSeed(this.worldSeed, instance.originX, instance.originZ),
     );
     placeLotProps(
-      this.templates,
+      this.lod === 0 ? this.templates : this.simpleTemplates,
       {
         trees: loaded.metadata.trees,
         vehicles: parked.map((vehicle) => ({
@@ -214,10 +274,6 @@ export class BuildingLayer {
       anchor,
       name,
     );
-    for (const mesh of anchor.getChildMeshes()) mesh.isPickable = false;
-    const node = { anchor, instance };
-    this.position(node);
-    return node;
   }
 
   private position({ anchor, instance }: PlacedNode): void {

@@ -73,6 +73,7 @@ test("sharp cliffs are textured and hard shadows darken the surrounding terrain 
         const before = beforeImage.data;
         const after = afterImage.data;
         let darker = 0;
+        let deepShadow = 0;
         let brighter = 0;
         let rock = 0;
         const rockColors = new Set<string>();
@@ -84,7 +85,12 @@ test("sharp cliffs are textured and hard shadows darken the surrounding terrain 
             after[pixel] -
             after[pixel + 1] -
             after[pixel + 2];
-          if (difference > 60) darker++;
+          if (difference > 60) {
+            darker++;
+            const original =
+              before[pixel] + before[pixel + 1] + before[pixel + 2];
+            if (difference > original * 0.4) deepShadow++;
+          }
           if (difference < -60) brighter++;
           if (
             (pixel / 4) % beforeImage.width > beforeImage.width / 4 &&
@@ -103,7 +109,13 @@ test("sharp cliffs are textured and hard shadows darken the surrounding terrain 
             );
           }
         }
-        return { darker, brighter, rock, rockColors: rockColors.size };
+        return {
+          darker,
+          deepShadow,
+          brighter,
+          rock,
+          rockColors: rockColors.size,
+        };
       },
       [off.toString("base64"), on.toString("base64")],
     );
@@ -120,6 +132,7 @@ test("sharp cliffs are textured and hard shadows darken the surrounding terrain 
   });
   expect(errors).toEqual([]);
   expect(counts.darker).toBeGreaterThan(500);
+  expect(counts.deepShadow).toBeLessThan(counts.darker * 0.05);
   expect(counts.brighter).toBeLessThan(50);
   expect(counts.darker).toBeLessThan(25000);
   expect(counts.rock).toBeGreaterThan(100);

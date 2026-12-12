@@ -929,7 +929,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   page,
 }) => {
   await page.addInitScript(observeHistoryWorker);
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&shadows=on&colorCorrection=on");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
