@@ -14,6 +14,7 @@
   "INVALID_BALCONY": true,
   "INVALID_DETAIL": true,
   "INVALID_SOCKET": true,
+  "INVALID_LOT": true,
   "INVALID_CONFIDENCE": true,
   "CONFIDENCE_PATH_MISSING": true,
   "LOW_CONFIDENCE": true,

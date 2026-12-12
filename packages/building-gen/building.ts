@@ -11,6 +11,8 @@ import type { FacadeAtlas, FacadeRegion } from "./facades.ts";
 import { buildMassShell } from "./mass.ts";
 import type { PointXZ, PointXYZ } from "./mass.ts";
 import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
+import { buildLotMeshes, buildLotProps } from "./lot.ts";
+import type { LotProps } from "./lot.ts";
 
 export interface BuildingLod {
   readonly name: "LOD0" | "LOD1" | "LOD2";
@@ -24,6 +26,7 @@ export interface BuildingGeometry {
     readonly pos_px: PointXYZ;
     readonly tags: readonly string[];
   }[];
+  readonly lot: LotProps;
   readonly size_px: readonly [width: number, height: number, depth: number];
 }
 
@@ -50,19 +53,21 @@ function facadeUv(
   atlas: FacadeAtlas,
 ): readonly [number, number] {
   const [x, z, width, depth] = mass.rect_px;
+  // Image left-to-right as seen by a viewer facing the wall.
   const horizontal =
-    side === "n"
+    side === "s"
       ? point[0] - x
-      : side === "s"
+      : side === "n"
         ? x + width - point[0]
         : side === "e"
-          ? z + depth - point[2]
-          : point[2] - z;
+          ? point[2] - z
+          : z + depth - point[2];
   const u =
     (region.x + Math.max(0, Math.min(region.width, horizontal))) / atlas.width;
   const imageY =
     region.y + region.height - Math.max(0, Math.min(region.height, point[1]));
-  return [u, 1 - imageY / atlas.height];
+  // glTF texture coordinates start at the top-left corner of the image.
+  return [u, imageY / atlas.height];
 }
 
 function facadeSideForNormal(facing: readonly number[]): FacadeSide {
@@ -419,16 +424,17 @@ export function buildBuildingGeometry(
   const widthPx = tileWidth * GAME_CONSTANTS.grid.texturePixelsPerTile;
   const depthPx = tileDepth * GAME_CONSTANTS.grid.texturePixelsPerTile;
   const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
-  let minX = 0;
-  let maxX = widthPx;
-  let minZ = 0;
-  let maxZ = depthPx;
+  const hasLot = description.lot !== undefined;
+  let minX = hasLot ? Infinity : 0;
+  let maxX = hasLot ? -Infinity : widthPx;
+  let minZ = hasLot ? Infinity : 0;
+  let maxZ = hasLot ? -Infinity : depthPx;
   let maxY = highestPoint;
   for (const mesh of lod0) {
     for (let index = 0; index < mesh.positions.length; index += 3) {
-      const x = Math.round(mesh.positions[index] / metersPerPixel);
+      const x = Math.round(-mesh.positions[index] / metersPerPixel);
       const y = Math.round(mesh.positions[index + 1] / metersPerPixel);
-      const z = Math.round(-mesh.positions[index + 2] / metersPerPixel);
+      const z = Math.round(mesh.positions[index + 2] / metersPerPixel);
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
       minZ = Math.min(minZ, z);
@@ -438,6 +444,26 @@ export function buildBuildingGeometry(
   }
   const lod2 = new MeshBuilder("lod2_box");
   addBox(lod2, [minX, 0, minZ, maxX, maxY, maxZ]);
+  const lod2Meshes = [lod2.finish()];
+  const lotMeshes = buildLotMeshes(description);
+  if (description.lot) {
+    const pad = new MeshBuilder(`lot_${description.lot.ground}`);
+    addBox(pad, [
+      0,
+      0,
+      0,
+      widthPx,
+      GAME_CONSTANTS.building.lotPadHeightPixels,
+      depthPx,
+    ]);
+    lod2Meshes.push(pad.finish());
+    lod0.push(...lotMeshes);
+    lod1.push(...lotMeshes);
+    minX = Math.min(minX, 0);
+    maxX = Math.max(maxX, widthPx);
+    minZ = Math.min(minZ, 0);
+    maxZ = Math.max(maxZ, depthPx);
+  }
   const massById = new Map(description.masses.map((mass) => [mass.id, mass]));
   const sockets = description.sockets.map((socket) => {
     const mass = massById.get(socket.mass);
@@ -455,9 +481,10 @@ export function buildBuildingGeometry(
     lods: [
       { name: "LOD0", meshes: lod0 },
       { name: "LOD1", meshes: lod1 },
-      { name: "LOD2", meshes: [lod2.finish()] },
+      { name: "LOD2", meshes: lod2Meshes },
     ],
     sockets,
+    lot: buildLotProps(description),
     size_px: [maxX - minX, maxY, maxZ - minZ],
   };
 }

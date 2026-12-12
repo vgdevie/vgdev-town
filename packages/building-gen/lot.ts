@@ -1,0 +1,340 @@
+import { GAME_CONSTANTS } from "../shared/constants.ts";
+import { MeshBuilder } from "./mesh.ts";
+import type { MeshData } from "./mesh.ts";
+import type {
+  BuildingDescription,
+  LotParking,
+  ParkingVehicleClass,
+} from "./description.ts";
+import type { PointXYZ } from "./mass.ts";
+
+export type Side = "n" | "e" | "s" | "w";
+
+export interface LotTreeOutput {
+  readonly id: string;
+  readonly pos_px: PointXYZ;
+}
+
+export interface ParkingStall {
+  readonly pos_px: PointXYZ;
+  /** Side the vehicle nose points to; vehicles park nose away from the aisle. */
+  readonly heading: Side;
+}
+
+export interface LotParkingOutput {
+  readonly id: string;
+  readonly vehicle_class: ParkingVehicleClass;
+  readonly occupancy: number;
+  readonly stalls: readonly ParkingStall[];
+}
+
+export interface LotProps {
+  readonly trees: readonly LotTreeOutput[];
+  readonly parking: readonly LotParkingOutput[];
+}
+
+export interface ParkedVehicle {
+  readonly parking: string;
+  readonly stall: number;
+  readonly model: string;
+  readonly pos_px: PointXYZ;
+  readonly heading: Side;
+}
+
+export const LOT_MARKING_MATERIAL = "lot_marking";
+const MARKING = -1;
+const opposite: Record<Side, Side> = { n: "s", s: "n", e: "w", w: "e" };
+const vehicleModels: Record<ParkingVehicleClass, readonly string[]> = {
+  car: ["car_a", "car_b"],
+  truck: ["truck"],
+  bus: ["bus"],
+};
+
+function cellPixels(): number {
+  return (
+    GAME_CONSTANTS.grid.texturePixelsPerTile /
+    GAME_CONSTANTS.building.lotCellsPerTile
+  );
+}
+
+export function parkingStallCells(
+  vehicleClass: ParkingVehicleClass,
+): readonly [width: number, length: number] {
+  const building = GAME_CONSTANTS.building;
+  const cells =
+    vehicleClass === "car"
+      ? building.parkingCarStallCells
+      : vehicleClass === "truck"
+        ? building.parkingTruckStallCells
+        : building.parkingBusStallCells;
+  return [cells[0], cells[1]];
+}
+
+function parkingLayout(parking: LotParking) {
+  const cell = cellPixels();
+  const [x, z, width, depth] = parking.cells.map((value) => value * cell);
+  const alongZ = parking.aisle === "n" || parking.aisle === "s";
+  const [stallWidthCells] = parkingStallCells(parking.vehicle_class);
+  const stallWidth = stallWidthCells * cell;
+  const count = (alongZ ? width : depth) / stallWidth;
+  return { x, z, width, depth, alongZ, stallWidth, count };
+}
+
+export function parkingStalls(parking: LotParking): ParkingStall[] {
+  const { x, z, width, depth, alongZ, stallWidth, count } =
+    parkingLayout(parking);
+  const padHeight = GAME_CONSTANTS.building.lotPadHeightPixels;
+  const heading = opposite[parking.aisle];
+  return Array.from({ length: count }, (_, index) => ({
+    pos_px: alongZ
+      ? [x + (index + 0.5) * stallWidth, padHeight, z + depth / 2]
+      : [x + width / 2, padHeight, z + (index + 0.5) * stallWidth],
+    heading,
+  }));
+}
+
+function paintParkingMarkings(
+  grid: Int32Array,
+  lotWidth: number,
+  parking: LotParking,
+): void {
+  const { x, z, width, depth, alongZ, stallWidth, count } =
+    parkingLayout(parking);
+  const line = GAME_CONSTANTS.building.parkingMarkingWidthPixels;
+  const paint = (px: number, pz: number, w: number, d: number) => {
+    for (let row = pz; row < pz + d; row += 1) {
+      grid.fill(MARKING, row * lotWidth + px, row * lotWidth + px + w);
+    }
+  };
+  for (let index = 0; index <= count; index += 1) {
+    const offset = Math.min(
+      index * stallWidth,
+      (alongZ ? width : depth) - line,
+    );
+    if (alongZ) paint(x + offset, z, line, depth);
+    else paint(x, z + offset, width, line);
+  }
+  switch (parking.aisle) {
+    case "s":
+      paint(x, z + depth - line, width, line);
+      break;
+    case "n":
+      paint(x, z, width, line);
+      break;
+    case "w":
+      paint(x + width - line, z, line, depth);
+      break;
+    case "e":
+      paint(x, z, line, depth);
+      break;
+  }
+}
+
+/** Builds the 1 px lot pad: one mesh per surface material plus parking markings. */
+export function buildLotMeshes(description: BuildingDescription): MeshData[] {
+  const lot = description.lot;
+  if (!lot) return [];
+  const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const width = description.footprint_tiles[0] * tilePixels;
+  const depth = description.footprint_tiles[1] * tilePixels;
+  const height = GAME_CONSTANTS.building.lotPadHeightPixels;
+  const materials = [lot.ground];
+  const materialIndex = (material: string) => {
+    const existing = materials.indexOf(material);
+    if (existing >= 0) return existing;
+    materials.push(material);
+    return materials.length - 1;
+  };
+  const empty = -2;
+  const grid = new Int32Array(width * depth);
+  for (const surface of lot.surfaces) {
+    const index = materialIndex(surface.material);
+    const [sx, sz, sw, sd] = surface.rect_px;
+    for (let row = sz; row < sz + sd; row += 1) {
+      grid.fill(index, row * width + sx, row * width + sx + sw);
+    }
+  }
+  for (const prop of lot.props) {
+    if (prop.kind === "parking") paintParkingMarkings(grid, width, prop);
+  }
+  for (const mass of description.masses) {
+    const [mx, mz, mw, md] = mass.rect_px;
+    for (let row = mz; row < mz + md; row += 1) {
+      grid.fill(empty, row * width + mx, row * width + mx + mw);
+    }
+  }
+
+  const builders = new Map<number, MeshBuilder>();
+  const builder = (value: number) => {
+    let mesh = builders.get(value);
+    if (!mesh) {
+      mesh = new MeshBuilder(
+        value === MARKING ? LOT_MARKING_MATERIAL : `lot_${materials[value]}`,
+      );
+      builders.set(value, mesh);
+    }
+    return mesh;
+  };
+  const consumed = new Uint8Array(width * depth);
+  for (let row = 0; row < depth; row += 1) {
+    for (let column = 0; column < width; column += 1) {
+      const start = row * width + column;
+      const value = grid[start];
+      if (value === empty || consumed[start]) continue;
+      let runWidth = 1;
+      while (
+        column + runWidth < width &&
+        grid[start + runWidth] === value &&
+        !consumed[start + runWidth]
+      ) {
+        runWidth += 1;
+      }
+      let runDepth = 1;
+      extend: while (row + runDepth < depth) {
+        const next = (row + runDepth) * width + column;
+        for (let offset = 0; offset < runWidth; offset += 1) {
+          if (grid[next + offset] !== value || consumed[next + offset]) {
+            break extend;
+          }
+        }
+        runDepth += 1;
+      }
+      for (let dz = 0; dz < runDepth; dz += 1) {
+        consumed.fill(
+          1,
+          (row + dz) * width + column,
+          (row + dz) * width + column + runWidth,
+        );
+      }
+      const x0 = column;
+      const x1 = column + runWidth;
+      const z0 = row;
+      const z1 = row + runDepth;
+      builder(value).addQuad(
+        [x0, height, z0],
+        [x1, height, z0],
+        [x1, height, z1],
+        [x0, height, z1],
+        [0, 1, 0],
+      );
+    }
+  }
+  const edges = builder(0);
+  edges.addQuad(
+    [0, 0, 0],
+    [width, 0, 0],
+    [width, height, 0],
+    [0, height, 0],
+    [0, 0, -1],
+  );
+  edges.addQuad(
+    [0, 0, depth],
+    [width, 0, depth],
+    [width, height, depth],
+    [0, height, depth],
+    [0, 0, 1],
+  );
+  edges.addQuad(
+    [0, 0, 0],
+    [0, 0, depth],
+    [0, height, depth],
+    [0, height, 0],
+    [-1, 0, 0],
+  );
+  edges.addQuad(
+    [width, 0, 0],
+    [width, 0, depth],
+    [width, height, depth],
+    [width, height, 0],
+    [1, 0, 0],
+  );
+  return [...builders.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, mesh]) => mesh.finish());
+}
+
+export function buildLotProps(description: BuildingDescription): LotProps {
+  const lot = description.lot;
+  if (!lot) return { trees: [], parking: [] };
+  const cell = cellPixels();
+  const padHeight = GAME_CONSTANTS.building.lotPadHeightPixels;
+  const trees: LotTreeOutput[] = [];
+  const parking: LotParkingOutput[] = [];
+  for (const prop of lot.props) {
+    if (prop.kind === "tree") {
+      trees.push({
+        id: prop.id,
+        pos_px: [
+          (prop.cell[0] + 0.5) * cell,
+          padHeight,
+          (prop.cell[1] + 0.5) * cell,
+        ],
+      });
+    } else {
+      parking.push({
+        id: prop.id,
+        vehicle_class: prop.vehicle_class,
+        occupancy:
+          prop.occupancy ?? GAME_CONSTANTS.building.defaultParkingOccupancy,
+        stalls: parkingStalls(prop),
+      });
+    }
+  }
+  return { trees, parking };
+}
+
+function mix(value: number): number {
+  let hash = value >>> 0;
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x7feb352d);
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 0x846ca68b);
+  hash ^= hash >>> 16;
+  return hash >>> 0;
+}
+
+/** Seed of a placed building's lot fill, derived from the world seed and placement origin. */
+export function parkingSeed(
+  worldSeed: number,
+  originX: number,
+  originZ: number,
+): number {
+  const [multiplierX, multiplierZ] =
+    GAME_CONSTANTS.building.parkingHashMultipliers;
+  return mix(
+    (worldSeed ^
+      Math.imul(originX, multiplierX) ^
+      Math.imul(originZ, multiplierZ) ^
+      GAME_CONSTANTS.building.parkingSeedSalt) >>>
+      0,
+  );
+}
+
+/** Deterministically fills parking stalls; the result depends only on the lot and seed. */
+export function fillParking(
+  parkings: readonly LotParkingOutput[],
+  seed: number,
+): ParkedVehicle[] {
+  const parked: ParkedVehicle[] = [];
+  const [multiplierX, multiplierZ] =
+    GAME_CONSTANTS.building.parkingHashMultipliers;
+  for (const [parkingIndex, parking] of parkings.entries()) {
+    const models = vehicleModels[parking.vehicle_class];
+    for (const [stall, place] of parking.stalls.entries()) {
+      const hash = mix(
+        seed ^
+          Math.imul(parkingIndex + 1, multiplierX) ^
+          Math.imul(stall + 1, multiplierZ),
+      );
+      if ((hash & 0xffff) / 0x10000 >= parking.occupancy) continue;
+      parked.push({
+        parking: parking.id,
+        stall,
+        model: models[(hash >>> 16) % models.length],
+        pos_px: place.pos_px,
+        heading: place.heading,
+      });
+    }
+  }
+  return parked;
+}

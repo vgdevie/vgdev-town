@@ -100,6 +100,39 @@ export interface BuildingSign {
 
 export type BuildingDetail = BuildingAwning | BuildingSign;
 
+export type ParkingVehicleClass = "car" | "truck" | "bus";
+
+export interface LotSurface {
+  readonly material: string;
+  readonly rect_px: readonly [
+    x: number,
+    z: number,
+    width: number,
+    depth: number,
+  ];
+}
+
+export interface LotTree {
+  readonly kind: "tree";
+  readonly id: string;
+  readonly cell: readonly [x: number, z: number];
+}
+
+export interface LotParking {
+  readonly kind: "parking";
+  readonly id: string;
+  readonly cells: readonly [x: number, z: number, width: number, depth: number];
+  readonly vehicle_class: ParkingVehicleClass;
+  readonly aisle: "n" | "e" | "s" | "w";
+  readonly occupancy?: number;
+}
+
+export interface BuildingLot {
+  readonly ground: string;
+  readonly surfaces: readonly LotSurface[];
+  readonly props: readonly (LotTree | LotParking)[];
+}
+
 export interface BuildingDescription {
   readonly id: string;
   readonly footprint_tiles: readonly [width: number, depth: number];
@@ -107,6 +140,7 @@ export interface BuildingDescription {
   readonly facades: Readonly<Record<"n" | "e" | "s" | "w", Facade>>;
   readonly details: readonly BuildingDetail[];
   readonly sockets: readonly BuildingSocket[];
+  readonly lot?: BuildingLot;
   readonly colors: Readonly<
     Record<string, { readonly palette?: number; readonly sample?: string }>
   >;

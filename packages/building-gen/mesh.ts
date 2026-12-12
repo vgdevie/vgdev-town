@@ -60,10 +60,12 @@ export class MeshBuilder {
     }
 
     const scale = GAME_CONSTANTS.grid.metersPerPixel;
+    // Description X east / Z north becomes glTF (-X, Z): Babylon's glTF
+    // handedness conversion then puts east on +X and north on +Z.
     const converted: PointXYZ[] = [a, b, c].map(([x, y, z]): PointXYZ => [
-      Math.round(x) * scale,
+      -Math.round(x) * scale,
       Math.round(y) * scale,
-      -Math.round(z) * scale,
+      Math.round(z) * scale,
     ]);
     const normal = cross(
       subtract(converted[2], converted[0]),

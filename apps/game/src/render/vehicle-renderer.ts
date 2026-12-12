@@ -204,6 +204,13 @@ function createModel(
   return { mesh, material };
 }
 
+/** Disabled template of a vehicle model by id (`car_a`, `car_b`, `truck`, `bus`); +Z is the front. */
+export function createVehicleModel(scene: Scene, id: string): Mesh {
+  const type = VEHICLE_TYPES.find((candidate) => candidate.id === id);
+  if (!type) throw new Error(`Unknown vehicle model: ${id}`);
+  return createModel(scene, type).mesh;
+}
+
 /**
  * Area-weighted vertex color of the faces a tilted top-down camera can see
  * (downward-facing faces are ignored).

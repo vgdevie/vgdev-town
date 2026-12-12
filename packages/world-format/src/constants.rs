@@ -774,6 +774,18 @@ pub mod building {
     pub const MIN_FACADE_BAY_PIXELS: i32 = 8;
     pub const MAX_FACADE_BAY_PIXELS: i32 = 12;
     pub const FACADE_BAY_INCREMENT_PIXELS: i32 = 1;
+    pub const LOT_CELLS_PER_TILE: i32 = 4;
+    pub const LOT_PAD_HEIGHT_PIXELS: i32 = 1;
+    pub const MAX_LOT_SURFACES: i32 = 32;
+    pub const MAX_LOT_PROPS: i32 = 64;
+    pub const PARKING_CAR_STALL_CELLS: [i32; 2] = [1, 2];
+    pub const PARKING_TRUCK_STALL_CELLS: [i32; 2] = [2, 5];
+    pub const PARKING_BUS_STALL_CELLS: [i32; 2] = [2, 5];
+    pub const PARKING_MARKING_WIDTH_PIXELS: i32 = 1;
+    pub const PARKING_MARKING_PALETTE_INDEX: i32 = 95;
+    pub const DEFAULT_PARKING_OCCUPANCY: f64 = 0.7;
+    pub const PARKING_HASH_MULTIPLIERS: [i32; 2] = [73856093, 19349663];
+    pub const PARKING_SEED_SALT: i32 = 83492791;
 }
 
 pub mod building_textures {

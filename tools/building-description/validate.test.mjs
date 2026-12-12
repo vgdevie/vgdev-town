@@ -122,6 +122,56 @@ test("requires at least one pixel across the ridge per sawtooth", async () => {
   assert.deepEqual((await validateBuildingDescription(description)).errors, []);
 });
 
+test("validates lot surfaces, trees and parking stalls", async () => {
+  const base = structuredClone(validDescription);
+  base.footprint_tiles = [2, 1];
+  base.colors.lawn = { palette: 10 };
+  base.colors.asphalt = { palette: 50 };
+  base.lot = {
+    ground: "asphalt",
+    surfaces: [{ material: "lawn", rect_px: [32, 0, 32, 8] }],
+    props: [
+      { kind: "tree", id: "t1", cell: [4, 0] },
+      {
+        kind: "parking",
+        id: "p1",
+        cells: [5, 1, 3, 2],
+        vehicle_class: "car",
+        aisle: "s",
+        occupancy: 0.5,
+      },
+    ],
+  };
+  assert.deepEqual(await validateBuildingDescription(base), {
+    errors: [],
+    warnings: [],
+  });
+  const cases = [
+    ["/lot/ground", "gravel", "/lot/ground"],
+    ["/lot/surfaces/0/rect_px", [40, 0, 32, 8], "/lot/surfaces/0/rect_px"],
+    ["/lot/props/0/cell", [3, 0], "/lot/props/0/cell"],
+    ["/lot/props/0/cell", [8, 0], "/lot/props/0/cell"],
+    ["/lot/props/1/id", "t1", "/lot/props/1/id"],
+    ["/lot/props/1/cells", [4, 0, 3, 2], "/lot/props/1/cells"],
+    ["/lot/props/1/cells", [5, 1, 3, 3], "/lot/props/1/cells"],
+    ["/lot/props/1/aisle", "e", "/lot/props/1/cells"],
+    ["/lot/props/1/vehicle_class", "truck", "/lot/props/1/cells"],
+    ["/lot/props/1/vehicle_class", "tram", "/lot/props/1"],
+    ["/lot/props/1/occupancy", 1.5, "/lot/props/1"],
+  ];
+  for (const [path, value, issuePath] of cases) {
+    const description = structuredClone(base);
+    setPointer(description, path, value);
+    const { errors } = await validateBuildingDescription(description);
+    assert.ok(
+      errors.some(
+        (issue) => issue.code === "INVALID_LOT" && issue.path === issuePath,
+      ),
+      `${path}=${JSON.stringify(value)}: ${JSON.stringify(errors)}`,
+    );
+  }
+});
+
 test("rejects every invalid description fixture with its stable code", async () => {
   for (const fixture of invalidCases) {
     const result = await validateBuildingDescription(

@@ -41,6 +41,20 @@ test("accepts selected views and arbitrary camera angles", () => {
   );
 });
 
+test("parses the lot fill seed", () => {
+  assert.equal(parseRenderArguments(["views", "b.json"]).seed, 1);
+  assert.equal(
+    parseRenderArguments(["views", "b.json", "--seed", "4294967295"]).seed,
+    4294967295,
+  );
+  for (const value of ["-1", "1.5", "4294967296"]) {
+    assert.throws(
+      () => parseRenderArguments(["views", "b.json", "--seed", value]),
+      /--seed must be/,
+    );
+  }
+});
+
 test("rejects unsupported, repeated, and conflicting view options", () => {
   assert.throws(
     () => parseRenderArguments(["views", "building.json", "--views", "near"]),

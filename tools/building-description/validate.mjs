@@ -62,6 +62,7 @@ function codeForPath(path) {
   }
   if (path.startsWith("/details/")) return "INVALID_DETAIL";
   if (path.startsWith("/sockets/")) return "INVALID_SOCKET";
+  if (path === "/lot" || path.startsWith("/lot/")) return "INVALID_LOT";
   if (path.startsWith("/confidence")) return "INVALID_CONFIDENCE";
   if (path.startsWith("/source")) return "INVALID_SOURCE";
   if (path.startsWith("/colors")) return "INVALID_COLOR_REFERENCE";
@@ -200,6 +201,91 @@ function confidencePathExists(description, path) {
     current = current[part];
   }
   return true;
+}
+
+function rectsOverlap([ax, az, aw, ad], [bx, bz, bw, bd]) {
+  return ax < bx + bw && bx < ax + aw && az < bz + bd && bz < az + ad;
+}
+
+export function parkingStallCells(vehicleClass) {
+  const building = constants.building;
+  if (vehicleClass === "car") return building.parkingCarStallCells;
+  if (vehicleClass === "truck") return building.parkingTruckStallCells;
+  return building.parkingBusStallCells;
+}
+
+function lotIssues(description, error) {
+  const lot = description.lot;
+  const tilePixels = constants.grid.texturePixelsPerTile;
+  const cellPixels = tilePixels / constants.building.lotCellsPerTile;
+  const [footprintWidth, footprintDepth] = description.footprint_tiles.map(
+    (tiles) => tiles * tilePixels,
+  );
+  const insideFootprint = ([x, z, width, depth]) =>
+    x + width <= footprintWidth && z + depth <= footprintDepth;
+  const checkMaterial = (material, path) => {
+    if (!Object.hasOwn(description.colors, material)) {
+      error("INVALID_LOT", path, `material "${material}" has no colors entry`);
+    }
+  };
+  checkMaterial(lot.ground, "/lot/ground");
+  for (const [index, surface] of lot.surfaces.entries()) {
+    const path = `/lot/surfaces/${index}`;
+    checkMaterial(surface.material, `${path}/material`);
+    if (!insideFootprint(surface.rect_px)) {
+      error(
+        "INVALID_LOT",
+        `${path}/rect_px`,
+        "surface must lie entirely inside footprint_tiles",
+      );
+    }
+  }
+  const occupied = description.masses.map((mass) => ({
+    rect: mass.rect_px,
+    label: `mass "${mass.id}"`,
+  }));
+  const propIds = new Set();
+  for (const [index, prop] of lot.props.entries()) {
+    const path = `/lot/props/${index}`;
+    if (propIds.has(prop.id)) {
+      error("INVALID_LOT", `${path}/id`, "lot prop id must be unique");
+    }
+    propIds.add(prop.id);
+    const cells =
+      prop.kind === "tree" ? [prop.cell[0], prop.cell[1], 1, 1] : prop.cells;
+    const rect = cells.map((value) => value * cellPixels);
+    const field = prop.kind === "tree" ? "cell" : "cells";
+    if (!insideFootprint(rect)) {
+      error(
+        "INVALID_LOT",
+        `${path}/${field}`,
+        "lot prop must lie entirely inside footprint_tiles",
+      );
+      continue;
+    }
+    if (prop.kind === "parking") {
+      const [stallWidth, stallLength] = parkingStallCells(prop.vehicle_class);
+      const alongZ = prop.aisle === "n" || prop.aisle === "s";
+      const length = alongZ ? prop.cells[3] : prop.cells[2];
+      const width = alongZ ? prop.cells[2] : prop.cells[3];
+      if (length !== stallLength || width % stallWidth !== 0) {
+        error(
+          "INVALID_LOT",
+          `${path}/cells`,
+          `${prop.vehicle_class} parking needs stalls of ${stallWidth}×${stallLength} cells: length ${stallLength} across the aisle side and width divisible by ${stallWidth}`,
+        );
+      }
+    }
+    const conflict = occupied.find((other) => rectsOverlap(rect, other.rect));
+    if (conflict) {
+      error(
+        "INVALID_LOT",
+        `${path}/${field}`,
+        `lot prop overlaps ${conflict.label}`,
+      );
+    }
+    occupied.push({ rect, label: `lot prop "${prop.id}"` });
+  }
 }
 
 function semanticIssues(description, evidence, evidenceIsValid) {
@@ -357,6 +443,8 @@ function semanticIssues(description, evidence, evidenceIsValid) {
       );
     }
   }
+
+  if (description.lot) lotIssues(description, error);
 
   for (const [path, value] of Object.entries(description.confidence)) {
     if (!confidencePathExists(description, path)) {

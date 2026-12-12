@@ -295,14 +295,18 @@ function buildFacadeImage(
   const groundHeight = mass.ground_floor_height_px ?? mass.floor_height_px;
   const floorPattern = (pattern: string, count: number, floor: number) => {
     const tokens = parsePattern(pattern);
-    const patternWidth = tokens.length * bayWidth;
-    const startX = Math.floor((width - patternWidth) / 2);
+    // A wall shorter than the pattern shows its central bays.
+    const drawn = Math.min(tokens.length, count);
+    const firstToken = Math.floor((tokens.length - drawn) / 2);
+    const startX = Math.floor((width - drawn * bayWidth) / 2);
     const floorHeight = floor === 1 ? groundHeight : mass.floor_height_px;
     const floorBase =
       floor === 1 ? 0 : groundHeight + (floor - 2) * mass.floor_height_px;
     const topY = height - floorBase - floorHeight;
-    for (let bay = 0; bay < Math.min(tokens.length, count); bay += 1) {
-      const token = tokens[mirrored ? tokens.length - 1 - bay : bay];
+    for (let bay = 0; bay < drawn; bay += 1) {
+      const tokenIndex = firstToken + bay;
+      const token =
+        tokens[mirrored ? tokens.length - 1 - tokenIndex : tokenIndex];
       const moduleId =
         token === "W"
           ? (facade.window_module ?? defaultModules.W)

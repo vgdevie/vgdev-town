@@ -15,11 +15,12 @@ const { PNG } = createRequire(
 )("pngjs");
 const DEFAULT_VIEWS = ["iso", "north", "east", "south", "west", "top"];
 const SUPPORTED_VIEWS = new Set(DEFAULT_VIEWS);
+const DEFAULT_SEED = 1;
 
 export function parseRenderArguments(args) {
   if (args[0] !== "views") {
     throw new Error(
-      "Usage: render views <description.json> [--output-dir <directory> | --png <file>] [--views <list> | --camera <alpha,beta>] [--rotate 0|90|180|270]",
+      "Usage: render views <description.json> [--output-dir <directory> | --png <file>] [--views <list> | --camera <alpha,beta>] [--rotate 0|90|180|270] [--seed <uint32>]",
     );
   }
   const descriptionFile = args[1];
@@ -31,6 +32,7 @@ export function parseRenderArguments(args) {
   let views;
   let customCamera;
   let rotation;
+  let seed;
   for (let index = 2; index < args.length; index += 1) {
     const option = args[index];
     const value = args[index + 1];
@@ -72,6 +74,11 @@ export function parseRenderArguments(args) {
         throw new Error("--rotate must be 0, 90, 180, or 270.");
       }
       rotation = value;
+    } else if (option === "--seed" && seed === undefined) {
+      if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) {
+        throw new Error("--seed must be an unsigned 32-bit integer.");
+      }
+      seed = Number(value);
     } else {
       throw new Error(`Unknown or repeated option "${option}".`);
     }
@@ -98,6 +105,7 @@ export function parseRenderArguments(args) {
     views: selectedViews,
     customCamera,
     rotation: rotation ?? "0",
+    seed: seed ?? DEFAULT_SEED,
   };
 }
 
@@ -118,7 +126,7 @@ function nearestPaletteIndex(palette, rgb) {
   return selected;
 }
 
-async function createPreviewMetadata(description, assetDirectory) {
+async function createPreviewMetadata(description, assetDirectory, seed) {
   const palettePath = path.join(root, "assets", "palette", "core.png");
   const palette = PNG.sync.read(await readFile(palettePath)).data;
   let evidence;
@@ -149,7 +157,9 @@ async function createPreviewMetadata(description, assetDirectory) {
     if (!Number.isInteger(paletteIndex) || paletteIndex < 0) continue;
     const offset = paletteIndex * 4;
     if (offset + 2 >= palette.length) {
-      throw new Error(`Material palette index is out of range: ${paletteIndex}`);
+      throw new Error(
+        `Material palette index is out of range: ${paletteIndex}`,
+      );
     }
     materialColors[materialId] = Array.from(
       palette.subarray(offset, offset + 3),
@@ -166,9 +176,57 @@ async function createPreviewMetadata(description, assetDirectory) {
   }
   const detailColor =
     Object.values(materialColors)[0] ?? Array.from(palette.subarray(0, 3));
+  const preview = { roofColors, detailColor };
+  const lot = description.value.lot;
+  if (lot) {
+    const lotColors = {};
+    for (const material of [
+      lot.ground,
+      ...lot.surfaces.map((surface) => surface.material),
+    ]) {
+      if (!materialColors[material]) {
+        throw new Error(`Could not resolve lot material color: ${material}`);
+      }
+      lotColors[material] = materialColors[material];
+    }
+    const lotPropsPath = path.join(assetDirectory, "lot_props.json");
+    const lotProps = JSON.parse(await readFile(lotPropsPath, "utf8"));
+    const constants = JSON.parse(
+      await readFile(
+        path.join(
+          root,
+          "packages",
+          "shared",
+          "generated",
+          "building-validation-constants.json",
+        ),
+        "utf8",
+      ),
+    );
+    const markingOffset = constants.building.parkingMarkingPaletteIndex * 4;
+    preview.lotColors = lotColors;
+    preview.markingColor = Array.from(
+      palette.subarray(markingOffset, markingOffset + 3),
+    );
+    preview.trees = lotProps.trees;
+    preview.vehicles = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          "--experimental-strip-types",
+          "tools/building-description/cli.mjs",
+          "fill-parking",
+          lotPropsPath,
+          "--seed",
+          String(seed),
+        ],
+        { cwd: root, encoding: "utf8" },
+      ),
+    );
+  }
   await writeFile(
     path.join(assetDirectory, "preview.json"),
-    `${JSON.stringify({ roofColors, detailColor })}\n`,
+    `${JSON.stringify(preview)}\n`,
   );
 }
 
@@ -229,6 +287,7 @@ async function renderViews(args) {
     await createPreviewMetadata(
       { path: options.descriptionFile, value: descriptionValue },
       temporaryDirectory,
+      options.seed,
     );
     await mkdir(outputDirectory, { recursive: true });
     server = await startVite();

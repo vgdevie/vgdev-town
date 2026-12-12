@@ -66,6 +66,29 @@ function printHuman(results) {
 }
 
 export async function runCli(args, io = process) {
+  if (args[0] === "fill-parking") {
+    const [lotPropsFile, seedFlag, seedValue] = args.slice(1);
+    const seed = Number(seedValue);
+    if (
+      !lotPropsFile ||
+      seedFlag !== "--seed" ||
+      args.length !== 4 ||
+      !/^\d+$/.test(seedValue ?? "") ||
+      seed > 0xffffffff
+    ) {
+      io.stderr.write(
+        "Usage: building fill-parking <lot_props.json> --seed <uint32>\n",
+      );
+      return 2;
+    }
+    const { fillParking } =
+      await import("../../packages/building-gen/index.ts");
+    const lotProps = JSON.parse(await readFile(resolve(lotPropsFile), "utf8"));
+    io.stdout.write(
+      `${JSON.stringify(fillParking(lotProps.parking, seed), null, 2)}\n`,
+    );
+    return 0;
+  }
   if (args[0] === "build") {
     const [descriptionFile, outputDirectory] = args.slice(1);
     if (!descriptionFile || args.length > 3) {
@@ -143,10 +166,14 @@ export async function runCli(args, io = process) {
       outputDirectory ?? resolve(dirname(resolve(descriptionFile)), "build");
     const outputPath = resolve(destination, "model.glb");
     await mkdir(destination, { recursive: true });
-    await writeFile(
-      outputPath,
-      encodeGlb(buildBuildingGeometry(input, facadeAtlas)),
-    );
+    const geometry = buildBuildingGeometry(input, facadeAtlas);
+    await writeFile(outputPath, encodeGlb(geometry));
+    if (input.lot) {
+      await writeFile(
+        resolve(destination, "lot_props.json"),
+        `${JSON.stringify({ schema: "lot-props/1", ...geometry.lot }, null, 2)}\n`,
+      );
+    }
     await writeFile(
       resolve(destination, "albedo.png"),
       encodeIndexedPng(
