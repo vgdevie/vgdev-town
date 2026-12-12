@@ -23,8 +23,6 @@
 |---|---|---|---|---|---|---|
 | [B-08](B-maps/B-08.md) | Простейшее меню новой игры | B | agent+human | B-05 | standard | review |
 | [B-09](B-maps/B-09.md) | Автосохранение одного мира в браузере | B | agent+human | B-07, B-08 | standard | review |
-| [B-14](B-maps/B-14.md) | Горные хребты без разрывов, масштаб гор и снежные вершины | B | agent | B-06, B-10, B-11, B-13, M1-04 | standard | done |
-| [B-15](B-maps/B-15.md) | Морское побережье и эстуарии | B | agent | B-06, B-10, B-11, B-13, B-14 | standard | done |
 | [B-16](B-maps/B-16.md) | Визуальное сглаживание берегов | B | agent | M1-07, B-15 | standard | review |
 | [B-17](B-maps/B-17.md) | Скругление границ поверхностей | B | agent | M1-04, B-14, B-16 | standard | review |
 | [B-18](B-maps/B-18.md) | Плавный градиент глубины воды | B | agent | M1-07, B-16 | standard | review |
@@ -121,6 +119,10 @@
 | [M5-23](A-engine/M5-23.md) | Баг: мигание машин при изменении маркеров и лишнее торможение на шоссе | A | agent | — | heavy | review |
 | [M5-24](A-engine/M5-24.md) | Баг: подвисание игры при показе линеек дороги | A | agent | — | heavy | review |
 | [M5-25](A-engine/M5-25.md) | Контракт отладки трафика Worker и стабильные ID машин | A | agent | M5-05, M5-06, M5-08 | standard | review |
+| [M5-26](A-engine/M5-26.md) | Баг: односторонняя дорога у угла двусторонней — все допустимые повороты | A | agent | — | standard | review |
+| [M5-27](A-engine/M5-27.md) | Баг: рампы-мосты над шоссе склеиваются под мостом | A | agent | — | standard | review |
+| [M5-28](A-engine/M5-28.md) | Баг: транспорт сторонится угла примыкания рампы к шоссе | A | agent | — | standard | in-progress |
+| [M5-29](A-engine/M5-29.md) | Кастомный тайл раздвоения шоссе (2 полосы на 2 рампы) | A | agent | — | standard | todo |
 
 ### M7
 

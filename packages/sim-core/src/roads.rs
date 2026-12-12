@@ -2183,6 +2183,17 @@ fn neighbors_for_tile_road(
                         )
                     })
             };
+            let bridge_flag = crate::constants::roads::BRIDGE_FLAG as u8;
+            // Recalculating an overpass must not grow lateral branches between its ramps.
+            if profile == "ramp"
+                && other_profile == profile
+                && current.flags & other.flags & bridge_flag != 0
+                && current.base_height == other.base_height
+                && runs_alongside(current_shape)
+                && runs_alongside(other_shape)
+            {
+                continue;
+            }
             if matches!(
                 mode,
                 RecalcMode::PreserveParallel | RecalcMode::PreserveParallelNoJoin(_)
@@ -2363,23 +2374,51 @@ fn recalc_local_pieces(
                 }
             }
             if !adjacent.is_empty() {
-                for reversed in [false, true] {
-                    let mut candidate = road.clone();
-                    if reversed {
-                        candidate.flags |= ONEWAY_REVERSE;
-                    } else {
-                        candidate.flags &= !ONEWAY_REVERSE;
+                // A one-way junction passes traffic in one direction per arm, so besides
+                // the reverse flag its mirrored variant (same arms) may be the one that
+                // keeps every existing link.
+                let with_rotation = |variant: u8| PlacedRoad {
+                    rot_mirror: (road.rot_mirror & !((1 << 3) - 1)) | variant,
+                    ..road.clone()
+                };
+                let arms = |variant: u8| -> Result<Vec<RoadSide>, WorldError> {
+                    let shape = definition(index, &with_rotation(variant))?;
+                    let mut sides: Vec<_> = shape
+                        .connectors
+                        .iter()
+                        .map(|connector| connector.side)
+                        .collect();
+                    sides.sort_by_key(|side| *side as u8);
+                    sides.dedup();
+                    Ok(sides)
+                };
+                let base_arms = arms(rotation)?;
+                let mut variants = vec![rotation];
+                for variant in 0..8u8 {
+                    if variant != rotation && arms(variant)? == base_arms {
+                        variants.push(variant);
                     }
-                    let mut compatible = true;
-                    for other in &adjacent {
-                        if !roads_connected(&candidate, other)? {
-                            compatible = false;
-                            break;
+                }
+                'variants: for variant in variants {
+                    for reversed in [false, true] {
+                        let mut candidate = with_rotation(variant);
+                        if reversed {
+                            candidate.flags |= ONEWAY_REVERSE;
+                        } else {
+                            candidate.flags &= !ONEWAY_REVERSE;
                         }
-                    }
-                    if compatible {
-                        global.piece.flags = candidate.flags;
-                        break;
+                        let mut compatible = true;
+                        for other in &adjacent {
+                            if !roads_connected(&candidate, other)? {
+                                compatible = false;
+                                break;
+                            }
+                        }
+                        if compatible {
+                            global.piece.flags = candidate.flags;
+                            global.piece.rot_mirror = candidate.rot_mirror;
+                            break 'variants;
+                        }
                     }
                 }
             }

@@ -2757,9 +2757,16 @@ fn insert_diagonal_intersections(
                     } else {
                         planned[planned_indices[0]].clone()
                     };
+                    // A local taper can join a regional highway without taking ownership
+                    // of the regional carriageway. The replacement keeps the trunk's tag.
+                    let regional_highway_taper = source.regional_id != 0
+                        && shape.shape == "diag_t"
+                        && straight_profile == "highway"
+                        && diagonal_profile == "highway";
                     if planned_indices.iter().any(|&road_index| {
                         let road = &planned[road_index];
-                        road.regional_id != source.regional_id
+                        (road.regional_id != source.regional_id
+                            && !(regional_highway_taper && road.regional_id == 0))
                             || road.overrides_index != source.overrides_index
                     }) || existing_indices.iter().any(|&road_index| {
                         let road = &existing[road_index].piece;
@@ -6169,6 +6176,150 @@ mod tests {
             .preview_road(&[(-3, 3), (3, -3)], "street", RoadHeightMode::Follow, 0.0)
             .unwrap();
         assert_eq!(diagonal_crossing.status, "red");
+    }
+
+    #[test]
+    fn oneway_corner_gaining_two_way_branch_keeps_every_turn() {
+        use super::super::road_graph::build_lane_graph;
+        let mut world = make_world();
+        world
+            .build_road_path(
+                &[(0, 4), (0, 0), (-4, 0)],
+                "street_oneway",
+                RoadHeightMode::Follow,
+                0.0,
+            )
+            .unwrap();
+        world
+            .build_road_path(&[(0, -4), (0, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let roads = stored_roads(&world).into_iter().collect::<Vec<_>>();
+        let graph = build_lane_graph(&roads).unwrap();
+        let connects = |from: &str, to: &str| {
+            graph.connections.iter().any(|connection| {
+                connection.from_lane.contains(from) && connection.to_lane.contains(to)
+            })
+        };
+        assert!(connects(
+            "street_oneway/straight@0,1,",
+            "street_oneway/t@0,0,"
+        ));
+        assert!(connects(
+            "street_oneway/t@0,0,",
+            "street_oneway/straight@-1,0,"
+        ));
+        assert!(connects(
+            "street_oneway/t@0,0,",
+            "end_join_street_oneway_00@0,-1,"
+        ));
+    }
+    #[test]
+    fn oncoming_ramp_bridges_over_a_highway_stay_separate_in_either_build_order() {
+        let ground = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: true,
+            join: true,
+        };
+        let bridge = RoadLevelOptions {
+            start_level: 1,
+            end_level: 1,
+            ..ground
+        };
+        for highway_first in [true, false] {
+            let mut world = make_world();
+            let highway = (&[(-8, 0), (8, 0)][..], "highway", ground);
+            let bridges = [
+                (&[(0, -8), (0, 8)][..], "ramp", bridge),
+                (&[(1, 8), (1, -8)][..], "ramp", bridge),
+            ];
+            if highway_first {
+                world
+                    .build_road_path_levels(highway.0, highway.1, highway.2)
+                    .unwrap();
+            }
+            for (path, profile, options) in bridges {
+                world
+                    .build_road_path_levels(path, profile, options)
+                    .unwrap();
+            }
+            if !highway_first {
+                world
+                    .build_road_path_levels(highway.0, highway.1, highway.2)
+                    .unwrap();
+            }
+            let roads = stored_roads(&world);
+            for road in roads
+                .iter()
+                .filter(|road| road.id.starts_with("core:ramp/") && road.z.abs() <= 3)
+            {
+                assert_eq!(road.id, "core:ramp/straight", "{highway_first}: {road:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn shorter_parallel_highway_gets_tapers_along_a_regional_carriageway() {
+        use super::super::road_graph::{build_lane_graph, GraphConnectionKind};
+        let options = RoadLevelOptions {
+            start_level: 0,
+            end_level: 0,
+            constant_height: false,
+            join: true,
+        };
+        let mut world = make_world();
+        let changed = world
+            .build_road_path_levels(&[(-8, 0), (8, 0)], "highway", options)
+            .unwrap();
+        for (cx, cz) in changed {
+            let mut chunk = decode_chunk(world.get(cx, cz).unwrap()).unwrap();
+            let mut section = decode_roads_section(&chunk.roads).unwrap();
+            for piece in &mut section.pieces {
+                piece.regional_id = 1;
+                piece.flags |= crate::constants::world_format::ROAD_REGIONAL_FLAG as u8;
+            }
+            chunk.roads = encode_roads_section(&section).unwrap();
+            world.put(cx, cz, encode_chunk(&chunk).unwrap()).unwrap();
+        }
+        world
+            .build_road_path_levels(&[(-4, -1), (3, -1)], "highway", options)
+            .unwrap();
+        let roads = stored_roads(&world);
+        let graph = build_lane_graph(&roads.iter().cloned().collect::<Vec<_>>()).unwrap();
+        for x in [-5, 4] {
+            assert!(
+                roads.iter().any(|road| {
+                    road.x == x
+                        && road.z == 0
+                        && road.regional_id == 1
+                        && road.id.contains("diag_t")
+                }),
+                "missing regional taper at {x}"
+            );
+        }
+        for (from, to) in [
+            (
+                "diag_t_highway_main_straight_00@-5,0,",
+                "highway/diag_in@-4,-1,",
+            ),
+            (
+                "highway/diag_in@4,-1,",
+                "diag_t_highway_main_straight_00@4,0,",
+            ),
+            (
+                "diag_t_highway_main_straight_00@4,0,",
+                "highway/straight@6,0,",
+            ),
+        ] {
+            assert!(
+                graph.connections.iter().any(|connection| {
+                    connection.from_lane.contains(from)
+                        && connection.to_lane.contains(to)
+                        && connection.kind == GraphConnectionKind::Continue
+                }),
+                "missing continuation from {from} to {to}"
+            );
+        }
     }
 
     #[test]
