@@ -89,12 +89,23 @@ export function configurePwa(enabled, immutableMaxAge) {
                 .sort();
               const config = {
                 globalHeaders: { "Cache-Control": "no-cache" },
-                routes: files
-                  .filter((file) =>
-                    /^assets\/.+-[\w-]{8}\.(js|css|wasm)$/.test(file),
-                  )
-                  .map((file) => ({
-                    route: `/${file}`,
+                // Wildcards keep the file under Azure's 20 KB config limit.
+                routes: ["js", "css", "wasm"]
+                  .filter((extension) => {
+                    const assets = files.filter(
+                      (file) =>
+                        file.startsWith("assets/") &&
+                        file.endsWith(`.${extension}`),
+                    );
+                    return (
+                      assets.length > 0 &&
+                      assets.every((file) =>
+                        /^assets\/.+-[\w-]{8}\.\w+$/.test(file),
+                      )
+                    );
+                  })
+                  .map((extension) => ({
+                    route: `/assets/*.${extension}`,
                     headers: {
                       "Cache-Control": `public, max-age=${immutableMaxAge}, immutable`,
                     },
