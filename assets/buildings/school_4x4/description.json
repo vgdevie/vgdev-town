@@ -7,11 +7,11 @@
     "era": "1970s",
     "region_style": "eastern_europe"
   },
-  "footprint_tiles": [4, 4],
+  "footprint_tiles": [6, 7],
   "masses": [
     {
       "id": "wing_w",
-      "rect_px": [16, 50, 40, 40],
+      "rect_px": [32, 56, 48, 120],
       "floors": 4,
       "floor_height_px": 12,
       "ground_floor_height_px": 16,
@@ -19,7 +19,7 @@
     },
     {
       "id": "tower",
-      "rect_px": [56, 38, 30, 50],
+      "rect_px": [80, 48, 32, 120],
       "floors": 5,
       "floor_height_px": 12,
       "ground_floor_height_px": 16,
@@ -27,7 +27,7 @@
     },
     {
       "id": "wing_e",
-      "rect_px": [86, 52, 40, 32],
+      "rect_px": [112, 64, 48, 112],
       "floors": 4,
       "floor_height_px": 12,
       "ground_floor_height_px": 16,
@@ -37,7 +37,7 @@
   "facades": {
     "s": {
       "material": "brick_red",
-      "bay_width_px": 10,
+      "bay_width_px": 12,
       "pattern": "W*4",
       "ground_floor": { "kind": "arcade", "pattern": "A D A A" },
       "window_module": "win_tall_single",
@@ -47,8 +47,8 @@
     },
     "w": {
       "material": "brick_red",
-      "bay_width_px": 10,
-      "pattern": "W*5",
+      "bay_width_px": 12,
+      "pattern": "W*10",
       "window_module": "win_tall_single",
       "cornice": "cornice_simple",
       "inferred": false
@@ -72,30 +72,38 @@
   "lot": {
     "ground": "grass",
     "surfaces": [
-      { "material": "paving", "rect_px": [8, 0, 120, 96] },
-      { "material": "asphalt", "rect_px": [32, 0, 96, 32] },
-      { "material": "paving", "rect_px": [8, 104, 120, 6] }
+      { "material": "paving", "rect_px": [0, 0, 56, 48] },
+      { "material": "asphalt", "rect_px": [56, 0, 136, 32] },
+      { "material": "paving", "rect_px": [0, 32, 168, 32] },
+      { "material": "paving", "rect_px": [160, 48, 8, 128] },
+      { "material": "paving", "rect_px": [0, 196, 192, 8] }
     ],
     "props": [
       {
         "kind": "parking",
         "id": "front_cars",
-        "cells": [5, 2, 11, 2],
+        "cells": [8, 2, 12, 2],
         "vehicle_class": "car",
         "aisle": "s"
       },
-      { "kind": "tree", "id": "alley_1", "cell": [1, 14] },
-      { "kind": "tree", "id": "alley_2", "cell": [3, 14] },
-      { "kind": "tree", "id": "alley_3", "cell": [5, 14] },
-      { "kind": "tree", "id": "alley_4", "cell": [7, 14] },
-      { "kind": "tree", "id": "alley_5", "cell": [9, 14] },
-      { "kind": "tree", "id": "alley_6", "cell": [11, 14] },
-      { "kind": "tree", "id": "alley_7", "cell": [13, 14] },
-      { "kind": "tree", "id": "alley_8", "cell": [15, 14] },
-      { "kind": "tree", "id": "west_1", "cell": [0, 1] },
-      { "kind": "tree", "id": "west_2", "cell": [0, 4] },
-      { "kind": "tree", "id": "west_3", "cell": [0, 7] },
-      { "kind": "tree", "id": "west_4", "cell": [0, 10] }
+      { "kind": "tree", "id": "alley_s_2", "cell": [2, 23] },
+      { "kind": "tree", "id": "alley_s_5", "cell": [5, 23] },
+      { "kind": "tree", "id": "alley_s_8", "cell": [8, 23] },
+      { "kind": "tree", "id": "alley_s_11", "cell": [11, 23] },
+      { "kind": "tree", "id": "alley_s_14", "cell": [14, 23] },
+      { "kind": "tree", "id": "alley_s_17", "cell": [17, 23] },
+      { "kind": "tree", "id": "alley_s_20", "cell": [20, 23] },
+      { "kind": "tree", "id": "alley_n_2", "cell": [2, 26] },
+      { "kind": "tree", "id": "alley_n_5", "cell": [5, 26] },
+      { "kind": "tree", "id": "alley_n_8", "cell": [8, 26] },
+      { "kind": "tree", "id": "alley_n_11", "cell": [11, 26] },
+      { "kind": "tree", "id": "alley_n_14", "cell": [14, 26] },
+      { "kind": "tree", "id": "alley_n_17", "cell": [17, 26] },
+      { "kind": "tree", "id": "alley_n_20", "cell": [20, 26] },
+      { "kind": "tree", "id": "west_8", "cell": [1, 8] },
+      { "kind": "tree", "id": "west_12", "cell": [1, 12] },
+      { "kind": "tree", "id": "west_16", "cell": [1, 16] },
+      { "kind": "tree", "id": "west_20", "cell": [1, 20] }
     ]
   },
   "confidence": {
