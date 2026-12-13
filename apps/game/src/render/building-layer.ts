@@ -17,6 +17,11 @@ import {
   type PointPx,
 } from "./building-assets";
 import { buildingCatalogEntry } from "./building-catalog";
+import {
+  decorationLod,
+  decorationLods,
+  type DecorationLod,
+} from "./prop-billboard";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
 
 interface LoadedBuilding {
@@ -29,7 +34,7 @@ interface PlacedNode {
   anchor: TransformNode;
   instance: PlacedBuildingInstance;
   levels: readonly [TransformNode, TransformNode];
-  props: readonly [TransformNode, TransformNode];
+  props: readonly [TransformNode, TransformNode, TransformNode];
   vehicles: readonly [TransformNode, TransformNode];
 }
 
@@ -84,7 +89,7 @@ export class BuildingLayer {
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
   private lod: 0 | 1 = 0;
-  private propLod: 0 | 1 = 0;
+  private propLod: DecorationLod = 0;
   private vehicleLod: 0 | 1 = 0;
   private originX = 0;
   private originZ = 0;
@@ -122,7 +127,7 @@ export class BuildingLayer {
       );
     }
     const lod = buildingLod(height, this.lod, buildingThreshold);
-    const propLod = buildingLod(height, this.propLod, propThreshold);
+    const propLod = decorationLod(height, this.propLod, propThreshold);
     const vehicleLod = buildingLod(height, this.vehicleLod, vehicleThreshold);
     if (
       lod === this.lod &&
@@ -273,13 +278,13 @@ export class BuildingLayer {
     const props = [
       new TransformNode(`${name}-props-0`, this.scene),
       new TransformNode(`${name}-props-1`, this.scene),
+      new TransformNode(`${name}-props-2`, this.scene),
     ] as const;
     const vehicles = [
       new TransformNode(`${name}-vehicles-0`, this.scene),
       new TransformNode(`${name}-vehicles-1`, this.scene),
     ] as const;
-    props[0].parent = anchor;
-    props[1].parent = anchor;
+    for (const group of props) group.parent = anchor;
     vehicles[0].parent = anchor;
     vehicles[1].parent = anchor;
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
@@ -287,7 +292,7 @@ export class BuildingLayer {
       loaded.metadata.parking ?? [],
       parkingSeed(this.worldSeed, instance.originX, instance.originZ),
     );
-    for (const level of [0, 1] as const) {
+    for (const level of decorationLods) {
       const templates = level === 0 ? this.templates : this.simpleTemplates;
       const position = ([x, y, z]: readonly [number, number, number]) =>
         new Vector3(
@@ -306,7 +311,9 @@ export class BuildingLayer {
         rotation,
         props[level],
         `${name}-lod${level}`,
+        level === 2,
       );
+      if (level === 2) continue;
       placeLotProps(
         templates,
         {
@@ -336,9 +343,10 @@ export class BuildingLayer {
   }
 
   private updateLod(node: PlacedNode): void {
+    for (const level of decorationLods)
+      node.props[level].setEnabled(level === this.propLod);
     for (const level of [0, 1] as const) {
       node.levels[level].setEnabled(level === this.lod);
-      node.props[level].setEnabled(level === this.propLod);
       node.vehicles[level].setEnabled(level === this.vehicleLod);
     }
   }

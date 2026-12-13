@@ -30,6 +30,12 @@ import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
 import { generateNaturePlacements } from "./vegetation";
 import { NaturePropTemplates } from "../render/nature-props";
+import {
+  decorationLod,
+  decorationLods,
+  setBillboardBounds,
+  type DecorationLod,
+} from "../render/prop-billboard";
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import type { WaterGeometry } from "./water-geometry";
 import type { WallGeometry } from "./wall-geometry";
@@ -56,8 +62,7 @@ interface RenderedRoads {
 
 interface NatureMesh {
   mesh: Mesh;
-  lod: 0 | 1;
-  /** Grass and flowers switch to LOD1 earlier and hide on far views. */
+  lod: DecorationLod;
   groundCover: boolean;
 }
 
@@ -107,8 +112,7 @@ export class ChunkMeshSet {
     readonly RoadLevelGroup[]
   >();
   private readonly natureTemplates: NaturePropTemplates;
-  private treeLodEnabled = false;
-  private groundCoverLodEnabled = false;
+  private natureLod: DecorationLod = 0;
   private groundCoverHidden = false;
   private selectedRoadLevel = 0;
   private treeDensityPercent: number;
@@ -370,24 +374,14 @@ export class ChunkMeshSet {
     }
     const { lodHysteresisFraction, groundCoverHideViewHeightMeters } =
       GAME_CONSTANTS.vegetation;
-    const beyond = (active: boolean, threshold: number) =>
-      active
-        ? viewHeight >= threshold * (1 - lodHysteresisFraction)
-        : viewHeight >= threshold;
-    const treeLod = beyond(this.treeLodEnabled, lodViewHeightMeters);
-    const groundLod = beyond(this.groundCoverLodEnabled, lodViewHeightMeters);
-    const groundHidden = beyond(
-      this.groundCoverHidden,
-      groundCoverHideViewHeightMeters,
-    );
-    if (
-      treeLod === this.treeLodEnabled &&
-      groundLod === this.groundCoverLodEnabled &&
-      groundHidden === this.groundCoverHidden
-    )
+    const lod = decorationLod(viewHeight, this.natureLod, lodViewHeightMeters);
+    const groundHidden =
+      viewHeight >=
+      groundCoverHideViewHeightMeters *
+        (this.groundCoverHidden ? 1 - lodHysteresisFraction : 1);
+    if (lod === this.natureLod && groundHidden === this.groundCoverHidden)
       return;
-    this.treeLodEnabled = treeLod;
-    this.groundCoverLodEnabled = groundLod;
+    this.natureLod = lod;
     this.groundCoverHidden = groundHidden;
     for (const chunk of this.chunks.values())
       for (const entry of chunk.nature)
@@ -517,9 +511,7 @@ export class ChunkMeshSet {
   }
 
   private natureEnabled({ lod, groundCover }: NatureMesh): boolean {
-    if (!groundCover) return (lod === 1) === this.treeLodEnabled;
-    if (this.groundCoverHidden) return false;
-    return (lod === 1) === this.groundCoverLodEnabled;
+    return lod === this.natureLod && !(groundCover && this.groundCoverHidden);
   }
 
   private applyTrees(
@@ -588,14 +580,16 @@ export class ChunkMeshSet {
       const category = propCatalogEntry(prop)?.category;
       const groundCover = category === "grass" || category === "flower";
       const kind = prop.slice(prop.lastIndexOf("/") + 1);
-      this.natureTemplates.get(prop).forEach((template, lod) => {
+      const templates = this.natureTemplates.get(prop);
+      for (const lod of decorationLods) {
+        const template = templates[lod];
         const mesh = template.clone(
-          `nature-${lod === 1 ? "lod-" : ""}${kind}-${chunk.cx},${chunk.cz}`,
+          `nature-${["", "lod-", "billboard-"][lod]}${kind}-${chunk.cx},${chunk.cz}`,
         );
         if (!mesh) throw new Error("Unable to create a chunk nature mesh.");
         const entry: NatureMesh = {
           mesh,
-          lod: lod === 1 ? 1 : 0,
+          lod,
           groundCover,
         };
         mesh.makeGeometryUnique();
@@ -605,9 +599,10 @@ export class ChunkMeshSet {
         mesh.material = template.material;
         mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
         mesh.thinInstanceSetBuffer("color", colors, 4, true);
-        mesh.thinInstanceRefreshBoundingInfo(true);
+        if (lod === 2) setBillboardBounds(mesh, template, matrices);
+        else mesh.thinInstanceRefreshBoundingInfo(true);
         chunk.nature.push(entry);
-      });
+      }
     }
     this.position(chunk);
   }

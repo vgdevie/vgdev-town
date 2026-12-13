@@ -1020,13 +1020,22 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
       const near = sample(1);
       const far = sample(10000);
       const restored = sample(1);
-      const decorationOnly = sample(100, 200, 40, 200);
+      const decorationOnly = sample(100, 200, 70, 200);
+      const billboardOnly = sample(100, 200, 40, 200);
       sample(1);
       const vehicleOnly = sample(100, 200, 200, 40);
       sample(1);
       const buildingOnly = sample(100, 40, 200, 200);
       original.call(layer, current === 0 ? 1 : 10000);
-      return { near, far, restored, decorationOnly, vehicleOnly, buildingOnly };
+      return {
+        near,
+        far,
+        restored,
+        decorationOnly,
+        billboardOnly,
+        vehicleOnly,
+        buildingOnly,
+      };
     } finally {
       BuildingLayer.prototype.setViewHeight = original;
     }
@@ -1043,6 +1052,11 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
     lods.near.propTriangles,
   );
   expect(lods.decorationOnly.carTriangles).toBe(lods.near.carTriangles);
+  expect(lods.billboardOnly.propTriangles).toBe(lods.near.props);
+  expect(lods.billboardOnly.carTriangles).toBe(lods.near.carTriangles);
+  expect(lods.billboardOnly.buildingTriangles).toBe(
+    lods.near.buildingTriangles,
+  );
   expect(lods.decorationOnly.buildingTriangles).toBe(
     lods.near.buildingTriangles,
   );

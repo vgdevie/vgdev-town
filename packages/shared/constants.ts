@@ -679,6 +679,8 @@ export const GAME_CONSTANTS = {
     lodTreeSides: 4,
     lodTrunkSides: 4,
     lodViewHeightMeters: 80,
+    billboardLodMultiplier: 2,
+    billboardTexturePixels: 32,
     groundCoverHideViewHeightMeters: 150,
     lodHysteresisFraction: 0.1,
     fullRotationRadians: 6.283185307179586,

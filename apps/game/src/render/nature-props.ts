@@ -5,16 +5,17 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createPropModel } from "./prop-model";
+import { createPropBillboard } from "./prop-billboard";
 import { createTreeFoliageTexture } from "./tree-foliage";
 
-/** Shared LOD0/LOD1 catalog templates for procedural nature instances. */
+/** Shared catalog templates for procedural nature instances. */
 export class NaturePropTemplates {
-  private readonly models = new Map<string, readonly [Mesh, Mesh]>();
+  private readonly models = new Map<string, readonly [Mesh, Mesh, Mesh]>();
   private readonly materials = new Map<"flat" | "foliage", StandardMaterial>();
 
   constructor(private readonly scene: Scene) {}
 
-  get(prop: string): readonly [Mesh, Mesh] {
+  get(prop: string): readonly [Mesh, Mesh, Mesh] {
     let models = this.models.get(prop);
     if (!models) {
       const definition = propCatalogEntry(prop);
@@ -25,15 +26,18 @@ export class NaturePropTemplates {
         definition.category === "tree" ? "foliage" : "flat",
       );
       simplified.material = this.material("flat");
-      models = [detailed, simplified];
+      models = [detailed, simplified, createPropBillboard(simplified)];
       this.models.set(prop, models);
     }
     return models;
   }
 
   dispose(): void {
-    for (const models of this.models.values())
-      for (const model of models) model.dispose(false, false);
+    for (const [detailed, simplified, billboard] of this.models.values()) {
+      detailed.dispose();
+      simplified.dispose();
+      billboard.dispose(false, true);
+    }
     this.models.clear();
     for (const material of this.materials.values())
       material.dispose(false, true);

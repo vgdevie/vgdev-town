@@ -665,6 +665,8 @@ pub mod vegetation {
     pub const LOD_TREE_SIDES: i32 = 4;
     pub const LOD_TRUNK_SIDES: i32 = 4;
     pub const LOD_VIEW_HEIGHT_METERS: i32 = 80;
+    pub const BILLBOARD_LOD_MULTIPLIER: i32 = 2;
+    pub const BILLBOARD_TEXTURE_PIXELS: i32 = 32;
     pub const GROUND_COVER_HIDE_VIEW_HEIGHT_METERS: i32 = 150;
     pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
     pub const FULL_ROTATION_RADIANS: f64 = std::f64::consts::TAU;
