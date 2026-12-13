@@ -494,43 +494,56 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
     lodHysteresisFraction,
     groundCoverHideViewHeightMeters,
   } = GAME_CONSTANTS.vegetation;
+  const setViewHeight = (height: number, lod?: number) =>
+    meshes.setTreeLodViewHeight(height, 600, lod);
   const returnThreshold = threshold * (1 - lodHysteresisFraction);
-  meshes.setTreeLodViewHeight(threshold);
+  setViewHeight(threshold);
   expect(trees.isEnabled()).toBe(false);
   expect(cover.isEnabled()).toBe(false);
   expect(coverLod.isEnabled()).toBe(true);
-  meshes.setTreeLodViewHeight(groundCoverHideViewHeightMeters);
+  setViewHeight(groundCoverHideViewHeightMeters);
   expect(cover.isEnabled()).toBe(false);
   expect(coverLod.isEnabled()).toBe(false);
   expect(trees.isEnabled()).toBe(false);
-  meshes.setTreeLodViewHeight(threshold);
+  setViewHeight(threshold);
   expect(trees.isEnabled()).toBe(false);
   expect(treesLod.isEnabled()).toBe(true);
   expect(coverLod.isEnabled()).toBe(true);
   const farThreshold = threshold * billboardLodMultiplier;
   expect(billboard.isEnabled()).toBe(false);
-  meshes.setTreeLodViewHeight(farThreshold);
+  setViewHeight(farThreshold);
   expect(billboard.isEnabled()).toBe(true);
   expect(treesLod.isEnabled()).toBe(false);
   expect(coverLod.isEnabled()).toBe(false);
-  meshes.setTreeLodViewHeight(farThreshold * (1 - lodHysteresisFraction));
+  setViewHeight(farThreshold * (1 - lodHysteresisFraction));
   expect(billboard.isEnabled()).toBe(true);
-  meshes.setTreeLodViewHeight(farThreshold * (1 - lodHysteresisFraction) - 1);
+  setViewHeight(farThreshold * (1 - lodHysteresisFraction) - 1);
   expect(billboard.isEnabled()).toBe(false);
   expect(treesLod.isEnabled()).toBe(true);
-  meshes.setTreeLodViewHeight((threshold + returnThreshold) / 2);
+  setViewHeight((threshold + returnThreshold) / 2);
   expect(treesLod.isEnabled()).toBe(true);
-  meshes.setTreeLodViewHeight(returnThreshold - 1);
+  setViewHeight(returnThreshold - 1);
   expect(trees.isEnabled()).toBe(true);
   expect(treesLod.isEnabled()).toBe(false);
-  meshes.setTreeLodViewHeight(1);
+  setViewHeight(1);
   expect(cover.isEnabled()).toBe(true);
   expect(coverLod.isEnabled()).toBe(false);
-  meshes.setTreeLodViewHeight(threshold, threshold * 2);
+  setViewHeight(threshold, threshold * 2);
   expect(trees.isEnabled()).toBe(true);
-  meshes.setTreeLodViewHeight(threshold, threshold);
+  setViewHeight(threshold, threshold);
   expect(treesLod.isEnabled()).toBe(true);
-  meshes.setTreeLodViewHeight(threshold);
+  const visibleBillboards = () =>
+    scene.meshes.filter(
+      (mesh) => mesh.name.startsWith("nature-billboard-") && mesh.isEnabled(),
+    );
+  setViewHeight(farThreshold);
+  const fullBillboards = visibleBillboards().length;
+  meshes.setTreeLodViewHeight(640, 320);
+  expect(visibleBillboards().length).toBeGreaterThan(0);
+  expect(visibleBillboards().length).toBeLessThan(fullBillboards);
+  setViewHeight(farThreshold);
+  expect(visibleBillboards()).toHaveLength(fullBillboards);
+  setViewHeight(threshold);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   expect(trees.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);

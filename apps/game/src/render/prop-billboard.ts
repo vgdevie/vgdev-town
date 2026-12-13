@@ -14,25 +14,6 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
-export type DecorationLod = 0 | 1 | 2;
-export const decorationLods = [0, 1, 2] as const;
-
-export function decorationLod(
-  viewHeight: number,
-  current: DecorationLod,
-  threshold: number,
-): DecorationLod {
-  const { lodHysteresisFraction, billboardLodMultiplier } =
-    GAME_CONSTANTS.vegetation;
-  const release = 1 - lodHysteresisFraction;
-  if (
-    viewHeight >=
-    threshold * billboardLodMultiplier * (current === 2 ? release : 1)
-  )
-    return 2;
-  return viewHeight >= threshold * (current >= 1 ? release : 1) ? 1 : 0;
-}
-
 class BillboardOrientation extends MaterialPluginBase {
   constructor(material: StandardMaterial) {
     super(material, "PropBillboard", 100, undefined, true, true);

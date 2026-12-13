@@ -962,19 +962,22 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   const lods = await page.evaluate(async () => {
     const { BuildingLayer } = await import("/src/render/building-layer.ts");
     const original = BuildingLayer.prototype.setViewHeight;
-    const observed: { layer?: InstanceType<typeof BuildingLayer> } = {};
+    const observed: {
+      layer?: InstanceType<typeof BuildingLayer>;
+      view?: Parameters<typeof original>;
+    } = {};
     BuildingLayer.prototype.setViewHeight = function (...args) {
       Reflect.set(observed, "layer", this);
+      observed.view = args;
       original.call(this, ...args);
     };
     try {
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
       );
-      const { layer } = observed;
-      if (!layer)
+      const { layer, view } = observed;
+      if (!layer || !view)
         throw new Error("Building layer did not receive camera updates.");
-      const current = Reflect.get(layer, "lod");
       const chunks = Reflect.get(layer, "chunks") as Map<
         string,
         {
@@ -988,10 +991,12 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
         buildingThreshold?: number,
         propThreshold?: number,
         vehicleThreshold?: number,
+        viewportHeight = 600,
       ) => {
         original.call(
           layer,
           height,
+          viewportHeight,
           buildingThreshold,
           propThreshold,
           vehicleThreshold,
@@ -1018,7 +1023,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
         };
       };
       const near = sample(1);
-      const far = sample(10000);
+      const far = sample(640, undefined, undefined, undefined, 320);
       const restored = sample(1);
       const decorationOnly = sample(100, 200, 70, 200);
       const billboardOnly = sample(100, 200, 40, 200);
@@ -1026,7 +1031,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
       const vehicleOnly = sample(100, 200, 200, 40);
       sample(1);
       const buildingOnly = sample(100, 40, 200, 200);
-      original.call(layer, current === 0 ? 1 : 10000);
+      original.call(layer, ...view);
       return {
         near,
         far,
@@ -1042,7 +1047,8 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   });
   expect(lods.near.props).toBeGreaterThan(0);
   expect(lods.near.cars).toBeGreaterThan(0);
-  expect(lods.far.props).toBe(lods.near.props);
+  expect(lods.far.props).toBeGreaterThan(0);
+  expect(lods.far.props).toBeLessThan(lods.near.props);
   expect(lods.far.cars).toBe(lods.near.cars);
   expect(lods.far.buildingTriangles).toBeGreaterThan(0);
   expect(lods.far.buildingTriangles).toBeLessThan(lods.near.buildingTriangles);

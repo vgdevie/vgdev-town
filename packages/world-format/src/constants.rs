@@ -403,6 +403,8 @@ pub mod traffic {
         pub const MODEL_LOD_DISTANCE_METERS: i32 = 300;
         pub const CULL_DISTANCE_METERS: i32 = 640;
         pub const RECT_LOD_VIEW_HEIGHT_METERS: i32 = 240;
+        pub const SPARSE_UPDATE_VIEW_HEIGHT_METERS: i32 = 320;
+        pub const SPARSE_UPDATE_INTERVAL_MS: i32 = 100;
         pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
         pub const RECT_HEIGHT_METERS: f64 = 0.6;
         pub const WHEEL_TESSELLATION: i32 = 6;
@@ -667,6 +669,7 @@ pub mod vegetation {
     pub const LOD_VIEW_HEIGHT_METERS: i32 = 80;
     pub const BILLBOARD_LOD_MULTIPLIER: i32 = 2;
     pub const BILLBOARD_TEXTURE_PIXELS: i32 = 32;
+    pub const SMALL_PROP_CULL_PIXELS: i32 = 2;
     pub const GROUND_COVER_HIDE_VIEW_HEIGHT_METERS: i32 = 150;
     pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
     pub const FULL_ROTATION_RADIANS: f64 = std::f64::consts::TAU;

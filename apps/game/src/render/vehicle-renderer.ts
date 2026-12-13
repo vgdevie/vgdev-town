@@ -316,6 +316,8 @@ export class VehicleRenderer {
   private originZ = 0;
   private lods = new Int8Array(0);
   private rectOnly = false;
+  private sparseUpdates = false;
+  private lastLayoutAt = -Infinity;
   private frameValues = new Float64Array(0);
   private frameCount = 0;
   private frameShiftX = 0;
@@ -357,6 +359,7 @@ export class VehicleRenderer {
     }
     const shiftX = this.originX - x;
     const shiftZ = this.originZ - z;
+    if (shiftX !== 0 || shiftZ !== 0) this.lastLayoutAt = -Infinity;
     for (const batch of this.batches) {
       for (const instance of [batch.model, batch.rect]) {
         instance.mesh.position.x += shiftX;
@@ -384,16 +387,26 @@ export class VehicleRenderer {
         "Vehicle LOD view height must be finite and positive.",
       );
     }
-    const { lodHysteresisFraction } = VEHICLE_RENDER;
+    const { lodHysteresisFraction, sparseUpdateViewHeightMeters } =
+      VEHICLE_RENDER;
+    const release = 1 - lodHysteresisFraction;
+    this.sparseUpdates =
+      viewHeight >=
+      sparseUpdateViewHeightMeters * (this.sparseUpdates ? release : 1);
     const next = this.rectOnly
-      ? viewHeight >= threshold * (1 - lodHysteresisFraction)
+      ? viewHeight >= threshold * release
       : viewHeight >= threshold;
     if (next === this.rectOnly) return;
     this.rectOnly = next;
     this.layout();
   }
 
-  update(frame: VehicleFrame, cameraTarget: Vector3): void {
+  /** Returns whether this snapshot became the one used for rendering and picking. */
+  update(
+    frame: VehicleFrame,
+    cameraTarget: Vector3,
+    now = performance.now(),
+  ): boolean {
     if (
       !Number.isSafeInteger(frame.tick) ||
       !Number.isSafeInteger(frame.count) ||
@@ -429,12 +442,19 @@ export class VehicleRenderer {
         throw new RangeError("Vehicle frame contains an invalid entry.");
       }
     }
+    if (
+      this.sparseUpdates &&
+      now - this.lastLayoutAt < VEHICLE_RENDER.sparseUpdateIntervalMs
+    )
+      return false;
     this.frameValues = values;
     this.frameCount = frame.count;
     this.frameShiftX = 0;
     this.frameShiftZ = 0;
     this.target.copyFrom(cameraTarget);
     this.layout();
+    this.lastLayoutAt = now;
+    return true;
   }
 
   dispose(): void {

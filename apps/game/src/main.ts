@@ -681,13 +681,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     trafficFramePending = false;
     if (acknowledgedOrigin !== originRevision) return;
     try {
-      vehicleRenderer.update(frame, camera.target);
-      latestVehicleFrame = frame;
+      if (vehicleRenderer.update(frame, camera.target)) {
+        latestVehicleFrame = frame;
+        if (testScene === "traffic_transit" || cityTrafficScene)
+          overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+      }
       trafficDebugPanel?.updateFrame(frame.tick, frame.count);
       miniMap?.updateGameTime(frame.gameTimeSeconds);
-      if (testScene === "traffic_transit" || cityTrafficScene) {
-        overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
-      }
       if (cityTrafficScene && !cityTrafficVisible) {
         const data = new Float64Array(frame.buffer);
         const tile = GAME_CONSTANTS.grid.metersPerTile;
@@ -721,6 +721,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       chunk: [originX / size, originZ / size],
     });
     if (!liveTraffic) return;
+    latestVehicleFrame = undefined;
     const revision = ++originRevision;
     // The ordered pong separates old-origin frames from the new stream.
     void client.ping().then(() => {
@@ -1905,24 +1906,30 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let renderedFrame = 0;
   renderer.engine.runRenderLoop(() => {
     let loadingFinished = false;
-    if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
-      meshes.setTreeLodViewHeight(
-        camera.orthoTop - camera.orthoBottom,
-        graphicsSettings.decorationLodViewHeight,
-      );
-    }
     if (camera.orthoTop !== null && camera.orthoBottom !== null) {
       const height = camera.orthoTop - camera.orthoBottom;
       vehicleRenderer.setViewHeight(
         height,
         graphicsSettings.vehicleLodViewHeight,
       );
-      buildingLayer?.setViewHeight(
-        height,
-        graphicsSettings.buildingLodViewHeight,
-        graphicsSettings.decorationLodViewHeight,
-        graphicsSettings.vehicleLodViewHeight,
-      );
+      // Use CSS pixels without reading layout or tying visibility to render scale.
+      const viewportHeight =
+        renderer.engine.getRenderHeight(true) *
+        renderer.engine.getHardwareScalingLevel();
+      if (viewportHeight > 0) {
+        meshes?.setTreeLodViewHeight(
+          height,
+          viewportHeight,
+          graphicsSettings.decorationLodViewHeight,
+        );
+        buildingLayer?.setViewHeight(
+          height,
+          viewportHeight,
+          graphicsSettings.buildingLodViewHeight,
+          graphicsSettings.decorationLodViewHeight,
+          graphicsSettings.vehicleLodViewHeight,
+        );
+      }
     }
     meshes?.setWaterTime(
       scene.animationsEnabled ? performance.now() - animationStart : 0,

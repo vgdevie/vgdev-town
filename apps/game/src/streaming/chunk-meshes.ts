@@ -31,11 +31,13 @@ import { createWaterMaterial } from "../render/water-material";
 import { generateNaturePlacements } from "./vegetation";
 import { NaturePropTemplates } from "../render/nature-props";
 import {
+  decorationCullBand,
   decorationLod,
   decorationLods,
-  setBillboardBounds,
+  decorationSizeBand,
   type DecorationLod,
-} from "../render/prop-billboard";
+} from "../render/decoration-lod";
+import { setBillboardBounds } from "../render/prop-billboard";
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import type { WaterGeometry } from "./water-geometry";
 import type { WallGeometry } from "./wall-geometry";
@@ -64,6 +66,7 @@ interface NatureMesh {
   mesh: Mesh;
   lod: DecorationLod;
   groundCover: boolean;
+  sizeBand: number;
 }
 
 interface RenderedChunk {
@@ -114,6 +117,7 @@ export class ChunkMeshSet {
   private readonly natureTemplates: NaturePropTemplates;
   private natureLod: DecorationLod = 0;
   private groundCoverHidden = false;
+  private natureCullBand = 0;
   private selectedRoadLevel = 0;
   private treeDensityPercent: number;
 
@@ -362,11 +366,14 @@ export class ChunkMeshSet {
 
   setTreeLodViewHeight(
     viewHeight: number,
+    viewportHeight: number,
     lodViewHeightMeters: number = GAME_CONSTANTS.vegetation.lodViewHeightMeters,
   ): void {
     if (
       !Number.isFinite(viewHeight) ||
       viewHeight <= 0 ||
+      !Number.isFinite(viewportHeight) ||
+      viewportHeight <= 0 ||
       !Number.isFinite(lodViewHeightMeters) ||
       lodViewHeightMeters <= 0
     ) {
@@ -375,14 +382,24 @@ export class ChunkMeshSet {
     const { lodHysteresisFraction, groundCoverHideViewHeightMeters } =
       GAME_CONSTANTS.vegetation;
     const lod = decorationLod(viewHeight, this.natureLod, lodViewHeightMeters);
+    const cullBand = decorationCullBand(
+      viewHeight,
+      viewportHeight,
+      this.natureCullBand,
+    );
     const groundHidden =
       viewHeight >=
       groundCoverHideViewHeightMeters *
         (this.groundCoverHidden ? 1 - lodHysteresisFraction : 1);
-    if (lod === this.natureLod && groundHidden === this.groundCoverHidden)
+    if (
+      lod === this.natureLod &&
+      groundHidden === this.groundCoverHidden &&
+      cullBand === this.natureCullBand
+    )
       return;
     this.natureLod = lod;
     this.groundCoverHidden = groundHidden;
+    this.natureCullBand = cullBand;
     for (const chunk of this.chunks.values())
       for (const entry of chunk.nature)
         entry.mesh.setEnabled(this.natureEnabled(entry));
@@ -510,8 +527,12 @@ export class ChunkMeshSet {
     chunk.nature = [];
   }
 
-  private natureEnabled({ lod, groundCover }: NatureMesh): boolean {
-    return lod === this.natureLod && !(groundCover && this.groundCoverHidden);
+  private natureEnabled({ lod, groundCover, sizeBand }: NatureMesh): boolean {
+    return (
+      lod === this.natureLod &&
+      !(groundCover && this.groundCoverHidden) &&
+      sizeBand > this.natureCullBand
+    );
   }
 
   private applyTrees(
@@ -569,7 +590,9 @@ export class ChunkMeshSet {
       const group = groups.get(prop) ?? [];
       const matrices = new Float32Array(group.length * 16);
       const colors = new Float32Array(group.length * 4);
+      let maxScale = 0;
       group.forEach((placement, index) => {
+        maxScale = Math.max(maxScale, placement.scale);
         Matrix.Compose(
           new Vector3(placement.scale, placement.scale, placement.scale),
           Quaternion.RotationAxis(Vector3.Up(), placement.rotation),
@@ -581,6 +604,7 @@ export class ChunkMeshSet {
       const groundCover = category === "grass" || category === "flower";
       const kind = prop.slice(prop.lastIndexOf("/") + 1);
       const templates = this.natureTemplates.get(prop);
+      const sizeBand = decorationSizeBand(templates[0], maxScale);
       for (const lod of decorationLods) {
         const template = templates[lod];
         const mesh = template.clone(
@@ -591,6 +615,7 @@ export class ChunkMeshSet {
           mesh,
           lod,
           groundCover,
+          sizeBand,
         };
         mesh.makeGeometryUnique();
         mesh.setEnabled(this.natureEnabled(entry));

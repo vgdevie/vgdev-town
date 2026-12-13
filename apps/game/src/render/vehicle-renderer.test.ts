@@ -130,6 +130,43 @@ it("draws every vehicle as a rectangle once the camera zooms out", () => {
   }
 });
 
+it("samples far vehicle transforms at most every 100 ms and refreshes after rebasing or zooming in", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const renderer = new VehicleRenderer(scene);
+  const target = Vector3.Zero();
+  const { sparseUpdateViewHeightMeters: far, lodHysteresisFraction } =
+    GAME_CONSTANTS.traffic.vehicleRender;
+  const batch = scene.getMeshByName("vehicles-car_a-rect");
+  if (!(batch instanceof Mesh)) throw new Error("Missing rectangle batch.");
+  const sample = (x: number, now: number) =>
+    renderer.update(frame([[x, 0, 0, 0, 0, 0]]), target, now);
+  const renderedX = () => batch.getBoundingInfo().boundingBox.center.x;
+  try {
+    renderer.setViewHeight(far);
+    expect(sample(1, 0)).toBe(true);
+    expect(sample(2, 99)).toBe(false);
+    expect(renderedX()).toBe(1);
+    expect(sample(3, 100)).toBe(true);
+    expect(renderedX()).toBe(3);
+
+    renderer.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+    expect(sample(4, 110)).toBe(true);
+    expect(batch.position.x).toBe(0);
+    expect(renderedX()).toBe(4);
+    renderer.setViewHeight(far * (1 - lodHysteresisFraction / 2));
+    expect(sample(5, 120)).toBe(false);
+    renderer.setViewHeight(far * (1 - lodHysteresisFraction) - 1);
+    expect(sample(6, 121)).toBe(true);
+    expect(sample(7, 122)).toBe(true);
+    expect(renderedX()).toBe(7);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+  }
+});
+
 it("tilts models and rectangle LODs to match uphill and downhill lanes", () => {
   const engine = new NullEngine();
   engines.push(engine);
