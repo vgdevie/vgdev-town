@@ -664,8 +664,7 @@ pub mod vegetation {
     pub const TRUNK_SIDES: i32 = 5;
     pub const LOD_TREE_SIDES: i32 = 4;
     pub const LOD_TRUNK_SIDES: i32 = 4;
-    pub const LOD_VIEW_HEIGHT_METERS: i32 = 320;
-    pub const GROUND_COVER_LOD_VIEW_HEIGHT_METERS: i32 = 80;
+    pub const LOD_VIEW_HEIGHT_METERS: i32 = 80;
     pub const GROUND_COVER_HIDE_VIEW_HEIGHT_METERS: i32 = 150;
     pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
     pub const FULL_ROTATION_RADIANS: f64 = std::f64::consts::TAU;
@@ -763,6 +762,9 @@ pub mod pwa {
 }
 
 pub mod graphics {
+    pub const LOD_MIN_VIEW_HEIGHT_METERS: i32 = 20;
+    pub const LOD_MAX_VIEW_HEIGHT_METERS: i32 = 640;
+    pub const LOD_VIEW_HEIGHT_STEP_METERS: i32 = 10;
     pub const CONTEXT_RECOVERY_TIMEOUT_MS: i32 = 10000;
     pub const SHADOW_MAP_SIZE: i32 = 1024;
     pub const TEST_SHADOW_MAP_SIZE: i32 = 512;

@@ -20,6 +20,8 @@ it("switches between detailed and simplified LOD with hysteresis", () => {
   expect(buildingLod(release, 1)).toBe(1);
   expect(buildingLod(release - 1, 1)).toBe(0);
   expect(buildingLod(lodViewHeightMeters * 100, 1)).toBe(1);
+  expect(buildingLod(100, 0, 80)).toBe(1);
+  expect(buildingLod(100, 1, 200)).toBe(0);
 });
 
 it("simplifies lot trees and parked cars without moving their origins", () => {

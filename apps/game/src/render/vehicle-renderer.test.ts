@@ -120,6 +120,10 @@ it("draws every vehicle as a rectangle once the camera zooms out", () => {
       -160,
     );
     expect(() => renderer.setViewHeight(0)).toThrow(RangeError);
+    renderer.setViewHeight(100, 100);
+    expect(counts()).toEqual([0, 1]);
+    renderer.setViewHeight(100, 200);
+    expect(counts()).toEqual([1, 0]);
   } finally {
     renderer.dispose();
     scene.dispose();

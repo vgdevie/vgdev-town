@@ -170,7 +170,12 @@ export function createGraphicsPanel(
   );
 
   const addRange = (
-    key: "decorationDensityPercent" | "tripIntensity",
+    key:
+      | "decorationDensityPercent"
+      | "tripIntensity"
+      | "decorationLodViewHeight"
+      | "vehicleLodViewHeight"
+      | "buildingLodViewHeight",
     label: string,
     min: number,
     max: number,
@@ -205,6 +210,20 @@ export function createGraphicsPanel(
     GAME_CONSTANTS.vegetation.densityControlStepPercent,
     "%",
   );
+  for (const [key, label] of [
+    ["decorationLodViewHeight", strings.graphicsDecorationLod],
+    ["vehicleLodViewHeight", strings.graphicsVehicleLod],
+    ["buildingLodViewHeight", strings.graphicsBuildingLod],
+  ] as const) {
+    addRange(
+      key,
+      label,
+      GAME_CONSTANTS.graphics.lodMinViewHeightMeters,
+      GAME_CONSTANTS.graphics.lodMaxViewHeightMeters,
+      GAME_CONSTANTS.graphics.lodViewHeightStepMeters,
+      " m",
+    );
+  }
   addRange(
     "tripIntensity",
     strings.tripIntensity,

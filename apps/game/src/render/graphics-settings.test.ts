@@ -112,6 +112,42 @@ describe("parseGraphicsSettings", () => {
       expect(needsReload(DEFAULT_GRAPHICS_SETTINGS, settings)).toBe(false);
     }
   });
+
+  it("persists independent LOD thresholds and rejects invalid stored values", () => {
+    const keys = [
+      "decorationLodViewHeight",
+      "vehicleLodViewHeight",
+      "buildingLodViewHeight",
+    ] as const;
+    const values = {
+      decorationLodViewHeight: 40,
+      vehicleLodViewHeight: 120,
+      buildingLodViewHeight: 300,
+    };
+    expect(parseGraphicsSettings(values).settings).toMatchObject(values);
+    expect(
+      needsReload(DEFAULT_GRAPHICS_SETTINGS, {
+        ...DEFAULT_GRAPHICS_SETTINGS,
+        ...values,
+      }),
+    ).toBe(false);
+    for (const key of keys) {
+      for (const value of [
+        0,
+        Infinity,
+        NaN,
+        "100",
+        GAME_CONSTANTS.graphics.lodMaxViewHeightMeters + 1,
+      ]) {
+        expect(parseGraphicsSettings({ [key]: value }).invalidKeys).toEqual([
+          key,
+        ]);
+      }
+      expect(parseGraphicsSettings({}).settings[key]).toBe(
+        DEFAULT_GRAPHICS_SETTINGS[key],
+      );
+    }
+  });
 });
 
 describe("getRenderPixelRatio", () => {

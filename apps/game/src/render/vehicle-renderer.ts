@@ -370,16 +370,24 @@ export class VehicleRenderer {
   }
 
   /** Switches every vehicle to rectangles at far zoom (with hysteresis). */
-  setViewHeight(viewHeight: number): void {
-    if (!Number.isFinite(viewHeight) || viewHeight <= 0) {
+  setViewHeight(
+    viewHeight: number,
+    threshold: number = VEHICLE_RENDER.rectLodViewHeightMeters,
+  ): void {
+    if (
+      !Number.isFinite(viewHeight) ||
+      viewHeight <= 0 ||
+      !Number.isFinite(threshold) ||
+      threshold <= 0
+    ) {
       throw new RangeError(
         "Vehicle LOD view height must be finite and positive.",
       );
     }
-    const { rectLodViewHeightMeters, lodHysteresisFraction } = VEHICLE_RENDER;
+    const { lodHysteresisFraction } = VEHICLE_RENDER;
     const next = this.rectOnly
-      ? viewHeight >= rectLodViewHeightMeters * (1 - lodHysteresisFraction)
-      : viewHeight >= rectLodViewHeightMeters;
+      ? viewHeight >= threshold * (1 - lodHysteresisFraction)
+      : viewHeight >= threshold;
     if (next === this.rectOnly) return;
     this.rectOnly = next;
     this.layout();

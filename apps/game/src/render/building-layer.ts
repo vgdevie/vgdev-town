@@ -30,11 +30,15 @@ interface PlacedNode {
   instance: PlacedBuildingInstance;
   levels: readonly [TransformNode, TransformNode];
   props: readonly [TransformNode, TransformNode];
+  vehicles: readonly [TransformNode, TransformNode];
 }
 
-export function buildingLod(viewHeight: number, current: 0 | 1): 0 | 1 {
-  const { lodViewHeightMeters, lodHysteresisFraction } =
-    GAME_CONSTANTS.building;
+export function buildingLod(
+  viewHeight: number,
+  current: 0 | 1,
+  lodViewHeightMeters: number = GAME_CONSTANTS.building.lodViewHeightMeters,
+): 0 | 1 {
+  const { lodHysteresisFraction } = GAME_CONSTANTS.building;
   const threshold =
     lodViewHeightMeters * (current === 1 ? 1 - lodHysteresisFraction : 1);
   return viewHeight >= threshold ? 1 : 0;
@@ -80,6 +84,8 @@ export class BuildingLayer {
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
   private lod: 0 | 1 = 0;
+  private propLod: 0 | 1 = 0;
+  private vehicleLod: 0 | 1 = 0;
   private originX = 0;
   private originZ = 0;
   private disposed = false;
@@ -94,10 +100,39 @@ export class BuildingLayer {
     this.simpleTemplates = new LotPropTemplates(scene, true);
   }
 
-  setViewHeight(height: number): void {
-    const lod = buildingLod(height, this.lod);
-    if (lod === this.lod) return;
+  setViewHeight(
+    height: number,
+    buildingThreshold: number = GAME_CONSTANTS.building.lodViewHeightMeters,
+    propThreshold: number = GAME_CONSTANTS.vegetation.lodViewHeightMeters,
+    vehicleThreshold: number = GAME_CONSTANTS.traffic.vehicleRender
+      .rectLodViewHeightMeters,
+  ): void {
+    if (
+      !Number.isFinite(height) ||
+      height <= 0 ||
+      !Number.isFinite(buildingThreshold) ||
+      buildingThreshold <= 0 ||
+      !Number.isFinite(propThreshold) ||
+      propThreshold <= 0 ||
+      !Number.isFinite(vehicleThreshold) ||
+      vehicleThreshold <= 0
+    ) {
+      throw new RangeError(
+        "Building LOD view heights must be finite and positive.",
+      );
+    }
+    const lod = buildingLod(height, this.lod, buildingThreshold);
+    const propLod = buildingLod(height, this.propLod, propThreshold);
+    const vehicleLod = buildingLod(height, this.vehicleLod, vehicleThreshold);
+    if (
+      lod === this.lod &&
+      propLod === this.propLod &&
+      vehicleLod === this.vehicleLod
+    )
+      return;
     this.lod = lod;
+    this.propLod = propLod;
+    this.vehicleLod = vehicleLod;
     for (const nodes of this.chunks.values()) {
       for (const node of nodes) this.updateLod(node);
     }
@@ -239,44 +274,61 @@ export class BuildingLayer {
       new TransformNode(`${name}-props-0`, this.scene),
       new TransformNode(`${name}-props-1`, this.scene),
     ] as const;
+    const vehicles = [
+      new TransformNode(`${name}-vehicles-0`, this.scene),
+      new TransformNode(`${name}-vehicles-1`, this.scene),
+    ] as const;
     props[0].parent = anchor;
     props[1].parent = anchor;
+    vehicles[0].parent = anchor;
+    vehicles[1].parent = anchor;
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
     const parked = fillParking(
       loaded.metadata.parking ?? [],
       parkingSeed(this.worldSeed, instance.originX, instance.originZ),
     );
-    for (const level of [0, 1] as const)
+    for (const level of [0, 1] as const) {
+      const templates = level === 0 ? this.templates : this.simpleTemplates;
+      const position = ([x, y, z]: readonly [number, number, number]) =>
+        new Vector3(
+          x * metersPerPixel - halfWidth,
+          y * metersPerPixel,
+          z * metersPerPixel - halfDepth,
+        );
+      const rotation = (heading: keyof typeof sideDirections) => {
+        const [dx, dz] = sideDirections[heading];
+        return Math.atan2(dx, dz);
+      };
       placeLotProps(
-        level === 0 ? this.templates : this.simpleTemplates,
+        templates,
+        { trees: loaded.metadata.trees, props: loaded.metadata.props },
+        position,
+        rotation,
+        props[level],
+        `${name}-lod${level}`,
+      );
+      placeLotProps(
+        templates,
         {
-          trees: loaded.metadata.trees,
-          props: loaded.metadata.props,
           vehicles: parked.map((vehicle) => ({
             model: vehicle.model,
             pos_px: [...vehicle.pos_px] as PointPx,
             heading: vehicle.heading,
           })),
         },
-        ([x, y, z]) =>
-          new Vector3(
-            x * metersPerPixel - halfWidth,
-            y * metersPerPixel,
-            z * metersPerPixel - halfDepth,
-          ),
-        (heading) => {
-          const [dx, dz] = sideDirections[heading];
-          return Math.atan2(dx, dz);
-        },
-        props[level],
+        position,
+        rotation,
+        vehicles[level],
         `${name}-lod${level}`,
       );
+    }
     for (const mesh of anchor.getChildMeshes()) mesh.isPickable = false;
     const node: PlacedNode = {
       anchor,
       instance,
       levels: [levels[0], levels[1]],
       props,
+      vehicles,
     };
     this.position(node);
     this.updateLod(node);
@@ -286,7 +338,8 @@ export class BuildingLayer {
   private updateLod(node: PlacedNode): void {
     for (const level of [0, 1] as const) {
       node.levels[level].setEnabled(level === this.lod);
-      node.props[level].setEnabled(level === this.lod);
+      node.props[level].setEnabled(level === this.propLod);
+      node.vehicles[level].setEnabled(level === this.vehicleLod);
     }
   }
 

@@ -1903,11 +1903,23 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   renderer.engine.runRenderLoop(() => {
     let loadingFinished = false;
     if (meshes && camera.orthoTop !== null && camera.orthoBottom !== null) {
-      meshes.setTreeLodViewHeight(camera.orthoTop - camera.orthoBottom);
+      meshes.setTreeLodViewHeight(
+        camera.orthoTop - camera.orthoBottom,
+        graphicsSettings.decorationLodViewHeight,
+      );
     }
     if (camera.orthoTop !== null && camera.orthoBottom !== null) {
-      vehicleRenderer.setViewHeight(camera.orthoTop - camera.orthoBottom);
-      buildingLayer?.setViewHeight(camera.orthoTop - camera.orthoBottom);
+      const height = camera.orthoTop - camera.orthoBottom;
+      vehicleRenderer.setViewHeight(
+        height,
+        graphicsSettings.vehicleLodViewHeight,
+      );
+      buildingLayer?.setViewHeight(
+        height,
+        graphicsSettings.buildingLodViewHeight,
+        graphicsSettings.decorationLodViewHeight,
+        graphicsSettings.vehicleLodViewHeight,
+      );
     }
     meshes?.setWaterTime(
       scene.animationsEnabled ? performance.now() - animationStart : 0,

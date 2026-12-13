@@ -21,6 +21,9 @@ export interface GraphicsSettings {
   shadowMapSize: number;
   shadowNormalBias: number;
   decorationDensityPercent: number;
+  decorationLodViewHeight: number;
+  vehicleLodViewHeight: number;
+  buildingLodViewHeight: number;
   tripIntensity: number;
 }
 
@@ -46,6 +49,10 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
     shadowNormalBias: GAME_CONSTANTS.graphics.shadowNormalBias,
     decorationDensityPercent: GAME_CONSTANTS.vegetation.defaultDensityPercent,
+    decorationLodViewHeight: GAME_CONSTANTS.vegetation.lodViewHeightMeters,
+    vehicleLodViewHeight:
+      GAME_CONSTANTS.traffic.vehicleRender.rectLodViewHeightMeters,
+    buildingLodViewHeight: GAME_CONSTANTS.building.lodViewHeightMeters,
     tripIntensity: GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier,
   });
 
@@ -53,6 +60,12 @@ const RENDER_SCALES: readonly number[] =
   GAME_CONSTANTS.graphics.renderScaleOptions;
 const ANISOTROPY_LEVELS: readonly number[] =
   GAME_CONSTANTS.graphics.anisotropyLevels;
+
+const validLodViewHeight = (value: unknown): boolean =>
+  typeof value === "number" &&
+  Number.isFinite(value) &&
+  value >= GAME_CONSTANTS.graphics.lodMinViewHeightMeters &&
+  value <= GAME_CONSTANTS.graphics.lodMaxViewHeightMeters;
 
 const validators: {
   [K in keyof GraphicsSettings]: (value: unknown) => boolean;
@@ -87,6 +100,9 @@ const validators: {
     Number.isInteger(value) &&
     value >= GAME_CONSTANTS.vegetation.densityMinPercent &&
     value <= GAME_CONSTANTS.vegetation.densityMaxPercent,
+  decorationLodViewHeight: validLodViewHeight,
+  vehicleLodViewHeight: validLodViewHeight,
+  buildingLodViewHeight: validLodViewHeight,
   tripIntensity: (value) =>
     typeof value === "number" &&
     Number.isFinite(value) &&

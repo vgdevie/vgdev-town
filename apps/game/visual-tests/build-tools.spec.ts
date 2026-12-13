@@ -963,9 +963,9 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
     const { BuildingLayer } = await import("/src/render/building-layer.ts");
     const original = BuildingLayer.prototype.setViewHeight;
     const observed: { layer?: InstanceType<typeof BuildingLayer> } = {};
-    BuildingLayer.prototype.setViewHeight = function (height) {
+    BuildingLayer.prototype.setViewHeight = function (...args) {
       Reflect.set(observed, "layer", this);
-      original.call(this, height);
+      original.call(this, ...args);
     };
     try {
       await new Promise<void>((resolve) =>
@@ -983,8 +983,19 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
       >;
       const node = [...chunks.values()].flat()[0];
       if (!node) throw new Error("Missing placed building.");
-      const sample = (height: number) => {
-        original.call(layer, height);
+      const sample = (
+        height: number,
+        buildingThreshold?: number,
+        propThreshold?: number,
+        vehicleThreshold?: number,
+      ) => {
+        original.call(
+          layer,
+          height,
+          buildingThreshold,
+          propThreshold,
+          vehicleThreshold,
+        );
         const meshes = node.anchor
           .getChildMeshes()
           .filter((mesh) => mesh.isEnabled() && mesh.getTotalIndices() > 0);
@@ -998,13 +1009,24 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
             .reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0),
           props: meshes.filter((mesh) => mesh.name.includes("-prop-")).length,
           cars: meshes.filter((mesh) => mesh.name.includes("-vehicle-")).length,
+          propTriangles: meshes
+            .filter((mesh) => mesh.name.includes("-prop-"))
+            .reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0),
+          carTriangles: meshes
+            .filter((mesh) => mesh.name.includes("-vehicle-"))
+            .reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0),
         };
       };
       const near = sample(1);
       const far = sample(10000);
       const restored = sample(1);
+      const decorationOnly = sample(100, 200, 40, 200);
+      sample(1);
+      const vehicleOnly = sample(100, 200, 200, 40);
+      sample(1);
+      const buildingOnly = sample(100, 40, 200, 200);
       original.call(layer, current === 0 ? 1 : 10000);
-      return { near, far, restored };
+      return { near, far, restored, decorationOnly, vehicleOnly, buildingOnly };
     } finally {
       BuildingLayer.prototype.setViewHeight = original;
     }
@@ -1017,6 +1039,21 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   expect(lods.far.buildingTriangles).toBeLessThan(lods.near.buildingTriangles);
   expect(lods.far.triangles).toBeLessThan(lods.near.triangles);
   expect(lods.restored).toEqual(lods.near);
+  expect(lods.decorationOnly.propTriangles).toBeLessThan(
+    lods.near.propTriangles,
+  );
+  expect(lods.decorationOnly.carTriangles).toBe(lods.near.carTriangles);
+  expect(lods.decorationOnly.buildingTriangles).toBe(
+    lods.near.buildingTriangles,
+  );
+  expect(lods.vehicleOnly.carTriangles).toBeLessThan(lods.near.carTriangles);
+  expect(lods.vehicleOnly.propTriangles).toBe(lods.near.propTriangles);
+  expect(lods.vehicleOnly.buildingTriangles).toBe(lods.near.buildingTriangles);
+  expect(lods.buildingOnly.buildingTriangles).toBeLessThan(
+    lods.near.buildingTriangles,
+  );
+  expect(lods.buildingOnly.propTriangles).toBe(lods.near.propTriangles);
+  expect(lods.buildingOnly.carTriangles).toBe(lods.near.carTriangles);
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "debug-school-placed.png",
     { animations: "disabled", timeout: 20000 },

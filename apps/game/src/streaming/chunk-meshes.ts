@@ -356,25 +356,26 @@ export class ChunkMeshSet {
     this.waterArt.setTime(milliseconds / GAME_CONSTANTS.water.cycleIntervalMs);
   }
 
-  setTreeLodViewHeight(viewHeight: number): void {
-    if (!Number.isFinite(viewHeight) || viewHeight <= 0) {
+  setTreeLodViewHeight(
+    viewHeight: number,
+    lodViewHeightMeters: number = GAME_CONSTANTS.vegetation.lodViewHeightMeters,
+  ): void {
+    if (
+      !Number.isFinite(viewHeight) ||
+      viewHeight <= 0 ||
+      !Number.isFinite(lodViewHeightMeters) ||
+      lodViewHeightMeters <= 0
+    ) {
       throw new RangeError("Tree LOD view height must be finite and positive.");
     }
-    const {
-      lodViewHeightMeters,
-      lodHysteresisFraction,
-      groundCoverLodViewHeightMeters,
-      groundCoverHideViewHeightMeters,
-    } = GAME_CONSTANTS.vegetation;
+    const { lodHysteresisFraction, groundCoverHideViewHeightMeters } =
+      GAME_CONSTANTS.vegetation;
     const beyond = (active: boolean, threshold: number) =>
       active
         ? viewHeight >= threshold * (1 - lodHysteresisFraction)
         : viewHeight >= threshold;
     const treeLod = beyond(this.treeLodEnabled, lodViewHeightMeters);
-    const groundLod = beyond(
-      this.groundCoverLodEnabled,
-      groundCoverLodViewHeightMeters,
-    );
+    const groundLod = beyond(this.groundCoverLodEnabled, lodViewHeightMeters);
     const groundHidden = beyond(
       this.groundCoverHidden,
       groundCoverHideViewHeightMeters,

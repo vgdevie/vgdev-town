@@ -480,22 +480,21 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   const {
     lodViewHeightMeters: threshold,
     lodHysteresisFraction,
-    groundCoverLodViewHeightMeters,
     groundCoverHideViewHeightMeters,
   } = GAME_CONSTANTS.vegetation;
   const returnThreshold = threshold * (1 - lodHysteresisFraction);
-  meshes.setTreeLodViewHeight(groundCoverLodViewHeightMeters);
-  expect(trees.isEnabled()).toBe(true);
+  meshes.setTreeLodViewHeight(threshold);
+  expect(trees.isEnabled()).toBe(false);
   expect(cover.isEnabled()).toBe(false);
   expect(coverLod.isEnabled()).toBe(true);
   meshes.setTreeLodViewHeight(groundCoverHideViewHeightMeters);
   expect(cover.isEnabled()).toBe(false);
   expect(coverLod.isEnabled()).toBe(false);
-  expect(trees.isEnabled()).toBe(true);
+  expect(trees.isEnabled()).toBe(false);
   meshes.setTreeLodViewHeight(threshold);
   expect(trees.isEnabled()).toBe(false);
   expect(treesLod.isEnabled()).toBe(true);
-  expect(coverLod.isEnabled()).toBe(false);
+  expect(coverLod.isEnabled()).toBe(true);
   meshes.setTreeLodViewHeight((threshold + returnThreshold) / 2);
   expect(treesLod.isEnabled()).toBe(true);
   meshes.setTreeLodViewHeight(returnThreshold - 1);
@@ -504,6 +503,10 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   meshes.setTreeLodViewHeight(1);
   expect(cover.isEnabled()).toBe(true);
   expect(coverLod.isEnabled()).toBe(false);
+  meshes.setTreeLodViewHeight(threshold, threshold * 2);
+  expect(trees.isEnabled()).toBe(true);
+  meshes.setTreeLodViewHeight(threshold, threshold);
+  expect(treesLod.isEnabled()).toBe(true);
   meshes.setTreeLodViewHeight(threshold);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);

@@ -90,6 +90,35 @@ test("natural color correction is optional and persists across reloads @ui", asy
   await expect(correction).not.toBeChecked();
 });
 
+test("LOD thresholds are independent and persist without reload @ui", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("#settings").click();
+  for (const [label, value] of [
+    ["Decoration LOD (view height, m)", "40"],
+    ["Vehicle LOD (view height, m)", "120"],
+    ["Building LOD (view height, m)", "300"],
+  ] as const) {
+    const slider = page.getByLabel(label);
+    await slider.fill(value);
+    await slider.dispatchEvent("change");
+    await expect(slider).toHaveValue(value);
+  }
+  await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
+  await page.reload();
+  await page.locator("#settings").click();
+  await expect(page.getByLabel("Decoration LOD (view height, m)")).toHaveValue(
+    "40",
+  );
+  await expect(page.getByLabel("Vehicle LOD (view height, m)")).toHaveValue(
+    "120",
+  );
+  await expect(page.getByLabel("Building LOD (view height, m)")).toHaveValue(
+    "300",
+  );
+});
+
 test("trip intensity persists without requiring a reload @ui @traffic", async ({
   page,
 }) => {
