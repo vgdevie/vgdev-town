@@ -114,8 +114,9 @@ describe("chunk road geometry", () => {
       );
     }
   });
-  it("builds every catalog shape without missing surfaces or invalid vertices", () => {
-    for (const piece of ROAD_CATALOG) {
+  it.each(ROAD_CATALOG)(
+    "builds $id without missing surfaces or invalid vertices",
+    (piece) => {
       const geometry = buildRoadGeometry([road(piece.id)], 0, 0);
       expect(geometry.indices.length, piece.id).toBeGreaterThan(0);
       expect(geometry.positions.every(Number.isFinite), piece.id).toBe(true);
@@ -126,8 +127,8 @@ describe("chunk road geometry", () => {
         ),
         piece.id,
       ).toBe(false);
-    }
-  });
+    },
+  );
 
   it("renders all eight profiles with upward normals and pixel textures", () => {
     for (const profile of Object.keys(ROAD_PROFILES)) {
