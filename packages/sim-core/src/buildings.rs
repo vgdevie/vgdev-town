@@ -7,6 +7,7 @@ use world_format::{
 
 use crate::constants::{building, terrain};
 use crate::terrain_edit::ChunkEdit;
+use crate::vegetation::prepare_suppression;
 use crate::world::{BuildingErrorCode, ChunkSource, ChunkWorld, EditRejection, WorldError};
 
 const SIDE: i32 = CHUNK_SIDE as i32;
@@ -229,10 +230,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::Building(BuildingErrorCode::TerraceNotSupported));
         }
         placed.base_height = max_height;
+        // Nature on the footprint is cleared in the same history step as the building.
+        let mut edits = prepare_suppression(self, &tiles)?;
         let (cx, cz) = chunk_of(origin.0, origin.1);
+        let origin_edit = edits.iter().position(|edit| edit.cx == cx && edit.cz == cz);
         let before = self.get(cx, cz)?.to_vec();
+        let base = origin_edit.map_or_else(|| before.clone(), |index| edits[index].after.clone());
         let mut data =
-            decode_chunk(&before).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            decode_chunk(&base).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
         let (mut ids, mut instances) = section(&data)?;
         if instances.len() >= building::MAX_BUILDINGS_PER_CHUNK as usize {
             return Err(WorldError::EditRejected(EditRejection::TooManyBuildings));
@@ -259,13 +264,19 @@ impl<S: ChunkSource> ChunkWorld<S> {
             .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
         let after =
             encode_chunk(&data).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-        self.put(cx, cz, after.clone())?;
-        self.push_history(vec![ChunkEdit {
-            cx,
-            cz,
-            before,
-            after,
-        }]);
+        match origin_edit {
+            Some(index) => edits[index].after = after,
+            None => edits.push(ChunkEdit {
+                cx,
+                cz,
+                before,
+                after,
+            }),
+        }
+        for edit in &edits {
+            self.put(edit.cx, edit.cz, edit.after.clone())?;
+        }
+        self.push_history(edits);
         Ok(chunks.into_iter().collect())
     }
 
@@ -408,6 +419,41 @@ mod tests {
             assert_eq!(world.redo().unwrap().len(), 4);
             assert!(world.building_at(0, 0).unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn placement_clears_nature_on_the_footprint_in_one_history_step() {
+        let mut world = world();
+        for cz in [-1, 0] {
+            for cx in [-1, 0] {
+                world.get(cx, cz).unwrap();
+            }
+        }
+        let suppressed = |world: &mut ChunkWorld<FlatSource>, x: i32, z: i32| {
+            let data =
+                decode_chunk(world.get(x.div_euclid(SIDE), z.div_euclid(SIDE)).unwrap()).unwrap();
+            let index = tile_index(x, z);
+            data.vegetation_suppression[index / 8] & (1 << (index % 8)) != 0
+        };
+        world
+            .place_building("core:building/test", (3, 2), (-1, -1), 0)
+            .unwrap();
+        for z in -1..1 {
+            for x in -1..2 {
+                assert!(suppressed(&mut world, x, z));
+            }
+        }
+        assert!(!suppressed(&mut world, 2, 0));
+        assert!(!suppressed(&mut world, -2, -1));
+        world.undo().unwrap();
+        assert!(world.building_at(0, 0).unwrap().is_none());
+        assert!(!suppressed(&mut world, -1, -1));
+        assert!(!suppressed(&mut world, 1, 0));
+        world.redo().unwrap();
+        assert!(world.building_at(0, 0).unwrap().is_some());
+        assert!(suppressed(&mut world, 1, 0));
+        world.remove_building(0, 0).unwrap();
+        assert!(suppressed(&mut world, -1, -1));
     }
 
     #[test]

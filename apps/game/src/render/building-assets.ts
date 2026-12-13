@@ -5,7 +5,8 @@ import { Material } from "@babylonjs/core/Materials/material.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
@@ -16,7 +17,12 @@ import type {
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createPropModel } from "./prop-model";
-import { createTreeFoliageTexture } from "./tree-foliage";
+import {
+  createSurfaceGrainTexture,
+  lotGrainKind,
+  type SurfaceGrainKind,
+} from "./surface-grain";
+import { createTreeFoliageTexture, treeFoliageUvs } from "./tree-foliage";
 import { createVehicleModel } from "./vehicle-renderer";
 
 export type Rgb = [number, number, number];
@@ -159,6 +165,7 @@ export class BuildingMaterials {
   private readonly facade: StandardMaterial;
   private readonly detail: StandardMaterial;
   private readonly named = new Map<string, StandardMaterial>();
+  private readonly grains = new Map<SurfaceGrainKind, Texture>();
   /** Resolves when both textures have loaded; rejects when one fails. */
   readonly ready: Promise<void>;
 
@@ -224,7 +231,9 @@ export class BuildingMaterials {
         this.metadata.lotColors?.[lotMatch[1]] ?? this.metadata.detailColor,
         true,
         inWorld,
+        lotGrainKind(lotMatch[1]),
       );
+      projectGrainUvs(mesh);
       return;
     }
     const roofMatch = /^mass_(.+)_roof/.exec(mesh.name);
@@ -233,7 +242,10 @@ export class BuildingMaterials {
         `roof-${roofMatch[1]}`,
         this.metadata.roofColors[roofMatch[1]] ?? this.metadata.detailColor,
         false,
+        false,
+        "roof",
       );
+      projectGrainUvs(mesh);
       return;
     }
     mesh.material = this.detail;
@@ -244,6 +256,7 @@ export class BuildingMaterials {
     this.facade.dispose();
     this.detail.dispose();
     for (const texture of this.textures) texture.dispose();
+    for (const texture of this.grains.values()) texture.dispose();
   }
 
   private flat(
@@ -251,11 +264,20 @@ export class BuildingMaterials {
     color: Rgb,
     matte = true,
     inWorld = false,
+    grain?: SurfaceGrainKind,
   ): StandardMaterial {
     let material = this.named.get(name);
     if (!material) {
       material = new StandardMaterial(`${this.prefix}-${name}`, this.scene);
       material.diffuseColor = colorFromRgb(color);
+      if (grain) {
+        let texture = this.grains.get(grain);
+        if (!texture) {
+          texture = createSurfaceGrainTexture(this.scene, grain);
+          this.grains.set(grain, texture);
+        }
+        material.diffuseTexture = texture;
+      }
       if (inWorld) {
         material.emissiveColor = material.diffuseColor.scale(
           GAME_CONSTANTS.building.lotAmbientFraction,
@@ -266,6 +288,15 @@ export class BuildingMaterials {
     }
     return material;
   }
+}
+
+/** Flat lot and roof meshes ship without UVs; project them at the world pixel density. */
+function projectGrainUvs(mesh: AbstractMesh): void {
+  if (!(mesh instanceof Mesh)) return;
+  const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+  const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
+  if (!positions || !normals) return;
+  mesh.setVerticesData(VertexBuffer.UVKind, treeFoliageUvs(positions, normals));
 }
 
 /** Lazily created templates shared by all lot props of a scene. */

@@ -996,7 +996,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
           buildingTriangles: meshes
             .filter((mesh) => mesh.name.includes("-mass_"))
             .reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0),
-          trees: meshes.filter((mesh) => mesh.name.includes("-tree-")).length,
+          props: meshes.filter((mesh) => mesh.name.includes("-prop-")).length,
           cars: meshes.filter((mesh) => mesh.name.includes("-vehicle-")).length,
         };
       };
@@ -1009,9 +1009,9 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
       BuildingLayer.prototype.setViewHeight = original;
     }
   });
-  expect(lods.near.trees).toBeGreaterThan(0);
+  expect(lods.near.props).toBeGreaterThan(0);
   expect(lods.near.cars).toBeGreaterThan(0);
-  expect(lods.far.trees).toBe(lods.near.trees);
+  expect(lods.far.props).toBe(lods.near.props);
   expect(lods.far.cars).toBe(lods.near.cars);
   expect(lods.far.buildingTriangles).toBeGreaterThan(0);
   expect(lods.far.buildingTriangles).toBeLessThan(lods.near.buildingTriangles);

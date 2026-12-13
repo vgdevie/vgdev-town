@@ -985,7 +985,7 @@ it("accepts building quarter-turn indices and rejects degree values", async () =
   ).toEqual(["UNSUPPORTED_MESSAGE"]);
   expect(
     messages.filter((message) => message.t === "world.delta"),
-  ).toMatchObject([{ chunks: [[0, 0, ["buildings"]]] }]);
+  ).toMatchObject([{ chunks: [[0, 0, ["terrain", "buildings"]]] }]);
 });
 
 it.each([

@@ -1248,7 +1248,11 @@ async function handleMessage(input: unknown): Promise<void> {
           )
         : currentWorld.removeBuilding(input.tile[0], input.tile[1]),
     );
-    postChangedChunks(changed, ["buildings"]);
+    // Placement also suppresses nature on the footprint, a terrain-mesh change.
+    postChangedChunks(
+      changed,
+      input.t === "building.place" ? ["terrain", "buildings"] : ["buildings"],
+    );
     return;
   }
 

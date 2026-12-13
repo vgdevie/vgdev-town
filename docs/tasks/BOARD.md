@@ -30,6 +30,7 @@
 | [B-20](B-maps/B-20.md) | Генерация кольца тумана | B | agent | B-06, B-19 | heavy | done |
 | [B-21](B-maps/B-21.md) | Магистрали в обход возвышенностей | B | agent | B-19, B-20 | heavy | review |
 | [B-22](B-maps/B-22.md) | Биомы природных пропсов при генерации мира | B | agent | B-12, C-18 | standard | review |
+| [B-23](B-maps/B-23.md) | Удаление природных пропсов под зданием при постройке | B | agent | B-22 | standard | review |
 
 ### M3
 
@@ -147,6 +148,7 @@
 | [C-16](C-buildings/C-16.md) | Освещение участка и один уровень LOD зданий и пропсов | C | agent | C-14 | standard | review |
 | [C-17](C-buildings/C-17.md) | Каталог природных и дворовых пропсов с LOD | C | agent | C-16 | standard | review |
 | [C-18](C-buildings/C-18.md) | Пиксельная фактура крон деревьев и правило фактуры материалов | C | agent | C-17 | standard | review |
+| [C-19](C-buildings/C-19.md) | Школа: каталожные пропсы участка и зернистые покрытия и крыши | C | agent | C-17, C-18 | standard | review |
 
 ### Поток E
 
