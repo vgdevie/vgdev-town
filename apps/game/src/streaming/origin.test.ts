@@ -21,6 +21,27 @@ import {
 } from "./road-geometry";
 import { buildBridgeGeometry } from "./bridge-geometry";
 
+function natureMeshes(scene: Scene, lod: boolean): Mesh[] {
+  return scene.meshes.filter(
+    (mesh): mesh is Mesh =>
+      mesh instanceof Mesh &&
+      mesh.name.endsWith("-0,0") &&
+      mesh.name.startsWith("nature-") &&
+      mesh.name.startsWith("nature-lod-") === lod,
+  );
+}
+
+function natureInstanceCount(scene: Scene): number {
+  return natureMeshes(scene, false).reduce(
+    (sum, mesh) => sum + mesh.thinInstanceCount,
+    0,
+  );
+}
+
+function isGroundCover(mesh: Mesh): boolean {
+  return /^nature-(lod-)?(grass|flower)_/.test(mesh.name);
+}
+
 it("preserves projected positions when camera and meshes are rebased together", () => {
   const engine = new NullEngine();
   const scene = new Scene(engine);
@@ -90,43 +111,42 @@ it("keeps cleared vegetation hidden across rebuilds, density changes and reload"
   });
   try {
     meshes.set(0, 0, terrain, water);
-    const original = scene.getMeshByName("trees-0,0");
-    if (!(original instanceof Mesh)) throw new Error("Missing trees.");
+    const original = natureMeshes(scene, false)[0];
+    if (!original) throw new Error("Missing nature props.");
     expect(original.thinInstanceCount).toBeGreaterThan(0);
     const first = original.thinInstanceGetWorldMatrices()[0].getTranslation();
     const tileX = Math.floor(first.x / GAME_CONSTANTS.grid.metersPerTile);
     const tileZ = Math.floor(first.z / GAME_CONSTANTS.grid.metersPerTile);
     const tileIndex = tileZ * side + tileX;
-    const originalCount = original.thinInstanceCount;
+    const originalCount = natureInstanceCount(scene);
     terrain.vegetationSuppression[Math.floor(tileIndex / 8)] |=
       1 << (tileIndex % 8);
     meshes.set(0, 0, terrain, water);
-    const remaining = scene.getMeshByName("trees-0,0");
-    if (!(remaining instanceof Mesh))
-      throw new Error("Missing remaining trees.");
-    expect(remaining.thinInstanceCount).toBeLessThan(originalCount);
+    expect(natureInstanceCount(scene)).toBeLessThan(originalCount);
     expect(
-      remaining.thinInstanceGetWorldMatrices().some((matrix) => {
-        const point = matrix.getTranslation();
-        return (
-          Math.floor(point.x / GAME_CONSTANTS.grid.metersPerTile) === tileX &&
-          Math.floor(point.z / GAME_CONSTANTS.grid.metersPerTile) === tileZ
-        );
-      }),
+      natureMeshes(scene, false).some((mesh) =>
+        mesh.thinInstanceGetWorldMatrices().some((matrix) => {
+          const point = matrix.getTranslation();
+          return (
+            Math.floor(point.x / GAME_CONSTANTS.grid.metersPerTile) === tileX &&
+            Math.floor(point.z / GAME_CONSTANTS.grid.metersPerTile) === tileZ
+          );
+        }),
+      ),
     ).toBe(false);
     terrain.vegetationSuppression.fill(255);
     meshes.set(0, 0, terrain, water);
-    expect(scene.getMeshByName("trees-0,0")).toBeNull();
-    expect(scene.getMeshByName("trees-lod-0,0")).toBeNull();
+    expect(natureMeshes(scene, false)).toHaveLength(0);
+    expect(natureMeshes(scene, true)).toHaveLength(0);
     meshes.setTreeDensityPercent(GAME_CONSTANTS.vegetation.densityMinPercent);
     meshes.setTreeDensityPercent(GAME_CONSTANTS.vegetation.densityMaxPercent);
-    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    expect(natureMeshes(scene, false)).toHaveLength(0);
     meshes.remove(0, 0);
     meshes.set(0, 0, terrain, water);
-    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    expect(natureMeshes(scene, false)).toHaveLength(0);
     terrain.vegetationSuppression.fill(0);
     meshes.set(0, 0, terrain, water);
-    expect(scene.getMeshByName("trees-0,0")).not.toBeNull();
+    expect(natureMeshes(scene, false).length).toBeGreaterThan(0);
   } finally {
     meshes.dispose();
     scene.dispose();
@@ -174,7 +194,7 @@ it("rebases road meshes, removes road-covered trees and disposes road resources"
   });
   try {
     meshes.set(0, 0, terrain, water);
-    expect(scene.getMeshByName("trees-0,0")).not.toBeNull();
+    expect(natureMeshes(scene, false).length).toBeGreaterThan(0);
     terrain.roads = buildRoadGeometry(
       Array.from({ length: side * side }, (_, index) => ({
         id: "core:street/straight",
@@ -204,7 +224,7 @@ it("rebases road meshes, removes road-covered trees and disposes road resources"
       { piers: [], abutments: [] },
     );
     meshes.set(0, 0, terrain, water);
-    expect(scene.getMeshByName("trees-0,0")).toBeNull();
+    expect(natureMeshes(scene, false)).toHaveLength(0);
     const road = scene.getMeshByName("roads-0,0");
     const deck = scene.getMeshByName("bridgeSurface-0,0");
     const structure = scene.getMeshByName("bridgeStructure-0,0");
@@ -239,7 +259,7 @@ it("rebases road meshes, removes road-covered trees and disposes road resources"
       structure,
     );
     expect(scene.materials).not.toContain(material);
-    expect(scene.getMeshByName("trees-0,0")).not.toBeNull();
+    expect(natureMeshes(scene, false).length).toBeGreaterThan(0);
   } finally {
     meshes.dispose();
     shadows.dispose();
@@ -420,8 +440,8 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   const dry = buildWaterGeometry(terrain, new Int32Array(), 0, 0, bounds);
   meshes.set(0, 0, terrain, wet);
   const water = scene.getMeshByName("water-0,0");
-  const trees = scene.getMeshByName("trees-0,0");
-  const treesLod = scene.getMeshByName("trees-lod-0,0");
+  const detailed = natureMeshes(scene, false);
+  const simplified = natureMeshes(scene, true);
   expect(water).not.toBeNull();
   expect(water?.receiveShadows).toBe(true);
   shadows.setEnabled(true);
@@ -429,59 +449,96 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
     scene.getLightByName("terrain-sun")?.getShadowGenerator()?.getShadowMap()
       ?.renderList,
   ).not.toContain(water);
-  expect(trees).toBeInstanceOf(Mesh);
-  if (!(trees instanceof Mesh) || !(treesLod instanceof Mesh))
-    throw new Error("Tree instance meshes are missing.");
-  expect(trees.thinInstanceCount).toBeGreaterThan(0);
-  expect(treesLod.thinInstanceCount).toBe(trees.thinInstanceCount);
-  expect(treesLod.getTotalIndices() / 3).toBe(12);
-  expect(trees.getTotalIndices() / 3).toBe(22);
-  expect(
-    treesLod.getVertexBuffer(VertexBuffer.ColorInstanceKind)?.getData(),
-  ).toEqual(trees.getVertexBuffer(VertexBuffer.ColorInstanceKind)?.getData());
-  expect(
-    treesLod.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
-  ).toEqual(
-    trees.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
-  );
+  expect(detailed.length).toBeGreaterThan(0);
+  expect(simplified).toHaveLength(detailed.length);
+  for (const mesh of detailed) {
+    const lod = scene.getMeshByName(
+      mesh.name.replace("nature-", "nature-lod-"),
+    );
+    if (!(lod instanceof Mesh)) throw new Error(`Missing LOD for ${mesh.name}`);
+    expect(mesh.thinInstanceCount).toBeGreaterThan(0);
+    expect(lod.thinInstanceCount).toBe(mesh.thinInstanceCount);
+    expect(lod.getTotalIndices()).toBeLessThan(mesh.getTotalIndices());
+    expect(
+      lod.getVertexBuffer(VertexBuffer.ColorInstanceKind)?.getData(),
+    ).toEqual(mesh.getVertexBuffer(VertexBuffer.ColorInstanceKind)?.getData());
+    expect(
+      lod.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
+    ).toEqual(
+      mesh.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
+    );
+  }
+  const trees = detailed.find((mesh) => !isGroundCover(mesh));
+  const treesLod = simplified.find((mesh) => !isGroundCover(mesh));
+  const cover = detailed.find(isGroundCover);
+  const coverLod = simplified.find(isGroundCover);
+  if (!trees || !treesLod || !cover || !coverLod)
+    throw new Error("Expected trees and ground cover in the chunk.");
   expect(trees.isEnabled()).toBe(true);
   expect(treesLod.isEnabled()).toBe(false);
-  const threshold = GAME_CONSTANTS.vegetation.lodViewHeightMeters;
-  const returnThreshold =
-    threshold * (1 - GAME_CONSTANTS.vegetation.lodHysteresisFraction);
+  expect(cover.isEnabled()).toBe(true);
+  const {
+    lodViewHeightMeters: threshold,
+    lodHysteresisFraction,
+    groundCoverLodViewHeightMeters,
+    groundCoverHideViewHeightMeters,
+  } = GAME_CONSTANTS.vegetation;
+  const returnThreshold = threshold * (1 - lodHysteresisFraction);
+  meshes.setTreeLodViewHeight(groundCoverLodViewHeightMeters);
+  expect(trees.isEnabled()).toBe(true);
+  expect(cover.isEnabled()).toBe(false);
+  expect(coverLod.isEnabled()).toBe(true);
+  meshes.setTreeLodViewHeight(groundCoverHideViewHeightMeters);
+  expect(cover.isEnabled()).toBe(false);
+  expect(coverLod.isEnabled()).toBe(false);
+  expect(trees.isEnabled()).toBe(true);
   meshes.setTreeLodViewHeight(threshold);
   expect(trees.isEnabled()).toBe(false);
   expect(treesLod.isEnabled()).toBe(true);
+  expect(coverLod.isEnabled()).toBe(false);
   meshes.setTreeLodViewHeight((threshold + returnThreshold) / 2);
   expect(treesLod.isEnabled()).toBe(true);
   meshes.setTreeLodViewHeight(returnThreshold - 1);
   expect(trees.isEnabled()).toBe(true);
   expect(treesLod.isEnabled()).toBe(false);
+  meshes.setTreeLodViewHeight(1);
+  expect(cover.isEnabled()).toBe(true);
+  expect(coverLod.isEnabled()).toBe(false);
   meshes.setTreeLodViewHeight(threshold);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
-  expect(trees?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  expect(trees.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   expect(treesLod.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   meshes.set(0, 0, terrain, wet);
-  expect(scene.meshes.filter((mesh) => mesh.name === "trees-0,0")).toHaveLength(
-    1,
-  );
-  expect(scene.getMeshByName("trees-lod-0,0")?.isEnabled()).toBe(true);
-  expect(scene.getMeshByName("trees-0,0")?.isEnabled()).toBe(false);
+  expect(natureMeshes(scene, false)).toHaveLength(detailed.length);
+  expect(
+    natureMeshes(scene, true)
+      .find((mesh) => mesh.name === treesLod.name)
+      ?.isEnabled(),
+  ).toBe(true);
+  expect(
+    natureMeshes(scene, false)
+      .find((mesh) => mesh.name === trees.name)
+      ?.isEnabled(),
+  ).toBe(false);
   meshes.setTreeDensityPercent(0);
-  expect(scene.getMeshByName("trees-lod-0,0")).toBeNull();
+  expect(natureMeshes(scene, true)).toHaveLength(0);
   meshes.setTreeDensityPercent(GAME_CONSTANTS.vegetation.defaultDensityPercent);
-  expect(scene.getMeshByName("trees-lod-0,0")?.isEnabled()).toBe(true);
+  expect(
+    natureMeshes(scene, true)
+      .find((mesh) => !isGroundCover(mesh))
+      ?.isEnabled(),
+  ).toBe(true);
   meshes.set(0, 0, terrain, dry);
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   meshes.set(0, 0, terrain, wet);
   meshes.remove(0, 0);
-  expect(scene.getMeshByName("trees-0,0")).toBeNull();
-  expect(scene.getMeshByName("trees-lod-0,0")).toBeNull();
+  expect(natureMeshes(scene, false)).toHaveLength(0);
+  expect(natureMeshes(scene, true)).toHaveLength(0);
   meshes.set(0, 0, terrain, wet);
-  expect(scene.meshes.filter((mesh) => mesh.name === "trees-0,0")).toHaveLength(
-    1,
-  );
+  expect(
+    natureMeshes(scene, false).filter((mesh) => mesh.name === trees.name),
+  ).toHaveLength(1);
   meshes.dispose();
   expect(scene.getMeshByName("water-0,0")).toBeNull();
   expect(scene.getMeshByName("chunk-0,0")).toBeNull();

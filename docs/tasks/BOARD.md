@@ -29,6 +29,7 @@
 | [B-19](B-maps/B-19.md) | Магистрали на конечной карте | B | agent | B-06, M4-06, M4-17, M4-18, M4-21, M4-37, M4-38 | heavy | done |
 | [B-20](B-maps/B-20.md) | Генерация кольца тумана | B | agent | B-06, B-19 | heavy | done |
 | [B-21](B-maps/B-21.md) | Магистрали в обход возвышенностей | B | agent | B-19, B-20 | heavy | review |
+| [B-22](B-maps/B-22.md) | Биомы природных пропсов при генерации мира | B | agent | B-12, C-18 | standard | review |
 
 ### M3
 

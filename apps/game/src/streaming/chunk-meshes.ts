@@ -28,7 +28,9 @@ import {
 } from "../render/terrain-material";
 import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
-import { createTreeTemplate, generateTreePlacements } from "./vegetation";
+import { generateNaturePlacements } from "./vegetation";
+import { NaturePropTemplates } from "../render/nature-props";
+import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import type { WaterGeometry } from "./water-geometry";
 import type { WallGeometry } from "./wall-geometry";
 import type { ShadowCasters } from "../render/terrain-shadows";
@@ -52,6 +54,13 @@ interface RenderedRoads {
   levelGroups: readonly RoadLevelGroup[];
 }
 
+interface NatureMesh {
+  mesh: Mesh;
+  lod: 0 | 1;
+  /** Grass and flowers switch to LOD1 earlier and hide on far views. */
+  groundCover: boolean;
+}
+
 interface RenderedChunk {
   cx: number;
   cz: number;
@@ -63,8 +72,7 @@ interface RenderedChunk {
   bridgeSurface: RenderedRoads | undefined;
   bridgeBarriers: Mesh | undefined;
   bridgeStructure: Mesh | undefined;
-  trees: Mesh | undefined;
-  treesLod: Mesh | undefined;
+  nature: NatureMesh[];
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
@@ -98,9 +106,10 @@ export class ChunkMeshSet {
     Mesh,
     readonly RoadLevelGroup[]
   >();
-  private readonly treeTemplate: Mesh;
-  private readonly treeLodTemplate: Mesh;
+  private readonly natureTemplates: NaturePropTemplates;
   private treeLodEnabled = false;
+  private groundCoverLodEnabled = false;
+  private groundCoverHidden = false;
   private selectedRoadLevel = 0;
   private treeDensityPercent: number;
 
@@ -126,8 +135,7 @@ export class ChunkMeshSet {
       this.concreteArt.material,
       this.mutedRoadWallArt.material,
     ];
-    this.treeTemplate = createTreeTemplate(scene);
-    this.treeLodTemplate = createTreeTemplate(scene, true);
+    this.natureTemplates = new NaturePropTemplates(scene);
   }
 
   set(
@@ -205,8 +213,7 @@ export class ChunkMeshSet {
       bridgeSurface: undefined,
       bridgeBarriers: undefined,
       bridgeStructure: undefined,
-      trees: undefined,
-      treesLod: undefined,
+      nature: [],
       border,
       material,
       texture,
@@ -242,8 +249,7 @@ export class ChunkMeshSet {
     if (chunk.roadBarriers) this.shadows?.remove(chunk.roadBarriers);
     if (chunk.bridgeBarriers) this.shadows?.remove(chunk.bridgeBarriers);
     if (chunk.bridgeStructure) this.shadows?.remove(chunk.bridgeStructure);
-    chunk.trees?.dispose();
-    chunk.treesLod?.dispose();
+    this.disposeNature(chunk);
     this.groundMeshes.delete(chunk.ground);
     chunk.ground.dispose();
     chunk.water?.dispose();
@@ -354,17 +360,37 @@ export class ChunkMeshSet {
     if (!Number.isFinite(viewHeight) || viewHeight <= 0) {
       throw new RangeError("Tree LOD view height must be finite and positive.");
     }
-    const { lodViewHeightMeters, lodHysteresisFraction } =
-      GAME_CONSTANTS.vegetation;
-    const next = this.treeLodEnabled
-      ? viewHeight >= lodViewHeightMeters * (1 - lodHysteresisFraction)
-      : viewHeight >= lodViewHeightMeters;
-    if (next === this.treeLodEnabled) return;
-    this.treeLodEnabled = next;
-    for (const chunk of this.chunks.values()) {
-      chunk.trees?.setEnabled(!next);
-      chunk.treesLod?.setEnabled(next);
-    }
+    const {
+      lodViewHeightMeters,
+      lodHysteresisFraction,
+      groundCoverLodViewHeightMeters,
+      groundCoverHideViewHeightMeters,
+    } = GAME_CONSTANTS.vegetation;
+    const beyond = (active: boolean, threshold: number) =>
+      active
+        ? viewHeight >= threshold * (1 - lodHysteresisFraction)
+        : viewHeight >= threshold;
+    const treeLod = beyond(this.treeLodEnabled, lodViewHeightMeters);
+    const groundLod = beyond(
+      this.groundCoverLodEnabled,
+      groundCoverLodViewHeightMeters,
+    );
+    const groundHidden = beyond(
+      this.groundCoverHidden,
+      groundCoverHideViewHeightMeters,
+    );
+    if (
+      treeLod === this.treeLodEnabled &&
+      groundLod === this.groundCoverLodEnabled &&
+      groundHidden === this.groundCoverHidden
+    )
+      return;
+    this.treeLodEnabled = treeLod;
+    this.groundCoverLodEnabled = groundLod;
+    this.groundCoverHidden = groundHidden;
+    for (const chunk of this.chunks.values())
+      for (const entry of chunk.nature)
+        entry.mesh.setEnabled(this.natureEnabled(entry));
   }
 
   setTreeDensityPercent(percent: number): void {
@@ -399,8 +425,7 @@ export class ChunkMeshSet {
     this.concreteArt.texture.dispose();
     this.wallArt.material.dispose();
     this.wallArt.texture.dispose();
-    this.treeLodTemplate.dispose(false, true);
-    this.treeTemplate.dispose(false, true);
+    this.natureTemplates.dispose();
   }
 
   isGround(mesh: AbstractMesh): boolean {
@@ -481,9 +506,19 @@ export class ChunkMeshSet {
     chunk.bridgeSurface?.mesh.position.set(x, 0, z);
     chunk.bridgeBarriers?.position.set(x, 0, z);
     chunk.bridgeStructure?.position.set(x, 0, z);
-    chunk.trees?.position.set(x, 0, z);
-    chunk.treesLod?.position.set(x, 0, z);
+    for (const { mesh } of chunk.nature) mesh.position.set(x, 0, z);
     chunk.border.position.set(x + size / 2, 0, z + size / 2);
+  }
+
+  private disposeNature(chunk: RenderedChunk): void {
+    for (const { mesh } of chunk.nature) mesh.dispose();
+    chunk.nature = [];
+  }
+
+  private natureEnabled({ lod, groundCover }: NatureMesh): boolean {
+    if (!groundCover) return (lod === 1) === this.treeLodEnabled;
+    if (this.groundCoverHidden) return false;
+    return (lod === 1) === this.groundCoverLodEnabled;
   }
 
   private applyTrees(
@@ -491,11 +526,8 @@ export class ChunkMeshSet {
     geometry: Pick<TerrainGeometry, "positions" | "surfaceHalo">,
     waterMask: Uint8Array,
   ): void {
-    chunk.trees?.dispose();
-    chunk.treesLod?.dispose();
-    chunk.trees = undefined;
-    chunk.treesLod = undefined;
-    const placements = generateTreePlacements(
+    this.disposeNature(chunk);
+    const placements = generateNaturePlacements(
       this.seed,
       chunk.cx,
       chunk.cz,
@@ -534,44 +566,48 @@ export class ChunkMeshSet {
     });
     if (placements.length === 0) return;
 
-    const matrices = new Float32Array(placements.length * 16);
-    const colors = new Float32Array(placements.length * 4);
-    placements.forEach((placement, index) => {
-      Matrix.Compose(
-        new Vector3(placement.scale, placement.scale, placement.scale),
-        Quaternion.RotationAxis(Vector3.Up(), placement.rotation),
-        new Vector3(placement.x, placement.y, placement.z),
-      ).copyToArray(matrices, index * 16);
-      colors.set([...placement.tint, 1], index * 4);
-    });
-
-    const createInstances = (
-      template: Mesh,
-      name: string,
-      enabled: boolean,
-    ) => {
-      const trees = template.clone(name);
-      if (!trees) throw new Error("Unable to create a chunk tree mesh.");
-      trees.makeGeometryUnique();
-      trees.setEnabled(enabled);
-      trees.isVisible = true;
-      trees.isPickable = false;
-      trees.material = template.material;
-      trees.thinInstanceSetBuffer("matrix", matrices, 16, true);
-      trees.thinInstanceSetBuffer("color", colors, 4, true);
-      trees.thinInstanceRefreshBoundingInfo(true);
-      return trees;
-    };
-    chunk.trees = createInstances(
-      this.treeTemplate,
-      `trees-${chunk.cx},${chunk.cz}`,
-      !this.treeLodEnabled,
-    );
-    chunk.treesLod = createInstances(
-      this.treeLodTemplate,
-      `trees-lod-${chunk.cx},${chunk.cz}`,
-      this.treeLodEnabled,
-    );
+    const groups = new Map<string, typeof placements>();
+    for (const placement of placements) {
+      const group = groups.get(placement.prop);
+      if (group) group.push(placement);
+      else groups.set(placement.prop, [placement]);
+    }
+    for (const prop of [...groups.keys()].sort()) {
+      const group = groups.get(prop) ?? [];
+      const matrices = new Float32Array(group.length * 16);
+      const colors = new Float32Array(group.length * 4);
+      group.forEach((placement, index) => {
+        Matrix.Compose(
+          new Vector3(placement.scale, placement.scale, placement.scale),
+          Quaternion.RotationAxis(Vector3.Up(), placement.rotation),
+          new Vector3(placement.x, placement.y, placement.z),
+        ).copyToArray(matrices, index * 16);
+        colors.set([...placement.tint, 1], index * 4);
+      });
+      const category = propCatalogEntry(prop)?.category;
+      const groundCover = category === "grass" || category === "flower";
+      const kind = prop.slice(prop.lastIndexOf("/") + 1);
+      this.natureTemplates.get(prop).forEach((template, lod) => {
+        const mesh = template.clone(
+          `nature-${lod === 1 ? "lod-" : ""}${kind}-${chunk.cx},${chunk.cz}`,
+        );
+        if (!mesh) throw new Error("Unable to create a chunk nature mesh.");
+        const entry: NatureMesh = {
+          mesh,
+          lod: lod === 1 ? 1 : 0,
+          groundCover,
+        };
+        mesh.makeGeometryUnique();
+        mesh.setEnabled(this.natureEnabled(entry));
+        mesh.isVisible = true;
+        mesh.isPickable = false;
+        mesh.material = template.material;
+        mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
+        mesh.thinInstanceSetBuffer("color", colors, 4, true);
+        mesh.thinInstanceRefreshBoundingInfo(true);
+        chunk.nature.push(entry);
+      });
+    }
     this.position(chunk);
   }
 
