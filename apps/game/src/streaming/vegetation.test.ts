@@ -1,6 +1,9 @@
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
+import { Scene } from "@babylonjs/core/scene.js";
 import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { generateTreePlacements } from "./vegetation";
+import { createTreeTemplate, generateTreePlacements } from "./vegetation";
 
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 const corners = GAME_CONSTANTS.terrain.cornersPerTile;
@@ -35,6 +38,27 @@ function setWater(mask: Uint8Array, tileX: number, tileZ: number): void {
 }
 
 describe("procedural vegetation", () => {
+  it("applies the foliage pattern only to the detailed crown", () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    try {
+      const detailed = createTreeTemplate(scene);
+      const simplified = createTreeTemplate(scene, true);
+      expect(detailed.material?.getActiveTextures()).toHaveLength(1);
+      expect(simplified.material?.getActiveTextures()).toHaveLength(0);
+      expect(simplified.isVerticesDataPresent(VertexBuffer.UVKind)).toBe(false);
+
+      const uvs = detailed.getVerticesData(VertexBuffer.UVKind);
+      if (!uvs) throw new Error("Missing tree UVs");
+      const trunkUvCount = GAME_CONSTANTS.vegetation.trunkSides * 2 * 3 * 2;
+      expect(new Set(uvs.slice(0, trunkUvCount)).size).toBe(1);
+      expect(new Set(uvs.slice(trunkUvCount)).size).toBeGreaterThan(1);
+    } finally {
+      scene.dispose();
+      engine.dispose();
+    }
+  });
+
   it("is deterministic across repeated chunk requests and uses clustered placement", () => {
     const terrain = flatTerrain();
     const water = new Uint8Array(Math.ceil((side * side) / 8));

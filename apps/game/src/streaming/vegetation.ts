@@ -2,9 +2,12 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import type { Material } from "@babylonjs/core/Materials/material.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import {
+  createTreeFoliageTexture,
+  treeFoliageUvs,
+} from "../render/tree-foliage";
 
 export interface TreePlacement {
   x: number;
@@ -185,11 +188,7 @@ export function generateTreePlacements(
   return result;
 }
 
-export function createTreeTemplate(
-  scene: Scene,
-  simplified = false,
-  sharedMaterial?: Material | null,
-): Mesh {
+export function createTreeTemplate(scene: Scene, simplified = false): Mesh {
   const { vegetation } = GAME_CONSTANTS;
   const positions: number[] = [];
   const indices: number[] = [];
@@ -205,6 +204,7 @@ export function createTreeTemplate(
     simplified ? vegetation.lodTrunkSides : vegetation.trunkSides,
     [...vegetation.trunkColor, 1],
   );
+  const trunkVertices = positions.length / 3;
   addCone(
     positions,
     indices,
@@ -239,19 +239,22 @@ export function createTreeTemplate(
   vertexData.colors = colors;
   vertexData.normals = new Float32Array(positions.length);
   VertexData.ComputeNormals(positions, indices, vertexData.normals);
-  vertexData.applyToMesh(mesh);
-  let material = sharedMaterial ?? null;
-  if (!sharedMaterial) {
-    const treeMaterial = new StandardMaterial("trees-material", scene);
-    treeMaterial.diffuseColor = Color3.White();
-    treeMaterial.specularColor = new Color3(
-      vegetation.trunkColor[0],
-      vegetation.trunkColor[1],
-      vegetation.trunkColor[2],
+  if (!simplified) {
+    vertexData.uvs = treeFoliageUvs(
+      positions,
+      vertexData.normals,
+      trunkVertices,
     );
-    treeMaterial.backFaceCulling = false;
-    material = treeMaterial;
   }
+  vertexData.applyToMesh(mesh);
+  const material = new StandardMaterial(
+    simplified ? "trees-lod-material" : "trees-material",
+    scene,
+  );
+  material.diffuseColor = Color3.White();
+  material.specularColor = new Color3(...vegetation.trunkColor);
+  material.backFaceCulling = false;
+  if (!simplified) material.diffuseTexture = createTreeFoliageTexture(scene);
   mesh.useVertexColors = true;
   mesh.material = material;
   mesh.isVisible = false;

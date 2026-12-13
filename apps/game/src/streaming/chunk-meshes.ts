@@ -127,11 +127,7 @@ export class ChunkMeshSet {
       this.mutedRoadWallArt.material,
     ];
     this.treeTemplate = createTreeTemplate(scene);
-    this.treeLodTemplate = createTreeTemplate(
-      scene,
-      true,
-      this.treeTemplate.material,
-    );
+    this.treeLodTemplate = createTreeTemplate(scene, true);
   }
 
   set(
@@ -403,7 +399,7 @@ export class ChunkMeshSet {
     this.concreteArt.texture.dispose();
     this.wallArt.material.dispose();
     this.wallArt.texture.dispose();
-    this.treeLodTemplate.dispose();
+    this.treeLodTemplate.dispose(false, true);
     this.treeTemplate.dispose(false, true);
   }
 

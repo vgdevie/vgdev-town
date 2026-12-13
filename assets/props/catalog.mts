@@ -25,13 +25,13 @@ type Beam = {
   width: number;
   depth: number;
 };
-export type PropPart = Box | Facet | Prism | Beam;
+export type PropPart = (Box | Facet | Prism | Beam) & { foliage?: true };
 
 type Nature = "tree" | "shrub" | "grass" | "flower" | "boulder";
 type Yard = "bench" | "bin" | "utility" | "playground";
 type PropId = `core:prop/${string}`;
 
-interface PropDefinition {
+export interface PropDefinition {
   readonly id: PropId;
   readonly category: Nature | Yard;
   readonly group: "nature" | "yard";
@@ -112,6 +112,10 @@ const binGreen = "#586c42";
 
 const trunk = (height: number, width: number, color = bark) =>
   prism(color, [0, 0, 0], height, width, width * 0.65, 5);
+const leafCluster = (color: string, center: Point, size: Point): PropPart => ({
+  ...facet(color, center, size),
+  foliage: true,
+});
 
 function treeCrown(
   stem: PropPart,
@@ -121,14 +125,21 @@ function treeCrown(
   details: readonly PropPart[],
 ) {
   return [
-    [stem, facet(color, center, size), ...details],
+    [stem, leafCluster(color, center, size), ...details],
     [stem, facet(color, center, size, true)],
   ] as const;
 }
 
 function spruce(): PropDefinition["lods"] {
-  const tier = (y: number, height: number, width: number, sides: number) =>
-    prism(deepGreen, [0, y, 0], height, width, width * 0.12, sides);
+  const tier = (
+    y: number,
+    height: number,
+    width: number,
+    sides: number,
+  ): PropPart => ({
+    ...prism(deepGreen, [0, y, 0], height, width, width * 0.12, sides),
+    foliage: true,
+  });
   const stem = trunk(10, 2.4);
   return [
     [
@@ -341,8 +352,8 @@ export const PROP_CATALOG: readonly PropDefinition[] = [
       [14, 16, 13],
       [
         beam(bark, [0, 6, 0], [4, 15, 1], 1.25),
-        facet(lightLeaf, [3.8, 20.5, 1], [6.8, 9.5, 7]),
-        facet(olive, [-4.25, 14.5, -1], [5.7, 8.5, 6.6]),
+        leafCluster(lightLeaf, [3.8, 20.5, 1], [6.8, 9.5, 7]),
+        leafCluster(olive, [-4.25, 14.5, -1], [5.7, 8.5, 6.6]),
       ],
     ),
   ),
@@ -358,7 +369,7 @@ export const PROP_CATALOG: readonly PropDefinition[] = [
       [7, 15, 6.4],
       [
         beam(birchBark, [0, 7, 0], [-2.9, 18, -0.8], 0.63),
-        facet(olive, [-2.9, 20, -0.8], [5.5, 10.5, 5.6]),
+        leafCluster(olive, [-2.9, 20, -0.8], [5.5, 10.5, 5.6]),
         box(slate, [0, 4.8, 0.56], [0.65, 0.25, 0.5]),
         box(slate, [0.5, 9.8, 0.16], [0.4, 0.3, 0.5]),
       ],
@@ -375,8 +386,8 @@ export const PROP_CATALOG: readonly PropDefinition[] = [
       [0, 19.5, 0],
       [5.7, 24, 5.2],
       [
-        facet(lightLeaf, [0.9, 18.5, 0.5], [4.5, 14.8, 4.5]),
-        facet(olive, [-1.65, 12.5, -0.75], [3.7, 9, 3.6]),
+        leafCluster(lightLeaf, [0.9, 18.5, 0.5], [4.5, 14.8, 4.5]),
+        leafCluster(olive, [-1.65, 12.5, -0.75], [3.7, 9, 3.6]),
       ],
     ),
   ),
@@ -393,8 +404,8 @@ export const PROP_CATALOG: readonly PropDefinition[] = [
       [13.5, 7, 12],
       [
         beam(bark, [0, 10, 0], [-4.6, 19.2, 0.6], 1.1),
-        facet(leaf, [-4.6, 19.8, 1.05], [5.8, 5.2, 6]),
-        facet(olive, [2.0, 25.8, -1.15], [6.1, 3.7, 5.6]),
+        leafCluster(leaf, [-4.6, 19.8, 1.05], [5.8, 5.2, 6]),
+        leafCluster(olive, [2.0, 25.8, -1.15], [6.1, 3.7, 5.6]),
       ],
     ),
   ),
@@ -630,7 +641,8 @@ export type PropHeading = "n" | "e" | "s" | "w";
 
 const propsById = new Map<string, PropDefinition>();
 for (const prop of PROP_CATALOG) {
-  if (propsById.has(prop.id)) throw new Error(`Duplicate prop asset: ${prop.id}`);
+  if (propsById.has(prop.id))
+    throw new Error(`Duplicate prop asset: ${prop.id}`);
   propsById.set(prop.id, prop);
 }
 

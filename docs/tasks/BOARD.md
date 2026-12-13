@@ -145,6 +145,7 @@
 | [C-15](C-buildings/C-15.md) | Добавить палитру материалов зданий | C | agent | C-14 | standard | review |
 | [C-16](C-buildings/C-16.md) | Освещение участка и один уровень LOD зданий и пропсов | C | agent | C-14 | standard | review |
 | [C-17](C-buildings/C-17.md) | Каталог природных и дворовых пропсов с LOD | C | agent | C-16 | standard | review |
+| [C-18](C-buildings/C-18.md) | Пиксельная фактура крон деревьев и правило фактуры материалов | C | agent | C-17 | standard | review |
 
 ### Поток E
 

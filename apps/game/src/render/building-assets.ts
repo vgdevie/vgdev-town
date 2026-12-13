@@ -16,6 +16,7 @@ import type {
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createPropModel } from "./prop-model";
+import { createTreeFoliageTexture } from "./tree-foliage";
 import { createVehicleModel } from "./vehicle-renderer";
 
 export type Rgb = [number, number, number];
@@ -272,7 +273,10 @@ export class LotPropTemplates {
   private tree?: Mesh;
   private readonly vehicles = new Map<string, Mesh>();
   private readonly models = new Map<string, Mesh>();
-  private propMaterial?: StandardMaterial;
+  private readonly propMaterials = new Map<
+    "flat" | "foliage",
+    StandardMaterial
+  >();
 
   constructor(
     private readonly scene: Scene,
@@ -305,16 +309,24 @@ export class LotPropTemplates {
   createProp(name: string, asset: string, parent: TransformNode | null): Mesh {
     let template = this.models.get(asset);
     if (!template) {
-      template = createPropModel(this.scene, asset, this.simplified ? 1 : 0);
-      if (!this.propMaterial) {
-        this.propMaterial = new StandardMaterial("catalog-props", this.scene);
-        this.propMaterial.specularColor = Color3.Black();
-        this.propMaterial.linkEmissiveWithDiffuse = true;
-        this.propMaterial.emissiveColor = Color3.White().scale(
+      const prop = propCatalogEntry(asset);
+      if (!prop) throw new Error(`Unknown prop asset: ${asset}`);
+      template = createPropModel(this.scene, prop, this.simplified ? 1 : 0);
+      const kind =
+        !this.simplified && prop.category === "tree" ? "foliage" : "flat";
+      let material = this.propMaterials.get(kind);
+      if (!material) {
+        material = new StandardMaterial(`catalog-props-${kind}`, this.scene);
+        material.specularColor = Color3.Black();
+        material.linkEmissiveWithDiffuse = true;
+        material.emissiveColor = Color3.White().scale(
           GAME_CONSTANTS.building.lotAmbientFraction,
         );
+        if (kind === "foliage")
+          material.diffuseTexture = createTreeFoliageTexture(this.scene);
+        this.propMaterials.set(kind, material);
       }
-      template.material = this.propMaterial;
+      template.material = material;
       this.models.set(asset, template);
     }
     const mesh = template.clone(name, parent);
@@ -329,8 +341,9 @@ export class LotPropTemplates {
     this.vehicles.clear();
     for (const model of this.models.values()) model.dispose();
     this.models.clear();
-    this.propMaterial?.dispose();
-    this.propMaterial = undefined;
+    for (const material of this.propMaterials.values())
+      material.dispose(false, true);
+    this.propMaterials.clear();
     this.tree = undefined;
   }
 }

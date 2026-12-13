@@ -65,7 +65,9 @@
       "packages/sim-core/src/world.rs",
       "packages/map-core/src/*.rs",
       "apps/game/src/streaming/chunk-*.ts",
-      "apps/game/src/streaming/mesh-*.ts"
+      "apps/game/src/streaming/mesh-*.ts",
+      "apps/game/src/streaming/vegetation*.ts",
+      "apps/game/src/render/tree-foliage.ts"
     ],
     "playwright": "@chunks",
     "vitest": ["chunks"],
@@ -89,6 +91,7 @@
       "apps/game/src/main.ts",
       "apps/game/src/render/building-*.ts",
       "apps/game/src/render/prop-model.ts",
+      "apps/game/src/render/tree-foliage.ts",
       "apps/game/src/test-scenes/registry.ts",
       "apps/game/src/buildings/**",
       "apps/game/visual-tests/building-preview.spec.ts",

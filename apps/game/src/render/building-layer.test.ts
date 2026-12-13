@@ -86,6 +86,10 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
     for (const [index, prop] of PROP_CATALOG.entries()) {
       const detailed = detail[index];
       const coarse = simplified[index];
+      expect(detailed.material?.getActiveTextures(), prop.id).toHaveLength(
+        prop.category === "tree" ? 1 : 0,
+      );
+      expect(coarse.material?.getActiveTextures(), prop.id).toHaveLength(0);
       expect(coarse.getTotalIndices(), prop.id).toBeGreaterThan(0);
       expect(coarse.getTotalIndices(), prop.id).toBeLessThan(
         detailed.getTotalIndices(),
