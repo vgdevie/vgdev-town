@@ -1201,11 +1201,23 @@ mod tests {
                 "M5-29-highway-parallel-ramp-split",
                 vec![
                     road("core:highway/straight", 0, -1, 0),
-                    road("core:highway/ramp_junction", 0, 0, 0),
-                    road("core:ramp/straight", 0, 1, 0),
-                    road("core:ramp/straight", 1, 1, 0),
+                    road("core:highway/ramp_junction", 0, 2, 0),
+                    road("core:ramp/straight", 0, 3, 0),
+                    road("core:ramp/straight", 1, 3, 0),
                 ],
             ),
+            ("M5-31-highway-parallel-ramp-merge", {
+                let mut roads = vec![
+                    road("core:highway/straight", 0, -1, 0),
+                    road("core:highway/ramp_junction", 0, 2, 0),
+                    road("core:ramp/straight", 0, 3, 0),
+                    road("core:ramp/straight", 1, 3, 0),
+                ];
+                for road in &mut roads {
+                    road.flags |= super::ONEWAY_REVERSE;
+                }
+                roads
+            }),
             (
                 "M5-30-two-ramp-highway-fork",
                 vec![

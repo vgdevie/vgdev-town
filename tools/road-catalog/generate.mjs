@@ -922,15 +922,47 @@ for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
 
 {
   const center = tilePixels / 2;
+  const width = roads.rampJunctionFootprintTiles;
+  const length = roads.rampJunctionLengthTiles;
+  const widthPx = width * tilePixels;
+  const lengthPx = length * tilePixels;
   const inlet = makeConnector("highway", "south", false, center);
   const exits = ["left", "right"].map((id, index) => ({
     ...makeConnector("ramp", "north", false, center + index * tilePixels),
     id,
   }));
-  const mask = [
-    [0, 0],
-    [1, 0],
-  ];
+  // Both lanes drift sideways along a smoothstep S-curve over the whole length, so the
+  // carriageway widens gradually and the gore between the ramps opens from a point.
+  const sCurve = (start, end) => {
+    const count = length * smoothTurnSegments;
+    const quantize = (value) =>
+      Math.round(value * smoothTurnPrecision) / smoothTurnPrecision;
+    const point = (step) => {
+      const t = step / count;
+      const eased = t * t * (3 - 2 * t);
+      return {
+        x: quantize(start.x + (end.x - start.x) * eased),
+        z: quantize(start.z + (end.z - start.z) * t),
+      };
+    };
+    return Array.from({ length: count }, (_, step) => ({
+      type: "line",
+      start: point(step),
+      end: point(step + 1),
+    }));
+  };
+  const mask = [];
+  const triangles = [];
+  for (let z = 0; z < length; z++) {
+    for (let x = 0; x < width; x++) {
+      // Next to the highway end only the half towards the gore is paved, so the outer
+      // shoulder widens diagonally instead of stepping out by a whole tile.
+      const sides =
+        x > 0 && z === length - 1 ? ["n", "w"] : ["n", "e", "s", "w"];
+      mask.push([x, z]);
+      for (const side of sides) triangles.push([x, z, side]);
+    }
+  }
   pieces.push({
     schemaVersion: roads.catalogSchemaVersion,
     id: "core:highway/ramp_junction",
@@ -938,12 +970,10 @@ for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
     shape: "ramp_junction",
     heights: { baseSteps: 0 },
     footprint: {
-      widthTiles: 2,
-      heightTiles: 1,
+      widthTiles: width,
+      heightTiles: length,
       mask,
-      triangles: mask.flatMap(([x, z]) =>
-        ["n", "e", "s", "w"].map((side) => [x, z, side]),
-      ),
+      triangles,
     },
     connectors: [inlet, ...exits],
     lanes: exits.map((outlet, index) => ({
@@ -953,23 +983,10 @@ for (let firstIndex = 0; firstIndex < allProfiles.length; firstIndex++) {
       speedKmh: profiles.ramp.speedKmh,
       from: inlet.id,
       to: outlet.id,
-      segments: [
-        {
-          type: "line",
-          start: boundaryPoint(
-            inlet,
-            inlet.signature.lanes[index],
-            2 * tilePixels,
-            tilePixels,
-          ),
-          end: boundaryPoint(
-            outlet,
-            outlet.signature.lanes[0],
-            2 * tilePixels,
-            tilePixels,
-          ),
-        },
-      ],
+      segments: sCurve(
+        boundaryPoint(inlet, inlet.signature.lanes[index], widthPx, lengthPx),
+        boundaryPoint(outlet, outlet.signature.lanes[0], widthPx, lengthPx),
+      ),
     })),
     mesh_hints: {},
   });

@@ -111,6 +111,7 @@ pub mod roads {
     pub const STRAIGHT_LENGTH_TILES: i32 = 1;
     pub const AUX_FOOTPRINT_PADDING_TILES: i32 = 1;
     pub const RAMP_JUNCTION_FOOTPRINT_TILES: i32 = 2;
+    pub const RAMP_JUNCTION_LENGTH_TILES: i32 = 3;
     pub const MESH_SURFACE_OFFSET_METERS: f64 = 0.03125;
     pub const MESH_MARKING_WIDTH_PIXELS: i32 = 1;
     pub const MESH_MARKING_DASH_PIXELS: i32 = 4;

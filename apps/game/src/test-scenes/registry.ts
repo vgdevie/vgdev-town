@@ -171,7 +171,8 @@ export const TEST_SCENES: readonly TestScene[] = [
   },
   {
     id: "road_highway_ramp_split",
-    description: "Two highway lanes split into parallel one-lane ramps",
+    description:
+      "Highway lanes split into and merge from parallel one-lane ramps",
     area: "roads",
     defaultCamera: "0",
   },

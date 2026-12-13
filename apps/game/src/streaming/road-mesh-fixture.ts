@@ -83,10 +83,17 @@ export async function roadMeshFixture(
         0,
       );
     } else if (scene === "road_highway_ramp_split") {
+      // Right-hand split, merge into the highway, and a left-hand split.
       for (const [profile, path] of [
         ["highway", [0, -5, 0, -1]],
         ["ramp", [0, 0, 0, 5]],
         ["ramp", [1, 0, 1, 5]],
+        ["highway", [6, -1, 6, -5]],
+        ["ramp", [6, 5, 6, 0]],
+        ["ramp", [7, 5, 7, 0]],
+        ["highway", [-6, -5, -6, -1]],
+        ["ramp", [-6, 0, -6, 5]],
+        ["ramp", [-7, 0, -7, 5]],
       ] as const) {
         world.buildRoadPath(Int32Array.from(path), profile, "follow", 0);
       }

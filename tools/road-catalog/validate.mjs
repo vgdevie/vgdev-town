@@ -273,7 +273,10 @@ export function validateRoadPiece(piece) {
             (sides.includes("n") && sides.includes("s")) ||
             (sides.includes("e") && sides.includes("w"))
           );
-        const halfTile = ["diag", "diag_in"].includes(piece.shape);
+        // The ramp junction paves only the gore half of the tile beside the highway end.
+        const halfTile =
+          ["diag", "diag_in"].includes(piece.shape) ||
+          (piece.shape === "ramp_junction" && sides.length === 2);
         if (halfTile ? !validHalf : sides.length !== 4) {
           error(
             "footprint.triangles",

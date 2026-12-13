@@ -107,6 +107,7 @@ export const GAME_CONSTANTS = {
     straightLengthTiles: 1,
     auxFootprintPaddingTiles: 1,
     rampJunctionFootprintTiles: 2,
+    rampJunctionLengthTiles: 3,
     meshSurfaceOffsetMeters: 0.03125,
     meshMarkingWidthPixels: 1,
     meshMarkingDashPixels: 4,

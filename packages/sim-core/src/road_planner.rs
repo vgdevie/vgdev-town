@@ -1925,11 +1925,19 @@ fn insert_end_joins(
     Ok(())
 }
 
-fn insert_parallel_ramp_split(
+/// Two parallel ramps that leave or join the end of a highway become one ramp junction.
+/// The highway-to-ramp transition tile and the first `RAMP_JUNCTION_LENGTH_TILES` rows of
+/// both ramps are replaced whatever order the roads were built in. A split uses the piece
+/// as authored, a merge the same piece with `ONEWAY_REVERSE`, and a second ramp on the
+/// other side its mirrored variant; connector checks pick the one that fits.
+fn insert_ramp_junctions(
     index: &CatalogIndex,
-    planned: &mut [PlacedRoad],
+    planned: &mut Vec<PlacedRoad>,
     existing: &mut Vec<GlobalRoadPiece>,
 ) -> Result<(), WorldError> {
+    const JUNCTION: &str = "core:highway/ramp_junction";
+    let length = crate::constants::roads::RAMP_JUNCTION_LENGTH_TILES;
+    let bridge = crate::constants::roads::BRIDGE_FLAG as u8;
     let is_transition = |shape: &RoadPiece| {
         shape.shape == "end_join"
             && shape
@@ -1941,102 +1949,238 @@ fn insert_parallel_ramp_split(
                 .iter()
                 .any(|port| port.signature.profile == "ramp")
     };
-    let bridge = crate::constants::roads::BRIDGE_FLAG as u8;
-    for (start, pair) in planned.windows(2).take(2).enumerate() {
-        let [first, next] = pair else { unreachable!() };
-        let Some(direction) = Direction::between((first.x, first.z), (next.x, next.z)) else {
-            continue;
-        };
-        let (rotation, dx, dz) = match direction {
-            Direction::North => (0, 0, 1),
-            Direction::East => (1, 1, 0),
-            Direction::South => (2, 0, -1),
-            Direction::West => (3, -1, 0),
-        };
-        let first_is_left = is_transition(definition(index, first)?);
-        if first.flags & bridge != 0
-            || next.base_height != first.base_height
-            || definition(index, next)?.profile != "ramp"
-            || (!first_is_left
-                && (start != 0
-                    || !matches!(
-                        first.id.as_str(),
-                        "core:ramp/straight" | "core:ramp/dead_end"
-                    )))
-        {
-            continue;
+    let side_offset = |side: RoadSide| match side {
+        RoadSide::North => (0, 1),
+        RoadSide::East => (1, 0),
+        RoadSide::South => (0, -1),
+        RoadSide::West => (-1, 0),
+    };
+    let shifted = |(x, z): (i32, i32), (dx, dz): (i32, i32), steps: i32| {
+        x.checked_add(dx.checked_mul(steps)?)
+            .zip(z.checked_add(dz.checked_mul(steps)?))
+    };
+    loop {
+        let mut by_tile: BTreeMap<(i32, i32), Vec<(bool, usize)>> = BTreeMap::new();
+        for (position, road) in planned.iter().enumerate() {
+            if road.flags & bridge == 0 && definition(index, road)?.footprint.mask.len() == 1 {
+                by_tile
+                    .entry((road.x, road.z))
+                    .or_default()
+                    .push((true, position));
+            }
         }
-        let at = |road: &PlacedRoad, x: i32, z: i32| {
-            road.x == x
-                && road.z == z
-                && road.base_height == first.base_height
-                && road.flags & bridge == 0
-        };
-        if !first_is_left
-            && existing
-                .iter()
-                .map(GlobalRoadPiece::placed)
-                .any(|road| at(&road, first.x, first.z))
-        {
-            continue;
+        for (position, road) in existing.iter().map(GlobalRoadPiece::placed).enumerate() {
+            if road.flags & bridge == 0 && definition(index, &road)?.footprint.mask.len() == 1 {
+                by_tile
+                    .entry((road.x, road.z))
+                    .or_default()
+                    .push((false, position));
+            }
         }
-        let across = if first_is_left { 1 } else { -1 };
-        let Some((other_x, other_z)) = first
-            .x
-            .checked_add(across * dz)
-            .zip(first.z.checked_sub(across * dx))
-        else {
-            continue;
+        let road_of = |(is_planned, position): (bool, usize)| {
+            if is_planned {
+                planned[position].clone()
+            } else {
+                existing[position].placed()
+            }
         };
-        let Some((out_x, out_z)) = other_x.checked_add(dx).zip(other_z.checked_add(dz)) else {
-            continue;
+        // Planned roads come first, ahead of the existing roads they rebuild on the same tile.
+        let at = |tile: (i32, i32), height: i16| -> Vec<(bool, usize)> {
+            by_tile
+                .get(&tile)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&source| road_of(source).base_height == height)
+                .collect()
         };
-        for (old_index, old) in existing.iter().map(GlobalRoadPiece::placed).enumerate() {
-            if !at(&old, other_x, other_z)
-                || if first_is_left {
-                    old.id != "core:ramp/dead_end"
-                } else {
-                    !is_transition(definition(index, &old)?)
-                }
+        let top = |tile: (i32, i32), height: i16| at(tile, height).first().copied().map(road_of);
+        let mut found = None;
+        'anchors: for sources in by_tile.values() {
+            let Some(&first) = sources.first() else {
+                continue;
+            };
+            let transition = road_of(first);
+            let transition_shape = definition(index, &transition)?;
+            let axial = |shape: &RoadPiece, (ax, az): (i32, i32)| {
+                shape.connectors.iter().all(|port| {
+                    let (x, z) = side_offset(port.side);
+                    x * az == z * ax
+                })
+            };
+            let joined = is_transition(transition_shape);
+            // A highway built up to a ramp end meets it without a transition tile.
+            if !joined
+                && (transition_shape.profile != "ramp"
+                    || !matches!(transition_shape.shape.as_str(), "straight" | "dead_end"))
             {
                 continue;
             }
-            let left = if first_is_left { first } else { &old };
-            let Some((in_x, in_z)) = left.x.checked_sub(dx).zip(left.z.checked_sub(dz)) else {
-                continue;
-            };
-            let candidate = PlacedRoad {
-                id: "core:highway/ramp_junction".into(),
-                x: first.x.min(other_x),
-                z: first.z.max(other_z),
-                rot_mirror: rotation,
-                flags: first.flags & !ONEWAY_REVERSE,
-                ..first.clone()
-            };
-            if !roads_connected(&candidate, next)? {
-                continue;
-            }
-            let mut has_inlet = false;
-            let mut has_other_exit = false;
-            for road in existing.iter().map(GlobalRoadPiece::placed) {
-                if at(&road, in_x, in_z) && roads_connected(&candidate, &road)? {
-                    has_inlet = true;
+            let origin = (transition.x, transition.z);
+            let height = transition.base_height;
+            for highway_side in [
+                RoadSide::North,
+                RoadSide::East,
+                RoadSide::South,
+                RoadSide::West,
+            ] {
+                let (hx, hz) = side_offset(highway_side);
+                let along = (-hx, -hz);
+                if if joined {
+                    !transition_shape.connectors.iter().any(|port| {
+                        port.side == highway_side && port.signature.profile == "highway"
+                    })
+                } else {
+                    !axial(transition_shape, along)
+                } {
+                    continue;
                 }
-                if at(&road, out_x, out_z)
-                    && roads_connected(&old, &road)?
-                    && roads_connected(&candidate, &road)?
-                {
-                    has_other_exit = true;
+                let Some(inlet_source) =
+                    shifted(origin, along, -1).and_then(|tile| at(tile, height).first().copied())
+                else {
+                    continue;
+                };
+                let inlet = road_of(inlet_source);
+                if definition(index, &inlet)?.profile != "highway" {
+                    continue;
                 }
-            }
-            if has_inlet && has_other_exit {
-                planned[start] = candidate;
-                existing.remove(old_index);
-                return Ok(());
+                for across in [1, -1] {
+                    let side = (along.1 * across, -along.0 * across);
+                    let Some(other) = shifted(origin, side, 1) else {
+                        continue;
+                    };
+                    let mut sources = at(origin, height);
+                    let mut expected = BTreeSet::from([origin]);
+                    let mut ends = Vec::new();
+                    let mut covered = 1;
+                    'columns: for column in [origin, other] {
+                        for row in 0..length {
+                            let Some(tile) = shifted(column, along, row) else {
+                                continue 'anchors;
+                            };
+                            expected.insert(tile);
+                            if column == origin && row == 0 {
+                                continue;
+                            }
+                            let here = at(tile, height);
+                            let Some(&source) = here.first() else {
+                                break 'columns;
+                            };
+                            let road = road_of(source);
+                            let shape = definition(index, &road)?;
+                            if shape.profile != "ramp"
+                                || !matches!(shape.shape.as_str(), "straight" | "dead_end")
+                                || !axial(shape, along)
+                            {
+                                break 'columns;
+                            }
+                            covered += 1;
+                            sources.extend(here);
+                            if row == length - 1 {
+                                ends.push((tile, road));
+                            }
+                        }
+                    }
+                    if covered != expected.len()
+                        || !(inlet_source.0 || sources.iter().any(|&(is_planned, _)| is_planned))
+                    {
+                        continue;
+                    }
+                    let (min_x, max_z) =
+                        expected.iter().fold((i32::MAX, i32::MIN), |(x, z), tile| {
+                            (x.min(tile.0), z.max(tile.1))
+                        });
+                    for rotation in 0..8u8 {
+                        for reverse in [0, ONEWAY_REVERSE] {
+                            let mut candidate = PlacedRoad {
+                                id: JUNCTION.into(),
+                                x: 0,
+                                z: 0,
+                                rot_mirror: (transition.rot_mirror & !((1 << 3) - 1)) | rotation,
+                                flags: (transition.flags & !ONEWAY_REVERSE) | reverse,
+                                ..transition.clone()
+                            };
+                            let tiles = footprint(index, &candidate)?;
+                            let (Some(x0), Some(z0)) = (
+                                tiles.iter().map(|tile| tile.0).min(),
+                                tiles.iter().map(|tile| tile.1).max(),
+                            ) else {
+                                continue;
+                            };
+                            let (Some(x), Some(z)) = (min_x.checked_sub(x0), max_z.checked_sub(z0))
+                            else {
+                                continue;
+                            };
+                            candidate.x = x;
+                            candidate.z = z;
+                            if footprint(index, &candidate)?
+                                .into_iter()
+                                .collect::<BTreeSet<_>>()
+                                != expected
+                                || !roads_connected(&candidate, &inlet)?
+                            {
+                                continue;
+                            }
+                            let mut fits = true;
+                            for (tile, end) in &ends {
+                                let Some(next) = shifted(*tile, along, 1) else {
+                                    fits = false;
+                                    break;
+                                };
+                                // Without a following tile the last ramp tile, moved one row on,
+                                // stands in for it so the junction keeps that ramp's direction.
+                                let follower = match top(next, height) {
+                                    Some(road) => Some(road),
+                                    None if definition(index, end)?.shape == "straight" => {
+                                        Some(PlacedRoad {
+                                            x: next.0,
+                                            z: next.1,
+                                            ..end.clone()
+                                        })
+                                    }
+                                    None => None,
+                                };
+                                if let Some(follower) = follower {
+                                    if !roads_connected(&candidate, &follower)? {
+                                        fits = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if fits {
+                                found = Some((candidate, sources));
+                                break 'anchors;
+                            }
+                        }
+                    }
+                }
             }
         }
+        let Some((candidate, sources)) = found else {
+            return Ok(());
+        };
+        let mut planned_indices = Vec::new();
+        let mut existing_indices = Vec::new();
+        for (is_planned, position) in sources {
+            if is_planned {
+                planned_indices.push(position);
+            } else {
+                existing_indices.push(position);
+            }
+        }
+        planned_indices.sort_unstable();
+        planned_indices.dedup();
+        existing_indices.sort_unstable();
+        existing_indices.dedup();
+        for &position in existing_indices.iter().rev() {
+            existing.remove(position);
+        }
+        let first = planned_indices.first().copied().unwrap_or(planned.len());
+        for &position in planned_indices.iter().rev() {
+            planned.remove(position);
+        }
+        planned.insert(first, candidate);
     }
-    Ok(())
 }
 
 /// Where the segment passes over an existing road of another profile, the tile becomes a
@@ -3999,7 +4143,20 @@ fn prepare_path<S: ChunkSource>(
         )));
     }
     affected = affected_tiles(&tiles.iter().copied().collect::<Vec<_>>());
-    let query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
+    let mut query = affected_tiles(&affected.iter().copied().collect::<Vec<_>>());
+    if matches!(profile, "ramp" | "highway") && level_options.is_none_or(|options| options.join) {
+        // A ramp junction spans its whole length past the edited tiles.
+        let reach = crate::constants::roads::RAMP_JUNCTION_LENGTH_TILES;
+        for &(x, z) in &tiles {
+            for dx in -reach..=reach {
+                for dz in -reach..=reach {
+                    if let (Some(nx), Some(nz)) = (x.checked_add(dx), z.checked_add(dz)) {
+                        query.insert((nx, nz));
+                    }
+                }
+            }
+        }
+    }
     let next_keys = candidate_anchor_chunks(index, world.bounds(), &query);
     if next_keys != keys {
         keys = next_keys;
@@ -4019,8 +4176,8 @@ fn prepare_path<S: ChunkSource>(
             .collect::<BTreeSet<_>>();
         let mut candidate_pieces = pieces.clone();
         let mut candidate_plan = before_intersections.clone();
-        if profile == "ramp" && join {
-            insert_parallel_ramp_split(index, &mut candidate_plan, &mut candidate_pieces)?;
+        if matches!(profile, "ramp" | "highway") && join {
+            insert_ramp_junctions(index, &mut candidate_plan, &mut candidate_pieces)?;
         }
         if level_options.is_none_or(|options| options.join) {
             insert_diagonal_end_joins(index, &mut candidate_plan, &mut candidate_pieces)?;
@@ -6376,78 +6533,119 @@ mod tests {
     }
 
     #[test]
-    fn highway_splits_into_two_parallel_ramps() {
+    fn two_parallel_ramps_split_from_and_merge_into_a_highway_end() {
         use super::super::road_graph::{build_lane_graph, GraphConnectionKind};
-        const SPLIT: &str = "core:highway/ramp_junction";
+        const JUNCTION: &str = "core:highway/ramp_junction";
+        let length = crate::constants::roads::RAMP_JUNCTION_LENGTH_TILES;
         for (dx, dz) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
-            for right_first in [false, true] {
-                let tile = |along, across| (dx * along + dz * across, dz * along - dx * across);
-                let highway = [tile(-4, 0), tile(-1, 0)];
-                let left = [tile(0, 0), tile(4, 0)];
-                let right = [tile(0, 1), tile(4, 1)];
-                let [first, second] = if right_first {
-                    [right, left]
-                } else {
-                    [left, right]
-                };
-                let mut world = make_world();
-                world
-                    .build_road_path(&highway, "highway", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                world
-                    .build_road_path(&first, "ramp", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let preview = world
-                    .preview_road(&second, "ramp", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let split = preview
-                    .pieces
-                    .iter()
-                    .find(|piece| piece.id == SPLIT)
-                    .unwrap_or_else(|| panic!("{dx},{dz}, right first={right_first}: {preview:?}"));
-                world
-                    .build_road_path(&second, "ramp", RoadHeightMode::Follow, 0.0)
-                    .unwrap();
-                let roads = stored_roads(&world);
-                assert!(roads.contains(split));
-                let graph = build_lane_graph(&roads.into_iter().collect::<Vec<_>>()).unwrap();
-                let lanes = graph
-                    .lanes
-                    .iter()
-                    .filter(|lane| lane.road_id == SPLIT)
-                    .collect::<Vec<_>>();
-                assert_eq!(lanes.len(), 2);
-                for (across, lane) in lanes.iter().enumerate() {
-                    let (x, z) = tile(1, across as i32);
-                    let exit = format!("core:ramp/straight@{x},{z},");
-                    assert!(
-                        graph.connections.iter().any(|edge| {
-                            edge.kind == GraphConnectionKind::Continue
-                                && edge.from_lane == lane.id
-                                && edge.to_lane.starts_with(&exit)
-                        }),
-                        "{lane:?} does not reach {exit}: {:?}",
-                        graph
-                            .connections
+            for side in [1, -1] {
+                for merge in [false, true] {
+                    for order in 0..3 {
+                        let case = format!("{dx},{dz} side={side} merge={merge} order={order}");
+                        let tile =
+                            |along, across| (dx * along + dz * across, dz * along - dx * across);
+                        let path = |from: (i32, i32), to: (i32, i32)| {
+                            if merge {
+                                [to, from]
+                            } else {
+                                [from, to]
+                            }
+                        };
+                        let highway = ("highway", path(tile(-4, 0), tile(-1, 0)));
+                        let main = ("ramp", path(tile(0, 0), tile(5, 0)));
+                        let other = ("ramp", path(tile(0, side), tile(5, side)));
+                        let steps = match order {
+                            0 => [highway, main, other],
+                            1 => [highway, other, main],
+                            _ => [main, other, highway],
+                        };
+                        let mut world = make_world();
+                        for (profile, path) in &steps[..2] {
+                            world
+                                .build_road_path(path, profile, RoadHeightMode::Follow, 0.0)
+                                .unwrap_or_else(|error| panic!("{case}: {error:?}"));
+                        }
+                        let (profile, last) = steps[2];
+                        let preview = world
+                            .preview_road(&last, profile, RoadHeightMode::Follow, 0.0)
+                            .unwrap();
+                        let junction = preview
+                            .pieces
                             .iter()
-                            .filter(|edge| edge.from_lane == lane.id)
-                            .collect::<Vec<_>>(),
-                    );
-                    assert_eq!(
-                        graph
-                            .connections
+                            .find(|piece| piece.id == JUNCTION)
+                            .unwrap_or_else(|| panic!("{case}: {preview:?}"))
+                            .clone();
+                        world
+                            .build_road_path(&last, profile, RoadHeightMode::Follow, 0.0)
+                            .unwrap();
+                        let roads = stored_roads(&world);
+                        assert!(roads.contains(&junction), "{case}");
+                        assert_eq!(
+                            roads.iter().filter(|road| road.id == JUNCTION).count(),
+                            1,
+                            "{case}"
+                        );
+                        let graph =
+                            build_lane_graph(&roads.into_iter().collect::<Vec<_>>()).unwrap();
+                        let lanes = graph
+                            .lanes
                             .iter()
-                            .filter(|edge| {
+                            .filter(|lane| lane.road_id == JUNCTION)
+                            .map(|lane| lane.id.clone())
+                            .collect::<Vec<_>>();
+                        assert_eq!(lanes.len(), 2, "{case}");
+                        let linked = |from: &str, to: &str| {
+                            graph.connections.iter().any(|edge| {
                                 edge.kind == GraphConnectionKind::Continue
-                                    && edge.to_lane == lane.id
-                                    && edge.from_lane.starts_with("core:highway/straight@")
+                                    && edge.from_lane.starts_with(from)
+                                    && edge.to_lane.starts_with(to)
                             })
-                            .count(),
-                        1
-                    );
+                        };
+                        for across in [0, side] {
+                            let (x, z) = tile(length, across);
+                            let ramp = format!("core:ramp/straight@{x},{z},");
+                            assert!(
+                                lanes.iter().any(|lane| if merge {
+                                    linked(&ramp, lane)
+                                } else {
+                                    linked(lane, &ramp)
+                                }),
+                                "{case}: no lane continues through {ramp}"
+                            );
+                        }
+                        for lane in &lanes {
+                            let highway = "core:highway/straight@";
+                            assert!(
+                                if merge {
+                                    linked(lane, highway)
+                                } else {
+                                    linked(highway, lane)
+                                },
+                                "{case}: {lane} is not fed from the highway"
+                            );
+                        }
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn ramps_shorter_than_the_junction_keep_the_plain_end_join() {
+        let mut world = make_world();
+        let length = crate::constants::roads::RAMP_JUNCTION_LENGTH_TILES;
+        for (profile, path) in [
+            ("highway", [(0, -4), (0, -1)]),
+            ("ramp", [(0, 0), (0, 5)]),
+            ("ramp", [(1, 0), (1, length - 2)]),
+        ] {
+            world
+                .build_road_path(&path, profile, RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+        assert!(stored_roads(&world)
+            .iter()
+            .all(|road| road.id != "core:highway/ramp_junction"));
     }
 
     #[test]

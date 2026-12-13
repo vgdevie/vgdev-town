@@ -294,7 +294,9 @@ test("generates every required profile and piece family", () => {
     assert.equal(
       piece.footprint.triangles.length,
       piece.footprint.mask.length *
-        (["diag", "diag_in"].includes(piece.shape) ? 2 : 4),
+        (["diag", "diag_in"].includes(piece.shape) ? 2 : 4) -
+        // The ramp junction keeps only half of the tile beside the highway end.
+        (piece.shape === "ramp_junction" ? 2 : 0),
     );
     for (const lane of piece.lanes) {
       assert.ok(lane.segments.every((segment) => segment.type === "line"));

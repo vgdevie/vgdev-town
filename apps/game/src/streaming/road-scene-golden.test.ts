@@ -92,6 +92,18 @@ const frames = [
     lanes: true,
   },
   {
+    name: "M5-31-highway-ramp-merge",
+    scene: "road_highway_ramp_split",
+    focus: [6, 1],
+    lanes: true,
+  },
+  {
+    name: "M5-31-highway-ramp-split-left",
+    scene: "road_highway_ramp_split",
+    focus: [-6, 1],
+    lanes: true,
+  },
+  {
     name: "road-junction-ramp-90",
     scene: "road_junction_corners",
     focus: [-11, 3],

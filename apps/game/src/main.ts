@@ -654,7 +654,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       testScene === "road_levels" ||
       testScene === "road_ramp_diagonal_bridge" ||
       testScene === "road_bridge_junctions" ||
-      testScene === "road_bridge_crossing") &&
+      testScene === "road_bridge_crossing" ||
+      testScene === "road_highway_ramp_fork" ||
+      testScene === "road_highway_ramp_split") &&
       parameters.has("focus"))
   ) {
     const [focusX, focusZ] = (parameters.get("focus") ?? "0,0")
