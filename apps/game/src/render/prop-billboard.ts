@@ -14,8 +14,18 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
+/** Vertex attribute with a merged billboard corner offset from its pivot, in meters. */
+export const BILLBOARD_CORNER_KIND = "propCorner";
+
 class BillboardOrientation extends MaterialPluginBase {
-  constructor(material: StandardMaterial) {
+  /**
+   * `instance` orients a template triangle around each thin-instance pivot;
+   * `merged` keeps pivots in positions and offsets corners from an attribute.
+   */
+  constructor(
+    material: StandardMaterial,
+    private readonly mode: "instance" | "merged",
+  ) {
     super(material, "PropBillboard", 100, undefined, true, true);
   }
 
@@ -30,20 +40,41 @@ class BillboardOrientation extends MaterialPluginBase {
     };
   }
 
+  override getAttributes(attributes: string[]): void {
+    if (this.mode === "merged") attributes.push(BILLBOARD_CORNER_KIND);
+  }
+
   override bindForSubMesh(buffer: UniformBuffer, scene: Scene): void {
     buffer.updateMatrix("propView", scene.getViewMatrix());
   }
 
-  override getCustomCode(shaderType: string, language?: ShaderLanguage) {
+  override getCustomCode(
+    shaderType: string,
+    language?: ShaderLanguage,
+  ): Record<string, string> | null {
     if (shaderType !== "vertex") return null;
     const wgsl = language === ShaderLanguage.WGSL;
     const vec3 = wgsl ? "vec3f" : "vec3";
     const vec4 = wgsl ? "vec4f" : "vec4";
     const view = wgsl ? "uniforms.propView" : "propView";
-    return {
-      CUSTOM_VERTEX_UPDATE_WORLDPOS: `
+    const axes = `
         ${wgsl ? "let right =" : "vec3 right ="} ${vec3}(${view}[0].x, ${view}[1].x, ${view}[2].x);
-        ${wgsl ? "let up =" : "vec3 up ="} ${vec3}(${view}[0].y, ${view}[1].y, ${view}[2].y);
+        ${wgsl ? "let up =" : "vec3 up ="} ${vec3}(${view}[0].y, ${view}[1].y, ${view}[2].y);`;
+    if (this.mode === "merged") {
+      const corner = wgsl
+        ? `vertexInputs.${BILLBOARD_CORNER_KIND}`
+        : BILLBOARD_CORNER_KIND;
+      return {
+        CUSTOM_VERTEX_DEFINITIONS: wgsl
+          ? `attribute ${BILLBOARD_CORNER_KIND}: vec2f;`
+          : `attribute vec2 ${BILLBOARD_CORNER_KIND};`,
+        CUSTOM_VERTEX_UPDATE_WORLDPOS: `${axes}
+        worldPos = worldPos + ${vec4}(right * ${corner}.x + up * ${corner}.y, 0.0);
+      `,
+      };
+    }
+    return {
+      CUSTOM_VERTEX_UPDATE_WORLDPOS: `${axes}
         worldPos = finalWorld[3] + ${vec4}(
           right * positionUpdated.x * length(finalWorld[0].xyz) +
           up * positionUpdated.y * length(finalWorld[1].xyz), 0.0);
@@ -58,8 +89,62 @@ function edge(a: Point, b: Point, x: number, y: number): number {
   return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
 }
 
-/** Bakes one alpha-tested triangle from the existing simplified geometry. */
-export function createPropBillboard(source: Mesh): Mesh {
+/** Silhouette pixels plus the billboard triangle frame in model meters. */
+export interface PropSilhouette {
+  pixels: Uint8Array;
+  left: number;
+  base: number;
+  width: number;
+  height: number;
+}
+
+/** Triangle corners; it covers twice the silhouette square and the transparent rest masks the overhang. */
+export function silhouetteCorners({
+  left,
+  base,
+  width,
+  height,
+}: PropSilhouette): readonly [number, number][] {
+  return [
+    [left, base],
+    [left + 2 * width, base],
+    [left, base + 2 * height],
+  ];
+}
+
+/** Radius that encloses the visible rectangle in any camera orientation. */
+export function silhouetteRadius({
+  left,
+  base,
+  height,
+}: PropSilhouette): number {
+  return Math.hypot(left, Math.max(Math.abs(base), Math.abs(base + height)));
+}
+
+export function createBillboardMaterial(
+  name: string,
+  texture: Texture,
+  mode: "instance" | "merged",
+): StandardMaterial {
+  const scene = texture.getScene();
+  if (!scene) throw new Error(`Billboard texture has no scene: ${name}`);
+  texture.wrapU = Texture.CLAMP_ADDRESSMODE;
+  texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+  texture.hasAlpha = true;
+  const material = new StandardMaterial(name, scene);
+  material.diffuseTexture = texture;
+  material.useAlphaFromDiffuseTexture = true;
+  material.transparencyMode = Material.MATERIAL_ALPHATEST;
+  material.disableLighting = true;
+  material.linkEmissiveWithDiffuse = true;
+  material.emissiveColor = Color3.White();
+  material.backFaceCulling = false;
+  new BillboardOrientation(material, mode);
+  return material;
+}
+
+/** Rasterizes the simplified geometry, viewed diagonally, into a square silhouette. */
+export function bakePropSilhouette(source: Mesh): PropSilhouette {
   const positions = source.getVerticesData(VertexBuffer.PositionKind);
   const colors = source.getVerticesData(VertexBuffer.ColorKind);
   const indices = source.getIndices();
@@ -122,27 +207,22 @@ export function createPropBillboard(source: Mesh): Mesh {
       }
     }
   }
+  return { pixels, left, base, width, height };
+}
 
+/** Bakes one alpha-tested triangle from the existing simplified geometry. */
+export function createPropBillboard(source: Mesh): Mesh {
+  const silhouette = bakePropSilhouette(source);
+  const size = GAME_CONSTANTS.vegetation.billboardTexturePixels;
   const scene = source.getScene();
   const mesh = new Mesh(`${source.name}-billboard`, scene);
   const data = new VertexData();
-  // The triangle covers the unit UV square; the transparent border masks its overhang.
-  data.positions = [
-    left,
-    base,
-    0,
-    left + 2 * width,
-    base,
-    0,
-    left,
-    base + 2 * height,
-    0,
-  ];
+  data.positions = silhouetteCorners(silhouette).flatMap(([x, y]) => [x, y, 0]);
   data.uvs = [0, 0, 2, 0, 0, 2];
   data.indices = [0, 2, 1];
   data.applyToMesh(mesh);
   const texture = RawTexture.CreateRGBATexture(
-    pixels,
+    silhouette.pixels,
     size,
     size,
     scene,
@@ -150,19 +230,7 @@ export function createPropBillboard(source: Mesh): Mesh {
     false,
     Texture.NEAREST_SAMPLINGMODE,
   );
-  texture.wrapU = Texture.CLAMP_ADDRESSMODE;
-  texture.wrapV = Texture.CLAMP_ADDRESSMODE;
-  texture.hasAlpha = true;
-  const material = new StandardMaterial(mesh.name, scene);
-  material.diffuseTexture = texture;
-  material.useAlphaFromDiffuseTexture = true;
-  material.transparencyMode = Material.MATERIAL_ALPHATEST;
-  material.disableLighting = true;
-  material.linkEmissiveWithDiffuse = true;
-  material.emissiveColor = Color3.White();
-  material.backFaceCulling = false;
-  new BillboardOrientation(material);
-  mesh.material = material;
+  mesh.material = createBillboardMaterial(mesh.name, texture, "instance");
   mesh.isPickable = false;
   mesh.setEnabled(false);
   setBillboardBounds(mesh, mesh);

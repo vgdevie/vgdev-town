@@ -29,15 +29,18 @@ import {
 import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
 import { generateNaturePlacements } from "./vegetation";
+import { NATURE_PROP_IDS } from "./nature-biomes";
 import { NaturePropTemplates } from "../render/nature-props";
+import {
+  NatureBillboardBatch,
+  type NatureBillboardInstance,
+} from "../render/nature-billboards";
 import {
   decorationCullBand,
   decorationLod,
-  decorationLods,
   decorationSizeBand,
   type DecorationLod,
 } from "../render/decoration-lod";
-import { setBillboardBounds } from "../render/prop-billboard";
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import type { WaterGeometry } from "./water-geometry";
 import type { WallGeometry } from "./wall-geometry";
@@ -64,7 +67,7 @@ interface RenderedRoads {
 
 interface NatureMesh {
   mesh: Mesh;
-  lod: DecorationLod;
+  lod: Exclude<DecorationLod, 2>;
   groundCover: boolean;
   sizeBand: number;
 }
@@ -81,6 +84,7 @@ interface RenderedChunk {
   bridgeBarriers: Mesh | undefined;
   bridgeStructure: Mesh | undefined;
   nature: NatureMesh[];
+  natureBillboards: NatureBillboardBatch | undefined;
   border: LinesMesh;
   material: StandardMaterial;
   texture: RawTexture;
@@ -143,7 +147,7 @@ export class ChunkMeshSet {
       this.concreteArt.material,
       this.mutedRoadWallArt.material,
     ];
-    this.natureTemplates = new NaturePropTemplates(scene);
+    this.natureTemplates = new NaturePropTemplates(scene, NATURE_PROP_IDS);
   }
 
   set(
@@ -222,6 +226,7 @@ export class ChunkMeshSet {
       bridgeBarriers: undefined,
       bridgeStructure: undefined,
       nature: [],
+      natureBillboards: undefined,
       border,
       material,
       texture,
@@ -400,9 +405,11 @@ export class ChunkMeshSet {
     this.natureLod = lod;
     this.groundCoverHidden = groundHidden;
     this.natureCullBand = cullBand;
-    for (const chunk of this.chunks.values())
+    for (const chunk of this.chunks.values()) {
       for (const entry of chunk.nature)
         entry.mesh.setEnabled(this.natureEnabled(entry));
+      this.updateBillboards(chunk);
+    }
   }
 
   setTreeDensityPercent(percent: number): void {
@@ -519,12 +526,23 @@ export class ChunkMeshSet {
     chunk.bridgeBarriers?.position.set(x, 0, z);
     chunk.bridgeStructure?.position.set(x, 0, z);
     for (const { mesh } of chunk.nature) mesh.position.set(x, 0, z);
+    chunk.natureBillboards?.mesh.position.set(x, 0, z);
     chunk.border.position.set(x + size / 2, 0, z + size / 2);
   }
 
   private disposeNature(chunk: RenderedChunk): void {
     for (const { mesh } of chunk.nature) mesh.dispose();
     chunk.nature = [];
+    chunk.natureBillboards?.dispose();
+    chunk.natureBillboards = undefined;
+  }
+
+  private updateBillboards(chunk: RenderedChunk): void {
+    chunk.natureBillboards?.setVisibility(
+      this.natureLod === 2,
+      this.natureCullBand,
+      this.groundCoverHidden,
+    );
   }
 
   private natureEnabled({ lod, groundCover, sizeBand }: NatureMesh): boolean {
@@ -586,10 +604,14 @@ export class ChunkMeshSet {
       if (group) group.push(placement);
       else groups.set(placement.prop, [placement]);
     }
+    const billboards: NatureBillboardInstance[] = [];
     for (const prop of [...groups.keys()].sort()) {
       const group = groups.get(prop) ?? [];
       const matrices = new Float32Array(group.length * 16);
       const colors = new Float32Array(group.length * 4);
+      const category = propCatalogEntry(prop)?.category;
+      const groundCover = category === "grass" || category === "flower";
+      const templates = this.natureTemplates.get(prop);
       let maxScale = 0;
       group.forEach((placement, index) => {
         maxScale = Math.max(maxScale, placement.scale);
@@ -599,16 +621,18 @@ export class ChunkMeshSet {
           new Vector3(placement.x, placement.y, placement.z),
         ).copyToArray(matrices, index * 16);
         colors.set([...placement.tint, 1], index * 4);
+        billboards.push({
+          ...placement,
+          groundCover,
+          sizeBand: decorationSizeBand(templates[0], placement.scale),
+        });
       });
-      const category = propCatalogEntry(prop)?.category;
-      const groundCover = category === "grass" || category === "flower";
       const kind = prop.slice(prop.lastIndexOf("/") + 1);
-      const templates = this.natureTemplates.get(prop);
       const sizeBand = decorationSizeBand(templates[0], maxScale);
-      for (const lod of decorationLods) {
+      for (const lod of [0, 1] as const) {
         const template = templates[lod];
         const mesh = template.clone(
-          `nature-${["", "lod-", "billboard-"][lod]}${kind}-${chunk.cx},${chunk.cz}`,
+          `nature-${lod === 0 ? "" : "lod-"}${kind}-${chunk.cx},${chunk.cz}`,
         );
         if (!mesh) throw new Error("Unable to create a chunk nature mesh.");
         const entry: NatureMesh = {
@@ -624,12 +648,18 @@ export class ChunkMeshSet {
         mesh.material = template.material;
         mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
         mesh.thinInstanceSetBuffer("color", colors, 4, true);
-        if (lod === 2) setBillboardBounds(mesh, template, matrices);
-        else mesh.thinInstanceRefreshBoundingInfo(true);
+        mesh.thinInstanceRefreshBoundingInfo(true);
         chunk.nature.push(entry);
       }
     }
+    chunk.natureBillboards = new NatureBillboardBatch(
+      `nature-billboards-${chunk.cx},${chunk.cz}`,
+      this.scene,
+      this.natureTemplates.billboards(),
+      billboards,
+    );
     this.position(chunk);
+    this.updateBillboards(chunk);
   }
 
   private validateTreeDensity(percent: number): void {

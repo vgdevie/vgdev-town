@@ -27,7 +27,7 @@ function natureMeshes(scene: Scene, lod: boolean): Mesh[] {
       mesh instanceof Mesh &&
       mesh.name.endsWith("-0,0") &&
       mesh.name.startsWith("nature-") &&
-      !mesh.name.startsWith("nature-billboard-") &&
+      !mesh.name.startsWith("nature-billboards-") &&
       mesh.name.startsWith("nature-lod-") === lod,
   );
 }
@@ -475,16 +475,19 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   const coverLod = simplified.find(isGroundCover);
   if (!trees || !treesLod || !cover || !coverLod)
     throw new Error("Expected trees and ground cover in the chunk.");
-  const billboardName = trees.name.replace("nature-", "nature-billboard-");
-  const billboard = scene.getMeshByName(billboardName);
-  if (!(billboard instanceof Mesh)) throw new Error("Missing tree billboard.");
-  expect(billboard.getTotalIndices()).toBe(3);
-  expect(billboard.thinInstanceCount).toBe(trees.thinInstanceCount);
-  expect(
-    billboard.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
-  ).toEqual(
-    trees.thinInstanceGetWorldMatrices().map((matrix) => [...matrix.m]),
-  );
+  const billboard = scene.getMeshByName("nature-billboards-0,0");
+  if (!(billboard instanceof Mesh)) throw new Error("Missing chunk billboards.");
+  const instances = (filter: (mesh: Mesh) => boolean) =>
+    detailed
+      .filter(filter)
+      .reduce((sum, mesh) => sum + mesh.thinInstanceCount, 0);
+  const solidInstances = instances((mesh) => !isGroundCover(mesh));
+  expect(billboard.getTotalIndices()).toBe(3 * instances(() => true));
+  expect(billboard.hasThinInstances).toBe(false);
+  const drawnBillboards = () =>
+    billboard.isEnabled()
+      ? billboard.subMeshes.reduce((sum, sub) => sum + sub.indexCount, 0) / 3
+      : 0;
   expect(trees.isEnabled()).toBe(true);
   expect(treesLod.isEnabled()).toBe(false);
   expect(cover.isEnabled()).toBe(true);
@@ -532,17 +535,18 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   expect(trees.isEnabled()).toBe(true);
   setViewHeight(threshold, threshold);
   expect(treesLod.isEnabled()).toBe(true);
-  const visibleBillboards = () =>
-    scene.meshes.filter(
-      (mesh) => mesh.name.startsWith("nature-billboard-") && mesh.isEnabled(),
-    );
   setViewHeight(farThreshold);
-  const fullBillboards = visibleBillboards().length;
+  // Ground cover is already hidden at this height; one range draws all solid props.
+  expect(drawnBillboards()).toBe(solidInstances);
+  expect(billboard.subMeshes).toHaveLength(1);
   meshes.setTreeLodViewHeight(640, 320);
-  expect(visibleBillboards().length).toBeGreaterThan(0);
-  expect(visibleBillboards().length).toBeLessThan(fullBillboards);
+  expect(drawnBillboards()).toBeGreaterThan(0);
+  expect(drawnBillboards()).toBeLessThan(solidInstances);
   setViewHeight(farThreshold);
-  expect(visibleBillboards()).toHaveLength(fullBillboards);
+  expect(drawnBillboards()).toBe(solidInstances);
+  setViewHeight(threshold, threshold / billboardLodMultiplier);
+  expect(drawnBillboards()).toBeGreaterThan(solidInstances);
+  expect(billboard.subMeshes.length).toBeLessThanOrEqual(2);
   setViewHeight(threshold);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);

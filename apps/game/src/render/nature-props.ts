@@ -5,17 +5,21 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createPropModel } from "./prop-model";
-import { createPropBillboard } from "./prop-billboard";
+import { NatureBillboardAtlas } from "./nature-billboards";
 import { createTreeFoliageTexture } from "./tree-foliage";
 
 /** Shared catalog templates for procedural nature instances. */
 export class NaturePropTemplates {
-  private readonly models = new Map<string, readonly [Mesh, Mesh, Mesh]>();
+  private readonly models = new Map<string, readonly [Mesh, Mesh]>();
   private readonly materials = new Map<"flat" | "foliage", StandardMaterial>();
+  private atlas: NatureBillboardAtlas | undefined;
 
-  constructor(private readonly scene: Scene) {}
+  constructor(
+    private readonly scene: Scene,
+    private readonly props: readonly string[],
+  ) {}
 
-  get(prop: string): readonly [Mesh, Mesh, Mesh] {
+  get(prop: string): readonly [Mesh, Mesh] {
     let models = this.models.get(prop);
     if (!models) {
       const definition = propCatalogEntry(prop);
@@ -26,19 +30,29 @@ export class NaturePropTemplates {
         definition.category === "tree" ? "foliage" : "flat",
       );
       simplified.material = this.material("flat");
-      models = [detailed, simplified, createPropBillboard(simplified)];
+      models = [detailed, simplified];
       this.models.set(prop, models);
     }
     return models;
   }
 
+  /** Far silhouettes of every nature prop, baked from the simplified models. */
+  billboards(): NatureBillboardAtlas {
+    this.atlas ??= new NatureBillboardAtlas(
+      this.scene,
+      this.props.map((prop) => [prop, this.get(prop)[1]] as const),
+    );
+    return this.atlas;
+  }
+
   dispose(): void {
-    for (const [detailed, simplified, billboard] of this.models.values()) {
+    for (const [detailed, simplified] of this.models.values()) {
       detailed.dispose();
       simplified.dispose();
-      billboard.dispose(false, true);
     }
     this.models.clear();
+    this.atlas?.dispose();
+    this.atlas = undefined;
     for (const material of this.materials.values())
       material.dispose(false, true);
     this.materials.clear();
