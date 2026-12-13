@@ -157,6 +157,59 @@ test("real worker previews, builds, undoes and restores roads @roads", async ({
         level: 0,
       });
 
+      const highwayOptions = {
+        profile: "highway",
+        startLevel: 0,
+        endLevel: 0,
+        constantHeight: false,
+        join: false,
+      } as const;
+      await edit({
+        t: "road.build",
+        ...highwayOptions,
+        path: [
+          [10, 2],
+          [10, 8],
+        ],
+      });
+      const highwayPair = await edit({
+        t: "road.build",
+        ...highwayOptions,
+        path: [
+          [11, 8],
+          [11, 2],
+        ],
+      });
+      const joinPath = [
+        [13, 5],
+        [10, 5],
+      ] as const;
+      const joinOptions = {
+        ...highwayOptions,
+        profile: "street",
+        join: true,
+      } as const;
+      const joinRulers = await request("road.rulers.result", {
+        t: "road.rulers",
+        requestId: 8,
+        start: joinPath[0],
+        ...joinOptions,
+      });
+      const joinPreview = await request("preview", {
+        t: "road.preview",
+        path: joinPath,
+        ...joinOptions,
+      });
+      const joinError = await request("error", {
+        t: "road.build",
+        path: joinPath,
+        ...joinOptions,
+      });
+      const afterJoinRejected = await request("chunk.data", {
+        t: "chunks.want",
+        list: [[0, 0, 0]],
+      });
+
       worldId += 1;
       const generatedReady = waitFor("world.ready");
       const bounds = { minX: -64, minZ: -64, maxX: 63, maxZ: 63 };
@@ -272,6 +325,17 @@ test("real worker previews, builds, undoes and restores roads @roads", async ({
         wetBuildError: wetBuildError.code,
         rejectedUnchanged: sameBytes(wet.buffer, afterRejected.buffers[0]),
         outside: outside.result,
+        oppositeJoin: {
+          rulerTiles: joinRulers.directions.find(
+            ({ dx, dz }) => dx === -1 && dz === 0,
+          )?.tiles,
+          preview: joinPreview.result,
+          error: { code: joinError.code, reason: joinError.reason },
+          unchanged: sameBytes(
+            highwayPair.buffer,
+            afterJoinRejected.buffers[0],
+          ),
+        },
         generatedPreview: generatedPreview.result,
         restoredPreview: restoredPreview.result,
         savedChunkCount: saved.chunks.length,
@@ -301,17 +365,30 @@ test("real worker previews, builds, undoes and restores roads @roads", async ({
   expect(result.rejectedUnchanged).toBe(true);
   expect(result.outside.status).toBe("red");
   expect(result.outside.reasons[0].code).toBe("outside_world");
+  // Rulers only estimate terrain; exact planning rejects the opposite join.
+  expect(result.oppositeJoin.rulerTiles).toContainEqual({
+    tile: [10, 5],
+    class: "flat",
+  });
+  const oppositeJoinReason = {
+    code: "highway_opposite_join",
+    tiles: [[10, 5]],
+  };
+  expect(result.oppositeJoin.preview).toMatchObject({
+    status: "red",
+    reasons: [oppositeJoinReason],
+  });
+  expect(result.oppositeJoin.error).toEqual({
+    code: "COMMAND_REJECTED",
+    reason: oppositeJoinReason,
+  });
+  expect(result.oppositeJoin.unchanged).toBe(true);
   expect(result.generatedPreview.status).toBe("green");
   expect(result.restoredPreview).toEqual(result.generatedPreview);
   expect(result.savedChunkCount).toBeGreaterThan(0);
   expect(result.restoredChunkCount).toBe(result.savedChunkCount);
   expect(result.generatedRulers.startOk).toBe(true);
   expect(result.generatedRulers.directions).toHaveLength(8);
-  expect(
-    result.generatedRulers.directions
-      .flatMap((direction) => direction.tiles)
-      .some((tile) => tile.reason === "highway_opposite_join"),
-  ).toBe(true);
   expect(result.ringErrors).toEqual(
     Array(7).fill({ code: "COMMAND_REJECTED", reason: "fog_ring_locked" }),
   );
