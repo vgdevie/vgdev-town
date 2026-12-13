@@ -410,7 +410,7 @@ export const GAME_CONSTANTS = {
       modelLodDistanceMeters: 300,
       cullDistanceMeters: 640,
       rectLodViewHeightMeters: 240,
-      sparseUpdateViewHeightMeters: 320,
+      sparseUpdateViewHeightMeters: 560,
       sparseUpdateIntervalMs: 100,
       lodHysteresisFraction: 0.1,
       rectHeightMeters: 0.6,
