@@ -133,3 +133,35 @@ test("fills parking deterministically from the seed and occupancy", () => {
   assert.notEqual(parkingSeed(7, 10, -3), parkingSeed(7, -3, 10));
   assert.notEqual(parkingSeed(7, 10, -3), parkingSeed(8, 10, -3));
 });
+
+test("exports catalog props at ground level in the center of the rotated footprint", () => {
+  const description = lotDescription();
+  description.lot.props = [
+    {
+      kind: "prop",
+      id: "slide",
+      asset: "core:prop/playground_slide",
+      cell: [4, 0],
+      heading: "e",
+    },
+    { kind: "prop", id: "fern", asset: "core:prop/grass_fern", cell: [7, 0] },
+  ];
+  assert.deepEqual(buildBuildingGeometry(description).lot, {
+    trees: [],
+    parking: [],
+    props: [
+      {
+        id: "slide",
+        asset: "core:prop/playground_slide",
+        pos_px: [40, 1, 4],
+        heading: "e",
+      },
+      {
+        id: "fern",
+        asset: "core:prop/grass_fern",
+        pos_px: [60, 1, 4],
+        heading: "n",
+      },
+    ],
+  });
+});

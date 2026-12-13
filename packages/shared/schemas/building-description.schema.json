@@ -449,6 +449,15 @@
         "rect_px": { "$ref": "#/$defs/lotRect" }
       }
     },
+    "lotCell": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "integer", "minimum": 0 },
+        { "type": "integer", "minimum": 0 }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
     "lotProp": {
       "oneOf": [
         {
@@ -459,15 +468,23 @@
           "properties": {
             "kind": { "const": "tree" },
             "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
-            "cell": {
-              "type": "array",
-              "prefixItems": [
-                { "type": "integer", "minimum": 0 },
-                { "type": "integer", "minimum": 0 }
-              ],
-              "minItems": 2,
-              "maxItems": 2
-            }
+            "cell": { "$ref": "#/$defs/lotCell" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^x_": {} },
+          "required": ["kind", "id", "asset", "cell"],
+          "properties": {
+            "kind": { "const": "prop" },
+            "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+            "asset": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+(?:\\.[a-z0-9_]+)?:prop/[a-z0-9_]+$"
+            },
+            "cell": { "$ref": "#/$defs/lotCell" },
+            "heading": { "enum": ["n", "e", "s", "w"] }
           }
         },
         {

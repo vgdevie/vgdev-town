@@ -3,7 +3,12 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
-import { LotPropTemplates, placeLotProps } from "./building-assets";
+import { PROP_CATALOG } from "../../../../assets/props/catalog.mts";
+import {
+  LotPropTemplates,
+  isBuildingMetadata,
+  placeLotProps,
+} from "./building-assets";
 import { buildingLod } from "./building-layer";
 
 it("switches between detailed and simplified LOD with hysteresis", () => {
@@ -50,5 +55,90 @@ it("simplifies lot trees and parked cars without moving their origins", () => {
     simpleTemplates.dispose();
     scene.dispose();
     engine.dispose();
+  }
+});
+
+it("renders each catalog prop with fewer triangles in LOD1 at the same placement", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const full = new LotPropTemplates(scene);
+  const simple = new LotPropTemplates(scene, true);
+  const cellMeters =
+    GAME_CONSTANTS.grid.metersPerTile / GAME_CONSTANTS.building.lotCellsPerTile;
+  try {
+    const [detail, simplified] = [full, simple].map((templates) =>
+      placeLotProps(
+        templates,
+        {
+          props: PROP_CATALOG.map(({ id }, index) => ({
+            asset: id,
+            id,
+            pos_px: [index * 30, 0, index * 30],
+            heading: "e",
+          })),
+        },
+        Vector3.FromArray,
+        (heading) => (heading === "e" ? Math.PI / 2 : 0),
+        null,
+        "catalog",
+      ),
+    );
+    for (const [index, prop] of PROP_CATALOG.entries()) {
+      const detailed = detail[index];
+      const coarse = simplified[index];
+      expect(coarse.getTotalIndices(), prop.id).toBeGreaterThan(0);
+      expect(coarse.getTotalIndices(), prop.id).toBeLessThan(
+        detailed.getTotalIndices(),
+      );
+      const [width, depth] = prop.footprint;
+      for (const mesh of [detailed, coarse]) {
+        expect(mesh.isEnabled(), prop.id).toBe(true);
+        expect(mesh.position.asArray(), prop.id).toEqual([
+          index * 30,
+          0,
+          index * 30,
+        ]);
+        expect(mesh.rotation.y, prop.id).toBe(Math.PI / 2);
+        mesh.computeWorldMatrix(true);
+        const bounds = mesh.getBoundingInfo().boundingBox;
+        const { minimumWorld: min, maximumWorld: max } = bounds;
+        expect(
+          Math.max(mesh.position.x - min.x, max.x - mesh.position.x),
+          prop.id,
+        ).toBeLessThanOrEqual((depth * cellMeters) / 2);
+        expect(
+          Math.max(mesh.position.z - min.z, max.z - mesh.position.z),
+          prop.id,
+        ).toBeLessThanOrEqual((width * cellMeters) / 2);
+        expect(Math.abs(min.y), prop.id).toBeLessThan(
+          0.2 * GAME_CONSTANTS.grid.metersPerPixel,
+        );
+      }
+    }
+    const cloned = full.createProp("extra", PROP_CATALOG[0].id, null);
+    expect(cloned.geometry).toBe(detail[0].geometry);
+  } finally {
+    full.dispose();
+    simple.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("rejects malformed or unknown catalog prop metadata", () => {
+  const metadata = { roofColors: {}, detailColor: [100, 100, 100] };
+  const prop = {
+    id: "bench",
+    asset: "core:prop/bench_wood",
+    pos_px: [4, 1, 4],
+    heading: "e",
+  };
+  expect(isBuildingMetadata({ ...metadata, props: [prop] })).toBe(true);
+  for (const invalid of [
+    null,
+    { ...prop, asset: "core:prop/missing" },
+    { ...prop, heading: "toString" },
+  ]) {
+    expect(isBuildingMetadata({ ...metadata, props: [invalid] })).toBe(false);
   }
 });

@@ -87,7 +87,8 @@
       "packages/building-gen/**",
       "packages/sim-core/src/buildings.rs",
       "apps/game/src/main.ts",
-      "apps/game/src/render/building-preview.ts",
+      "apps/game/src/render/building-*.ts",
+      "apps/game/src/render/prop-model.ts",
       "apps/game/src/test-scenes/registry.ts",
       "apps/game/src/buildings/**",
       "apps/game/visual-tests/building-preview.spec.ts",
@@ -95,6 +96,7 @@
       "tools/testing/scene.mjs",
       "tools/building-description/**",
       "assets/buildings/**",
+      "assets/props/**",
       "assets/facade-modules/**"
     ],
     "playwright": "@buildings",

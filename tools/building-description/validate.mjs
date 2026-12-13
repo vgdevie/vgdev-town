@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
+import {
+  propCatalogEntry,
+  propFootprint,
+} from "../../assets/props/catalog.mts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const shared = resolve(root, "packages/shared");
@@ -241,10 +245,23 @@ function lotIssues(description, error) {
       error("INVALID_LOT", `${path}/id`, "lot prop id must be unique");
     }
     propIds.add(prop.id);
-    const cells =
-      prop.kind === "tree" ? [prop.cell[0], prop.cell[1], 1, 1] : prop.cells;
+    let cells;
+    if (prop.kind === "prop") {
+      const entry = propCatalogEntry(prop.asset);
+      if (!entry) {
+        error(
+          "INVALID_LOT",
+          `${path}/asset`,
+          `unknown prop asset "${prop.asset}"`,
+        );
+        continue;
+      }
+      cells = [...prop.cell, ...propFootprint(entry, prop.heading ?? "n")];
+    } else {
+      cells = prop.kind === "tree" ? [...prop.cell, 1, 1] : prop.cells;
+    }
     const rect = cells.map((value) => value * cellPixels);
-    const field = prop.kind === "tree" ? "cell" : "cells";
+    const field = prop.kind === "parking" ? "cells" : "cell";
     if (!insideFootprint(rect)) {
       error(
         "INVALID_LOT",

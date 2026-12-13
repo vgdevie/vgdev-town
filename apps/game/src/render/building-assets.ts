@@ -9,8 +9,13 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import type { LotParkingOutput } from "@vgdev/building-gen/lot";
+import type {
+  LotCatalogPropOutput,
+  LotParkingOutput,
+} from "@vgdev/building-gen/lot";
+import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
+import { createPropModel } from "./prop-model";
 import { createVehicleModel } from "./vehicle-renderer";
 
 export type Rgb = [number, number, number];
@@ -23,6 +28,7 @@ export interface BuildingMetadata {
   lotColors?: Record<string, Rgb>;
   markingColor?: Rgb;
   trees?: { id: string; pos_px: PointPx }[];
+  props?: LotCatalogPropOutput[];
   vehicles?: { model: string; pos_px: PointPx; heading: Side }[];
   parking?: LotParkingOutput[];
 }
@@ -50,7 +56,23 @@ const isPoint = (point: unknown) =>
   point.length === 3 &&
   point.every((component) => Number.isFinite(component));
 const isSide = (side: unknown) =>
-  typeof side === "string" && side in sideDirections;
+  typeof side === "string" && Object.hasOwn(sideDirections, side);
+
+function isCatalogProp(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "asset" in value &&
+    typeof value.asset === "string" &&
+    propCatalogEntry(value.asset) !== undefined &&
+    "pos_px" in value &&
+    isPoint(value.pos_px) &&
+    "heading" in value &&
+    isSide(value.heading)
+  );
+}
 
 function isParking(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
@@ -84,6 +106,7 @@ export function isBuildingMetadata(value: unknown): value is BuildingMetadata {
   const lotColors = "lotColors" in value ? value.lotColors : {};
   const markingColor = "markingColor" in value ? value.markingColor : [0, 0, 0];
   const trees = "trees" in value ? value.trees : [];
+  const props = "props" in value ? value.props : [];
   const vehicles = "vehicles" in value ? value.vehicles : [];
   const parking = "parking" in value ? value.parking : [];
   return (
@@ -97,6 +120,8 @@ export function isBuildingMetadata(value: unknown): value is BuildingMetadata {
     isRgb(markingColor) &&
     Array.isArray(trees) &&
     trees.every((tree: { pos_px?: unknown }) => isPoint(tree.pos_px)) &&
+    Array.isArray(props) &&
+    props.every(isCatalogProp) &&
     Array.isArray(vehicles) &&
     vehicles.every(
       (vehicle: { model?: unknown; pos_px?: unknown; heading?: unknown }) =>
@@ -242,10 +267,12 @@ export class BuildingMaterials {
   }
 }
 
-/** Lazily created tree and vehicle templates shared by all lot props of a scene. */
+/** Lazily created templates shared by all lot props of a scene. */
 export class LotPropTemplates {
   private tree?: Mesh;
   private readonly vehicles = new Map<string, Mesh>();
+  private readonly models = new Map<string, Mesh>();
+  private propMaterial?: StandardMaterial;
 
   constructor(
     private readonly scene: Scene,
@@ -275,20 +302,44 @@ export class LotPropTemplates {
     return mesh;
   }
 
+  createProp(name: string, asset: string, parent: TransformNode | null): Mesh {
+    let template = this.models.get(asset);
+    if (!template) {
+      template = createPropModel(this.scene, asset, this.simplified ? 1 : 0);
+      if (!this.propMaterial) {
+        this.propMaterial = new StandardMaterial("catalog-props", this.scene);
+        this.propMaterial.specularColor = Color3.Black();
+        this.propMaterial.linkEmissiveWithDiffuse = true;
+        this.propMaterial.emissiveColor = Color3.White().scale(
+          GAME_CONSTANTS.building.lotAmbientFraction,
+        );
+      }
+      template.material = this.propMaterial;
+      this.models.set(asset, template);
+    }
+    const mesh = template.clone(name, parent);
+    mesh.setEnabled(true);
+    return mesh;
+  }
+
   dispose(): void {
     this.tree?.dispose(false, true);
     for (const template of this.vehicles.values())
       template.dispose(false, true);
     this.vehicles.clear();
+    for (const model of this.models.values()) model.dispose();
+    this.models.clear();
+    this.propMaterial?.dispose();
+    this.propMaterial = undefined;
     this.tree = undefined;
   }
 }
 
-/** Places lot trees and vehicles; `toSpace` maps description pixels into the parent space. */
+/** Places lot props; `toSpace` maps description pixels into the parent space. */
 export function placeLotProps(
   templates: LotPropTemplates,
-  props: Pick<BuildingMetadata, "trees" | "vehicles">,
-  toSpace: (point: PointPx) => Vector3,
+  props: Pick<BuildingMetadata, "trees" | "vehicles" | "props">,
+  toSpace: (point: readonly [number, number, number]) => Vector3,
   headingAngle: (side: Side) => number,
   parent: TransformNode | null,
   prefix: string,
@@ -307,6 +358,16 @@ export function placeLotProps(
     );
     mesh.position.copyFrom(toSpace(vehicle.pos_px));
     mesh.rotation.y = headingAngle(vehicle.heading);
+    meshes.push(mesh);
+  }
+  for (const prop of props.props ?? []) {
+    const mesh = templates.createProp(
+      `${prefix}-prop-${prop.id}`,
+      prop.asset,
+      parent,
+    );
+    mesh.position.copyFrom(toSpace(prop.pos_px));
+    mesh.rotation.y = headingAngle(prop.heading);
     meshes.push(mesh);
   }
   return meshes;

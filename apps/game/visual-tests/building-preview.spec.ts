@@ -1,9 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { createPreviewMetadata } from "../../../tools/render-headless/cli.mjs";
+import { PROP_CATALOG } from "../../../assets/props/catalog.mts";
 
 const publicRoot = path.resolve(process.cwd(), "public");
 const assetDirectory = path.join(publicRoot, `render-headless-${randomUUID()}`);
@@ -77,4 +79,98 @@ test("generated building uses the game preview renderer @buildings", async ({
     );
   }
   expect(errors).toEqual([]);
+});
+
+test("catalog props render from compiled lot metadata @buildings", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const showcase = path.join(path.dirname(fixture), "prop-showcase.json");
+  const directory = testInfo.outputPath("showcase");
+  const url = `/render-headless-${randomUUID()}`;
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await mkdir(directory, { recursive: true });
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "../../tools/building-description/cli.mjs",
+        "build",
+        showcase,
+        directory,
+      ],
+      { cwd: process.cwd(), stdio: "inherit" },
+    );
+    const value = JSON.parse(await readFile(showcase, "utf8"));
+    await createPreviewMetadata({ path: showcase, value }, directory, 1);
+    const metadata = JSON.parse(
+      await readFile(path.join(directory, "preview.json"), "utf8"),
+    );
+    expect(
+      metadata.props.map(({ asset }: { asset: string }) => asset).sort(),
+    ).toEqual(PROP_CATALOG.map(({ id }) => id).sort());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+
+    let showProps = false;
+    await page.route(`${url}/**`, async (route) => {
+      const file = path.posix.basename(new URL(route.request().url()).pathname);
+      if (file === "preview.json") {
+        await route.fulfill({
+          json: showProps ? metadata : { ...metadata, props: [] },
+        });
+      } else {
+        await route.fulfill({ path: path.join(directory, file) });
+      }
+    });
+    const screenshot = async (rotate: number) => {
+      await page.goto(
+        `/?test=building_preview&asset=${encodeURIComponent(url)}&rotate=${rotate}`,
+      );
+      const app = page.locator("#app");
+      await expect(app).toHaveAttribute("data-test-ready", "true", {
+        timeout: 90_000,
+      });
+      await expect(app).toHaveAttribute("data-render-frame", /^[1-9]\d*$/);
+      return page.locator(".game-canvas").screenshot();
+    };
+    const emptyImage = await screenshot(0);
+    await testInfo.attach("empty-lot", {
+      body: emptyImage,
+      contentType: "image/png",
+    });
+    const without = PNG.sync.read(emptyImage);
+    showProps = true;
+    const image = await screenshot(0);
+    const withProps = PNG.sync.read(image);
+    let changed = 0;
+    for (let offset = 0; offset < withProps.data.length; offset += 4) {
+      if (
+        [0, 1, 2].some(
+          (component) =>
+            Math.abs(
+              withProps.data[offset + component] -
+                without.data[offset + component],
+            ) > 12,
+        )
+      )
+        changed++;
+    }
+    await testInfo.attach("prop-catalog", {
+      body: image,
+      contentType: "image/png",
+    });
+    expect(changed).toBeGreaterThan(withProps.width * withProps.height * 0.01);
+    await testInfo.attach("prop-catalog-reverse", {
+      body: await screenshot(180),
+      contentType: "image/png",
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

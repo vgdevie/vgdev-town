@@ -1,3 +1,7 @@
+import {
+  propCatalogEntry,
+  propFootprint,
+} from "../../assets/props/catalog.mts";
 import { GAME_CONSTANTS } from "../shared/constants.ts";
 import { MeshBuilder } from "./mesh.ts";
 import type { MeshData } from "./mesh.ts";
@@ -13,6 +17,13 @@ export type Side = "n" | "e" | "s" | "w";
 export interface LotTreeOutput {
   readonly id: string;
   readonly pos_px: PointXYZ;
+}
+
+export interface LotCatalogPropOutput {
+  readonly id: string;
+  readonly asset: string;
+  readonly pos_px: PointXYZ;
+  readonly heading: Side;
 }
 
 export interface ParkingStall {
@@ -31,6 +42,7 @@ export interface LotParkingOutput {
 export interface LotProps {
   readonly trees: readonly LotTreeOutput[];
   readonly parking: readonly LotParkingOutput[];
+  readonly props?: readonly LotCatalogPropOutput[];
 }
 
 export interface ParkedVehicle {
@@ -260,6 +272,7 @@ export function buildLotProps(description: BuildingDescription): LotProps {
   const padHeight = GAME_CONSTANTS.building.lotPadHeightPixels;
   const trees: LotTreeOutput[] = [];
   const parking: LotParkingOutput[] = [];
+  const props: LotCatalogPropOutput[] = [];
   for (const prop of lot.props) {
     if (prop.kind === "tree") {
       trees.push({
@@ -268,6 +281,21 @@ export function buildLotProps(description: BuildingDescription): LotProps {
           (prop.cell[0] + 0.5) * cell,
           padHeight,
           (prop.cell[1] + 0.5) * cell,
+        ],
+      });
+    } else if (prop.kind === "prop") {
+      const entry = propCatalogEntry(prop.asset);
+      if (!entry) throw new Error(`Unknown lot prop asset: ${prop.asset}`);
+      const heading = prop.heading ?? "n";
+      const [width, depth] = propFootprint(entry, heading);
+      props.push({
+        id: prop.id,
+        asset: prop.asset,
+        heading,
+        pos_px: [
+          (prop.cell[0] + width / 2) * cell,
+          padHeight,
+          (prop.cell[1] + depth / 2) * cell,
         ],
       });
     } else {
@@ -280,7 +308,7 @@ export function buildLotProps(description: BuildingDescription): LotProps {
       });
     }
   }
-  return { trees, parking };
+  return props.length ? { trees, parking, props } : { trees, parking };
 }
 
 function mix(value: number): number {

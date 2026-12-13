@@ -1,4 +1,4 @@
-/** Renders placed buildings from streamed chunks with their lot trees and parked vehicles. */
+/** Renders placed buildings from streamed chunks with their lot props and parked vehicles. */
 // spec: 16#отображение
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 import type { AssetContainer } from "@babylonjs/core/assetContainer.js";
@@ -251,6 +251,7 @@ export class BuildingLayer {
         level === 0 ? this.templates : this.simpleTemplates,
         {
           trees: loaded.metadata.trees,
+          props: loaded.metadata.props,
           vehicles: parked.map((vehicle) => ({
             model: vehicle.model,
             pos_px: [...vehicle.pos_px] as PointPx,

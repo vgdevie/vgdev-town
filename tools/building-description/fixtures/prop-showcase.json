@@ -1,0 +1,217 @@
+{
+  "schema": "building-description/1",
+  "id": "core:building/prop_showcase",
+  "class": {
+    "type": "civic",
+    "subtype": "park",
+    "era": "modern",
+    "region_style": "generic"
+  },
+  "footprint_tiles": [5, 4],
+  "masses": [
+    {
+      "id": "kiosk",
+      "rect_px": [132, 112, 16, 8],
+      "floors": 1,
+      "floor_height_px": 10,
+      "roof": { "type": "flat", "material": "roof" }
+    }
+  ],
+  "facades": {
+    "s": {
+      "material": "wall_panel_white",
+      "pattern": "B D",
+      "bay_width_px": 8
+    },
+    "n": {
+      "material": "wall_panel_white",
+      "pattern": "B B",
+      "bay_width_px": 8
+    },
+    "e": { "material": "wall_panel_white", "pattern": "B", "bay_width_px": 8 },
+    "w": { "material": "wall_panel_white", "pattern": "B", "bay_width_px": 8 }
+  },
+  "details": [],
+  "sockets": [],
+  "colors": {
+    "wall_panel_white": { "palette": 60 },
+    "roof": { "palette": 65 },
+    "grass": { "palette": 7 },
+    "paving": { "palette": 58 },
+    "play_surface": { "palette": 38 }
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      { "material": "paving", "rect_px": [0, 0, 160, 48] },
+      { "material": "play_surface", "rect_px": [8, 24, 136, 24] }
+    ],
+    "props": [
+      {
+        "kind": "prop",
+        "id": "oak",
+        "asset": "core:prop/tree_oak",
+        "cell": [1, 12]
+      },
+      {
+        "kind": "prop",
+        "id": "birch",
+        "asset": "core:prop/tree_birch",
+        "cell": [5, 12]
+      },
+      {
+        "kind": "prop",
+        "id": "poplar",
+        "asset": "core:prop/tree_poplar",
+        "cell": [9, 12]
+      },
+      {
+        "kind": "prop",
+        "id": "spruce",
+        "asset": "core:prop/tree_spruce",
+        "cell": [13, 12]
+      },
+      {
+        "kind": "prop",
+        "id": "pine",
+        "asset": "core:prop/tree_pine",
+        "cell": [17, 12]
+      },
+      {
+        "kind": "prop",
+        "id": "round_shrub",
+        "asset": "core:prop/shrub_round",
+        "cell": [1, 10]
+      },
+      {
+        "kind": "prop",
+        "id": "hedge",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [4, 10]
+      },
+      {
+        "kind": "prop",
+        "id": "blossom",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [7, 10]
+      },
+      {
+        "kind": "prop",
+        "id": "glacial",
+        "asset": "core:prop/boulder_glacial",
+        "cell": [10, 10]
+      },
+      {
+        "kind": "prop",
+        "id": "slab",
+        "asset": "core:prop/boulder_slab",
+        "cell": [13, 10],
+        "heading": "e"
+      },
+      {
+        "kind": "prop",
+        "id": "cluster",
+        "asset": "core:prop/boulder_cluster",
+        "cell": [17, 10]
+      },
+      {
+        "kind": "prop",
+        "id": "tuft",
+        "asset": "core:prop/grass_tuft",
+        "cell": [1, 7]
+      },
+      {
+        "kind": "prop",
+        "id": "reeds",
+        "asset": "core:prop/grass_reeds",
+        "cell": [4, 7]
+      },
+      {
+        "kind": "prop",
+        "id": "fern",
+        "asset": "core:prop/grass_fern",
+        "cell": [7, 7]
+      },
+      {
+        "kind": "prop",
+        "id": "daisy",
+        "asset": "core:prop/flower_daisy",
+        "cell": [10, 7]
+      },
+      {
+        "kind": "prop",
+        "id": "poppy",
+        "asset": "core:prop/flower_poppy",
+        "cell": [13, 7]
+      },
+      {
+        "kind": "prop",
+        "id": "lavender",
+        "asset": "core:prop/flower_lavender",
+        "cell": [17, 7]
+      },
+      {
+        "kind": "prop",
+        "id": "slide",
+        "asset": "core:prop/playground_slide",
+        "cell": [2, 3],
+        "heading": "s"
+      },
+      {
+        "kind": "prop",
+        "id": "swings",
+        "asset": "core:prop/playground_swings",
+        "cell": [8, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "sandbox",
+        "asset": "core:prop/playground_sandbox",
+        "cell": [14, 3]
+      },
+      {
+        "kind": "prop",
+        "id": "bench_wood",
+        "asset": "core:prop/bench_wood",
+        "cell": [1, 1],
+        "heading": "s"
+      },
+      {
+        "kind": "prop",
+        "id": "bench_stone",
+        "asset": "core:prop/bench_stone",
+        "cell": [4, 1],
+        "heading": "w"
+      },
+      {
+        "kind": "prop",
+        "id": "street_bin",
+        "asset": "core:prop/bin_street",
+        "cell": [7, 1],
+        "heading": "s"
+      },
+      {
+        "kind": "prop",
+        "id": "wheelie",
+        "asset": "core:prop/bin_wheelie",
+        "cell": [10, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "dumpster",
+        "asset": "core:prop/bin_dumpster",
+        "cell": [13, 1],
+        "heading": "s"
+      },
+      {
+        "kind": "prop",
+        "id": "substation",
+        "asset": "core:prop/utility_substation",
+        "cell": [17, 1],
+        "heading": "s"
+      }
+    ]
+  },
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" }
+}

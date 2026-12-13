@@ -1,3 +1,4 @@
+import type { PropHeading } from "../../assets/props/catalog.mts";
 import type { MassDimensions } from "./mass.js";
 
 export type Pitch = "low" | "medium" | "steep";
@@ -138,6 +139,14 @@ export interface LotTree {
   readonly cell: readonly [x: number, z: number];
 }
 
+export interface LotCatalogProp {
+  readonly kind: "prop";
+  readonly id: string;
+  readonly asset: string;
+  readonly cell: readonly [x: number, z: number];
+  readonly heading?: PropHeading;
+}
+
 export interface LotParking {
   readonly kind: "parking";
   readonly id: string;
@@ -150,7 +159,7 @@ export interface LotParking {
 export interface BuildingLot {
   readonly ground: string;
   readonly surfaces: readonly LotSurface[];
-  readonly props: readonly (LotTree | LotParking)[];
+  readonly props: readonly (LotTree | LotParking | LotCatalogProp)[];
 }
 
 export interface BuildingDescription {

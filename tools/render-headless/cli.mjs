@@ -219,6 +219,7 @@ export async function createPreviewMetadata(
       palette.subarray(markingOffset, markingOffset + 3),
     );
     preview.trees = lotProps.trees;
+    if (lotProps.props) preview.props = lotProps.props;
     if (game) {
       preview.parking = lotProps.parking;
     } else {

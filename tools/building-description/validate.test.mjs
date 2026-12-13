@@ -66,6 +66,47 @@ function allIssues(validation) {
   return [...validation.errors, ...validation.warnings];
 }
 
+test("validates catalog ids and rotated prop bounds against the lot, masses and parking", async () => {
+  const base = structuredClone(validDescription);
+  base.footprint_tiles = [2, 1];
+  const prop = {
+    kind: "prop",
+    id: "swings",
+    asset: "core:prop/playground_swings",
+    cell: [7, 2],
+    heading: "e",
+  };
+  base.lot = {
+    ground: "brick_red",
+    surfaces: [],
+    props: [
+      {
+        kind: "parking",
+        id: "p1",
+        cells: [4, 0, 3, 2],
+        vehicle_class: "car",
+        aisle: "s",
+      },
+      prop,
+    ],
+  };
+  assert.deepEqual((await validateBuildingDescription(base)).errors, []);
+  const invalid = [
+    [{ asset: "core:prop/unknown" }, "asset", /unknown prop asset/u],
+    [{ heading: "n" }, "cell", /inside footprint/u],
+    [{ cell: [6, 1] }, "cell", /overlaps lot prop "p1"/u],
+    [{ cell: [3, 2] }, "cell", /overlaps mass "main"/u],
+  ];
+  for (const [overrides, field, message] of invalid) {
+    base.lot.props[1] = { ...prop, ...overrides };
+    const { errors } = await validateBuildingDescription(base);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "INVALID_LOT");
+    assert.equal(errors[0].path, `/lot/props/1/${field}`);
+    assert.match(errors[0].message, message);
+  }
+});
+
 test("accepts the valid description fixture with no warnings", async () => {
   const result = await validateBuildingDescription(validDescription);
   assert.deepEqual(result, { errors: [], warnings: [] });

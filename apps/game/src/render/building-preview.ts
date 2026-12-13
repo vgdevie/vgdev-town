@@ -11,7 +11,6 @@ import {
   loadBuildingMetadata,
   placeLotProps,
   sideDirections,
-  type PointPx,
 } from "./building-assets";
 
 export interface BuildingPreviewLayout {
@@ -55,7 +54,7 @@ export async function createBuildingPreview(
   placeLotProps(
     new LotPropTemplates(scene),
     metadata,
-    ([x, y, z]: PointPx) =>
+    ([x, y, z]) =>
       Vector3.TransformCoordinates(
         new Vector3(
           -x * metersPerPixel,

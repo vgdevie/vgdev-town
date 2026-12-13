@@ -152,7 +152,8 @@
   ],
   "props": [
     { "id": "front_cars", "kind": "parking", "cells": [5, 2, 11, 2], "vehicle_class": "car", "aisle": "s", "occupancy": 0.7 },
-    { "id": "alley_1", "kind": "tree", "cell": [1, 14] }
+    { "id": "alley_1", "kind": "tree", "cell": [1, 14] },
+    { "id": "bench_1", "kind": "prop", "asset": "core:prop/bench_wood", "cell": [2, 14], "heading": "s" }
   ]
 }
 ```
@@ -160,10 +161,14 @@
 - `ground` — материал всей плиты участка; `surfaces[]` (≤ 32) накладываются по порядку, последний сверху. `rect_px` — в координатах масс, целиком внутри footprint. Материалы `ground` и `surfaces[].material` обязаны иметь запись в `colors`.
 - Плита участка высотой 1 px (`building.lotPadHeightPixels`) есть во всех LOD; под массами она вырезается.
 - `props[]` (≤ 64) стоят на подсетке 4×4 клетки на тайл (клетка 8 px, `building.lotCellsPerTile`). `id` уникален. Пропсы не пересекают массы и друг друга и лежат внутри footprint.
-- `kind: "tree"`: `cell = [x, z]`. Дерево — проп, оно не запекается в GLB.
+- `kind: "tree"`: `cell = [x, z]`. Прежнее процедурное дерево, без ссылки на каталог.
+- `kind: "prop"`: `asset` — ID из [встроенного каталога](43-prop-catalog.md#встроенный-каталог-участка);
+  `heading` ∈ {`n`, `e`, `s`, `w`} (по умолчанию `n`). `cell = [x, z]` —
+  минимальный угол прямоугольника на подсетке после поворота. При `e` и `w`
+  ширина и глубина меняются местами. Модель ставится по центру прямоугольника.
 - `kind: "parking"` — плейсхолдер парковки: `cells = [x, z, ширина, глубина]`, `vehicle_class` ∈ {`car`, `truck`, `bus`}, `aisle` ∈ {`n`, `e`, `s`, `w`} — сторона проезда, `occupancy` 0…1 (по умолчанию `building.defaultParkingOccupancy`). Место занимает `parkingCarStallCells` / `parkingTruckStallCells` / `parkingBusStallCells` клеток (ширина × длина). Длина прямоугольника поперёк проезда равна длине места, ширина кратна ширине места. Машины стоят носом от проезда. Разметка мест (`parkingMarkingWidthPixels`, цвет палитры `parkingMarkingPaletteIndex`) рисуется в плите.
 - Нарушения — `INVALID_LOT`.
-- Сборка пишет `lot_props.json`: деревья (`pos_px`) и парковки с местами (`pos_px`, `heading`). Машины на местах выбирает `fillParking(parking, seed)`: занятость и модель зависят только от seed. Seed размещённого здания — `parkingSeed(worldSeed, origin)`, где `worldSeed` — младшие 32 бита u64 seed мира. CLI: `building fill-parking <lot_props.json> --seed <uint32>`; превью — `pnpm render views … --seed <uint32>` (по умолчанию 1).
+- Сборка пишет `lot_props.json`: деревья (`pos_px`), парковки с местами (`pos_px`, `heading`) и, если есть, `props` (`id`, `asset`, `pos_px`, `heading`). Пропсы не запекаются в GLB. Машины на местах выбирает `fillParking(parking, seed)`: занятость и модель зависят только от seed. Seed размещённого здания — `parkingSeed(worldSeed, origin)`, где `worldSeed` — младшие 32 бита u64 seed мира. CLI: `building fill-parking <lot_props.json> --seed <uint32>`; превью — `pnpm render views … --seed <uint32>` (по умолчанию 1).
 
 ### Источник (Q62)
 
