@@ -36,6 +36,7 @@ export async function createRenderer(
       const [{ WebGPUEngine }] = await Promise.all([
         import("@babylonjs/core/Engines/webgpuEngine.js"),
         import("@babylonjs/core/Engines/WebGPU/Extensions/engine.dynamicTexture.js"),
+        import("@babylonjs/core/Engines/WebGPU/Extensions/engine.query.js"),
       ]);
       webGpuSupported = await WebGPUEngine.IsSupportedAsync;
       if (webGpuSupported) {

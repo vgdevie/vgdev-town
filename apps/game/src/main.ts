@@ -78,6 +78,12 @@ import {
 import { createDebugTools, nextWallType } from "./ui/debug-tools";
 import { createIntersectionPanel } from "./ui/intersection-panel";
 import { attachRenderRecovery } from "./render/render-recovery";
+import { PerfRecorder, type PerfValue } from "./render/perf-recorder";
+import { activeMeshStats, MESH_CATEGORIES } from "./render/perf-metrics";
+import { createPerfRecordPanel } from "./ui/perf-record-panel";
+import { SceneInstrumentation } from "@babylonjs/core/Instrumentation/sceneInstrumentation.js";
+import { EngineInstrumentation } from "@babylonjs/core/Instrumentation/engineInstrumentation.js";
+import "@babylonjs/core/Engines/Extensions/engine.query.js";
 import { enableInstalledFullscreen } from "./pwa/fullscreen";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 
@@ -303,6 +309,20 @@ const graphicsSettings: GraphicsSettings = isTestMode
     }
   : loadGraphicsSettings(localStorage);
 let graphicsPanel: GraphicsPanel | undefined;
+const perfRecorder = new PerfRecorder();
+let perfMeta: (() => Record<string, PerfValue>) | undefined;
+const perfPanel =
+  isTestMode || waterPreview
+    ? undefined
+    : createPerfRecordPanel(applicationRoot, uiStrings, () => {
+        if (perfRecorder.recording) {
+          perfPanel?.showLog(perfRecorder.stop());
+        } else {
+          perfRecorder.start(performance.now(), perfMeta?.() ?? {});
+        }
+        perfPanel?.setRecording(perfRecorder.recording);
+      });
+if (perfPanel) perfPanel.button.hidden = true;
 overlay.setStatus(UI_STRINGS.en.rendererStarting);
 let simulationClient: SimulationClient | undefined;
 let disposeStreaming: (() => void) | undefined;
@@ -338,6 +358,8 @@ app.append(loadingScreen);
 
 function stopCurrentGame(): void {
   loadingScreen.hidden = true;
+  perfMeta = undefined;
+  if (perfPanel) perfPanel.button.hidden = true;
   disposeStreaming?.();
   disposeStreaming = undefined;
   simulationClient?.dispose();
@@ -678,9 +700,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let cityTrafficVisible = false;
   let trafficDebugPanel: TrafficDebugPanel | undefined;
   let latestVehicleFrame: VehicleFrameMessage | undefined;
+  let perfVehicleFrames = 0;
+  let perfChunkMessages = 0;
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
+    perfVehicleFrames++;
     if (acknowledgedOrigin !== originRevision) return;
     try {
       if (vehicleRenderer.update(frame, camera.target)) {
@@ -1112,6 +1137,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   }
   if (streamer) {
     unsubscribeChunkData = client.onChunkData((message) => {
+      perfChunkMessages++;
       try {
         const encoded = message.buffers[0];
         if (miniMap && encoded instanceof ArrayBuffer) {
@@ -1906,7 +1932,107 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     disposeBeforeRecovery?.();
   };
   let renderedFrame = 0;
+  let perfScene: SceneInstrumentation | undefined;
+  let perfGpu: EngineInstrumentation | undefined;
+  const disposePerfInstrumentation = () => {
+    perfScene?.dispose();
+    perfGpu?.dispose();
+    perfScene = undefined;
+    perfGpu = undefined;
+  };
+  perfMeta = () => {
+    const engine = renderer.engine;
+    const gl = (
+      engine as { getGlInfo?: () => { vendor: string; renderer: string } }
+    ).getGlInfo?.();
+    return {
+      started: new Date().toISOString(),
+      user_agent: navigator.userAgent,
+      backend: renderer.backend,
+      gpu_vendor: gl?.vendor,
+      gpu_renderer: gl?.renderer,
+      gpu_timer: Boolean(engine.getCaps().timerQuery),
+      device_pixel_ratio: window.devicePixelRatio,
+      screen: `${screen.width}x${screen.height}`,
+      hardware_concurrency: navigator.hardwareConcurrency,
+      seed,
+      preset,
+      map_tiles: mapTiles,
+      sample_interval_ms: GAME_CONSTANTS.debug.perfSampleIntervalMs,
+      slow_frame_ms: GAME_CONSTANTS.debug.perfSlowFrameMs,
+      graphics: JSON.stringify(graphicsSettings),
+    };
+  };
+  if (perfPanel) perfPanel.button.hidden = false;
+  const collectPerfSample = (): Record<string, PerfValue> => {
+    const engine = renderer.engine;
+    const scaling = engine.getHardwareScalingLevel();
+    const memory = (performance as { memory?: { usedJSHeapSize: number } })
+      .memory;
+    const decorations = meshes?.diagnostics;
+    const buildings = buildingLayer?.diagnostics;
+    const categories = activeMeshStats(scene);
+    const values: Record<string, PerfValue> = {
+      engine_fps: engine.getFps(),
+      gpu_ms: perfGpu
+        ? perfGpu.gpuFrameTimeCounter.lastSecAverage * 1e-6
+        : undefined,
+      view_h_m:
+        camera.orthoTop !== null && camera.orthoBottom !== null
+          ? camera.orthoTop - camera.orthoBottom
+          : undefined,
+      cam_x: camera.target.x + originX,
+      cam_z: camera.target.z + originZ,
+      cam_yaw_deg: (camera.alpha * 180) / Math.PI,
+      css_w: engine.getRenderWidth(true) * scaling,
+      css_h: engine.getRenderHeight(true) * scaling,
+      render_w: engine.getRenderWidth(true),
+      render_h: engine.getRenderHeight(true),
+      active_meshes: scene.getActiveMeshes().length,
+      total_meshes: scene.meshes.length,
+      active_tris: scene.getActiveIndices() / 3,
+      materials: scene.materials.length,
+      textures: scene.textures.length,
+      geometries: scene.getGeometries().length,
+      chunks_loaded: decorations?.chunks,
+      deco_lod: decorations?.decorationLod,
+      deco_cull_band: decorations?.cullBand,
+      ground_cover_hidden: decorations?.groundCoverHidden,
+      buildings: buildings?.buildings,
+      building_lod: buildings?.buildingLod,
+      lot_prop_lod: buildings?.propLod,
+      lot_prop_cull_band: buildings?.propCullBand,
+      lot_vehicle_lod: buildings?.lotVehicleLod,
+      vehicles: vehicleRenderer.vehicleCount,
+      vehicle_rect_lod: vehicleRenderer.rectLodActive,
+      vehicle_sparse: vehicleRenderer.sparseUpdatesActive,
+      vehicle_draws: vehicleRenderer.drawCallCount,
+      vehicle_frames: perfVehicleFrames,
+      chunk_msgs: perfChunkMessages,
+      heap_mb: memory ? memory.usedJSHeapSize / 2 ** 20 : undefined,
+      shadows: graphicsSettings.shadows,
+      shadow_map: graphicsSettings.shadowMapSize,
+      render_scale: graphicsSettings.renderScale,
+      deco_density: graphicsSettings.decorationDensityPercent,
+      deco_lod_h: graphicsSettings.decorationLodViewHeight,
+      vehicle_lod_h: graphicsSettings.vehicleLodViewHeight,
+      building_lod_h: graphicsSettings.buildingLodViewHeight,
+    };
+    for (const category of MESH_CATEGORIES) {
+      values[`${category}_m`] = categories[category].meshes;
+      values[`${category}_i`] = categories[category].instances;
+    }
+    perfVehicleFrames = 0;
+    perfChunkMessages = 0;
+    return values;
+  };
+  const disposeBeforePerf = disposeStreaming;
+  disposeStreaming = () => {
+    disposePerfInstrumentation();
+    disposeBeforePerf?.();
+  };
   renderer.engine.runRenderLoop(() => {
+    const frameStart = performance.now();
     let loadingFinished = false;
     if (camera.orthoTop !== null && camera.orthoBottom !== null) {
       const height = camera.orthoTop - camera.orthoBottom;
@@ -2071,7 +2197,36 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }
     }
     shadows.update(camera);
+    const renderStart = performance.now();
     scene.render();
+    const frameEnd = performance.now();
+    if (perfRecorder.recording) {
+      if (!perfScene) {
+        perfScene = new SceneInstrumentation(scene);
+        perfScene.captureActiveMeshesEvaluationTime = true;
+        perfScene.captureRenderTargetsRenderTime = true;
+        if (
+          renderer.engine.getCaps().timerQuery &&
+          typeof (renderer.engine as { captureGPUFrameTime?: unknown })
+            .captureGPUFrameTime === "function"
+        ) {
+          perfGpu = new EngineInstrumentation(renderer.engine);
+          perfGpu.captureGPUFrameTime = true;
+        }
+      } else if (
+        perfRecorder.frame(frameEnd, {
+          update_ms: renderStart - frameStart,
+          render_ms: frameEnd - renderStart,
+          eval_ms: perfScene.activeMeshesEvaluationTimeCounter.current,
+          rtt_ms: perfScene.renderTargetsRenderTimeCounter.current,
+          draw_calls: perfScene.drawCallsCounter.current,
+        })
+      ) {
+        perfRecorder.sample(frameEnd, collectPerfSample());
+      }
+    } else if (perfScene) {
+      disposePerfInstrumentation();
+    }
     if (loadingFinished) {
       loadingProgress.value = loadingProgress.max;
       loadingScreen.hidden = true;

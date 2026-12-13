@@ -365,6 +365,21 @@ export class ChunkMeshSet {
     }
   }
 
+  /** Decoration LOD state and chunk count, for performance diagnostics. */
+  get diagnostics(): {
+    chunks: number;
+    decorationLod: DecorationLod;
+    cullBand: number;
+    groundCoverHidden: boolean;
+  } {
+    return {
+      chunks: this.chunks.size,
+      decorationLod: this.natureLod,
+      cullBand: this.natureCullBand,
+      groundCoverHidden: this.groundCoverHidden,
+    };
+  }
+
   setWaterTime(milliseconds: number): void {
     this.waterArt.setTime(milliseconds / GAME_CONSTANTS.water.cycleIntervalMs);
   }

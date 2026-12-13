@@ -869,6 +869,9 @@ export const GAME_CONSTANTS = {
   debug: {
     testCliffRadiusTiles: 4,
     overlayRefreshIntervalMs: 100,
+    perfSampleIntervalMs: 500,
+    perfMaxSamples: 7200,
+    perfSlowFrameMs: 33,
     tripMarkerIconSizeMeters: 3,
     tripMarkerTerrainOffsetMeters: 0.3,
     testTileGridLineWidthPixels: 1,

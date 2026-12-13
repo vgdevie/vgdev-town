@@ -353,6 +353,14 @@ export class VehicleRenderer {
     return this.rectOnly;
   }
 
+  get vehicleCount(): number {
+    return this.frameCount;
+  }
+
+  get sparseUpdatesActive(): boolean {
+    return this.sparseUpdates;
+  }
+
   setOrigin(x: number, z: number): void {
     if (!Number.isFinite(x) || !Number.isFinite(z)) {
       throw new RangeError("Vehicle origin must be finite.");

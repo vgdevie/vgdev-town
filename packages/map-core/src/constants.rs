@@ -869,6 +869,9 @@ pub mod palette {
 pub mod debug {
     pub const TEST_CLIFF_RADIUS_TILES: i32 = 4;
     pub const OVERLAY_REFRESH_INTERVAL_MS: i32 = 100;
+    pub const PERF_SAMPLE_INTERVAL_MS: i32 = 500;
+    pub const PERF_MAX_SAMPLES: i32 = 7200;
+    pub const PERF_SLOW_FRAME_MS: i32 = 33;
     pub const TRIP_MARKER_ICON_SIZE_METERS: i32 = 3;
     pub const TRIP_MARKER_TERRAIN_OFFSET_METERS: f64 = 0.3;
     pub const TEST_TILE_GRID_LINE_WIDTH_PIXELS: i32 = 1;

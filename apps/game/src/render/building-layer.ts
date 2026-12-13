@@ -159,6 +159,25 @@ export class BuildingLayer {
     }
   }
 
+  /** Placed buildings and active LOD levels, for performance diagnostics. */
+  get diagnostics(): {
+    buildings: number;
+    buildingLod: 0 | 1;
+    propLod: DecorationLod;
+    propCullBand: number;
+    lotVehicleLod: 0 | 1;
+  } {
+    let buildings = 0;
+    for (const nodes of this.chunks.values()) buildings += nodes.length;
+    return {
+      buildings,
+      buildingLod: this.lod,
+      propLod: this.propLod,
+      propCullBand: this.propCullBand,
+      lotVehicleLod: this.vehicleLod,
+    };
+  }
+
   /** Replaces the buildings whose origin lies in chunk `(cx, cz)`. */
   setChunk(
     cx: number,

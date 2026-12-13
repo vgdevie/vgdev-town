@@ -98,6 +98,74 @@ body {
   touch-action: manipulation;
 }
 
+.perf-record-button {
+  position: fixed;
+  z-index: 110;
+  inset-block-start: 4.5rem;
+  inset-inline-start: 4rem;
+  height: 2.5rem;
+  padding-inline: 0.75rem;
+  border: 0;
+  border-radius: 1.25rem;
+  color: #f3f5f4;
+  background: #263634;
+  font: 0.875rem sans-serif;
+  touch-action: manipulation;
+}
+
+.perf-record-button[aria-pressed="true"] {
+  background: #8f2828;
+}
+
+.perf-log {
+  position: fixed;
+  z-index: 120;
+  inset: max(1rem, env(safe-area-inset-top)) 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  color: #f3f5f4;
+  background: rgb(20 30 29 / 95%);
+  font: 0.875rem sans-serif;
+}
+
+.perf-log[hidden] {
+  display: none;
+}
+
+.perf-log h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.perf-log__text {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  color: inherit;
+  background: #0d1413;
+  font: 0.75rem ui-monospace, monospace;
+  white-space: pre;
+}
+
+.perf-log__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.perf-log__status {
+  flex: 1;
+}
+
+.perf-log__actions button {
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  touch-action: manipulation;
+}
+
 .mini-map {
   position: absolute;
   inset-block-start: 10.5rem;
