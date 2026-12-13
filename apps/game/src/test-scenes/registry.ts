@@ -158,6 +158,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "road_highway_ramp_fork",
+    description: "Two highway-ramp branches and merges",
+    area: "roads",
+    defaultCamera: "0",
+  },
+  {
     id: "road_auxiliary_lanes",
     description: "Acceleration and deceleration lanes",
     area: "roads",

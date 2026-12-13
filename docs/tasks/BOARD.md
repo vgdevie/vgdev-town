@@ -125,6 +125,7 @@
 | [M5-27](A-engine/M5-27.md) | Баг: рампы-мосты над шоссе склеиваются под мостом | A | agent | — | standard | review |
 | [M5-28](A-engine/M5-28.md) | Баг: транспорт сторонится угла примыкания рампы к шоссе | A | agent | — | standard | in-progress |
 | [M5-29](A-engine/M5-29.md) | Кастомный тайл раздвоения шоссе (2 полосы на 2 рампы) | A | agent | — | standard | review |
+| [M5-30](A-engine/M5-30.md) | Плавные развилки и слияния шоссе | A | agent | — | heavy | review |
 
 ### M7
 

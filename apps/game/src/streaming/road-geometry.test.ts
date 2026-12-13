@@ -130,6 +130,85 @@ describe("chunk road geometry", () => {
     },
   );
 
+  it("uses the same smooth path geometry for both ramp directions", () => {
+    const pieces = ROAD_CATALOG.filter(
+      (piece) =>
+        piece.profile === "highway" &&
+        piece.shape === "t" &&
+        piece.connectors.some(
+          (connector) => connector.signature.profile === "ramp",
+        ),
+    );
+    expect(pieces.length).toBeGreaterThan(0);
+    const directions = new Set<string>();
+    for (const piece of pieces) {
+      const connectorFor = (id: string) => {
+        const connector = piece.connectors.find((item) => item.id === id);
+        if (!connector) throw new Error(`Missing ${id} in ${piece.id}.`);
+        return connector;
+      };
+      const branchLanes = piece.lanes.filter((lane) => {
+        const from = connectorFor(lane.from);
+        const to = connectorFor(lane.to);
+        const profiles = [from.signature.profile, to.signature.profile];
+        const fromVertical = from.side === "north" || from.side === "south";
+        const toVertical = to.side === "north" || to.side === "south";
+        return (
+          profiles.includes("highway") &&
+          profiles.includes("ramp") &&
+          fromVertical !== toVertical
+        );
+      });
+      expect(branchLanes.length, piece.id).toBeGreaterThan(0);
+      for (const lane of branchLanes) {
+        const from = connectorFor(lane.from);
+        const to = connectorFor(lane.to);
+        directions.add(`${from.signature.profile}->${to.signature.profile}`);
+        expect(lane.segments.length, `${piece.id}:${lane.id}`).toBeGreaterThan(
+          2,
+        );
+        for (const [index, segment] of lane.segments.entries()) {
+          expect(Number.isFinite(segment.start.x)).toBe(true);
+          expect(Number.isFinite(segment.start.z)).toBe(true);
+          expect(Number.isFinite(segment.end.x)).toBe(true);
+          expect(Number.isFinite(segment.end.z)).toBe(true);
+          if (index > 0) {
+            expect(segment.start).toEqual(lane.segments[index - 1].end);
+          }
+        }
+        const first = lane.segments[0];
+        const last = lane.segments.at(-1);
+        if (!first || !last) throw new Error(`Missing path for ${lane.id}.`);
+        const inward = {
+          north: [0, 1],
+          east: [-1, 0],
+          south: [0, -1],
+          west: [1, 0],
+        }[from.side];
+        const outward = {
+          north: [0, -1],
+          east: [1, 0],
+          south: [0, 1],
+          west: [-1, 0],
+        }[to.side];
+        expect(
+          ((first.end.x - first.start.x) * inward[0] +
+            (first.end.z - first.start.z) * inward[1]) /
+            Math.hypot(
+              first.end.x - first.start.x,
+              first.end.z - first.start.z,
+            ),
+        ).toBeGreaterThan(0.999);
+        expect(
+          ((last.end.x - last.start.x) * outward[0] +
+            (last.end.z - last.start.z) * outward[1]) /
+            Math.hypot(last.end.x - last.start.x, last.end.z - last.start.z),
+        ).toBeGreaterThan(0.999);
+      }
+    }
+    expect(directions).toEqual(new Set(["highway->ramp", "ramp->highway"]));
+  });
+
   it("renders all eight profiles with upward normals and pixel textures", () => {
     for (const profile of Object.keys(ROAD_PROFILES)) {
       const geometry = buildRoadGeometry(

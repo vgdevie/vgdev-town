@@ -13,6 +13,7 @@ export type RoadMeshScene =
   | "road_bridge_junctions"
   | "road_highway_mountains"
   | "road_highway_median_ramp"
+  | "road_highway_ramp_fork"
   | "road_auxiliary_lanes"
   | "road_highway_ramp_split"
   | "road_junction_corners"
@@ -89,6 +90,25 @@ export async function roadMeshFixture(
       ] as const) {
         world.buildRoadPath(Int32Array.from(path), profile, "follow", 0);
       }
+    } else if (scene === "road_highway_ramp_fork") {
+      world.buildRoadPath(
+        Int32Array.from([-8, 0, 8, 0]),
+        "highway",
+        "follow",
+        0,
+      );
+      world.buildRoadPath(
+        Int32Array.from([-4, 1, -4, 4, -6, 4]),
+        "ramp",
+        "follow",
+        0,
+      );
+      world.buildRoadPath(
+        Int32Array.from([6, 4, 4, 4, 4, 1]),
+        "ramp",
+        "follow",
+        0,
+      );
     } else if (scene === "road_auxiliary_lanes") {
       for (const [x, length, entry, diagonal] of [
         [-13, 2, false, false],

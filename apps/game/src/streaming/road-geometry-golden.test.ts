@@ -168,6 +168,32 @@ const cases: Record<string, () => RoadGeometry> = {
       0,
       0,
     ),
+  "M5-30-two-ramp-highway-fork": () =>
+    buildRoadGeometry(
+      [
+        road("core:highway/t_ramp_main_through_00", { x: 8, z: 7 }),
+        road("core:highway/t_ramp_main_through_00", {
+          x: 8,
+          z: 8,
+          rotMirror: 4,
+        }),
+      ],
+      0,
+      0,
+    ),
+  "M5-30-two-ramp-highway-merge": () =>
+    buildRoadGeometry(
+      [
+        road("core:highway/t_ramp_minor_through_00", { x: 8, z: 7 }),
+        road("core:highway/t_ramp_minor_through_00", {
+          x: 8,
+          z: 8,
+          rotMirror: 4,
+        }),
+      ],
+      0,
+      0,
+    ),
 };
 
 function readGoldens(): Record<string, string> {

@@ -9,5 +9,7 @@
   "M4-45-ramp-dead-end": "740a17304519eaee1f02c38ca0a742698d136ce42f7ff5d92b854192647e3b17",
   "ramp-transition": "9811c2cab7393f5aa3a9648c1afec1ba2de71533f54746f363b44154dbc6113a",
   "elevated-junction": "6fb8963c82a86a2317a2ce9577fa8d29814b2151a30898487cd507f39e633c78",
-  "M4-46-junction-chamfer": "c619c30b56dd258b63e12b4dcbad7c36314dbe290fd2ff65feb5c0875e2788e9"
+  "M4-46-junction-chamfer": "c619c30b56dd258b63e12b4dcbad7c36314dbe290fd2ff65feb5c0875e2788e9",
+  "M5-30-two-ramp-highway-fork": "59aa4acc872146f6e1b940165b5742bada5d625a53cbfd1cd9be5b2f449920fc",
+  "M5-30-two-ramp-highway-merge": "a698fdaa3916f685b6e905d342cd45f3e0eb095e14e41a95f44aad2a5167c1ca"
 }

@@ -1167,6 +1167,7 @@ impl IntersectionControl for Signal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::road_catalog::RoadSide;
     use std::collections::BTreeMap;
 
     fn golden_digest(graph: &LaneGraph) -> String {
@@ -1203,6 +1204,20 @@ mod tests {
                     road("core:highway/ramp_junction", 0, 0, 0),
                     road("core:ramp/straight", 0, 1, 0),
                     road("core:ramp/straight", 1, 1, 0),
+                ],
+            ),
+            (
+                "M5-30-two-ramp-highway-fork",
+                vec![
+                    road("core:highway/t_ramp_main_through_00", 0, 0, 0),
+                    road("core:highway/t_ramp_main_through_00", 0, 1, 4),
+                ],
+            ),
+            (
+                "M5-30-two-ramp-highway-merge",
+                vec![
+                    road("core:highway/t_ramp_minor_through_00", 0, 0, 0),
+                    road("core:highway/t_ramp_minor_through_00", 0, 1, 4),
                 ],
             ),
             ("M5-19-bridge-corner-ramp-branch", {
@@ -1306,6 +1321,111 @@ mod tests {
             .connections
             .iter()
             .any(|connection| connection.kind == GraphConnectionKind::Continue));
+    }
+
+    #[test]
+    fn highway_ramp_t_branches_use_smooth_paths_in_both_directions() {
+        let index = catalog().unwrap();
+        let variants = [
+            "core:highway/t_ramp_main_through_00",
+            "core:highway/t_ramp_main_through_01",
+            "core:highway/t_ramp_main_through_10",
+            "core:highway/t_ramp_main_through_11",
+            "core:highway/t_ramp_minor_through_00",
+            "core:highway/t_ramp_minor_through_01",
+            "core:highway/t_ramp_minor_through_10",
+            "core:highway/t_ramp_minor_through_11",
+        ];
+        let mut branch_directions = BTreeSet::new();
+        for id in variants {
+            for rotation in 0..8 {
+                let placement = road(id, 0, 0, rotation);
+                let piece = definition(index, &placement).unwrap();
+                let mut branch_paths = 0;
+                for lane in piece
+                    .lanes
+                    .iter()
+                    .filter(|lane| lane.lane_type == RoadLaneType::Drive)
+                {
+                    let from = piece
+                        .connectors
+                        .iter()
+                        .find(|connector| connector.id == lane.from)
+                        .unwrap();
+                    let to = piece
+                        .connectors
+                        .iter()
+                        .find(|connector| connector.id == lane.to)
+                        .unwrap();
+                    if !matches!(
+                        (
+                            from.signature.profile.as_str(),
+                            to.signature.profile.as_str()
+                        ),
+                        ("highway", "ramp") | ("ramp", "highway")
+                    ) {
+                        continue;
+                    }
+                    branch_directions.insert(format!(
+                        "{}->{}",
+                        from.signature.profile, to.signature.profile
+                    ));
+                    let vertical = |side| matches!(side, RoadSide::North | RoadSide::South);
+                    if vertical(from.side) == vertical(to.side) {
+                        continue;
+                    }
+                    branch_paths += 1;
+                    assert!(
+                        lane.segments.len() >= 5,
+                        "{id}, rotation {rotation}, lane {}",
+                        lane.id
+                    );
+                    let mut points = Vec::new();
+                    for segment in &lane.segments {
+                        match segment {
+                            RoadCurveSegment::Line { start, end } => {
+                                if points.is_empty() {
+                                    points.push((start.x, start.z));
+                                }
+                                points.push((end.x, end.z));
+                            }
+                        }
+                    }
+                    for triple in points.windows(3) {
+                        let first = (triple[1].0 - triple[0].0, triple[1].1 - triple[0].1);
+                        let second = (triple[2].0 - triple[1].0, triple[2].1 - triple[1].1);
+                        let cosine = (first.0 * second.0 + first.1 * second.1)
+                            / (first.0.hypot(first.1) * second.0.hypot(second.1));
+                        assert!(
+                            cosine > 0.5,
+                            "{id}, rotation {rotation}, lane {} has a sharp kink",
+                            lane.id
+                        );
+                    }
+                }
+                assert!(branch_paths > 0, "{id}, rotation {rotation}");
+            }
+        }
+        assert_eq!(
+            branch_directions,
+            BTreeSet::from(["highway->ramp".to_string(), "ramp->highway".to_string()])
+        );
+    }
+
+    #[test]
+    fn highway_ramp_t_branch_graph_is_stable_when_road_order_changes() {
+        for id in [
+            "core:highway/t_ramp_main_through_00",
+            "core:highway/t_ramp_minor_through_00",
+        ] {
+            let forward = [road(id, 0, 0, 0), road(id, 0, 1, 4)];
+            let reversed = [road(id, 0, 1, 4), road(id, 0, 0, 0)];
+            assert_eq!(
+                build_lane_graph(&forward).unwrap(),
+                build_lane_graph(&reversed).unwrap(),
+                "{id}"
+            );
+        }
     }
 
     #[test]

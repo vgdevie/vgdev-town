@@ -9,6 +9,10 @@ const catalogPath = resolve(root, "assets/roads/catalog.json");
 const config = JSON.parse(await readFile(profilePath));
 const pieces = [];
 const { tilePixels, roads, profiles } = config;
+const smoothTurnSegments = 4;
+const smoothTurnRadiusRatio = 0.5;
+const smoothTurnHandleRatio = 0.5522847498;
+const smoothTurnPrecision = 256;
 
 async function readFile(path) {
   const { readFile } = await import("node:fs/promises");
@@ -200,6 +204,77 @@ function inward(side, distance) {
   }
 }
 
+function smoothTurnPath(start, end, corner, sizePx) {
+  const incomingLength = Math.hypot(corner.x - start.x, corner.z - start.z);
+  const outgoingLength = Math.hypot(end.x - corner.x, end.z - corner.z);
+  const radius =
+    Math.min(sizePx, incomingLength, outgoingLength) * smoothTurnRadiusRatio;
+  if (radius <= Number.EPSILON) return null;
+
+  const incoming = {
+    x: (corner.x - start.x) / incomingLength,
+    z: (corner.z - start.z) / incomingLength,
+  };
+  const outgoing = {
+    x: (end.x - corner.x) / outgoingLength,
+    z: (end.z - corner.z) / outgoingLength,
+  };
+  const curveStart = {
+    x: corner.x - incoming.x * radius,
+    z: corner.z - incoming.z * radius,
+  };
+  const curveEnd = {
+    x: corner.x + outgoing.x * radius,
+    z: corner.z + outgoing.z * radius,
+  };
+  const handle = radius * smoothTurnHandleRatio;
+  const controlStart = {
+    x: curveStart.x + incoming.x * handle,
+    z: curveStart.z + incoming.z * handle,
+  };
+  const controlEnd = {
+    x: curveEnd.x - outgoing.x * handle,
+    z: curveEnd.z - outgoing.z * handle,
+  };
+  const pointAt = (t) => {
+    const inverse = 1 - t;
+    return {
+      x:
+        Math.round(
+          (inverse ** 3 * curveStart.x +
+            3 * inverse ** 2 * t * controlStart.x +
+            3 * inverse * t ** 2 * controlEnd.x +
+            t ** 3 * curveEnd.x) *
+            smoothTurnPrecision,
+        ) / smoothTurnPrecision,
+      z:
+        Math.round(
+          (inverse ** 3 * curveStart.z +
+            3 * inverse ** 2 * t * controlStart.z +
+            3 * inverse * t ** 2 * controlEnd.z +
+            t ** 3 * curveEnd.z) *
+            smoothTurnPrecision,
+        ) / smoothTurnPrecision,
+    };
+  };
+  const points = [start, curveStart];
+  for (let step = 1; step <= smoothTurnSegments; step++) {
+    points.push(pointAt(step / smoothTurnSegments));
+  }
+  points.push(end);
+  const distinct = points.filter(
+    (point, index) =>
+      index === 0 ||
+      Math.hypot(point.x - points[index - 1].x, point.z - points[index - 1].z) >
+        Number.EPSILON,
+  );
+  return distinct.slice(1).map((point, index) => ({
+    type: "line",
+    start: distinct[index],
+    end: point,
+  }));
+}
+
 function segmentsBetween(
   from,
   to,
@@ -248,6 +323,14 @@ function segmentsBetween(
     ["turn_90", "t", "x", "diag_t", "diag_x", "side_join"].includes(shape) &&
     fromVertical !== toVertical
   ) {
+    const highwayRampBranch =
+      shape === "t" &&
+      [from.signature.profile, to.signature.profile].includes("highway") &&
+      [from.signature.profile, to.signature.profile].includes("ramp");
+    if (highwayRampBranch) {
+      const smooth = smoothTurnPath(start, end, corner, sizePx);
+      if (smooth) return smooth;
+    }
     return [
       { type: "line", start, end: corner },
       { type: "line", start: corner, end },

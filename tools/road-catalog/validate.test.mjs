@@ -311,6 +311,23 @@ test("generates every required profile and piece family", () => {
       const to = piece.connectors.find((connector) => connector.id === lane.to);
       const vertical = (side) => side === "north" || side === "south";
       if (vertical(from.side) === vertical(to.side)) continue;
+      const highwayRampT =
+        piece.shape === "t" &&
+        [from.signature.profile, to.signature.profile].includes("highway") &&
+        [from.signature.profile, to.signature.profile].includes("ramp");
+      if (highwayRampT) {
+        assert.ok(
+          lane.segments.length > 2,
+          `${piece.id} ${lane.id} should use a smooth branch path`,
+        );
+        for (let index = 1; index < lane.segments.length; index++)
+          assert.deepEqual(
+            lane.segments[index].start,
+            lane.segments[index - 1].end,
+            `${piece.id} ${lane.id} segment continuity`,
+          );
+        continue;
+      }
       assert.equal(lane.segments.length, 2, `${piece.id} ${lane.id}`);
       const [a, b] = lane.segments;
       assert.deepEqual(a.end, b.start);

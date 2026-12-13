@@ -75,6 +75,16 @@ const frames = [
   },
   { name: "road-highway-mountains", scene: "road_highway_mountains" },
   { name: "road-highway-median-ramp", scene: "road_highway_median_ramp" },
+  {
+    name: "M5-30-highway-ramp-fork",
+    scene: "road_highway_ramp_fork",
+    focus: [-4, 2],
+  },
+  {
+    name: "M5-30-highway-ramp-merge",
+    scene: "road_highway_ramp_fork",
+    focus: [4, 2],
+  },
   { name: "road-auxiliary-lanes", scene: "road_auxiliary_lanes" },
   {
     name: "M5-29-highway-ramp-split",

@@ -23,6 +23,16 @@ const showcases = [
   },
   { scene: "road_auxiliary_lanes", image: "road-auxiliary-lanes", zoom: 300 },
   {
+    scene: "road_highway_ramp_fork&focus=-4,2",
+    image: "M5-30-highway-ramp-fork",
+    zoom: -600,
+  },
+  {
+    scene: "road_highway_ramp_fork&focus=4,2",
+    image: "M5-30-highway-ramp-merge",
+    zoom: -600,
+  },
+  {
     scene: "road_junction_corners&focus=-11,3",
     image: "road-junction-ramp-90",
     zoom: -600,
