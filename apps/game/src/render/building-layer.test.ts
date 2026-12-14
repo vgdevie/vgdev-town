@@ -2,6 +2,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
@@ -14,7 +15,83 @@ import {
   placeLotProps,
   validateLod1MaterialBudget,
 } from "./building-assets";
-import { buildingLod } from "./building-layer";
+import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
+import { BuildingLayer, buildingLod } from "./building-layer";
+
+it("keeps parked-vehicle instance bindings independent across chunks and removal", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const layer = new BuildingLayer(
+    scene,
+    0,
+    (error) => {
+      throw error;
+    },
+    () => {},
+  );
+  const instance: PlacedBuildingInstance = {
+    assetId: "core:building/school_5x3",
+    originX: 0,
+    originZ: 0,
+    width: 5,
+    depth: 3,
+    rotation: 0,
+    baseHeight: 0,
+  };
+  const placement = {
+    instance,
+    model: "car_a",
+    position: Vector3.Zero(),
+    rotationY: 0,
+    parkingIndex: 0,
+  };
+  const rebuild = Reflect.get(layer, "rebuildLotVehicleBatch") as (
+    key: string,
+    placements: readonly (typeof placement)[],
+  ) => void;
+  const batchMesh = (key: string) => {
+    const mesh = scene.getMeshByName(`building-chunk-${key}-vehicle-car_a`);
+    if (!(mesh instanceof Mesh)) throw new Error("Missing parked-car batch.");
+    return mesh;
+  };
+  try {
+    rebuild.call(layer, "0,0", [placement, { ...placement, parkingIndex: 1 }]);
+    const first = batchMesh("0,0");
+    const firstBuffer = first.getVertexBuffer("world0")?.getBuffer();
+    expect(firstBuffer).toBeTruthy();
+
+    rebuild.call(layer, "1,0", [
+      {
+        ...placement,
+        instance: {
+          ...instance,
+          originX: GAME_CONSTANTS.grid.tilesPerChunkEdge,
+        },
+      },
+    ]);
+    const second = batchMesh("1,0");
+    expect(second.geometry).not.toBe(first.geometry);
+    expect(first.getVertexBuffer("world0")?.getBuffer()).toBe(firstBuffer);
+    expect(second.getVertexBuffer("world0")?.getBuffer()).not.toBe(firstBuffer);
+    expect(first.thinInstanceCount).toBe(2);
+    expect(second.thinInstanceCount).toBe(1);
+    expect(first.material).toBe(second.material);
+
+    layer.removeChunk(1, 0);
+    expect(second.isDisposed()).toBe(true);
+    expect(first.isDisposed()).toBe(false);
+    expect(first.getVertexBuffer("world0")?.getBuffer()).toBe(firstBuffer);
+    layer.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+    expect(first.getVertexBuffer("world0")?.getBuffer()).toBe(firstBuffer);
+    layer.removeChunk(0, 0);
+    expect(first.isDisposed()).toBe(true);
+    expect(scene.getMeshByName(first.name)).toBeNull();
+  } finally {
+    layer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
 
 it("switches between detailed and simplified LOD with hysteresis", () => {
   const { lodViewHeightMeters, lodHysteresisFraction } =

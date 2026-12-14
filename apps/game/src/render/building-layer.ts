@@ -559,6 +559,8 @@ export class BuildingLayer {
         model,
         root,
       );
+      // Thin-instance vertex bindings belong to the geometry, not the clone.
+      mesh.makeGeometryUnique();
       mesh.isPickable = false;
       const group: LotVehicleInstanceGroup = {
         mesh,

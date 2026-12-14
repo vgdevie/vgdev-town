@@ -1,4 +1,5 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { expect, test } from "@playwright/test";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 import type { NatureBillboardInstance } from "../src/render/nature-billboards";
@@ -92,6 +93,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
       meshes.setBordersVisible(false);
       let placed: () => void;
       let rejectPlacement: (error: Error) => void;
+      let expectedCount = 1;
       const buildings = new BuildingLayer(
         scene,
         0,
@@ -99,7 +101,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         (key: string, entries: readonly NatureBillboardInstance[]) =>
           meshes.setLotBillboards(key, entries),
         (count: number) => {
-          if (count === 1) placed();
+          if (count === expectedCount) placed();
         },
       );
       buildings.setViewHeight(height, canvas.height, undefined, undefined, 1);
@@ -256,6 +258,39 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const withLot = await draw();
         batch.setEnabled(false);
         const withoutLot = await draw();
+        const boundBuffers = () =>
+          vehicleBatchMeshes.map((mesh: AbstractMesh) =>
+            (mesh as Mesh).getVertexBuffer("world0")?.getBuffer(),
+          );
+        const originalBuffers = boundBuffers();
+        expectedCount = 3;
+        await new Promise<void>((resolve, reject) => {
+          placed = resolve;
+          rejectPlacement = reject;
+          buildings.setChunk(
+            1,
+            0,
+            [side, side + 6].map((originX) => ({
+              assetId: "core:building/school_5x3",
+              originX,
+              originZ: 5,
+              width: 5,
+              depth: 3,
+              rotation: 1,
+              baseHeight: 0,
+            })),
+          );
+        });
+        await draw();
+        const neighborKeepsBuffers = boundBuffers().every(
+          (buffer, index) => buffer && buffer === originalBuffers[index],
+        );
+        buildings.removeChunk(1, 0);
+        await draw();
+        const removalKeepsBuffers = boundBuffers().every(
+          (buffer, index) => buffer && buffer === originalBuffers[index],
+        );
+        expectedCount = 1;
         const drawRanges = batch.subMeshes.length;
         buildings.setChunk(0, 0, []);
         const removed = batch.isDisposed() && !scene.getMeshByName(meshName);
@@ -287,6 +322,8 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
             scene.getTransformNodeByName("building-6,5-vehicles-1"),
           ),
           vehicleBatchRemoved,
+          neighborKeepsBuffers,
+          removalKeepsBuffers,
           displaysLod1: placedLod1.isEnabled() && !placedLod0.isEnabled(),
           lod1MeshCount: placedLod1Meshes.length,
           lod1MaterialCount: new Set(
@@ -322,6 +359,8 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   expect(result.rebuiltVehicleMatrices).toEqual(result.initialVehicleMatrices);
   expect(result.hasPerBuildingFarVehicleGroup).toBe(false);
   expect(result.vehicleBatchRemoved).toBe(true);
+  expect(result.neighborKeepsBuffers).toBe(true);
+  expect(result.removalKeepsBuffers).toBe(true);
   expect(result.lod1MeshCount).toBeLessThanOrEqual(2);
   expect(result.lod1MaterialCount).toBeLessThanOrEqual(2);
   expect(result.sharesTemplateGeometry).toBe(true);
