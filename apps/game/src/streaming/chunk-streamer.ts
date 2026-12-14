@@ -5,7 +5,14 @@ import {
   type ChunkCoordinate,
   type ChunkDataMessage,
 } from "@vgdev/shared";
-import { planChunks, type CameraFootprint, type ChunkZone } from "./chunk-plan";
+import {
+  footprintDistance,
+  limitZones,
+  planChunks,
+  preloadRingsFor,
+  type CameraFootprint,
+  type ChunkZone,
+} from "./chunk-plan";
 
 interface ChunkEntry {
   zone: ChunkZone;
@@ -48,22 +55,30 @@ export class ChunkStreamer {
   ) {}
 
   update(camera: CameraFootprint): void {
-    const zones = planChunks(camera, this.mapTiles);
+    const rings = preloadRingsFor(camera.height);
+    const zones = limitZones(planChunks(camera, this.mapTiles, rings), camera);
     const desired = new Map<string, { zone: ChunkZone; render: boolean }>();
     for (const zone of zones)
       desired.set(key(zone.cx, zone.cz), { zone, render: true });
     // Rendered chunks survive a little past the preload zone, so panning back
-    // and forth across its edge does not rebuild them.
-    for (const zone of planChunks(
+    // and forth across its edge does not rebuild them; nearest ones first while
+    // the rendered-chunk cap allows.
+    const retained = planChunks(
       camera,
       this.mapTiles,
-      GAME_CONSTANTS.streaming.preloadChunkRings +
-        GAME_CONSTANTS.streaming.unloadHysteresisChunkRings,
-    )) {
-      const id = key(zone.cx, zone.cz);
-      if (!desired.has(id) && this.entries.get(id)?.render) {
-        desired.set(id, { zone, render: true });
-      }
+      rings + GAME_CONSTANTS.streaming.unloadHysteresisChunkRings,
+    )
+      .filter((zone) => {
+        const id = key(zone.cx, zone.cz);
+        return !desired.has(id) && this.entries.get(id)?.render;
+      })
+      .map((zone) => ({ zone, d: footprintDistance(camera, zone.cx, zone.cz) }))
+      .sort(
+        (a, b) => a.d - b.d || a.zone.cz - b.zone.cz || a.zone.cx - b.zone.cx,
+      );
+    for (const { zone } of retained) {
+      if (desired.size >= GAME_CONSTANTS.streaming.maxRenderedChunks) break;
+      desired.set(key(zone.cx, zone.cz), { zone, render: true });
     }
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const halfChunks =

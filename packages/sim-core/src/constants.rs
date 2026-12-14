@@ -745,6 +745,9 @@ pub mod streaming {
     pub const STRESS_MAP_TILES_PER_EDGE: i32 = 1024;
     pub const MAP_SIZE_OPTIONS: [i32; 4] = [128, 256, 512, 1024];
     pub const PRELOAD_CHUNK_RINGS: i32 = 2;
+    pub const FAR_PRELOAD_VIEW_HEIGHT_METERS: i32 = 320;
+    pub const FAR_PRELOAD_CHUNK_RINGS: i32 = 1;
+    pub const MAX_RENDERED_CHUNKS: i32 = 64;
     pub const UNLOAD_HYSTERESIS_CHUNK_RINGS: i32 = 1;
     pub const CHUNK_PRIORITY_VISIBLE: i32 = 0;
     pub const CHUNK_PRIORITY_PRELOAD: i32 = 1;

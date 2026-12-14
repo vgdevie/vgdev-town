@@ -98,6 +98,54 @@ export function planChunks(
   return result;
 }
 
+/** Preload depth for a view height: far views already cover many chunks. */
+export function preloadRingsFor(viewHeight: number): number {
+  const { farPreloadViewHeightMeters, farPreloadChunkRings, preloadChunkRings } =
+    GAME_CONSTANTS.streaming;
+  return viewHeight >= farPreloadViewHeightMeters
+    ? farPreloadChunkRings
+    : preloadChunkRings;
+}
+
+/** Ground distance from a chunk centre to the camera's rotated footprint. */
+export function footprintDistance(
+  camera: CameraFootprint,
+  cx: number,
+  cz: number,
+): number {
+  const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+  const pitch = (GAME_CONSTANTS.camera.pitchDegrees * Math.PI) / 180;
+  const dx = (cx + 0.5) * size - camera.x;
+  const dz = (cz + 0.5) * size - camera.z;
+  const cos = Math.cos(camera.alpha);
+  const sin = Math.sin(camera.alpha);
+  const along = Math.abs(dx * cos + dz * sin) - camera.height / (2 * Math.sin(pitch));
+  const across = Math.abs(dz * cos - dx * sin) - camera.width / 2;
+  return Math.hypot(Math.max(0, along), Math.max(0, across));
+}
+
+/**
+ * Keeps every visible zone and the nearest preload zones up to `max`; ties
+ * break by coordinates so the result does not depend on input order.
+ */
+export function limitZones(
+  zones: readonly ChunkZone[],
+  camera: CameraFootprint,
+  max: number = GAME_CONSTANTS.streaming.maxRenderedChunks,
+): ChunkZone[] {
+  const visible = zones.filter((zone) => zone.visible);
+  const room = max - visible.length;
+  if (room <= 0) return visible;
+  if (zones.length <= max) return [...zones];
+  const preload = zones
+    .filter((zone) => !zone.visible)
+    .map((zone) => ({ zone, d: footprintDistance(camera, zone.cx, zone.cz) }))
+    .sort(
+      (a, b) => a.d - b.d || a.zone.cz - b.zone.cz || a.zone.cx - b.zone.cx,
+    );
+  return [...visible, ...preload.slice(0, room).map(({ zone }) => zone)];
+}
+
 export function shiftedOrigin(
   globalX: number,
   globalZ: number,

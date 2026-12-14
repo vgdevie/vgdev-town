@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { planChunks, shiftedOrigin } from "./chunk-plan";
+import {
+  footprintDistance,
+  limitZones,
+  planChunks,
+  preloadRingsFor,
+  shiftedOrigin,
+} from "./chunk-plan";
 import { ChunkStreamer } from "./chunk-streamer";
 
 const camera = { x: 0, z: 0, alpha: 0, width: 160, height: 160 };
@@ -70,6 +76,108 @@ describe("chunk streaming", () => {
     expect(visible.size).toBeLessThan(zones.length);
     expect(planChunks(far, 256, 0).every((zone) => zone.visible)).toBe(true);
     expect(() => planChunks(far, 256, -1)).toThrow();
+  });
+
+  it("trims far-zoom preload and caps rendered chunks without dropping visible ones", () => {
+    const max = GAME_CONSTANTS.streaming.maxRenderedChunks;
+    const height = GAME_CONSTANTS.graphics.lodMaxViewHeightMeters;
+    const portrait = {
+      x: 37,
+      z: -61,
+      alpha: (-55 * Math.PI) / 180,
+      width: 295,
+      height,
+    };
+    expect(preloadRingsFor(160)).toBe(
+      GAME_CONSTANTS.streaming.preloadChunkRings,
+    );
+    expect(preloadRingsFor(height)).toBeLessThan(
+      GAME_CONSTANTS.streaming.preloadChunkRings,
+    );
+    const far = planChunks(portrait, 256, preloadRingsFor(height));
+    expect(far.length).toBeLessThan(planChunks(portrait, 256).length);
+    expect(far.length).toBeLessThanOrEqual(max);
+
+    const landscape = { ...portrait, width: 1408 };
+    const wide = planChunks(landscape, 256, preloadRingsFor(height));
+    const visible = wide.filter((zone) => zone.visible);
+    expect(visible.length).toBeGreaterThan(max);
+    expect(limitZones(wide, landscape)).toEqual(visible);
+
+    const cap = visible.length + 5;
+    const limited = limitZones(wide, landscape, cap);
+    expect(limited).toHaveLength(cap);
+    const ids = (zones: readonly { cx: number; cz: number }[]) =>
+      zones.map(({ cx, cz }) => `${cx},${cz}`).sort();
+    expect(ids(limitZones([...wide].reverse(), landscape, cap))).toEqual(
+      ids(limited),
+    );
+    const kept = Math.max(
+      ...limited
+        .filter((zone) => !zone.visible)
+        .map(({ cx, cz }) => footprintDistance(landscape, cx, cz)),
+    );
+    const dropped = wide.filter((zone) => !limited.includes(zone));
+    expect(
+      dropped.every(
+        ({ cx, cz }) => footprintDistance(landscape, cx, cz) >= kept,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the rendered set within the cap while flying at far zoom", () => {
+    const live = new Set<string>();
+    const want = vi.fn((list: readonly [number, number, number][]) => {
+      for (const [cx, cz] of list) {
+        streamer.receive({
+          t: "chunk.data",
+          worldId: 0,
+          cx,
+          cz,
+          kinds: ["terrain"],
+          buffers: [new ArrayBuffer(1), buildingMask()],
+        });
+      }
+    });
+    const streamer = new ChunkStreamer(
+      GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
+      { want, release: vi.fn() },
+      {
+        setChunk: (cx, cz, _buffer, render) => {
+          if (render) live.add(`${cx},${cz}`);
+        },
+        setRenderable: (cx, cz, render) => {
+          if (render) live.add(`${cx},${cz}`);
+          else live.delete(`${cx},${cz}`);
+        },
+        remove: (cx, cz) => live.delete(`${cx},${cz}`),
+        updateCamera: () => {},
+        isRendered: (cx, cz) => live.has(`${cx},${cz}`),
+        isIdle: () => true,
+        dispose: () => live.clear(),
+      },
+    );
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    const height = GAME_CONSTANTS.graphics.lodMaxViewHeightMeters;
+    for (let step = -20; step <= 20; step++) {
+      const view = {
+        x: step * size * 0.5,
+        z: step * size * 0.25,
+        alpha: (-55 * Math.PI) / 180,
+        width: 295,
+        height,
+      };
+      streamer.update(view);
+      expect(live.size).toBeLessThanOrEqual(
+        GAME_CONSTANTS.streaming.maxRenderedChunks,
+      );
+      expect(
+        planChunks(view, 1024, 0).every(({ cx, cz }) =>
+          live.has(`${cx},${cz}`),
+        ),
+      ).toBe(true);
+    }
+    streamer.dispose();
   });
 
   it("keeps rendered chunks across small pans at the preload edge", () => {
