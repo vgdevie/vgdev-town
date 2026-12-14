@@ -13,7 +13,6 @@
 |---|---|---|---|---|---|---|
 | [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06, M1-11, M4-03, M1-12 | standard | done |
 | [M1-10](A-engine/M1-10.md) | LOD процедурных деревьев | A | agent | B-12, M0-03 | standard | review |
-| [M1-11](A-engine/M1-11.md) | Контракт сохранения ручного типа стены | A | agent | B-02, M1-01, M1-09 | heavy | done |
 | [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | heavy | done |
 | [M1-13](A-engine/M1-13.md) | Кольцо тумана: стриминг, блокировка, рендер, граница камеры | A | agent | B-20, M1-04 | heavy | done |
 
@@ -127,6 +126,9 @@
 | [M5-29](A-engine/M5-29.md) | Кастомный тайл раздвоения шоссе (2 полосы на 2 рампы) | A | agent | — | standard | review |
 | [M5-30](A-engine/M5-30.md) | Плавные развилки и слияния шоссе | A | agent | — | heavy | review |
 | [M5-31](A-engine/M5-31.md) | Плавная развилка и слияние шоссе на две рампы | A | agent | M5-29 | standard | review |
+| [M5-32](A-engine/M5-32.md) | Батч дальних силуэтов пропсов участков | A | agent | — | heavy | todo |
+| [M5-33](A-engine/M5-33.md) | Батч машин на участках вдали | A | agent | — | standard | todo |
+| [M5-34](A-engine/M5-34.md) | Объединение частей LOD1 зданий | A | agent | — | heavy | todo |
 
 ### M7
 
