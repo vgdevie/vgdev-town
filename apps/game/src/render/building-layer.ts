@@ -2,10 +2,15 @@
 // spec: 16#отображение
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 import type { AssetContainer } from "@babylonjs/core/assetContainer.js";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import {
+  Matrix,
+  Quaternion,
+  Vector3,
+} from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
+import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fillParking, parkingSeed } from "@vgdev/building-gen/lot";
@@ -45,7 +50,27 @@ interface PlacedNode {
   props: readonly [TransformNode, TransformNode];
   propMeshes: readonly Mesh[][];
   propSizeBands: readonly number[];
-  vehicles: readonly [TransformNode, TransformNode];
+  vehicles: TransformNode;
+  lotVehicles: readonly LotVehiclePlacement[];
+}
+
+interface LotVehiclePlacement {
+  instance: PlacedBuildingInstance;
+  model: string;
+  position: Vector3;
+  rotationY: number;
+  parkingIndex: number;
+}
+
+interface LotVehicleInstanceGroup {
+  mesh: Mesh;
+  placements: readonly LotVehiclePlacement[];
+  matrices: Float32Array;
+}
+
+interface ChunkLotVehicleBatch {
+  root: TransformNode;
+  groups: readonly LotVehicleInstanceGroup[];
 }
 
 export function buildingLod(
@@ -95,6 +120,7 @@ export function buildingAnchor(
 export class BuildingLayer {
   private readonly assets = new Map<string, Promise<LoadedBuilding>>();
   private readonly chunks = new Map<string, PlacedNode[]>();
+  private readonly lotVehicleBatches = new Map<string, ChunkLotVehicleBatch>();
   private readonly versions = new Map<string, number>();
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
@@ -152,6 +178,7 @@ export class BuildingLayer {
       this.propCullBand,
     );
     const vehicleLod = buildingLod(height, this.vehicleLod, vehicleThreshold);
+    const vehicleLodChanged = vehicleLod !== this.vehicleLod;
     if (
       lod === this.lod &&
       propLod === this.propLod &&
@@ -163,6 +190,11 @@ export class BuildingLayer {
     this.propLod = propLod;
     this.propCullBand = propCullBand;
     this.vehicleLod = vehicleLod;
+    if (vehicleLodChanged) {
+      for (const batch of this.lotVehicleBatches.values()) {
+        batch.root.setEnabled(this.vehicleLod === 1);
+      }
+    }
     for (const nodes of this.chunks.values()) {
       for (const node of nodes) this.updateLod(node);
     }
@@ -213,6 +245,10 @@ export class BuildingLayer {
           this.place(instance, loaded[index]),
         );
         this.chunks.set(key, nodes);
+        this.rebuildLotVehicleBatch(
+          key,
+          nodes.flatMap((node) => node.lotVehicles),
+        );
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
         this.setLotBillboards(
           key,
@@ -269,6 +305,9 @@ export class BuildingLayer {
     for (const nodes of this.chunks.values()) {
       for (const node of nodes) this.position(node);
     }
+    for (const batch of this.lotVehicleBatches.values()) {
+      for (const group of batch.groups) this.updateLotVehicleMatrices(group);
+    }
   }
 
   dispose(): void {
@@ -276,6 +315,9 @@ export class BuildingLayer {
     for (const key of this.chunks.keys()) {
       this.removeNodes(key);
       this.setLotBillboards(key, []);
+    }
+    for (const key of this.lotVehicleBatches.keys()) {
+      this.removeLotVehicleBatch(key);
     }
     this.templates.dispose();
     this.simpleTemplates.dispose();
@@ -386,54 +428,59 @@ export class BuildingLayer {
       new TransformNode(`${name}-props-0`, this.scene),
       new TransformNode(`${name}-props-1`, this.scene),
     ] as const;
-    const vehicles = [
-      new TransformNode(`${name}-vehicles-0`, this.scene),
-      new TransformNode(`${name}-vehicles-1`, this.scene),
-    ] as const;
+    const vehicles = new TransformNode(`${name}-vehicles-0`, this.scene);
     for (const group of props) group.parent = anchor;
-    vehicles[0].parent = anchor;
-    vehicles[1].parent = anchor;
+    vehicles.parent = anchor;
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
     const parked = fillParking(
       loaded.metadata.parking ?? [],
       parkingSeed(this.worldSeed, instance.originX, instance.originZ),
     );
+    const localPosition = ([x, y, z]: readonly [number, number, number]) =>
+      new Vector3(
+        x * metersPerPixel - halfWidth,
+        y * metersPerPixel,
+        z * metersPerPixel - halfDepth,
+      );
+    const headingAngle = (heading: keyof typeof sideDirections) => {
+      const [dx, dz] = sideDirections[heading];
+      return Math.atan2(dx, dz);
+    };
+    const lotVehicles = parked.map(
+      (vehicle, parkingIndex): LotVehiclePlacement => ({
+        instance,
+        model: vehicle.model,
+        position: localPosition(vehicle.pos_px),
+        rotationY: headingAngle(vehicle.heading),
+        parkingIndex,
+      }),
+    );
     const propMeshes = ([0, 1] as const).map((level) => {
       const templates = level === 0 ? this.templates : this.simpleTemplates;
-      const position = ([x, y, z]: readonly [number, number, number]) =>
-        new Vector3(
-          x * metersPerPixel - halfWidth,
-          y * metersPerPixel,
-          z * metersPerPixel - halfDepth,
-        );
-      const rotation = (heading: keyof typeof sideDirections) => {
-        const [dx, dz] = sideDirections[heading];
-        return Math.atan2(dx, dz);
-      };
       const meshes = placeLotProps(
         templates,
         { trees: loaded.metadata.trees, props: loaded.metadata.props },
-        position,
-        rotation,
+        localPosition,
+        headingAngle,
         props[level],
-        `${name}-lod${level}`,
-      );
-      placeLotProps(
-        templates,
-        {
-          vehicles: parked.map((vehicle) => ({
-            model: vehicle.model,
-            pos_px: [...vehicle.pos_px] as PointPx,
-            heading: vehicle.heading,
-          })),
-        },
-        position,
-        rotation,
-        vehicles[level],
         `${name}-lod${level}`,
       );
       return meshes;
     });
+    placeLotProps(
+      this.templates,
+      {
+        vehicles: parked.map((vehicle) => ({
+          model: vehicle.model,
+          pos_px: [...vehicle.pos_px] as PointPx,
+          heading: vehicle.heading,
+        })),
+      },
+      localPosition,
+      headingAngle,
+      vehicles,
+      `${name}-lod0`,
+    );
     for (const mesh of anchor.getChildMeshes()) mesh.isPickable = false;
     const node: PlacedNode = {
       anchor,
@@ -443,6 +490,7 @@ export class BuildingLayer {
       propMeshes,
       propSizeBands: propMeshes[0].map((mesh) => decorationSizeBand(mesh)),
       vehicles,
+      lotVehicles,
     };
     this.position(node);
     this.updateLod(node);
@@ -456,8 +504,8 @@ export class BuildingLayer {
     for (const level of [0, 1] as const) {
       node.props[level].setEnabled(level === this.propLod);
       node.levels[level].setEnabled(level === this.lod);
-      node.vehicles[level].setEnabled(level === this.vehicleLod);
     }
+    node.vehicles.setEnabled(this.vehicleLod === 0);
   }
 
   private position({ anchor, instance }: PlacedNode): void {
@@ -474,7 +522,94 @@ export class BuildingLayer {
     for (const { anchor } of this.chunks.get(key) ?? []) {
       anchor.dispose(false, false);
     }
+    this.removeLotVehicleBatch(key);
     if (this.chunks.delete(key) && !this.disposed) this.reportCount();
+  }
+
+  private rebuildLotVehicleBatch(
+    key: string,
+    placements: readonly LotVehiclePlacement[],
+  ): void {
+    this.removeLotVehicleBatch(key);
+    if (placements.length === 0) return;
+
+    const sorted = [...placements].sort(
+      (a, b) =>
+        (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) ||
+        a.instance.originX - b.instance.originX ||
+        a.instance.originZ - b.instance.originZ ||
+        a.parkingIndex - b.parkingIndex,
+    );
+    const placementsByModel = new Map<string, LotVehiclePlacement[]>();
+    for (const placement of sorted) {
+      const group = placementsByModel.get(placement.model);
+      if (group) group.push(placement);
+      else placementsByModel.set(placement.model, [placement]);
+    }
+
+    const root = new TransformNode(
+      `building-chunk-${key}-vehicles-1`,
+      this.scene,
+    );
+    root.setEnabled(this.vehicleLod === 1);
+    const groups: LotVehicleInstanceGroup[] = [];
+    for (const [model, groupPlacements] of placementsByModel) {
+      const mesh = this.simpleTemplates.createVehicle(
+        `building-chunk-${key}-vehicle-${model}`,
+        model,
+        root,
+      );
+      mesh.isPickable = false;
+      const group: LotVehicleInstanceGroup = {
+        mesh,
+        placements: groupPlacements,
+        matrices: new Float32Array(groupPlacements.length * 16),
+      };
+      this.writeLotVehicleMatrices(group);
+      mesh.thinInstanceSetBuffer("matrix", group.matrices, 16, false);
+      mesh.thinInstanceCount = groupPlacements.length;
+      mesh.thinInstanceRefreshBoundingInfo(true);
+      groups.push(group);
+    }
+    this.lotVehicleBatches.set(key, { root, groups });
+  }
+
+  private updateLotVehicleMatrices(group: LotVehicleInstanceGroup): void {
+    this.writeLotVehicleMatrices(group);
+    group.mesh.thinInstanceBufferUpdated("matrix");
+    group.mesh.thinInstanceRefreshBoundingInfo(true);
+  }
+
+  private writeLotVehicleMatrices(group: LotVehicleInstanceGroup): void {
+    for (const [index, placement] of group.placements.entries()) {
+      const building = buildingAnchor(
+        placement.instance,
+        this.originX,
+        this.originZ,
+      );
+      const buildingRotation = Matrix.RotationY(building.rotationY);
+      const position = Vector3.TransformCoordinates(
+        placement.position,
+        buildingRotation,
+      );
+      position.addInPlace(new Vector3(building.x, building.y, building.z));
+      const rotation = Quaternion.RotationYawPitchRoll(
+        building.rotationY + placement.rotationY,
+        0,
+        0,
+      );
+      Matrix.Compose(Vector3.One(), rotation, position).copyToArray(
+        group.matrices,
+        index * 16,
+      );
+    }
+  }
+
+  private removeLotVehicleBatch(key: string): void {
+    const batch = this.lotVehicleBatches.get(key);
+    if (!batch) return;
+    batch.root.dispose(false, false);
+    this.lotVehicleBatches.delete(key);
   }
 
   /** Resolves after the first frame in which every placed mesh had compiled shaders and loaded textures. */

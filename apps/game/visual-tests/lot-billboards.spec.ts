@@ -102,7 +102,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           if (count === 1) placed();
         },
       );
-      buildings.setViewHeight(height, canvas.height);
+      buildings.setViewHeight(height, canvas.height, undefined, undefined, 1);
       const place = () =>
         new Promise<void>((resolve, reject) => {
           placed = resolve;
@@ -132,6 +132,11 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         if (!batch?.isEnabled()) throw new Error("Missing active lot batch.");
         const placedLod1 = scene.getTransformNodeByName("building-6,5-LOD1");
         const placedLod0 = scene.getTransformNodeByName("building-6,5-LOD0");
+        const closeVehicleRoot = scene.getTransformNodeByName(
+          "building-6,5-vehicles-0",
+        );
+        const vehicleBatchName = "building-chunk-0,0-vehicles-1";
+        const vehicleBatchRoot = scene.getTransformNodeByName(vehicleBatchName);
         const loadedAssets = Reflect.get(buildings, "assets") as Map<
           string,
           Promise<{
@@ -147,12 +152,81 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const templateLod1 = loaded?.container.transformNodes.find(
           (node) => node.name === "LOD1",
         );
-        if (!placedLod1 || !templateLod1) {
-          throw new Error("Missing placed or template LOD1 building.");
+        if (
+          !placedLod1 ||
+          !placedLod0 ||
+          !closeVehicleRoot ||
+          !vehicleBatchRoot ||
+          !templateLod1
+        ) {
+          throw new Error("Missing placed building or vehicle batch.");
         }
         const placedLod1Meshes = placedLod1
           .getChildMeshes(false)
           .filter((mesh) => mesh.getTotalIndices() > 0);
+        const closeVehicleMeshes = closeVehicleRoot
+          .getChildMeshes(false)
+          .filter((mesh) => mesh.getTotalIndices() > 0);
+        const vehicleBatchMeshes = vehicleBatchRoot
+          ?.getChildMeshes(false)
+          .filter((mesh) => mesh.getTotalIndices() > 0);
+        if (!vehicleBatchMeshes || vehicleBatchMeshes.length === 0) {
+          throw new Error("Missing chunk-batched parked vehicles.");
+        }
+        const thinCount = (mesh: AbstractMesh) =>
+          Number(Reflect.get(mesh, "thinInstanceCount") ?? 0);
+        const vehicleMatrices = (meshes: AbstractMesh[]) =>
+          meshes
+            .flatMap((mesh) => {
+              const count = thinCount(mesh);
+              const storage = Reflect.get(mesh, "_thinInstanceDataStorage") as {
+                matrixData?: Float32Array;
+              };
+              const matrices = storage.matrixData;
+              if (!matrices) throw new Error("Missing thin-instance matrices.");
+              return Array.from({ length: count }, (_, index) =>
+                Array.from(matrices.slice(index * 16, (index + 1) * 16)),
+              );
+            })
+            .map((matrix) => matrix.map((value) => Math.round(value * 10000)))
+            .sort((a, b) => a[12]! - b[12]! || a[14]! - b[14]!);
+        const closeVehicleTransforms = (meshes: AbstractMesh[]) =>
+          meshes
+            .map((mesh) => {
+              mesh.computeWorldMatrix(true);
+              return Array.from(mesh.getWorldMatrix().asArray(), (value) =>
+                Math.round(value * 10000),
+              );
+            })
+            .sort((a, b) => a[12]! - b[12]! || a[14]! - b[14]!);
+        const initialVehicleMatrices = vehicleMatrices(vehicleBatchMeshes);
+        const closeVehicleMatrices = closeVehicleTransforms(closeVehicleMeshes);
+        const originShiftX = Math.round(-grid.metersPerChunkEdge * 10000);
+        const originShiftZ = Math.round(grid.metersPerChunkEdge * 10000);
+        const vehicleModelCount = new Set(
+          closeVehicleMeshes.map((mesh) => mesh.geometry),
+        ).size;
+        const totalThinVehicles = vehicleBatchMeshes.reduce(
+          (sum, mesh) => sum + thinCount(mesh),
+          0,
+        );
+        buildings.setOrigin(grid.metersPerChunkEdge, -grid.metersPerChunkEdge);
+        const shiftedVehicleMatrices = vehicleMatrices(vehicleBatchMeshes);
+        const originShiftMatches =
+          shiftedVehicleMatrices.length === initialVehicleMatrices.length &&
+          shiftedVehicleMatrices.every(
+            (matrix, index) =>
+              matrix[12] ===
+                initialVehicleMatrices[index]![12]! + originShiftX &&
+              matrix[14] === initialVehicleMatrices[index]![14]! + originShiftZ,
+          );
+        const originShiftSample = {
+          before: initialVehicleMatrices[0]?.slice(12, 15),
+          after: shiftedVehicleMatrices[0]?.slice(12, 15),
+          expected: [originShiftX, 0, originShiftZ],
+        };
+        buildings.setOrigin(0, 0);
+        const restoredVehicleMatrices = vehicleMatrices(vehicleBatchMeshes);
         const templateLod1Meshes = templateLod1
           .getChildMeshes()
           .filter((mesh) => mesh.getTotalIndices() > 0);
@@ -185,12 +259,34 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const drawRanges = batch.subMeshes.length;
         buildings.setChunk(0, 0, []);
         const removed = batch.isDisposed() && !scene.getMeshByName(meshName);
+        const vehicleBatchRemoved =
+          vehicleBatchRoot.isDisposed() &&
+          !scene.getTransformNodeByName(vehicleBatchName);
         await place();
+        const rebuiltVehicleRoot =
+          scene.getTransformNodeByName(vehicleBatchName);
+        const rebuiltVehicleMeshes =
+          rebuiltVehicleRoot?.getChildMeshes(false) ?? [];
         return {
           withLot,
           withoutLot,
           replaced: await draw(),
           drawRanges,
+          closeVehicleCount: closeVehicleMeshes.length,
+          vehicleModelCount,
+          vehicleBatchCount: vehicleBatchMeshes.length,
+          totalThinVehicles,
+          closeVehicleMatrices,
+          initialVehicleMatrices,
+          shiftedVehicleMatrices,
+          originShiftMatches,
+          originShiftSample,
+          restoredVehicleMatrices,
+          rebuiltVehicleMatrices: vehicleMatrices(rebuiltVehicleMeshes),
+          hasPerBuildingFarVehicleGroup: Boolean(
+            scene.getTransformNodeByName("building-6,5-vehicles-1"),
+          ),
+          vehicleBatchRemoved,
           displaysLod1: placedLod1.isEnabled() && !placedLod0.isEnabled(),
           lod1MeshCount: placedLod1Meshes.length,
           lod1MaterialCount: new Set(
@@ -214,6 +310,18 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   );
   expect(result.drawRanges).toBe(1);
   expect(result.displaysLod1).toBe(true);
+  expect(result.closeVehicleCount).toBeGreaterThan(0);
+  expect(result.vehicleBatchCount).toBe(result.vehicleModelCount);
+  expect(result.totalThinVehicles).toBe(result.closeVehicleCount);
+  expect(result.initialVehicleMatrices).toEqual(result.closeVehicleMatrices);
+  expect(
+    result.originShiftMatches,
+    JSON.stringify(result.originShiftSample),
+  ).toBe(true);
+  expect(result.restoredVehicleMatrices).toEqual(result.initialVehicleMatrices);
+  expect(result.rebuiltVehicleMatrices).toEqual(result.initialVehicleMatrices);
+  expect(result.hasPerBuildingFarVehicleGroup).toBe(false);
+  expect(result.vehicleBatchRemoved).toBe(true);
   expect(result.lod1MeshCount).toBeLessThanOrEqual(2);
   expect(result.lod1MaterialCount).toBeLessThanOrEqual(2);
   expect(result.sharesTemplateGeometry).toBe(true);
