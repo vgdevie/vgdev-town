@@ -1052,9 +1052,9 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   });
   expect(lods.near.props).toBeGreaterThan(0);
   expect(lods.near.cars).toBeGreaterThan(0);
-  expect(lods.far.props).toBeGreaterThan(0);
-  expect(lods.far.props).toBeLessThan(lods.near.props);
-  expect(lods.far.cars).toBe(lods.near.cars);
+  // Far lot decoration and parked cars are drawn by shared chunk batches.
+  expect(lods.far.props).toBe(0);
+  expect(lods.far.cars).toBe(0);
   expect(lods.far.buildingTriangles).toBeGreaterThan(0);
   expect(lods.far.buildingTriangles).toBeLessThan(lods.near.buildingTriangles);
   expect(lods.far.triangles).toBeLessThan(lods.near.triangles);
@@ -1063,7 +1063,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
     lods.near.propTriangles,
   );
   expect(lods.decorationOnly.carTriangles).toBe(lods.near.carTriangles);
-  expect(lods.billboardOnly.propTriangles).toBe(lods.near.props);
+  expect(lods.billboardOnly.propTriangles).toBe(0);
   expect(lods.billboardOnly.carTriangles).toBe(lods.near.carTriangles);
   expect(lods.billboardOnly.buildingTriangles).toBe(
     lods.near.buildingTriangles,

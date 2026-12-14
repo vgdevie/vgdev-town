@@ -52,6 +52,19 @@ export class ChunkStreamer {
     const desired = new Map<string, { zone: ChunkZone; render: boolean }>();
     for (const zone of zones)
       desired.set(key(zone.cx, zone.cz), { zone, render: true });
+    // Rendered chunks survive a little past the preload zone, so panning back
+    // and forth across its edge does not rebuild them.
+    for (const zone of planChunks(
+      camera,
+      this.mapTiles,
+      GAME_CONSTANTS.streaming.preloadChunkRings +
+        GAME_CONSTANTS.streaming.unloadHysteresisChunkRings,
+    )) {
+      const id = key(zone.cx, zone.cz);
+      if (!desired.has(id) && this.entries.get(id)?.render) {
+        desired.set(id, { zone, render: true });
+      }
+    }
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
     const halfChunks =
       this.mapTiles / side / 2 + GAME_CONSTANTS.mapGenerator.fogRingChunks;
@@ -60,7 +73,8 @@ export class ChunkStreamer {
         GAME_CONSTANTS.water.renderHaloTiles) /
         side,
     );
-    for (const { cx, cz } of zones) {
+    for (const { zone } of [...desired.values()]) {
+      const { cx, cz } = zone;
       for (let dz = -haloRings; dz <= haloRings; dz++) {
         for (let dx = -haloRings; dx <= haloRings; dx++) {
           const x = cx + dx;

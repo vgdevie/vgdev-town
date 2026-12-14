@@ -755,6 +755,7 @@ export const GAME_CONSTANTS = {
     stressMapTilesPerEdge: 1024,
     mapSizeOptions: [128, 256, 512, 1024],
     preloadChunkRings: 2,
+    unloadHysteresisChunkRings: 1,
     chunkPriorityVisible: 0,
     chunkPriorityPreload: 1,
     chunkPriorityBackground: 2,

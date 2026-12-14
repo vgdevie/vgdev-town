@@ -26,6 +26,103 @@ describe("chunk streaming", () => {
     expect(() => planChunks(camera, 127)).toThrow();
   });
 
+  it("plans only chunks touching a rotated far-zoom footprint", () => {
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    const far = {
+      x: 37,
+      z: -61,
+      alpha: (-55 * Math.PI) / 180,
+      width: 295,
+      height: GAME_CONSTANTS.graphics.lodMaxViewHeightMeters,
+    };
+    const zones = planChunks(far, 256);
+    const ids = new Set(zones.map(({ cx, cz }) => `${cx},${cz}`));
+    const visible = new Set(
+      zones.filter((zone) => zone.visible).map(({ cx, cz }) => `${cx},${cz}`),
+    );
+    // Every ground point of the footprint lies in a visible chunk.
+    const pitch = (GAME_CONSTANTS.camera.pitchDegrees * Math.PI) / 180;
+    const depth = far.height / Math.sin(pitch);
+    const cos = Math.cos(far.alpha);
+    const sin = Math.sin(far.alpha);
+    for (let i = 0; i <= 20; i++) {
+      for (let j = 0; j <= 20; j++) {
+        const v = (i / 20 - 0.5) * depth;
+        const h = (j / 20 - 0.5) * far.width;
+        const x = far.x + v * cos - h * sin;
+        const z = far.z + v * sin + h * cos;
+        expect(
+          visible.has(`${Math.floor(x / size)},${Math.floor(z / size)}`),
+        ).toBe(true);
+      }
+    }
+    expect([...visible].every((id) => ids.has(id))).toBe(true);
+    // The axis-aligned bounds plus the same rings would cover far more chunks.
+    const extentX = Math.abs(sin) * far.width / 2 + Math.abs(cos) * depth / 2;
+    const extentZ = Math.abs(cos) * far.width / 2 + Math.abs(sin) * depth / 2;
+    const ring = GAME_CONSTANTS.streaming.preloadChunkRings;
+    const span = (center: number, extent: number) =>
+      Math.min(8, Math.floor((center + extent) / size) + ring) -
+      Math.max(-9, Math.floor((center - extent) / size) - ring) +
+      1;
+    const bounds = span(far.x, extentX) * span(far.z, extentZ);
+    expect(zones.length).toBeLessThan(bounds * 0.8);
+    expect(visible.size).toBeLessThan(zones.length);
+    expect(planChunks(far, 256, 0).every((zone) => zone.visible)).toBe(true);
+    expect(() => planChunks(far, 256, -1)).toThrow();
+  });
+
+  it("keeps rendered chunks across small pans at the preload edge", () => {
+    const remove = vi.fn();
+    const setRenderable = vi.fn();
+    const want = vi.fn((list: readonly [number, number, number][]) => {
+      for (const [cx, cz] of list) {
+        streamer.receive({
+          t: "chunk.data",
+          worldId: 0,
+          cx,
+          cz,
+          kinds: ["terrain"],
+          buffers: [new ArrayBuffer(1), buildingMask()],
+        });
+      }
+    });
+    const streamer = new ChunkStreamer(
+      GAME_CONSTANTS.streaming.stressMapTilesPerEdge,
+      { want, release: vi.fn() },
+      {
+        setChunk: vi.fn(),
+        setRenderable,
+        remove,
+        updateCamera: vi.fn(),
+        isRendered: () => true,
+        isIdle: () => true,
+        dispose: vi.fn(),
+      },
+    );
+    const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    streamer.update(camera);
+    want.mockClear();
+    for (let step = 0; step < 4; step++) {
+      streamer.update({ ...camera, x: size });
+      streamer.update(camera);
+    }
+    expect(remove).not.toHaveBeenCalled();
+    expect(setRenderable).not.toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.any(Number),
+      false,
+    );
+    // Only the first step forward requested a new column.
+    expect(want).toHaveBeenCalledTimes(1);
+    const dropped = () =>
+      remove.mock.calls.length +
+      setRenderable.mock.calls.filter(([, , render]) => !render).length;
+    streamer.update({ ...camera, x: 2 * size });
+    expect(dropped()).toBeGreaterThan(0);
+    streamer.dispose();
+  });
+
   it("unloads meshes and ignores responses for released chunks", () => {
     const want = vi.fn();
     const release = vi.fn();
@@ -191,11 +288,19 @@ describe("chunk streaming", () => {
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
     let largestSet = 0;
     for (let cx = -30; cx <= 30; cx++) {
-      streamer.update({ ...camera, x: cx * size });
+      const view = { ...camera, x: cx * size };
+      streamer.update(view);
       largestSet = Math.max(largestSet, live.size);
-      expect(live.size).toBe(
-        planChunks({ ...camera, x: cx * size }, 1024).length,
+      const ids = (rings?: number) =>
+        new Set(
+          planChunks(view, 1024, rings).map(({ cx, cz }) => `${cx},${cz}`),
+        );
+      const kept = ids(
+        GAME_CONSTANTS.streaming.preloadChunkRings +
+          GAME_CONSTANTS.streaming.unloadHysteresisChunkRings,
       );
+      expect([...ids()].every((id) => live.has(id))).toBe(true);
+      expect([...live].every((id) => kept.has(id))).toBe(true);
     }
     expect(largestSet).toBeLessThan(100);
     expect(release).toHaveBeenCalled();

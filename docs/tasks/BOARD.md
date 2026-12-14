@@ -129,6 +129,7 @@
 | [M5-32](A-engine/M5-32.md) | Батч дальних силуэтов пропсов участков | A | agent | — | heavy | review |
 | [M5-33](A-engine/M5-33.md) | Батч машин на участках вдали | A | agent | — | standard | review |
 | [M5-34](A-engine/M5-34.md) | Объединение частей LOD1 зданий | A | agent | — | heavy | review |
+| [M5-35](A-engine/M5-35.md) | Стриминг чанков на дальнем зуме без лишних мешей | A | agent | — | standard | review |
 
 ### M7
 

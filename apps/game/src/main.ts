@@ -68,6 +68,7 @@ import { LaneOverlay } from "./render/lane-overlay";
 import { TripMarkerOverlay } from "./render/trip-marker-overlay";
 import { BuildingLayer } from "./render/building-layer";
 import { decodeChunkBuildings } from "./streaming/chunk-buildings";
+import { StreamedBuildings } from "./streaming/streamed-buildings";
 import { TrafficGateOverlay } from "./render/traffic-gate-overlay";
 import { VehicleRenderer } from "./render/vehicle-renderer";
 import {
@@ -810,6 +811,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         )
       : undefined;
   buildingLayer?.setOrigin(originX, originZ);
+  let streamedBuildings: StreamedBuildings | undefined;
   const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
   const meshQueue = meshes
     ? new TerrainMeshQueue(
@@ -817,11 +819,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           set: (cx, cz, geometry, water) => {
             meshes.set(cx, cz, geometry, water);
             markerOverlay?.refreshChunk(cx, cz);
+            streamedBuildings?.rendered(cx, cz);
           },
           remove: (cx, cz) => {
             meshes.remove(cx, cz);
             markerOverlay?.refreshChunk(cx, cz);
-            buildingLayer?.removeChunk(cx, cz);
+            streamedBuildings?.hidden(cx, cz);
           },
           dispose: () => {
             buildingLayer?.dispose();
@@ -981,6 +984,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           {
             want: (list) => client.sendCommand({ t: "chunks.want", list }),
             release: (list) => {
+              for (const [cx, cz] of list) streamedBuildings?.released(cx, cz);
               if (client.isReady())
                 client.sendCommand({ t: "chunks.release", list });
             },
@@ -988,6 +992,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           meshQueue,
         )
       : undefined;
+  if (streamer && meshQueue && buildingLayer) {
+    streamedBuildings = new StreamedBuildings(
+      buildingLayer,
+      (cx, cz) => streamer.hasChunk(cx, cz),
+      (cx, cz) => meshQueue.isRendered(cx, cz),
+      reportActionError,
+    );
+  }
   miniMap =
     meshes && streamer && testScene === null
       ? createMiniMap(
@@ -1144,14 +1156,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         if (miniMap && encoded instanceof ArrayBuffer) {
           miniMap.receiveChunk(message, encoded.slice(0));
         }
-        if (buildingLayer && encoded instanceof ArrayBuffer) {
+        if (streamedBuildings && encoded instanceof ArrayBuffer) {
           const { cx, cz } = message;
-          decodeChunkBuildings(encoded.slice(0), cx, cz).then(
-            (instances) => buildingLayer.setChunk(cx, cz, instances),
-            (error: unknown) =>
-              reportActionError(
-                error instanceof Error ? error : new Error(String(error)),
-              ),
+          streamedBuildings.receive(
+            cx,
+            cz,
+            decodeChunkBuildings(encoded.slice(0), cx, cz),
           );
         }
         streamer.receive(message);
