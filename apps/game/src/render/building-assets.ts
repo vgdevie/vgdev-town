@@ -17,7 +17,6 @@ import type {
 import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createPropModel } from "./prop-model";
-import { createPropBillboard, setBillboardBounds } from "./prop-billboard";
 import {
   createSurfaceGrainTexture,
   lotGrainKind,
@@ -303,7 +302,6 @@ function projectGrainUvs(mesh: AbstractMesh): void {
 /** Lazily created templates shared by all lot props of a scene. */
 export class LotPropTemplates {
   private tree?: Mesh;
-  private readonly billboards = new Map<string, Mesh>();
   private readonly vehicles = new Map<string, Mesh>();
   private readonly models = new Map<string, Mesh>();
   private readonly propMaterials = new Map<
@@ -335,36 +333,6 @@ export class LotPropTemplates {
       this.vehicles.set(model, template);
     }
     const mesh = template.clone(name, parent);
-    mesh.setEnabled(true);
-    return mesh;
-  }
-
-  createTreeBillboard(name: string, parent: TransformNode | null): Mesh {
-    this.tree ??= createTreeTemplate(this.scene, this.simplified);
-    return this.cloneBillboard("legacy-tree", this.tree, name, parent);
-  }
-
-  createPropBillboard(
-    name: string,
-    asset: string,
-    parent: TransformNode | null,
-  ): Mesh {
-    return this.cloneBillboard(asset, this.propTemplate(asset), name, parent);
-  }
-
-  private cloneBillboard(
-    key: string,
-    source: Mesh,
-    name: string,
-    parent: TransformNode | null,
-  ): Mesh {
-    let template = this.billboards.get(key);
-    if (!template) {
-      template = createPropBillboard(source);
-      this.billboards.set(key, template);
-    }
-    const mesh = template.clone(name, parent);
-    setBillboardBounds(mesh, template);
     mesh.setEnabled(true);
     return mesh;
   }
@@ -402,8 +370,6 @@ export class LotPropTemplates {
   }
 
   dispose(): void {
-    for (const model of this.billboards.values()) model.dispose(false, true);
-    this.billboards.clear();
     this.tree?.dispose(false, true);
     for (const template of this.vehicles.values())
       template.dispose(false, true);
@@ -425,14 +391,11 @@ export function placeLotProps(
   headingAngle: (side: Side) => number,
   parent: TransformNode | null,
   prefix: string,
-  billboard = false,
 ): Mesh[] {
   const meshes: Mesh[] = [];
   for (const [index, tree] of (props.trees ?? []).entries()) {
     const name = `${prefix}-tree-${index}`;
-    const mesh = billboard
-      ? templates.createTreeBillboard(name, parent)
-      : templates.createTree(name, parent);
+    const mesh = templates.createTree(name, parent);
     mesh.position.copyFrom(toSpace(tree.pos_px));
     meshes.push(mesh);
   }
@@ -448,9 +411,7 @@ export function placeLotProps(
   }
   for (const prop of props.props ?? []) {
     const name = `${prefix}-prop-${prop.id}`;
-    const mesh = billboard
-      ? templates.createPropBillboard(name, prop.asset, parent)
-      : templates.createProp(name, prop.asset, parent);
+    const mesh = templates.createProp(name, prop.asset, parent);
     mesh.position.copyFrom(toSpace(prop.pos_px));
     mesh.rotation.y = headingAngle(prop.heading);
     meshes.push(mesh);

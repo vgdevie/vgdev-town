@@ -803,6 +803,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           scene,
           Number(BigInt.asUintN(32, BigInt(seed))),
           reportActionError,
+          (key, billboards) => meshes.setLotBillboards(key, billboards),
           (count) => {
             applicationRoot.dataset.renderedBuildings = String(count);
           },

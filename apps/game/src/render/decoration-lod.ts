@@ -2,7 +2,6 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 export type DecorationLod = 0 | 1 | 2;
-export const decorationLods = [0, 1, 2] as const;
 
 export function decorationLod(
   viewHeight: number,

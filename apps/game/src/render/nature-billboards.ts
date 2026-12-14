@@ -8,6 +8,9 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import { PROP_CATALOG } from "../../../../assets/props/catalog.mts";
+import { createTreeTemplate } from "../streaming/vegetation";
+import { createPropModel } from "./prop-model";
 import {
   BILLBOARD_CORNER_KIND,
   bakePropSilhouette,
@@ -22,46 +25,61 @@ interface AtlasFrame {
   radius: number;
 }
 
-/**
- * All far nature silhouettes in one texture, so a chunk needs one material.
- * Each cell is twice the silhouette size: the triangle overhang stays inside
- * the cell's transparent part instead of sampling a neighbour.
- */
+export const LEGACY_TREE_BILLBOARD = "legacy-tree";
+
+/** Each cell contains a silhouette and the transparent overhang of its triangle. */
+export function bakeDecorationAtlas(scene: Scene) {
+  const definitions = [...PROP_CATALOG, undefined];
+  const size = GAME_CONSTANTS.vegetation.billboardTexturePixels;
+  const cell = 2 * size;
+  const columns = Math.ceil(Math.sqrt(definitions.length));
+  const rows = Math.ceil(definitions.length / columns);
+  const width = columns * cell;
+  const height = rows * cell;
+  const pixels = new Uint8Array(width * height * 4);
+  const frames = new Map<string, AtlasFrame>();
+  definitions.forEach((definition, index) => {
+    const prop = definition?.id ?? LEGACY_TREE_BILLBOARD;
+    const source = definition
+      ? createPropModel(scene, definition, 1)
+      : createTreeTemplate(scene, true);
+    const silhouette = (() => {
+      try {
+        return bakePropSilhouette(source);
+      } finally {
+        source.dispose(false, true);
+      }
+    })();
+    const x0 = (index % columns) * cell;
+    const y0 = Math.floor(index / columns) * cell;
+    for (let y = 0; y < size; y++)
+      pixels.set(
+        silhouette.pixels.subarray(y * size * 4, (y + 1) * size * 4),
+        ((y0 + y) * width + x0) * 4,
+      );
+    frames.set(prop, {
+      corners: silhouetteCorners(silhouette),
+      uvs: [
+        x0 / width,
+        y0 / height,
+        (x0 + cell) / width,
+        y0 / height,
+        x0 / width,
+        (y0 + cell) / height,
+      ],
+      radius: silhouetteRadius(silhouette),
+    });
+  });
+  return { pixels, width, height, frames };
+}
+
 export class NatureBillboardAtlas {
   readonly material: StandardMaterial;
-  private readonly frames = new Map<string, AtlasFrame>();
+  private readonly frames: Map<string, AtlasFrame>;
 
-  constructor(scene: Scene, sources: readonly (readonly [string, Mesh])[]) {
-    if (sources.length === 0) throw new Error("Billboard atlas is empty.");
-    const size = GAME_CONSTANTS.vegetation.billboardTexturePixels;
-    const cell = 2 * size;
-    const columns = Math.ceil(Math.sqrt(sources.length));
-    const rows = Math.ceil(sources.length / columns);
-    const width = columns * cell;
-    const height = rows * cell;
-    const pixels = new Uint8Array(width * height * 4);
-    sources.forEach(([prop, source], index) => {
-      const silhouette = bakePropSilhouette(source);
-      const x0 = (index % columns) * cell;
-      const y0 = Math.floor(index / columns) * cell;
-      for (let y = 0; y < size; y++)
-        pixels.set(
-          silhouette.pixels.subarray(y * size * 4, (y + 1) * size * 4),
-          ((y0 + y) * width + x0) * 4,
-        );
-      this.frames.set(prop, {
-        corners: silhouetteCorners(silhouette),
-        uvs: [
-          x0 / width,
-          y0 / height,
-          (x0 + cell) / width,
-          y0 / height,
-          x0 / width,
-          (y0 + cell) / height,
-        ],
-        radius: silhouetteRadius(silhouette),
-      });
-    });
+  constructor(scene: Scene) {
+    const { pixels, width, height, frames } = bakeDecorationAtlas(scene);
+    this.frames = frames;
     const texture = RawTexture.CreateRGBATexture(
       pixels,
       width,
@@ -71,11 +89,7 @@ export class NatureBillboardAtlas {
       false,
       Texture.NEAREST_SAMPLINGMODE,
     );
-    this.material = createBillboardMaterial(
-      "nature-billboard-atlas",
-      texture,
-      "merged",
-    );
+    this.material = createBillboardMaterial("nature-billboard-atlas", texture);
   }
 
   frame(prop: string): AtlasFrame {
@@ -114,17 +128,13 @@ function visibleCount(bands: readonly number[], cullBand: number): number {
 }
 
 /**
- * Every far nature silhouette of one chunk in a single mesh. Instances are
- * sorted large-first (solid props, then ground cover), so hiding small props
- * shortens index ranges instead of rebuilding buffers.
+ * Every far decoration silhouette of one chunk in a single draw.
  */
 export class NatureBillboardBatch {
   readonly mesh: Mesh;
   private readonly solidBands: number[];
   private readonly coverBands: number[];
-  private readonly min: Vector3;
-  private readonly max: Vector3;
-  private visible: readonly [number, number] = [-1, -1];
+  private readonly range: SubMesh;
 
   constructor(
     name: string,
@@ -133,7 +143,15 @@ export class NatureBillboardBatch {
     instances: readonly NatureBillboardInstance[],
   ) {
     const bySize = (a: NatureBillboardInstance, b: NatureBillboardInstance) =>
-      b.sizeBand - a.sizeBand;
+      b.sizeBand - a.sizeBand ||
+      a.x - b.x ||
+      a.z - b.z ||
+      a.y - b.y ||
+      (a.prop < b.prop ? -1 : a.prop > b.prop ? 1 : 0) ||
+      a.scale - b.scale ||
+      a.tint[0] - b.tint[0] ||
+      a.tint[1] - b.tint[1] ||
+      a.tint[2] - b.tint[2];
     const solid = instances.filter((entry) => !entry.groundCover).sort(bySize);
     const cover = instances.filter((entry) => entry.groundCover).sort(bySize);
     this.solidBands = solid.map((entry) => entry.sizeBand);
@@ -148,8 +166,8 @@ export class NatureBillboardBatch {
       count * 3 > 0xffff
         ? new Uint32Array(count * 3)
         : new Uint16Array(count * 3);
-    this.min = new Vector3(Infinity, Infinity, Infinity);
-    this.max = new Vector3(-Infinity, -Infinity, -Infinity);
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
     ordered.forEach((entry, index) => {
       const frame = atlas.frame(entry.prop);
       for (let corner = 0; corner < 3; corner++) {
@@ -161,17 +179,20 @@ export class NatureBillboardBatch {
         uvs[vertex * 2 + 1] = frame.uvs[corner * 2 + 1];
         colors.set([...entry.tint, 1], vertex * 4);
       }
-      indices.set([index * 3, index * 3 + 2, index * 3 + 1], index * 3);
+      // The largest solid and cover props meet in the middle: both visible
+      // groups are contiguous even when each loses its smaller entries.
+      const slot = entry.groundCover ? index : solid.length - 1 - index;
+      indices.set([index * 3, index * 3 + 2, index * 3 + 1], slot * 3);
       const extent = frame.radius * entry.scale;
-      this.min.set(
-        Math.min(this.min.x, entry.x - extent),
-        Math.min(this.min.y, entry.y - extent),
-        Math.min(this.min.z, entry.z - extent),
+      min.set(
+        Math.min(min.x, entry.x - extent),
+        Math.min(min.y, entry.y - extent),
+        Math.min(min.z, entry.z - extent),
       );
-      this.max.set(
-        Math.max(this.max.x, entry.x + extent),
-        Math.max(this.max.y, entry.y + extent),
-        Math.max(this.max.z, entry.z + extent),
+      max.set(
+        Math.max(max.x, entry.x + extent),
+        Math.max(max.y, entry.y + extent),
+        Math.max(max.z, entry.z + extent),
       );
     });
     this.mesh = new Mesh(name, scene);
@@ -182,7 +203,20 @@ export class NatureBillboardBatch {
     this.mesh.setIndices(indices);
     this.mesh.material = atlas.material;
     this.mesh.isPickable = false;
-    this.mesh.setBoundingInfo(new BoundingInfo(this.min, this.max));
+    const bounds = new BoundingInfo(min, max);
+    this.mesh.setBoundingInfo(bounds);
+    this.mesh.releaseSubMeshes();
+    this.range = new SubMesh(
+      0,
+      0,
+      count * 3,
+      0,
+      0,
+      this.mesh,
+      undefined,
+      false,
+    );
+    this.range.setBoundingInfo(bounds);
     this.mesh.setEnabled(false);
   }
 
@@ -190,7 +224,7 @@ export class NatureBillboardBatch {
   get counts(): { total: number; drawn: number } {
     return {
       total: this.solidBands.length + this.coverBands.length,
-      drawn: Math.max(0, this.visible[0]) + Math.max(0, this.visible[1]),
+      drawn: this.range.indexCount / 3,
     };
   }
 
@@ -205,32 +239,8 @@ export class NatureBillboardBatch {
         ? visibleCount(this.coverBands, cullBand)
         : 0;
     this.mesh.setEnabled(solid + cover > 0);
-    if (solid === this.visible[0] && cover === this.visible[1]) return;
-    this.visible = [solid, cover];
-    const vertices = this.mesh.getTotalVertices();
-    const world = this.mesh.computeWorldMatrix(true);
-    this.mesh.subMeshes = [];
-    const range = (start: number, length: number) => {
-      if (length === 0) return;
-      new SubMesh(
-        0,
-        0,
-        vertices,
-        start * 3,
-        length * 3,
-        this.mesh,
-        undefined,
-        false,
-      )
-        .setBoundingInfo(new BoundingInfo(this.min, this.max))
-        .updateBoundingInfo(world);
-    };
-    if (solid + cover === this.solidBands.length + this.coverBands.length)
-      range(0, solid + cover);
-    else {
-      range(0, solid);
-      range(this.solidBands.length, cover);
-    }
+    this.range.indexStart = (this.solidBands.length - solid) * 3;
+    this.range.indexCount = (solid + cover) * 3;
   }
 
   dispose(): void {

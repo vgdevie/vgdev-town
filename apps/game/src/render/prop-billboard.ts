@@ -1,16 +1,12 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
-import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import { Material } from "@babylonjs/core/Materials/material.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
-import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
-import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
@@ -18,14 +14,7 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 export const BILLBOARD_CORNER_KIND = "propCorner";
 
 class BillboardOrientation extends MaterialPluginBase {
-  /**
-   * `instance` orients a template triangle around each thin-instance pivot;
-   * `merged` keeps pivots in positions and offsets corners from an attribute.
-   */
-  constructor(
-    material: StandardMaterial,
-    private readonly mode: "instance" | "merged",
-  ) {
+  constructor(material: StandardMaterial) {
     super(material, "PropBillboard", 100, undefined, true, true);
   }
 
@@ -41,7 +30,7 @@ class BillboardOrientation extends MaterialPluginBase {
   }
 
   override getAttributes(attributes: string[]): void {
-    if (this.mode === "merged") attributes.push(BILLBOARD_CORNER_KIND);
+    attributes.push(BILLBOARD_CORNER_KIND);
   }
 
   override bindForSubMesh(buffer: UniformBuffer, scene: Scene): void {
@@ -60,24 +49,15 @@ class BillboardOrientation extends MaterialPluginBase {
     const axes = `
         ${wgsl ? "let right =" : "vec3 right ="} ${vec3}(${view}[0].x, ${view}[1].x, ${view}[2].x);
         ${wgsl ? "let up =" : "vec3 up ="} ${vec3}(${view}[0].y, ${view}[1].y, ${view}[2].y);`;
-    if (this.mode === "merged") {
-      const corner = wgsl
-        ? `vertexInputs.${BILLBOARD_CORNER_KIND}`
-        : BILLBOARD_CORNER_KIND;
-      return {
-        CUSTOM_VERTEX_DEFINITIONS: wgsl
-          ? `attribute ${BILLBOARD_CORNER_KIND}: vec2f;`
-          : `attribute vec2 ${BILLBOARD_CORNER_KIND};`,
-        CUSTOM_VERTEX_UPDATE_WORLDPOS: `${axes}
-        worldPos = worldPos + ${vec4}(right * ${corner}.x + up * ${corner}.y, 0.0);
-      `,
-      };
-    }
+    const corner = wgsl
+      ? `vertexInputs.${BILLBOARD_CORNER_KIND}`
+      : BILLBOARD_CORNER_KIND;
     return {
+      CUSTOM_VERTEX_DEFINITIONS: wgsl
+        ? `attribute ${BILLBOARD_CORNER_KIND}: vec2f;`
+        : `attribute vec2 ${BILLBOARD_CORNER_KIND};`,
       CUSTOM_VERTEX_UPDATE_WORLDPOS: `${axes}
-        worldPos = finalWorld[3] + ${vec4}(
-          right * positionUpdated.x * length(finalWorld[0].xyz) +
-          up * positionUpdated.y * length(finalWorld[1].xyz), 0.0);
+        worldPos = worldPos + ${vec4}(right * ${corner}.x + up * ${corner}.y, 0.0);
       `,
     };
   }
@@ -124,7 +104,6 @@ export function silhouetteRadius({
 export function createBillboardMaterial(
   name: string,
   texture: Texture,
-  mode: "instance" | "merged",
 ): StandardMaterial {
   const scene = texture.getScene();
   if (!scene) throw new Error(`Billboard texture has no scene: ${name}`);
@@ -139,7 +118,7 @@ export function createBillboardMaterial(
   material.linkEmissiveWithDiffuse = true;
   material.emissiveColor = Color3.White();
   material.backFaceCulling = false;
-  new BillboardOrientation(material, mode);
+  new BillboardOrientation(material);
   return material;
 }
 
@@ -207,69 +186,7 @@ export function bakePropSilhouette(source: Mesh): PropSilhouette {
       }
     }
   }
+  if (!pixels.some((value, index) => index % 4 === 3 && value > 0))
+    throw new Error(`Empty billboard silhouette: ${source.name}`);
   return { pixels, left, base, width, height };
-}
-
-/** Bakes one alpha-tested triangle from the existing simplified geometry. */
-export function createPropBillboard(source: Mesh): Mesh {
-  const silhouette = bakePropSilhouette(source);
-  const size = GAME_CONSTANTS.vegetation.billboardTexturePixels;
-  const scene = source.getScene();
-  const mesh = new Mesh(`${source.name}-billboard`, scene);
-  const data = new VertexData();
-  data.positions = silhouetteCorners(silhouette).flatMap(([x, y]) => [x, y, 0]);
-  data.uvs = [0, 0, 2, 0, 0, 2];
-  data.indices = [0, 2, 1];
-  data.applyToMesh(mesh);
-  const texture = RawTexture.CreateRGBATexture(
-    silhouette.pixels,
-    size,
-    size,
-    scene,
-    false,
-    false,
-    Texture.NEAREST_SAMPLINGMODE,
-  );
-  mesh.material = createBillboardMaterial(mesh.name, texture, "instance");
-  mesh.isPickable = false;
-  mesh.setEnabled(false);
-  setBillboardBounds(mesh, mesh);
-  return mesh;
-}
-
-/** Bounds must enclose the visible rectangle in any camera orientation, not the source triangle. */
-export function setBillboardBounds(
-  mesh: Mesh,
-  template: Mesh,
-  matrices?: Float32Array,
-): void {
-  const triangle = template.getVerticesData(VertexBuffer.PositionKind);
-  if (!triangle)
-    throw new Error(`Missing billboard vertices: ${template.name}`);
-  const radius = Math.hypot(
-    triangle[0],
-    Math.max(Math.abs(triangle[1]), Math.abs((triangle[1] + triangle[7]) / 2)),
-  );
-  const min = new Vector3(-radius, -radius, -radius);
-  const max = new Vector3(radius, radius, radius);
-  if (matrices) {
-    min.setAll(Infinity);
-    max.setAll(-Infinity);
-    for (let i = 0; i < matrices.length; i += 16) {
-      const extent =
-        radius * Math.hypot(matrices[i], matrices[i + 1], matrices[i + 2]);
-      const [x, y, z] = [matrices[i + 12], matrices[i + 13], matrices[i + 14]];
-      min.set(
-        Math.min(min.x, x - extent),
-        Math.min(min.y, y - extent),
-        Math.min(min.z, z - extent),
-      );
-      max.set(
-        Math.max(max.x, x + extent),
-        Math.max(max.y, y + extent),
-        Math.max(max.z, z + extent),
-      );
-    }
-  }
-  mesh.setBoundingInfo(new BoundingInfo(min, max));
 }

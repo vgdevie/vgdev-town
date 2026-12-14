@@ -476,7 +476,8 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   if (!trees || !treesLod || !cover || !coverLod)
     throw new Error("Expected trees and ground cover in the chunk.");
   const billboard = scene.getMeshByName("nature-billboards-0,0");
-  if (!(billboard instanceof Mesh)) throw new Error("Missing chunk billboards.");
+  if (!(billboard instanceof Mesh))
+    throw new Error("Missing chunk billboards.");
   const instances = (filter: (mesh: Mesh) => boolean) =>
     detailed
       .filter(filter)
@@ -546,13 +547,37 @@ it("repositions, replaces, and disposes water meshes with their terrain chunk", 
   expect(drawnBillboards()).toBe(solidInstances);
   setViewHeight(threshold, threshold / billboardLodMultiplier);
   expect(drawnBillboards()).toBeGreaterThan(solidInstances);
-  expect(billboard.subMeshes.length).toBeLessThanOrEqual(2);
+  expect(billboard.subMeshes).toHaveLength(1);
+  meshes.setLotBillboards("0,0", [
+    {
+      prop: "legacy-tree",
+      x: 1,
+      y: 2,
+      z: 3,
+      scale: 1,
+      tint: [1, 1, 1],
+      sizeBand: 32,
+      groundCover: false,
+    },
+  ]);
+  const combined = scene.getMeshByName(billboard.name);
+  if (!(combined instanceof Mesh)) throw new Error("Missing combined batch.");
+  expect(billboard.isDisposed()).toBe(true);
+  expect(combined.isEnabled()).toBe(true);
+  expect(combined.getTotalIndices()).toBe(3 * (instances(() => true) + 1));
+  expect(combined.subMeshes).toHaveLength(1);
   setViewHeight(threshold);
   meshes.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
   expect(water?.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   expect(trees.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
   expect(treesLod.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
-  expect(billboard.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  expect(combined.position.x).toBe(-GAME_CONSTANTS.grid.metersPerChunkEdge);
+  expect(scene.getMeshByName(billboard.name)).toBe(combined);
+  meshes.setLotBillboards("0,0", []);
+  expect(combined.isDisposed()).toBe(true);
+  expect(scene.getMeshByName(billboard.name)?.getTotalIndices()).toBe(
+    3 * instances(() => true),
+  );
   meshes.set(0, 0, terrain, wet);
   expect(natureMeshes(scene, false)).toHaveLength(detailed.length);
   expect(

@@ -7,7 +7,7 @@ const primaryPort = testPort();
 const sourcePort = testPort(1);
 // These specs exercise dev-only behavior or import source modules in the browser.
 const sourceSpecs =
-  /(?:chunk-seams|dev-pwa|grid-basic|intersection-window|road-planner|terrain-history|touch-camera|wall-road-worker|water-worker)\.spec\.ts$/;
+  /(?:chunk-seams|dev-pwa|grid-basic|intersection-window|lot-billboards|road-planner|terrain-history|touch-camera|wall-road-worker|water-worker)\.spec\.ts$/;
 const primaryUrl = `http://127.0.0.1:${primaryPort}`;
 const sourceUrl = `http://127.0.0.1:${sourcePort}`;
 

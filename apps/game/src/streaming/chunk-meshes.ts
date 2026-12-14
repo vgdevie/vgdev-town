@@ -29,7 +29,6 @@ import {
 import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
 import { generateNaturePlacements } from "./vegetation";
-import { NATURE_PROP_IDS } from "./nature-biomes";
 import { NaturePropTemplates } from "../render/nature-props";
 import {
   NatureBillboardBatch,
@@ -84,6 +83,7 @@ interface RenderedChunk {
   bridgeBarriers: Mesh | undefined;
   bridgeStructure: Mesh | undefined;
   nature: NatureMesh[];
+  naturePlacements: NatureBillboardInstance[];
   natureBillboards: NatureBillboardBatch | undefined;
   border: LinesMesh;
   material: StandardMaterial;
@@ -104,6 +104,10 @@ export class ChunkMeshSet {
     readonly RoadLevelGroup[]
   >();
   private readonly chunks = new Map<string, RenderedChunk>();
+  private readonly lotBillboards = new Map<
+    string,
+    readonly NatureBillboardInstance[]
+  >();
   private originX = 0;
   private originZ = 0;
   private bordersVisible = true;
@@ -147,7 +151,7 @@ export class ChunkMeshSet {
       this.concreteArt.material,
       this.mutedRoadWallArt.material,
     ];
-    this.natureTemplates = new NaturePropTemplates(scene, NATURE_PROP_IDS);
+    this.natureTemplates = new NaturePropTemplates(scene);
   }
 
   set(
@@ -226,6 +230,7 @@ export class ChunkMeshSet {
       bridgeBarriers: undefined,
       bridgeStructure: undefined,
       nature: [],
+      naturePlacements: [],
       natureBillboards: undefined,
       border,
       material,
@@ -263,6 +268,8 @@ export class ChunkMeshSet {
     if (chunk.bridgeBarriers) this.shadows?.remove(chunk.bridgeBarriers);
     if (chunk.bridgeStructure) this.shadows?.remove(chunk.bridgeStructure);
     this.disposeNature(chunk);
+    chunk.natureBillboards?.dispose();
+    this.lotBillboards.delete(id);
     this.groundMeshes.delete(chunk.ground);
     chunk.ground.dispose();
     chunk.water?.dispose();
@@ -283,6 +290,16 @@ export class ChunkMeshSet {
     for (const chunk of this.chunks.values()) {
       this.position(chunk);
     }
+  }
+
+  setLotBillboards(
+    key: string,
+    billboards: readonly NatureBillboardInstance[],
+  ): void {
+    if (billboards.length) this.lotBillboards.set(key, billboards);
+    else if (!this.lotBillboards.delete(key)) return;
+    const chunk = this.chunks.get(key);
+    if (chunk) this.rebuildBillboards(chunk);
   }
 
   setSelectedRoadLevel(level: number): void {
@@ -450,6 +467,7 @@ export class ChunkMeshSet {
     for (const { cx, cz } of [...this.chunks.values()]) {
       this.remove(cx, cz);
     }
+    this.lotBillboards.clear();
     this.waterArt.material.dispose();
     this.waterArt.texture.dispose();
     this.roadWallMaterial.dispose();
@@ -548,8 +566,6 @@ export class ChunkMeshSet {
   private disposeNature(chunk: RenderedChunk): void {
     for (const { mesh } of chunk.nature) mesh.dispose();
     chunk.nature = [];
-    chunk.natureBillboards?.dispose();
-    chunk.natureBillboards = undefined;
   }
 
   private updateBillboards(chunk: RenderedChunk): void {
@@ -611,8 +627,6 @@ export class ChunkMeshSet {
       }
       return true;
     });
-    if (placements.length === 0) return;
-
     const groups = new Map<string, typeof placements>();
     for (const placement of placements) {
       const group = groups.get(placement.prop);
@@ -667,13 +681,27 @@ export class ChunkMeshSet {
         chunk.nature.push(entry);
       }
     }
+    chunk.naturePlacements = billboards;
+    this.position(chunk);
+    this.rebuildBillboards(chunk);
+  }
+
+  private rebuildBillboards(chunk: RenderedChunk): void {
+    const key = `${chunk.cx},${chunk.cz}`;
+    const instances = [
+      ...chunk.naturePlacements,
+      ...(this.lotBillboards.get(key) ?? []),
+    ];
+    chunk.natureBillboards?.dispose();
+    chunk.natureBillboards = undefined;
+    if (instances.length === 0) return;
     chunk.natureBillboards = new NatureBillboardBatch(
-      `nature-billboards-${chunk.cx},${chunk.cz}`,
+      `nature-billboards-${key}`,
       this.scene,
       this.natureTemplates.billboards(),
-      billboards,
+      instances,
     );
-    this.position(chunk);
+    chunk.natureBillboards.mesh.position.copyFrom(chunk.ground.position);
     this.updateBillboards(chunk);
   }
 

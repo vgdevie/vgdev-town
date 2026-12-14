@@ -14,10 +14,7 @@ export class NaturePropTemplates {
   private readonly materials = new Map<"flat" | "foliage", StandardMaterial>();
   private atlas: NatureBillboardAtlas | undefined;
 
-  constructor(
-    private readonly scene: Scene,
-    private readonly props: readonly string[],
-  ) {}
+  constructor(private readonly scene: Scene) {}
 
   get(prop: string): readonly [Mesh, Mesh] {
     let models = this.models.get(prop);
@@ -36,12 +33,9 @@ export class NaturePropTemplates {
     return models;
   }
 
-  /** Far silhouettes of every nature prop, baked from the simplified models. */
+  /** Shared atlas for nature and lot decoration. */
   billboards(): NatureBillboardAtlas {
-    this.atlas ??= new NatureBillboardAtlas(
-      this.scene,
-      this.props.map((prop) => [prop, this.get(prop)[1]] as const),
-    );
+    this.atlas ??= new NatureBillboardAtlas(this.scene);
     return this.atlas;
   }
 

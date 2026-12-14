@@ -2,7 +2,7 @@
 // spec: 16#отображение
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 import type { AssetContainer } from "@babylonjs/core/assetContainer.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
@@ -21,10 +21,13 @@ import { buildingCatalogEntry } from "./building-catalog";
 import {
   decorationCullBand,
   decorationLod,
-  decorationLods,
   decorationSizeBand,
   type DecorationLod,
 } from "./decoration-lod";
+import {
+  LEGACY_TREE_BILLBOARD,
+  type NatureBillboardInstance,
+} from "./nature-billboards";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
 
 interface LoadedBuilding {
@@ -37,7 +40,7 @@ interface PlacedNode {
   anchor: TransformNode;
   instance: PlacedBuildingInstance;
   levels: readonly [TransformNode, TransformNode];
-  props: readonly [TransformNode, TransformNode, TransformNode];
+  props: readonly [TransformNode, TransformNode];
   propMeshes: readonly Mesh[][];
   propSizeBands: readonly number[];
   vehicles: readonly [TransformNode, TransformNode];
@@ -105,6 +108,10 @@ export class BuildingLayer {
     private readonly scene: Scene,
     private readonly worldSeed: number,
     private readonly onError: (error: Error) => void,
+    private readonly setLotBillboards: (
+      key: string,
+      billboards: readonly NatureBillboardInstance[],
+    ) => void,
     private readonly onRenderedCount: (count: number) => void = () => {},
   ) {
     this.templates = new LotPropTemplates(scene);
@@ -184,6 +191,7 @@ export class BuildingLayer {
     cz: number,
     instances: readonly PlacedBuildingInstance[],
   ): void {
+    if (this.disposed) return;
     const key = `${cx},${cz}`;
     const version = (this.versions.get(key) ?? 0) + 1;
     this.versions.set(key, version);
@@ -192,6 +200,7 @@ export class BuildingLayer {
     );
     if (known.length === 0) {
       this.removeNodes(key);
+      this.setLotBillboards(key, []);
       return;
     }
     void Promise.all(known.map((instance) => this.load(instance.assetId)))
@@ -202,6 +211,40 @@ export class BuildingLayer {
           this.place(instance, loaded[index]),
         );
         this.chunks.set(key, nodes);
+        const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+        this.setLotBillboards(
+          key,
+          nodes.flatMap(({ instance, propMeshes, propSizeBands }, index) => {
+            const { x, y, z, rotationY } = buildingAnchor(
+              instance,
+              cx * size,
+              cz * size,
+            );
+            const transform = Matrix.RotationY(rotationY);
+            transform.setTranslationFromFloats(x, y, z);
+            const { trees, props } = loaded[index].metadata;
+            const ids = [
+              ...(trees ?? []).map(() => LEGACY_TREE_BILLBOARD),
+              ...(props ?? []).map(({ asset }) => asset),
+            ];
+            return propMeshes[0].map((mesh, i): NatureBillboardInstance => {
+              const { x, y, z } = Vector3.TransformCoordinates(
+                mesh.position,
+                transform,
+              );
+              return {
+                prop: ids[i],
+                x,
+                y,
+                z,
+                scale: 1,
+                tint: [1, 1, 1],
+                groundCover: false,
+                sizeBand: propSizeBands[i],
+              };
+            });
+          }),
+        );
         void this.whenDrawn(nodes).then(() => {
           if (this.chunks.get(key) === nodes) this.reportCount();
         });
@@ -215,6 +258,7 @@ export class BuildingLayer {
     const key = `${cx},${cz}`;
     this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
     this.removeNodes(key);
+    this.setLotBillboards(key, []);
   }
 
   setOrigin(originX: number, originZ: number): void {
@@ -227,7 +271,10 @@ export class BuildingLayer {
 
   dispose(): void {
     this.disposed = true;
-    for (const key of [...this.chunks.keys()]) this.removeNodes(key);
+    for (const key of this.chunks.keys()) {
+      this.removeNodes(key);
+      this.setLotBillboards(key, []);
+    }
     this.templates.dispose();
     this.simpleTemplates.dispose();
     for (const asset of this.assets.values()) {
@@ -313,7 +360,6 @@ export class BuildingLayer {
     const props = [
       new TransformNode(`${name}-props-0`, this.scene),
       new TransformNode(`${name}-props-1`, this.scene),
-      new TransformNode(`${name}-props-2`, this.scene),
     ] as const;
     const vehicles = [
       new TransformNode(`${name}-vehicles-0`, this.scene),
@@ -327,7 +373,7 @@ export class BuildingLayer {
       loaded.metadata.parking ?? [],
       parkingSeed(this.worldSeed, instance.originX, instance.originZ),
     );
-    const propMeshes = decorationLods.map((level) => {
+    const propMeshes = ([0, 1] as const).map((level) => {
       const templates = level === 0 ? this.templates : this.simpleTemplates;
       const position = ([x, y, z]: readonly [number, number, number]) =>
         new Vector3(
@@ -346,24 +392,21 @@ export class BuildingLayer {
         rotation,
         props[level],
         `${name}-lod${level}`,
-        level === 2,
       );
-      if (level !== 2) {
-        placeLotProps(
-          templates,
-          {
-            vehicles: parked.map((vehicle) => ({
-              model: vehicle.model,
-              pos_px: [...vehicle.pos_px] as PointPx,
-              heading: vehicle.heading,
-            })),
-          },
-          position,
-          rotation,
-          vehicles[level],
-          `${name}-lod${level}`,
-        );
-      }
+      placeLotProps(
+        templates,
+        {
+          vehicles: parked.map((vehicle) => ({
+            model: vehicle.model,
+            pos_px: [...vehicle.pos_px] as PointPx,
+            heading: vehicle.heading,
+          })),
+        },
+        position,
+        rotation,
+        vehicles[level],
+        `${name}-lod${level}`,
+      );
       return meshes;
     });
     for (const mesh of anchor.getChildMeshes()) mesh.isPickable = false;
@@ -382,12 +425,11 @@ export class BuildingLayer {
   }
 
   private updateLod(node: PlacedNode): void {
-    node.propMeshes[this.propLod].forEach((mesh, index) =>
+    node.propMeshes[this.propLod]?.forEach((mesh, index) =>
       mesh.setEnabled(node.propSizeBands[index] > this.propCullBand),
     );
-    for (const level of decorationLods)
-      node.props[level].setEnabled(level === this.propLod);
     for (const level of [0, 1] as const) {
+      node.props[level].setEnabled(level === this.propLod);
       node.levels[level].setEnabled(level === this.lod);
       node.vehicles[level].setEnabled(level === this.vehicleLod);
     }
