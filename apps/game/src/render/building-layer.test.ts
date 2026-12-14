@@ -1,5 +1,8 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
@@ -7,7 +10,9 @@ import { PROP_CATALOG } from "../../../../assets/props/catalog.mts";
 import {
   LotPropTemplates,
   isBuildingMetadata,
+  mergeLod1MeshGroups,
   placeLotProps,
+  validateLod1MaterialBudget,
 } from "./building-assets";
 import { buildingLod } from "./building-layer";
 
@@ -126,6 +131,68 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
   } finally {
     full.dispose();
     simple.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("merges LOD1 into two shared-material meshes and reuses their geometry", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const root = new TransformNode("LOD1", scene);
+  const facade = new StandardMaterial("facade", scene);
+  const flat = new StandardMaterial("flat", scene);
+  const source = [
+    MeshBuilder.CreateBox("mass_west_walls", {}, scene),
+    MeshBuilder.CreateBox("mass_east_plinth", {}, scene),
+    MeshBuilder.CreateBox("mass_main_roof", {}, scene),
+    MeshBuilder.CreateBox("lot_grass", {}, scene),
+  ];
+  for (const mesh of source) mesh.parent = root;
+  try {
+    const result = mergeLod1MeshGroups(
+      root,
+      source.slice(0, 2),
+      source.slice(2),
+      facade,
+      flat,
+    );
+    validateLod1MaterialBudget(result);
+    expect(result).toHaveLength(2);
+    expect(new Set(result.map((mesh) => mesh.material)).size).toBe(2);
+    expect(result.every((mesh) => mesh.subMeshes.length === 1)).toBe(true);
+    expect(result.every((mesh) => !scene.meshes.includes(mesh))).toBe(true);
+
+    const flatInstance = result[1].createInstance("placed-flat");
+    flatInstance.parent = root;
+    expect(flatInstance.getClassName()).toBe("InstancedMesh");
+    expect(flatInstance.geometry).toBe(result[1].geometry);
+  } finally {
+    root.dispose(false, false);
+    facade.dispose();
+    flat.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("rejects an LOD1 template that exceeds the material budget", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const material = new StandardMaterial("material", scene);
+  const meshes = [
+    MeshBuilder.CreateBox("one", {}, scene),
+    MeshBuilder.CreateBox("two", {}, scene),
+    MeshBuilder.CreateBox("three", {}, scene),
+  ];
+  for (const mesh of meshes) mesh.material = material;
+  try {
+    expect(() => validateLod1MaterialBudget(meshes)).toThrow(
+      "Building LOD1 exceeds its two-material budget",
+    );
+  } finally {
+    for (const mesh of meshes) mesh.dispose();
+    material.dispose();
     scene.dispose();
     engine.dispose();
   }

@@ -10,6 +10,7 @@ import { loadFacadeLibrary } from "./facade-library.mjs";
 import {
   BUILDING_VALIDATION_CODES,
   makeCliIssue,
+  validateLod1MaterialBudget,
   validateBuildingDescription,
 } from "./validate.mjs";
 
@@ -165,8 +166,19 @@ export async function runCli(args, io = process) {
     const destination =
       outputDirectory ?? resolve(dirname(resolve(descriptionFile)), "build");
     const outputPath = resolve(destination, "model.glb");
-    await mkdir(destination, { recursive: true });
     const geometry = buildBuildingGeometry(input, facadeAtlas);
+    const lod1Issues = validateLod1MaterialBudget(
+      geometry.lods.find(({ name }) => name === "LOD1")?.meshes,
+    );
+    if (lod1Issues.length > 0) {
+      for (const issue of lod1Issues) {
+        io.stderr.write(
+          `${descriptionFile}${issue.path}: error [${issue.code}] ${issue.message}\n`,
+        );
+      }
+      return 1;
+    }
+    await mkdir(destination, { recursive: true });
     await writeFile(outputPath, encodeGlb(geometry));
     if (input.lot) {
       await writeFile(

@@ -3,6 +3,7 @@
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 import type { AssetContainer } from "@babylonjs/core/assetContainer.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import type { Scene } from "@babylonjs/core/scene.js";
@@ -34,6 +35,7 @@ interface LoadedBuilding {
   container: AssetContainer;
   materials: BuildingMaterials;
   metadata: BuildingMetadata;
+  lod1Meshes: readonly Mesh[];
 }
 
 interface PlacedNode {
@@ -317,8 +319,28 @@ export class BuildingLayer {
           mesh.isPickable = false;
           if (mesh.getTotalVertices() > 0) materials.assign(mesh, true);
         }
+        const lod1Root = container.transformNodes.find(
+          (node) => node.name === "LOD1",
+        );
+        if (!(lod1Root instanceof TransformNode)) {
+          throw new Error("Building GLB is missing the LOD1 transform node.");
+        }
+        const lod1Meshes = lod1Root
+          .getChildMeshes(false)
+          .filter((mesh) => mesh.getTotalVertices() > 0);
+        const { sourceMeshes, mergedMeshes } = materials.optimizeLod1(
+          lod1Root,
+          lod1Meshes,
+        );
+        const mergedSources = new Set<AbstractMesh>(sourceMeshes);
+        container.meshes.splice(
+          0,
+          container.meshes.length,
+          ...container.meshes.filter((mesh) => !mergedSources.has(mesh)),
+          ...mergedMeshes,
+        );
         await materials.ready;
-        return { container, materials, metadata };
+        return { container, materials, metadata, lod1Meshes: mergedMeshes };
       })();
       this.assets.set(assetId, asset);
     }
@@ -334,7 +356,10 @@ export class BuildingLayer {
     const entries = loaded.container.instantiateModelsToScene(
       (source) => `${name}-${source}`,
       false,
-      { doNotInstantiate: true },
+      {
+        doNotInstantiate: (mesh) =>
+          !loaded.lod1Meshes.some((template) => template === mesh),
+      },
     );
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     const halfWidth = (instance.width * tile) / 2;

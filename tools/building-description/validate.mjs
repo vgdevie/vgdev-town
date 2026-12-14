@@ -822,6 +822,47 @@ export async function validateBuildingDescription(description, options = {}) {
   return { errors: stableIssues(errors), warnings: stableIssues(warnings) };
 }
 
+export function validateLod1MaterialBudget(meshes) {
+  const errors = [];
+  if (!Array.isArray(meshes) || meshes.length === 0) {
+    return [
+      {
+        code: "LOD1_MATERIAL_BUDGET",
+        path: "/lods/LOD1",
+        message: "LOD1 must contain at least one mesh.",
+      },
+    ];
+  }
+  const groups = new Set();
+  for (const [index, mesh] of meshes.entries()) {
+    const name = mesh?.name;
+    const group =
+      typeof name === "string" && /_(walls|plinth)$/.test(name)
+        ? "facade"
+        : typeof name === "string" &&
+            (/^lot_/.test(name) || /^mass_.+_(roof|details)$/.test(name))
+          ? "surfaces"
+          : undefined;
+    if (!group) {
+      errors.push({
+        code: "LOD1_MATERIAL_BUDGET",
+        path: `/lods/LOD1/meshes/${index}`,
+        message: `mesh "${String(name)}" has no supported LOD1 material group`,
+      });
+      continue;
+    }
+    groups.add(group);
+  }
+  if (groups.size > 2) {
+    errors.push({
+      code: "LOD1_MATERIAL_BUDGET",
+      path: "/lods/LOD1/materials",
+      message: `LOD1 resolves to ${groups.size} material groups; maximum is 2`,
+    });
+  }
+  return stableIssues(errors);
+}
+
 export function makeCliIssue(code, path, message) {
   return { code, path, message };
 }

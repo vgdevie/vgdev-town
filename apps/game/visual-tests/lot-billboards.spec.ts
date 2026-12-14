@@ -130,6 +130,41 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         await place();
         const batch = scene.getMeshByName(meshName);
         if (!batch?.isEnabled()) throw new Error("Missing active lot batch.");
+        const placedLod1 = scene.getTransformNodeByName("building-6,5-LOD1");
+        const placedLod0 = scene.getTransformNodeByName("building-6,5-LOD0");
+        const loadedAssets = Reflect.get(buildings, "assets") as Map<
+          string,
+          Promise<{
+            container: {
+              transformNodes: {
+                name: string;
+                getChildMeshes: () => AbstractMesh[];
+              }[];
+            };
+          }>
+        >;
+        const loaded = await loadedAssets.get("core:building/school_5x3");
+        const templateLod1 = loaded?.container.transformNodes.find(
+          (node) => node.name === "LOD1",
+        );
+        if (!placedLod1 || !templateLod1) {
+          throw new Error("Missing placed or template LOD1 building.");
+        }
+        const placedLod1Meshes = placedLod1
+          .getChildMeshes(false)
+          .filter((mesh) => mesh.getTotalIndices() > 0);
+        const templateLod1Meshes = templateLod1
+          .getChildMeshes()
+          .filter((mesh) => mesh.getTotalIndices() > 0);
+        const sharesTemplateGeometry =
+          placedLod1Meshes.length === templateLod1Meshes.length &&
+          placedLod1Meshes.every(
+            (mesh, index) =>
+              mesh.geometry === templateLod1Meshes[index].geometry,
+          );
+        const usesTemplateInstances = placedLod1Meshes.every(
+          (mesh) => mesh.getClassName() === "InstancedMesh",
+        );
         const round = (point: number[]) =>
           point.map((value) => Math.round(value * 10000)).join(",");
         const closeProps = scene
@@ -156,6 +191,13 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           withoutLot,
           replaced: await draw(),
           drawRanges,
+          displaysLod1: placedLod1.isEnabled() && !placedLod0.isEnabled(),
+          lod1MeshCount: placedLod1Meshes.length,
+          lod1MaterialCount: new Set(
+            placedLod1Meshes.map((mesh) => mesh.material),
+          ).size,
+          sharesTemplateGeometry,
+          usesTemplateInstances,
           removed,
           farProps: farProps.sort(),
           closeProps,
@@ -171,6 +213,11 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
     { grid: GAME_CONSTANTS.grid, terrain: GAME_CONSTANTS.terrain },
   );
   expect(result.drawRanges).toBe(1);
+  expect(result.displaysLod1).toBe(true);
+  expect(result.lod1MeshCount).toBeLessThanOrEqual(2);
+  expect(result.lod1MaterialCount).toBeLessThanOrEqual(2);
+  expect(result.sharesTemplateGeometry).toBe(true);
+  expect(result.usesTemplateInstances).toBe(true);
   expect(result.farProps.length).toBeGreaterThan(0);
   expect(result.farProps).toEqual(result.closeProps);
   expect(result.removed).toBe(true);

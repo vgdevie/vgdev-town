@@ -8,7 +8,10 @@ import test from "node:test";
 import { PNG } from "pngjs";
 import { runCli } from "./cli.mjs";
 import { decodeGrayscalePng, decodeIndexedPng } from "./indexed-png.mjs";
-import { validateBuildingDescription } from "./validate.mjs";
+import {
+  validateBuildingDescription,
+  validateLod1MaterialBudget,
+} from "./validate.mjs";
 import { glbMeshSummary } from "../../packages/building-gen/glb.ts";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 
@@ -65,6 +68,36 @@ function applyCase(base, fixture) {
 function allIssues(validation) {
   return [...validation.errors, ...validation.warnings];
 }
+
+test("validates LOD1 mesh groups against the two-material budget", () => {
+  assert.deepEqual(
+    validateLod1MaterialBudget([
+      { name: "mass_main_plinth" },
+      { name: "mass_main_walls" },
+      { name: "mass_main_roof" },
+      { name: "lot_marking" },
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    validateLod1MaterialBudget([{ name: "mass_main_detail_panel" }]),
+    [
+      {
+        code: "LOD1_MATERIAL_BUDGET",
+        path: "/lods/LOD1/meshes/0",
+        message:
+          'mesh "mass_main_detail_panel" has no supported LOD1 material group',
+      },
+    ],
+  );
+  assert.deepEqual(validateLod1MaterialBudget([]), [
+    {
+      code: "LOD1_MATERIAL_BUDGET",
+      path: "/lods/LOD1",
+      message: "LOD1 must contain at least one mesh.",
+    },
+  ]);
+});
 
 test("validates catalog ids and rotated prop bounds against the lot, masses and parking", async () => {
   const base = structuredClone(validDescription);

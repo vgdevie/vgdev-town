@@ -1004,14 +1004,19 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
         const meshes = node.anchor
           .getChildMeshes()
           .filter((mesh) => mesh.isEnabled() && mesh.getTotalIndices() > 0);
+        const buildingMeshes = meshes.filter(
+          (mesh) =>
+            !mesh.name.includes("-prop-") && !mesh.name.includes("-vehicle-"),
+        );
         return {
           triangles: meshes.reduce(
             (sum, mesh) => sum + mesh.getTotalIndices() / 3,
             0,
           ),
-          buildingTriangles: meshes
-            .filter((mesh) => mesh.name.includes("-mass_"))
-            .reduce((sum, mesh) => sum + mesh.getTotalIndices() / 3, 0),
+          buildingTriangles: buildingMeshes.reduce(
+            (sum, mesh) => sum + mesh.getTotalIndices() / 3,
+            0,
+          ),
           props: meshes.filter((mesh) => mesh.name.includes("-prop-")).length,
           cars: meshes.filter((mesh) => mesh.name.includes("-vehicle-")).length,
           propTriangles: meshes

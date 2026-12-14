@@ -18,8 +18,10 @@ import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createPropModel } from "./prop-model";
 import {
+  createSurfaceGrainAtlas,
   createSurfaceGrainTexture,
   lotGrainKind,
+  type SurfaceGrainAtlasLayer,
   type SurfaceGrainKind,
 } from "./surface-grain";
 import { createTreeFoliageTexture, treeFoliageUvs } from "./tree-foliage";
@@ -159,6 +161,10 @@ function colorFromRgb([red, green, blue]: readonly number[]): Color3 {
   return new Color3(red / 255, green / 255, blue / 255);
 }
 
+function colorTuple(color: Color3): [number, number, number] {
+  return [color.r, color.g, color.b];
+}
+
 /** Owns the materials of one building asset and assigns them by GLB mesh name. */
 export class BuildingMaterials {
   private readonly textures: Texture[];
@@ -166,6 +172,8 @@ export class BuildingMaterials {
   private readonly detail: StandardMaterial;
   private readonly named = new Map<string, StandardMaterial>();
   private readonly grains = new Map<SurfaceGrainKind, Texture>();
+  private lod1Flat?: StandardMaterial;
+  private lod1Textures: Texture[] = [];
   /** Resolves when both textures have loaded; rejects when one fails. */
   readonly ready: Promise<void>;
 
@@ -251,12 +259,153 @@ export class BuildingMaterials {
     mesh.material = this.detail;
   }
 
+  optimizeLod1(
+    root: TransformNode,
+    meshes: readonly AbstractMesh[],
+  ): { sourceMeshes: Mesh[]; mergedMeshes: Mesh[] } {
+    const facadeMeshes: Mesh[] = [];
+    const flatMeshes: Mesh[] = [];
+    for (const mesh of meshes) {
+      if (!(mesh instanceof Mesh)) {
+        throw new Error(`LOD1 mesh "${mesh.name}" cannot be merged.`);
+      }
+      const group = lod1MaterialGroup(mesh.name);
+      if (group === "facade") {
+        facadeMeshes.push(mesh);
+      } else if (group === "surfaces") {
+        flatMeshes.push(mesh);
+      } else {
+        throw new Error(
+          `LOD1 mesh "${mesh.name}" has no supported material group.`,
+        );
+      }
+    }
+    if (facadeMeshes.length + flatMeshes.length === 0) {
+      throw new Error("Building LOD1 has no geometry.");
+    }
+
+    const sourceMeshes = [...facadeMeshes, ...flatMeshes];
+    let flatMaterial: StandardMaterial | undefined;
+    if (flatMeshes.length > 0) {
+      const { material, textures } = this.createLod1FlatMaterial(flatMeshes);
+      this.lod1Flat = material;
+      this.lod1Textures = textures;
+      flatMaterial = material;
+    }
+    const mergedMeshes = mergeLod1MeshGroups(
+      root,
+      facadeMeshes,
+      flatMeshes,
+      this.facade,
+      flatMaterial,
+    );
+    validateLod1MaterialBudget(mergedMeshes);
+    return { sourceMeshes, mergedMeshes };
+  }
+
   dispose(): void {
     for (const material of this.named.values()) material.dispose();
     this.facade.dispose();
     this.detail.dispose();
+    this.lod1Flat?.dispose();
     for (const texture of this.textures) texture.dispose();
     for (const texture of this.grains.values()) texture.dispose();
+    for (const texture of this.lod1Textures) texture.dispose();
+  }
+
+  private createLod1FlatMaterial(meshes: readonly Mesh[]): {
+    material: StandardMaterial;
+    textures: Texture[];
+  } {
+    const entries = meshes.map((mesh) => {
+      const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+      const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
+      const material = mesh.material;
+      if (!positions || !normals || !(material instanceof StandardMaterial)) {
+        throw new Error(
+          `LOD1 surface "${mesh.name}" has invalid geometry or material.`,
+        );
+      }
+      const uvs = treeFoliageUvs(positions, normals);
+      const grain = surfaceGrainForMesh(mesh.name);
+      return { mesh, positions, uvs, grain, material };
+    });
+    let minU = Infinity;
+    let minV = Infinity;
+    let maxU = -Infinity;
+    let maxV = -Infinity;
+    for (const { uvs } of entries) {
+      for (let index = 0; index < uvs.length; index += 2) {
+        minU = Math.min(minU, uvs[index]);
+        minV = Math.min(minV, uvs[index + 1]);
+        maxU = Math.max(maxU, uvs[index]);
+        maxV = Math.max(maxV, uvs[index + 1]);
+      }
+    }
+    const originU = Math.floor(minU);
+    const originV = Math.floor(minV);
+    const spanCells = Math.ceil(Math.max(maxU - originU, maxV - originV)) + 1;
+    const layers: SurfaceGrainAtlasLayer[] = [];
+    const layerIndices = new Map<string, number>();
+    const entryLayers = new Map<Mesh, number>();
+    for (const entry of entries) {
+      const { material, grain } = entry;
+      const key = JSON.stringify([
+        grain,
+        material.emissiveColor.asArray(),
+        material.specularColor.asArray(),
+      ]);
+      let layer = layerIndices.get(key);
+      if (layer === undefined) {
+        layer = layers.length;
+        layerIndices.set(key, layer);
+        layers.push({
+          kind: grain,
+          emissive: colorTuple(material.emissiveColor),
+          specular: colorTuple(material.specularColor),
+        });
+      }
+      entryLayers.set(entry.mesh, layer);
+    }
+    for (const entry of entries) {
+      const { mesh, material, positions, uvs } = entry;
+      const layer = entryLayers.get(mesh);
+      if (layer === undefined) {
+        throw new Error(`LOD1 surface "${mesh.name}" has no atlas layer.`);
+      }
+      const mappedUvs = new Float32Array(uvs.length);
+      for (let index = 0; index < uvs.length; index += 2) {
+        mappedUvs[index] = (uvs[index] - originU) / spanCells;
+        mappedUvs[index + 1] =
+          (uvs[index + 1] - originV + layer * spanCells) /
+          (spanCells * layers.length);
+      }
+      mesh.setVerticesData(VertexBuffer.UVKind, mappedUvs);
+      const colors = new Float32Array((positions.length / 3) * 4);
+      for (let index = 0; index < colors.length; index += 4) {
+        colors[index] = material.diffuseColor.r;
+        colors[index + 1] = material.diffuseColor.g;
+        colors[index + 2] = material.diffuseColor.b;
+        colors[index + 3] = 1;
+      }
+      mesh.setVerticesData(VertexBuffer.ColorKind, colors, false, 4);
+      mesh.useVertexColors = true;
+    }
+    const atlas = createSurfaceGrainAtlas(this.scene, layers, spanCells);
+    const material = new StandardMaterial(
+      `${this.prefix}-lod1-surfaces-material`,
+      this.scene,
+    );
+    material.diffuseTexture = atlas.diffuse;
+    material.emissiveTexture = atlas.emissive;
+    material.specularTexture = atlas.specular;
+    material.diffuseColor = Color3.White();
+    material.emissiveColor = Color3.White();
+    material.specularColor = Color3.White();
+    return {
+      material,
+      textures: [atlas.diffuse, atlas.emissive, atlas.specular],
+    };
   }
 
   private flat(
@@ -287,6 +436,89 @@ export class BuildingMaterials {
       this.named.set(name, material);
     }
     return material;
+  }
+}
+
+export function mergeLod1MeshGroups(
+  root: TransformNode,
+  facadeMeshes: readonly Mesh[],
+  flatMeshes: readonly Mesh[],
+  facadeMaterial: StandardMaterial,
+  flatMaterial?: StandardMaterial,
+): Mesh[] {
+  const merged: Mesh[] = [];
+  if (facadeMeshes.length > 0) {
+    merged.push(
+      mergeLod1MeshGroup(root, facadeMeshes, facadeMaterial, "facade"),
+    );
+  }
+  if (flatMeshes.length > 0) {
+    if (!flatMaterial) {
+      throw new Error("Building LOD1 surfaces have no shared material.");
+    }
+    merged.push(mergeLod1MeshGroup(root, flatMeshes, flatMaterial, "surfaces"));
+  }
+  return merged;
+}
+
+export function validateLod1MaterialBudget(
+  meshes: readonly AbstractMesh[],
+): void {
+  if (
+    meshes.length > 2 ||
+    meshes.some(
+      (mesh) =>
+        mesh.subMeshes.length > 1 ||
+        !mesh.material ||
+        mesh.material.getClassName() === "MultiMaterial",
+    )
+  ) {
+    throw new Error(
+      `Building LOD1 exceeds its two-material budget (${meshes.length} meshes).`,
+    );
+  }
+}
+
+function mergeLod1MeshGroup(
+  root: TransformNode,
+  meshes: readonly Mesh[],
+  material: StandardMaterial,
+  label: string,
+): Mesh {
+  const receiveShadows = meshes.some((mesh) => mesh.receiveShadows);
+  for (const mesh of meshes) mesh.material = material;
+  const merged =
+    meshes.length === 1
+      ? meshes[0]
+      : Mesh.MergeMeshes([...meshes], true, true, undefined, false, false);
+  if (!merged) {
+    throw new Error(`Could not merge building LOD1 ${label} meshes.`);
+  }
+  if (meshes.length > 1) {
+    const rootInverse = root.computeWorldMatrix(true).clone();
+    rootInverse.invert();
+    merged.bakeTransformIntoVertices(rootInverse);
+    merged.parent = root;
+  }
+  merged.name = `LOD1-${label}`;
+  merged.material = material;
+  merged.isPickable = false;
+  merged.receiveShadows = receiveShadows;
+  merged.useVertexColors = label === "surfaces";
+  if (meshes.length > 1) root.getScene().removeMesh(merged, true);
+  return merged;
+}
+
+function surfaceGrainForMesh(name: string): SurfaceGrainKind | undefined {
+  const lot = /^lot_(.+)$/.exec(name);
+  if (lot) return lotGrainKind(lot[1]);
+  return /^mass_.+_roof$/.test(name) ? "roof" : undefined;
+}
+
+function lod1MaterialGroup(name: string): "facade" | "surfaces" | undefined {
+  if (/_(walls|plinth)$/.test(name)) return "facade";
+  if (/^lot_/.test(name) || /^mass_.+_(roof|details)$/.test(name)) {
+    return "surfaces";
   }
 }
 

@@ -128,7 +128,7 @@
 | [M5-31](A-engine/M5-31.md) | Плавная развилка и слияние шоссе на две рампы | A | agent | M5-29 | standard | review |
 | [M5-32](A-engine/M5-32.md) | Батч дальних силуэтов пропсов участков | A | agent | — | heavy | review |
 | [M5-33](A-engine/M5-33.md) | Батч машин на участках вдали | A | agent | — | standard | todo |
-| [M5-34](A-engine/M5-34.md) | Объединение частей LOD1 зданий | A | agent | — | heavy | todo |
+| [M5-34](A-engine/M5-34.md) | Объединение частей LOD1 зданий | A | agent | — | heavy | review |
 
 ### M7
 

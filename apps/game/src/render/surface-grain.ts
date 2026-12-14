@@ -8,6 +8,18 @@ export type SurfaceGrainKind = "grass" | "paving" | "asphalt" | "roof";
 const size = 16;
 const neutral = 220;
 
+export interface SurfaceGrainAtlasLayer {
+  kind?: SurfaceGrainKind;
+  emissive: readonly [number, number, number];
+  specular: readonly [number, number, number];
+}
+
+export interface SurfaceGrainAtlas {
+  diffuse: RawTexture;
+  emissive: RawTexture;
+  specular: RawTexture;
+}
+
 function hash(x: number, y: number, salt: number): number {
   let value = Math.imul(x + 1, 0x27d4eb2d) ^ Math.imul(y + 1, 0x165667b1);
   value = Math.imul(value ^ salt ^ (value >>> 15), 0x2c1b3c6d);
@@ -74,6 +86,91 @@ export function createSurfaceGrainTexture(
   texture.wrapV = Texture.WRAP_ADDRESSMODE;
   texture.level = 255 / neutral;
   return texture;
+}
+
+export function createSurfaceGrainAtlas(
+  scene: Scene,
+  layers: readonly SurfaceGrainAtlasLayer[],
+  spanCells: number,
+): SurfaceGrainAtlas {
+  if (
+    layers.length === 0 ||
+    !Number.isSafeInteger(spanCells) ||
+    spanCells <= 0
+  ) {
+    throw new RangeError("Surface-grain atlas dimensions must be positive.");
+  }
+  const width = spanCells * size;
+  const height = width * layers.length;
+  const diffusePixels = new Uint8Array(width * height * 4);
+  const emissivePixels = new Uint8Array(width * height * 4);
+  const specularPixels = new Uint8Array(width * height * 4);
+  for (const [layerIndex, layer] of layers.entries()) {
+    for (let y = 0; y < width; y++) {
+      for (let x = 0; x < width; x++) {
+        const toneValue = layer.kind
+          ? tone(layer.kind, x % size, y % size)
+          : neutral;
+        const offset = (layerIndex * width * width + y * width + x) * 4;
+        diffusePixels.set([toneValue, toneValue, toneValue, 255], offset);
+        emissivePixels.set(
+          [
+            Math.round(layer.emissive[0] * 255),
+            Math.round(layer.emissive[1] * 255),
+            Math.round(layer.emissive[2] * 255),
+            255,
+          ],
+          offset,
+        );
+        specularPixels.set(
+          [
+            Math.round(layer.specular[0] * 255),
+            Math.round(layer.specular[1] * 255),
+            Math.round(layer.specular[2] * 255),
+            255,
+          ],
+          offset,
+        );
+      }
+    }
+  }
+  const createAtlasTexture = (
+    name: string,
+    pixels: Uint8Array,
+    level: number,
+  ): RawTexture => {
+    const texture = RawTexture.CreateRGBATexture(
+      pixels,
+      width,
+      height,
+      scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+    );
+    texture.name = name;
+    texture.wrapU = Texture.CLAMP_ADDRESSMODE;
+    texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+    texture.level = level;
+    return texture;
+  };
+  return {
+    diffuse: createAtlasTexture(
+      "building-lod1-diffuse-atlas",
+      diffusePixels,
+      255 / neutral,
+    ),
+    emissive: createAtlasTexture(
+      "building-lod1-emissive-atlas",
+      emissivePixels,
+      1,
+    ),
+    specular: createAtlasTexture(
+      "building-lod1-specular-atlas",
+      specularPixels,
+      1,
+    ),
+  };
 }
 
 /** Picks the grain pattern from a lot material id such as `grass` or `paving_stone`. */

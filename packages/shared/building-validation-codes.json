@@ -15,6 +15,7 @@
   "INVALID_DETAIL": true,
   "INVALID_SOCKET": true,
   "INVALID_LOT": true,
+  "LOD1_MATERIAL_BUDGET": true,
   "INVALID_CONFIDENCE": true,
   "CONFIDENCE_PATH_MISSING": true,
   "LOW_CONFIDENCE": true,
