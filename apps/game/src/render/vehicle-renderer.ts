@@ -18,7 +18,6 @@ const MATRIX_COMPONENTS = 16;
 const VEHICLE_RENDER = GAME_CONSTANTS.traffic.vehicleRender;
 const MODELS = VEHICLE_RENDER.models;
 const VEHICLES = GAME_CONSTANTS.traffic.vehicles;
-const EMISSIVE = "#211b12";
 const GLASS = "#26333d";
 const DARK = "#2a2a2c";
 const HEADLIGHT = "#f2e6b0";
@@ -159,14 +158,20 @@ function paint(mesh: Mesh, hex: string): void {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
+function createVehicleMaterial(scene: Scene, name: string): StandardMaterial {
+  const material = new StandardMaterial(`${name}-material`, scene);
+  material.specularColor = Color3.Black();
+  material.linkEmissiveWithDiffuse = true;
+  material.emissiveColor.setAll(VEHICLE_RENDER.diffuseFill);
+  return material;
+}
+
 function createModel(
   scene: Scene,
   type: VehicleTypeDefinition,
 ): { mesh: Mesh; material: StandardMaterial } {
   const name = `vehicle-${type.id}-model`;
-  const material = new StandardMaterial(`${name}-material`, scene);
-  material.diffuseColor = Color3.White();
-  material.emissiveColor = Color3.FromHexString(EMISSIVE);
+  const material = createVehicleMaterial(scene, name);
   const parts: Mesh[] = type.parts.map(({ name: part, box, color }) => {
     const [width, height, depth, y, z] = box;
     const mesh = MeshBuilder.CreateBox(
@@ -286,9 +291,12 @@ function createRect(
     scene,
   );
   mesh.position.y = VEHICLE_RENDER.rectHeightMeters;
-  const material = new StandardMaterial(`${name}-material`, scene);
-  material.diffuseColor = color;
-  material.emissiveColor = Color3.FromHexString(EMISSIVE);
+  const material = createVehicleMaterial(scene, name);
+  material.diffuseColor = Color3.Lerp(
+    color,
+    Color3.White(),
+    VEHICLE_RENDER.rectColorLightenFraction,
+  );
   mesh.material = material;
   mesh.isPickable = false;
   mesh.setEnabled(false);

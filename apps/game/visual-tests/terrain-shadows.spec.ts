@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 import { waitForNextRenderedFrame } from "./render-helpers";
 
 test("the quay fixture renders its water-facing wall and parapet @terrain", async ({
@@ -217,7 +218,7 @@ test("bridge shadow shapes stay close across quality levels while zooming @terra
   const low = await capture("&shadows=on&shadowMapSize=512");
   const high = await capture("&shadows=on&shadowMapSize=2048");
   const differences = await page.evaluate(
-    async ({ off, low, high }) => {
+    async ({ off, low, high, shadowDarkness }) => {
       const read = async (base64: string) => {
         const image = await createImageBitmap(
           await (await fetch(`data:image/png;base64,${base64}`)).blob(),
@@ -242,9 +243,12 @@ test("bridge shadow shapes stay close across quality levels while zooming @terra
         for (let pixel = 0; pixel < unshadowed.length; pixel += 4) {
           const brightness =
             unshadowed[pixel] + unshadowed[pixel + 1] + unshadowed[pixel + 2];
+          // Use relative darkening so lighter shadows don't disappear from the
+          // shape comparison on surfaces with a darker base palette.
+          const threshold = (brightness * (1 - shadowDarkness)) / 2;
           const darkened = (image: Uint8ClampedArray) =>
             brightness - image[pixel] - image[pixel + 1] - image[pixel + 2] >
-            60;
+            threshold;
           const aShadow = darkened(lowQuality);
           const bShadow = darkened(highQuality);
           if (aShadow || bShadow) shadowed++;
@@ -257,7 +261,7 @@ test("bridge shadow shapes stay close across quality levels while zooming @terra
         far: await compare(off.far, low.far, high.far),
       };
     },
-    { off, low, high },
+    { off, low, high, shadowDarkness: GAME_CONSTANTS.graphics.shadowDarkness },
   );
   expect(errors).toEqual([]);
   expect(differences.near.shadowed).toBeGreaterThan(5000);

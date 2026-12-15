@@ -216,6 +216,9 @@ export class BuildingMaterials {
     this.facade.useAlphaFromDiffuseTexture = true;
     this.detail = new StandardMaterial(`${prefix}-detail-material`, scene);
     this.detail.diffuseColor = colorFromRgb(metadata.detailColor);
+    this.detail.specularColor.setAll(
+      GAME_CONSTANTS.building.roofSpecularStrength,
+    );
   }
 
   assign(mesh: AbstractMesh, inWorld = false): void {
@@ -227,7 +230,6 @@ export class BuildingMaterials {
       mesh.material = this.flat(
         mesh.name,
         this.metadata.markingColor ?? [0, 0, 0],
-        true,
         inWorld,
       );
       return;
@@ -237,7 +239,6 @@ export class BuildingMaterials {
       mesh.material = this.flat(
         mesh.name,
         this.metadata.lotColors?.[lotMatch[1]] ?? this.metadata.detailColor,
-        true,
         inWorld,
         lotGrainKind(lotMatch[1]),
       );
@@ -249,7 +250,6 @@ export class BuildingMaterials {
       mesh.material = this.flat(
         `roof-${roofMatch[1]}`,
         this.metadata.roofColors[roofMatch[1]] ?? this.metadata.detailColor,
-        false,
         false,
         "roof",
       );
@@ -411,7 +411,6 @@ export class BuildingMaterials {
   private flat(
     name: string,
     color: Rgb,
-    matte = true,
     inWorld = false,
     grain?: SurfaceGrainKind,
   ): StandardMaterial {
@@ -432,7 +431,9 @@ export class BuildingMaterials {
           GAME_CONSTANTS.building.lotAmbientFraction,
         );
       }
-      if (matte) material.specularColor = Color3.Black();
+      material.specularColor.setAll(
+        grain === "roof" ? GAME_CONSTANTS.building.roofSpecularStrength : 0,
+      );
       this.named.set(name, material);
     }
     return material;

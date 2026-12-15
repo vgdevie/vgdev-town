@@ -414,6 +414,8 @@ export const GAME_CONSTANTS = {
       sparseUpdateIntervalMs: 100,
       lodHysteresisFraction: 0.1,
       rectHeightMeters: 0.6,
+      diffuseFill: 0.32,
+      rectColorLightenFraction: 0.28,
       wheelTessellation: 6,
       // Parts are [width, height, length, centerY, centerZ] in meters; +Z is the front.
       models: {
@@ -786,7 +788,7 @@ export const GAME_CONSTANTS = {
     testShadowMapSize: 512,
     shadowMapSizeOptions: [512, 1024, 2048],
     shadowNormalBiasOptions: [0, 0.078125, 0.15625, 0.3125, 0.625, 0.9375],
-    shadowDarkness: 0.7,
+    shadowDarkness: 0.82,
     shadowBias: 0.001,
     shadowNormalBias: 0.15625,
     shadowPluginPriority: 200,
@@ -816,6 +818,7 @@ export const GAME_CONSTANTS = {
     lodViewHeightMeters: 240,
     lodHysteresisFraction: 0.1,
     lotAmbientFraction: 0.3,
+    roofSpecularStrength: 0.06,
     sectionVersion: 1,
     maxBuildingsPerChunk: 128,
     maxFootprintTiles: 8,

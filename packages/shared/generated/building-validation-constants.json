@@ -3,6 +3,7 @@
     "lodViewHeightMeters": 240,
     "lodHysteresisFraction": 0.1,
     "lotAmbientFraction": 0.3,
+    "roofSpecularStrength": 0.06,
     "sectionVersion": 1,
     "maxBuildingsPerChunk": 128,
     "maxFootprintTiles": 8,

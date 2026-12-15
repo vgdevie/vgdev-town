@@ -205,7 +205,7 @@ it("tilts models and rectangle LODs to match uphill and downhill lanes", () => {
   }
 });
 
-it("colors each rectangle with the visible average of its model", () => {
+it("lightens each rectangle's model color without losing the different vehicle colors", () => {
   const engine = new NullEngine();
   engines.push(engine);
   const scene = new Scene(engine);
@@ -215,10 +215,20 @@ it("colors each rectangle with the visible average of its model", () => {
       const model = scene.getMeshByName(`vehicle-${id}-model`) as Mesh;
       const rect = scene.getMeshByName(`vehicle-${id}-rect`);
       const color = averageVehicleColor(model);
-      expect(
-        (rect?.material as StandardMaterial).diffuseColor.equals(color),
-      ).toBe(true);
-      return color.toHexString();
+      const material = rect?.material;
+      if (!(material instanceof StandardMaterial)) {
+        throw new Error("Missing vehicle rectangle material.");
+      }
+      const lightened = material.diffuseColor;
+      const base = color.asArray();
+      const lift = lightened.asArray().map((channel, index) => {
+        expect(channel).toBeGreaterThan(base[index]!);
+        expect(channel).toBeLessThan(1);
+        return (channel - base[index]!) / (1 - base[index]!);
+      });
+      expect(lift[0]).toBeCloseTo(lift[1]!);
+      expect(lift[0]).toBeCloseTo(lift[2]!);
+      return lightened.toHexString();
     });
     expect(new Set(colors).size).toBe(vehicleIds.length);
 
