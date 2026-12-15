@@ -64,8 +64,10 @@ describe("chunk streaming", () => {
     }
     expect([...visible].every((id) => ids.has(id))).toBe(true);
     // The axis-aligned bounds plus the same rings would cover far more chunks.
-    const extentX = Math.abs(sin) * far.width / 2 + Math.abs(cos) * depth / 2;
-    const extentZ = Math.abs(cos) * far.width / 2 + Math.abs(sin) * depth / 2;
+    const extentX =
+      (Math.abs(sin) * far.width) / 2 + (Math.abs(cos) * depth) / 2;
+    const extentZ =
+      (Math.abs(cos) * far.width) / 2 + (Math.abs(sin) * depth) / 2;
     const ring = GAME_CONSTANTS.streaming.preloadChunkRings;
     const span = (center: number, extent: number) =>
       Math.min(8, Math.floor((center + extent) / size) + ring) -
@@ -258,6 +260,12 @@ describe("chunk streaming", () => {
     const total =
       want.mock.calls[0][0].length + planChunks(camera, 1024).length;
     expect(streamer.getLoadingProgress()).toEqual({ completed: 0, total });
+    expect(streamer.diagnostics).toEqual({
+      loading: want.mock.calls[0][0].length,
+      resident: 0,
+      visible: planChunks(camera, 1024).filter((zone) => zone.visible).length,
+      render: planChunks(camera, 1024).length,
+    });
     expect(streamer.hasChunk(cx, cz)).toBe(true);
     const buffer = new ArrayBuffer(1);
     streamer.receive({
@@ -276,6 +284,8 @@ describe("chunk streaming", () => {
       expect.any(ArrayBuffer),
     );
     expect(streamer.getLoadingProgress()).toEqual({ completed: 1, total });
+    expect(streamer.diagnostics.resident).toBe(1);
+    expect(streamer.diagnostics.loading).toBe(want.mock.calls[0][0].length - 1);
     isRendered.mockImplementation((x, z) => x === cx && z === cz);
     expect(streamer.getLoadingProgress()).toEqual({ completed: 2, total });
     streamer.update({ ...camera, x: 5000 });

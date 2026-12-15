@@ -304,6 +304,15 @@ if (
 const graphicsSettings: GraphicsSettings = isTestMode
   ? {
       ...DEFAULT_GRAPHICS_SETTINGS,
+      msaa: true,
+      shaderPrecision: "high",
+      chunkBorders: true,
+      decorationDensityPercent: GAME_CONSTANTS.vegetation.defaultDensityPercent,
+      decorationLodViewHeight: GAME_CONSTANTS.vegetation.lodViewHeightMeters,
+      vehicleLodViewHeight:
+        GAME_CONSTANTS.traffic.vehicleRender.rectLodViewHeightMeters,
+      buildingLodViewHeight: GAME_CONSTANTS.building.lodViewHeightMeters,
+      tripIntensity: GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier,
       shadows: parameters.get("shadows") === "on",
       shadowMapSize: testShadowMapSize,
       naturalColorCorrection: parameters.get("colorCorrection") === "on",
@@ -311,6 +320,7 @@ const graphicsSettings: GraphicsSettings = isTestMode
   : loadGraphicsSettings(localStorage);
 let graphicsPanel: GraphicsPanel | undefined;
 const perfRecorder = new PerfRecorder();
+let perfRecordingRevision = 0;
 let perfMeta: (() => Record<string, PerfValue>) | undefined;
 const perfPanel =
   isTestMode || waterPreview
@@ -319,6 +329,7 @@ const perfPanel =
         if (perfRecorder.recording) {
           perfPanel?.showLog(perfRecorder.stop());
         } else {
+          perfRecordingRevision++;
           perfRecorder.start(performance.now(), perfMeta?.() ?? {});
         }
         perfPanel?.setRecording(perfRecorder.recording);
@@ -703,10 +714,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let latestVehicleFrame: VehicleFrameMessage | undefined;
   let perfVehicleFrames = 0;
   let perfChunkMessages = 0;
+  let perfChunkHandleMs = 0;
+  let perfChunkHandleMaxMs = 0;
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
-    perfVehicleFrames++;
+    if (perfRecorder.recording) perfVehicleFrames++;
     if (acknowledgedOrigin !== originRevision) return;
     try {
       if (vehicleRenderer.update(frame, camera.target)) {
@@ -1150,7 +1163,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   }
   if (streamer) {
     unsubscribeChunkData = client.onChunkData((message) => {
-      perfChunkMessages++;
+      const startedAt = perfRecorder.recording ? performance.now() : undefined;
+      if (startedAt !== undefined) perfChunkMessages++;
       try {
         const encoded = message.buffers[0];
         if (miniMap && encoded instanceof ArrayBuffer) {
@@ -1170,6 +1184,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         reportMeshError(
           error instanceof Error ? error : new Error(String(error)),
         );
+      } finally {
+        if (startedAt !== undefined) {
+          const elapsed = performance.now() - startedAt;
+          perfChunkHandleMs += elapsed;
+          perfChunkHandleMaxMs = Math.max(perfChunkHandleMaxMs, elapsed);
+        }
       }
     });
   }
@@ -1945,6 +1965,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let renderedFrame = 0;
   let perfScene: SceneInstrumentation | undefined;
   let perfGpu: EngineInstrumentation | undefined;
+  let activePerfRevision = -1;
+  let previousPerfFrameEnd: number | undefined;
   const disposePerfInstrumentation = () => {
     perfScene?.dispose();
     perfGpu?.dispose();
@@ -1982,6 +2004,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       .memory;
     const decorations = meshes?.diagnostics;
     const buildings = buildingLayer?.diagnostics;
+    const streaming = streamer?.diagnostics;
+    const meshWork = meshQueue?.takeDiagnostics();
     const categories = activeMeshStats(scene);
     const values: Record<string, PerfValue> = {
       engine_fps: engine.getFps(),
@@ -2006,6 +2030,18 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       textures: scene.textures.length,
       geometries: scene.getGeometries().length,
       chunks_loaded: decorations?.chunks,
+      chunks_loading: streaming?.loading,
+      chunks_resident: streaming?.resident,
+      chunks_visible: streaming?.visible,
+      chunks_render_wanted: streaming?.render,
+      mesh_pending: meshWork?.pending,
+      mesh_active: meshWork?.active,
+      mesh_completed: meshWork?.completed,
+      mesh_discarded: meshWork?.discarded,
+      mesh_worker_ms_sum: meshWork?.workerMs,
+      mesh_worker_ms_max: meshWork?.workerMaxMs,
+      mesh_apply_ms_sum: meshWork?.applyMs,
+      mesh_apply_ms_max: meshWork?.applyMaxMs,
       deco_lod: decorations?.decorationLod,
       deco_cull_band: decorations?.cullBand,
       ground_cover_hidden: decorations?.groundCoverHidden,
@@ -2020,6 +2056,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       vehicle_draws: vehicleRenderer.drawCallCount,
       vehicle_frames: perfVehicleFrames,
       chunk_msgs: perfChunkMessages,
+      chunk_handle_ms_sum: perfChunkHandleMs,
+      chunk_handle_ms_max: perfChunkHandleMaxMs,
       heap_mb: memory ? memory.usedJSHeapSize / 2 ** 20 : undefined,
       shadows: graphicsSettings.shadows,
       shadow_map: graphicsSettings.shadowMapSize,
@@ -2028,6 +2066,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       deco_lod_h: graphicsSettings.decorationLodViewHeight,
       vehicle_lod_h: graphicsSettings.vehicleLodViewHeight,
       building_lod_h: graphicsSettings.buildingLodViewHeight,
+      graphics_current: JSON.stringify(graphicsSettings),
     };
     for (const category of MESH_CATEGORIES) {
       values[`${category}_m`] = categories[category].meshes;
@@ -2035,6 +2074,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
     perfVehicleFrames = 0;
     perfChunkMessages = 0;
+    perfChunkHandleMs = 0;
+    perfChunkHandleMaxMs = 0;
     return values;
   };
   const disposeBeforePerf = disposeStreaming;
@@ -2044,7 +2085,23 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   };
   renderer.engine.runRenderLoop(() => {
     const frameStart = performance.now();
+    if (
+      perfRecorder.recording &&
+      activePerfRevision !== perfRecordingRevision
+    ) {
+      activePerfRevision = perfRecordingRevision;
+      previousPerfFrameEnd = undefined;
+      perfChunkMessages = 0;
+      perfVehicleFrames = 0;
+      perfChunkHandleMs = 0;
+      perfChunkHandleMaxMs = 0;
+      meshQueue?.setRecording(false);
+      meshQueue?.setRecording(true);
+    } else if (!perfRecorder.recording) {
+      meshQueue?.setRecording(false);
+    }
     let loadingFinished = false;
+    let streamMs = 0;
     if (camera.orthoTop !== null && camera.orthoBottom !== null) {
       const height = camera.orthoTop - camera.orthoBottom;
       vehicleRenderer.setViewHeight(
@@ -2116,6 +2173,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       ) {
         throw new Error("Orthographic camera bounds are unavailable.");
       }
+      const streamStart = perfRecorder.recording ? performance.now() : 0;
       streamer.update({
         x: globalX,
         z: globalZ,
@@ -2123,6 +2181,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         width: camera.orthoRight - camera.orthoLeft,
         height: camera.orthoTop - camera.orthoBottom,
       });
+      if (perfRecorder.recording) streamMs = performance.now() - streamStart;
       const now = performance.now();
       if (
         liveTraffic &&
@@ -2207,7 +2266,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         applicationRoot.dataset.testReady = "true";
       }
     }
+    const shadowStart = perfRecorder.recording ? performance.now() : 0;
     shadows.update(camera);
+    const shadowMs = perfRecorder.recording
+      ? performance.now() - shadowStart
+      : 0;
     const renderStart = performance.now();
     scene.render();
     const frameEnd = performance.now();
@@ -2228,6 +2291,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         perfRecorder.frame(frameEnd, {
           update_ms: renderStart - frameStart,
           render_ms: frameEnd - renderStart,
+          between_frames_ms:
+            previousPerfFrameEnd === undefined
+              ? 0
+              : frameStart - previousPerfFrameEnd,
+          stream_ms: streamMs,
+          shadow_update_ms: shadowMs,
           eval_ms: perfScene.activeMeshesEvaluationTimeCounter.current,
           rtt_ms: perfScene.renderTargetsRenderTimeCounter.current,
           draw_calls: perfScene.drawCallsCounter.current,
@@ -2235,8 +2304,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       ) {
         perfRecorder.sample(frameEnd, collectPerfSample());
       }
+      previousPerfFrameEnd = frameEnd;
     } else if (perfScene) {
       disposePerfInstrumentation();
+      previousPerfFrameEnd = undefined;
     }
     if (loadingFinished) {
       loadingProgress.value = loadingProgress.max;

@@ -78,6 +78,74 @@ function builds(worker: FakeWorker): Extract<MeshRequest, { t: "build" }>[] {
 }
 
 describe("terrain mesh queue", () => {
+  it("records completed and discarded jobs per interval only while recording", () => {
+    const now = vi.spyOn(performance, "now");
+    now
+      .mockReturnValueOnce(100)
+      .mockReturnValueOnce(125)
+      .mockReturnValueOnce(126)
+      .mockReturnValueOnce(130);
+    const worker = new FakeWorker();
+    const queue = new TerrainMeshQueue(
+      { set: vi.fn(), remove: vi.fn() },
+      vi.fn(),
+      singleChunk,
+      worker,
+    );
+    queue.setRecording(true);
+    queue.setChunk(0, 0, new ArrayBuffer(1), true, buildingMask());
+    queue.updateCamera(camera);
+    expect(queue.takeDiagnostics()).toMatchObject({ active: true, pending: 0 });
+    worker.reply({
+      t: "mesh",
+      requestId: builds(worker)[0].requestId,
+      geometry,
+      water,
+    });
+    expect(queue.takeDiagnostics()).toMatchObject({
+      completed: 1,
+      discarded: 0,
+      active: false,
+      workerMs: 25,
+      workerMaxMs: 25,
+      applyMs: 4,
+      applyMaxMs: 4,
+    });
+    expect(queue.takeDiagnostics()).toMatchObject({
+      completed: 0,
+      workerMs: 0,
+      applyMs: 0,
+    });
+    queue.setChunk(0, 0, new ArrayBuffer(1), true, buildingMask());
+    queue.updateCamera(camera);
+    queue.setChunk(0, 0, new ArrayBuffer(1), true, buildingMask());
+    worker.reply({
+      t: "mesh",
+      requestId: builds(worker)[1].requestId,
+      geometry,
+      water,
+    });
+    expect(queue.takeDiagnostics()).toMatchObject({
+      completed: 0,
+      discarded: 1,
+      pending: 1,
+    });
+    queue.setRecording(false);
+    queue.updateCamera(camera);
+    worker.reply({
+      t: "mesh",
+      requestId: builds(worker)[2].requestId,
+      geometry,
+      water,
+    });
+    expect(queue.takeDiagnostics()).toMatchObject({
+      completed: 0,
+      discarded: 0,
+    });
+    queue.dispose();
+    now.mockRestore();
+  });
+
   it("prioritizes the current camera and starts at most one build per frame", () => {
     const worker = new FakeWorker();
     const target = { set: vi.fn(), remove: vi.fn() };

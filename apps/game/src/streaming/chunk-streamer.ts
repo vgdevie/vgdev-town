@@ -160,6 +160,25 @@ export class ChunkStreamer {
     return this.entries.has(key(cx, cz));
   }
 
+  get diagnostics(): {
+    loading: number;
+    resident: number;
+    visible: number;
+    render: number;
+  } {
+    let loading = 0;
+    let resident = 0;
+    let visible = 0;
+    let render = 0;
+    for (const entry of this.entries.values()) {
+      if (entry.state === "loading") loading++;
+      else resident++;
+      if (entry.zone.visible) visible++;
+      if (entry.render) render++;
+    }
+    return { loading, resident, visible, render };
+  }
+
   receive(message: ChunkDataMessage): void {
     const entry = this.entries.get(key(message.cx, message.cz));
     if (!entry) {

@@ -16,7 +16,7 @@ it("toggles natural color correction and restores the previous curves", () => {
     const originalCurves = processing.colorCurves;
     const graphics = new GraphicsController(
       { engine, camera, textures: [] },
-      { ...DEFAULT_GRAPHICS_SETTINGS },
+      { ...DEFAULT_GRAPHICS_SETTINGS, naturalColorCorrection: false },
       false,
     );
 
@@ -55,7 +55,10 @@ it("restores previously enabled scene color curves when the option is disabled",
       { ...DEFAULT_GRAPHICS_SETTINGS, naturalColorCorrection: true },
       false,
     );
-    graphics.apply({ ...DEFAULT_GRAPHICS_SETTINGS });
+    graphics.apply({
+      ...DEFAULT_GRAPHICS_SETTINGS,
+      naturalColorCorrection: false,
+    });
     expect(processing.colorCurvesEnabled).toBe(true);
     expect(processing.colorCurves).toBe(originalCurves);
   } finally {

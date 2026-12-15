@@ -38,6 +38,27 @@ interface Job {
   id: number;
   entry: Entry;
   revision: number;
+  startedAt?: number;
+}
+
+interface MeshPerformance {
+  completed: number;
+  discarded: number;
+  workerMs: number;
+  workerMaxMs: number;
+  applyMs: number;
+  applyMaxMs: number;
+}
+
+function emptyPerformance(): MeshPerformance {
+  return {
+    completed: 0,
+    discarded: 0,
+    workerMs: 0,
+    workerMaxMs: 0,
+    applyMs: 0,
+    applyMaxMs: 0,
+  };
 }
 
 const key = (cx: number, cz: number) => `${cx},${cz}`;
@@ -53,6 +74,8 @@ export class TerrainMeshQueue {
   private active: Job | undefined;
   private nextId = 0;
   private disposed = false;
+  private recording = false;
+  private performance = emptyPerformance();
 
   constructor(
     private readonly target: MeshTarget,
@@ -142,7 +165,12 @@ export class TerrainMeshQueue {
       )[0];
     if (!next) return;
     this.pending.delete(next);
-    const job = { id: this.nextId++, entry: next, revision: next.revision };
+    const job: Job = {
+      id: this.nextId++,
+      entry: next,
+      revision: next.revision,
+      startedAt: this.recording ? performance.now() : undefined,
+    };
     this.active = job;
     this.worker.postMessage({
       t: "build",
@@ -154,6 +182,23 @@ export class TerrainMeshQueue {
 
   isRendered(cx: number, cz: number): boolean {
     return this.entries.get(key(cx, cz))?.rendered === true;
+  }
+
+  setRecording(recording: boolean): void {
+    if (this.recording === recording) return;
+    this.recording = recording;
+    this.performance = emptyPerformance();
+    if (this.active) this.active.startedAt = undefined;
+  }
+
+  takeDiagnostics(): MeshPerformance & { pending: number; active: boolean } {
+    const result = {
+      ...this.performance,
+      pending: this.pending.size,
+      active: Boolean(this.active),
+    };
+    this.performance = emptyPerformance();
+    return result;
   }
 
   isIdle(): boolean {
@@ -225,15 +270,33 @@ export class TerrainMeshQueue {
       return;
     }
     this.active = undefined;
+    if (this.recording && job.startedAt !== undefined) {
+      const elapsed = performance.now() - job.startedAt;
+      this.performance.workerMs += elapsed;
+      this.performance.workerMaxMs = Math.max(
+        this.performance.workerMaxMs,
+        elapsed,
+      );
+    }
     const entry = this.entries.get(key(job.entry.cx, job.entry.cz));
     if (entry === job.entry && entry.revision === job.revision) {
       try {
+        const startedAt = this.recording ? performance.now() : undefined;
         this.target.set(entry.cx, entry.cz, message.geometry, message.water);
+        if (startedAt !== undefined) {
+          const elapsed = performance.now() - startedAt;
+          this.performance.completed++;
+          this.performance.applyMs += elapsed;
+          this.performance.applyMaxMs = Math.max(
+            this.performance.applyMaxMs,
+            elapsed,
+          );
+        }
         entry.rendered = true;
       } catch (error) {
         this.fail(error instanceof Error ? error : new Error(String(error)));
       }
-    }
+    } else if (this.recording) this.performance.discarded++;
   }
 
   private fail(error: Error): void {

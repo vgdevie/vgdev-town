@@ -77,17 +77,71 @@ test("natural color correction is optional and persists across reloads @ui", asy
   await page.goto("/");
   await page.locator("#settings").click();
   const correction = page.getByLabel("Natural color correction");
-  await expect(correction).not.toBeChecked();
-  await correction.check();
+  await expect(correction).toBeChecked();
+  await correction.uncheck();
   await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
 
   await page.reload();
   await page.locator("#settings").click();
-  await expect(correction).toBeChecked();
-  await correction.uncheck();
+  await expect(correction).not.toBeChecked();
+  await correction.check();
   await page.reload();
   await page.locator("#settings").click();
-  await expect(correction).not.toBeChecked();
+  await expect(correction).toBeChecked();
+});
+
+test("performance recording includes streaming and frame diagnostics @ui", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await page.locator("#new-map").click();
+  await page.locator("#map-size").selectOption("128");
+  await page.locator("#seed-input").fill("42");
+  await page.locator('input[name="preset"][value="plain"]').check();
+  await page.locator("#create-world").click();
+  const record = page.getByRole("button", {
+    name: "Start performance recording",
+  });
+  await expect(record).toBeVisible({ timeout: 90_000 });
+  await record.click();
+  await page.waitForTimeout(1500);
+  await page
+    .getByRole("button", { name: "Stop performance recording" })
+    .click();
+  const csv = await page.locator(".perf-log__text").inputValue();
+  const header = csv.split("\n").find((line) => line.startsWith("t_s,"));
+  expect(header).toBeDefined();
+  for (const column of [
+    "between_frames_ms_avg",
+    "stream_ms_max",
+    "shadow_update_ms_max",
+    "chunks_loading",
+    "chunks_visible",
+    "chunks_render_wanted",
+    "mesh_pending",
+    "mesh_completed",
+    "mesh_worker_ms_sum",
+    "mesh_apply_ms_max",
+    "chunk_handle_ms_max",
+    "graphics_current",
+  ])
+    expect(header?.split(",")).toContain(column);
+  const rows = csv.split("\n").filter((line) => /^\d/.test(line));
+  expect(rows.length).toBeGreaterThan(0);
+  const columns = header!.split(",");
+  const row = rows[0].split(",");
+  for (const column of [
+    "between_frames_ms_avg",
+    "stream_ms_max",
+    "chunks_resident",
+    "mesh_pending",
+    "mesh_apply_ms_max",
+  ]) {
+    const value = row[columns.indexOf(column)];
+    expect(value).not.toBe("");
+    expect(Number.isFinite(Number(value))).toBe(true);
+  }
 });
 
 test("LOD thresholds are independent and persist without reload @ui", async ({

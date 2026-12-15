@@ -281,15 +281,15 @@ test("shadow graphics settings are saved without reload @terrain", async ({
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const graphics = page.getByRole("region", { name: "Graphics (technical)" });
   const shadows = graphics.getByLabel("Terrain shadows", { exact: true });
-  await expect(shadows).not.toBeChecked();
-  await shadows.check();
+  await expect(shadows).toBeChecked();
+  await shadows.uncheck();
   const saved = () =>
     page.evaluate(() => {
       const raw = localStorage.getItem("vgdev.graphics-settings");
       if (!raw) throw new Error("Graphics settings were not saved");
       return JSON.parse(raw).shadows;
     });
-  await expect.poll(saved).toBe(true);
+  await expect.poll(saved).toBe(false);
   const normalBias = graphics.getByLabel("Shadow normal bias (world units)");
   await normalBias.selectOption("0.15625");
   await expect
@@ -301,8 +301,8 @@ test("shadow graphics settings are saved without reload @terrain", async ({
       }),
     )
     .toBe(0.15625);
-  await shadows.uncheck();
-  await expect.poll(saved).toBe(false);
+  await shadows.check();
+  await expect.poll(saved).toBe(true);
   const quality = graphics.getByLabel("Shadow quality (map resolution)");
   await quality.selectOption("2048");
   await expect

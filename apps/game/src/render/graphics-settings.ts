@@ -36,24 +36,27 @@ export const RELOAD_REQUIRED_SETTINGS = [
 export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
   Object.freeze({
     backend: "auto",
-    msaa: true,
-    shaderPrecision: "high",
+    msaa: false,
+    shaderPrecision: "medium",
     renderScale: "device",
     rotationSupersampling: false,
     fxaa: false,
-    naturalColorCorrection: false,
+    naturalColorCorrection: true,
     textureFilter: "pixel",
     anisotropy: GAME_CONSTANTS.graphics.defaultAnisotropyLevel,
-    chunkBorders: true,
-    shadows: false,
+    chunkBorders: false,
+    shadows: true,
     shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
     shadowNormalBias: GAME_CONSTANTS.graphics.shadowNormalBias,
-    decorationDensityPercent: GAME_CONSTANTS.vegetation.defaultDensityPercent,
-    decorationLodViewHeight: GAME_CONSTANTS.vegetation.lodViewHeightMeters,
+    decorationDensityPercent:
+      GAME_CONSTANTS.graphics.defaultDecorationDensityPercent,
+    decorationLodViewHeight:
+      GAME_CONSTANTS.graphics.defaultDecorationLodViewHeightMeters,
     vehicleLodViewHeight:
-      GAME_CONSTANTS.traffic.vehicleRender.rectLodViewHeightMeters,
-    buildingLodViewHeight: GAME_CONSTANTS.building.lodViewHeightMeters,
-    tripIntensity: GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier,
+      GAME_CONSTANTS.graphics.defaultVehicleLodViewHeightMeters,
+    buildingLodViewHeight:
+      GAME_CONSTANTS.graphics.defaultBuildingLodViewHeightMeters,
+    tripIntensity: GAME_CONSTANTS.graphics.defaultTripIntensity,
   });
 
 const RENDER_SCALES: readonly number[] =

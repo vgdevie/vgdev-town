@@ -110,7 +110,7 @@
   не записывается.
 - Все LOD используют одинаковые матрицы и tint; рисуется один. Пороги —
   высота ортографического вида: весь декор переходит на LOD1 при пороге
-  из настроек графики (по умолчанию `vegetation.lodViewHeightMeters`).
+  из настроек графики (по умолчанию `graphics.defaultDecorationLodViewHeightMeters`).
   Трава и цветы дополнительно скрываются при
   `vegetation.groundCoverHideViewHeightMeters`, даже если порог LOD выше.
   Обратное переключение — на

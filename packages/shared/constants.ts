@@ -780,6 +780,11 @@ export const GAME_CONSTANTS = {
     messageTimeoutMs: 5000,
   },
   graphics: {
+    defaultDecorationDensityPercent: 20,
+    defaultDecorationLodViewHeightMeters: 90,
+    defaultVehicleLodViewHeightMeters: 380,
+    defaultBuildingLodViewHeightMeters: 140,
+    defaultTripIntensity: 1.5,
     lodMinViewHeightMeters: 20,
     lodMaxViewHeightMeters: 640,
     lodViewHeightStepMeters: 10,

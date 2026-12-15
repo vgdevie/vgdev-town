@@ -181,6 +181,7 @@ test("natural color correction switches on a live scene without reloading @chunk
       backend: "webgl2" as const,
       msaa: false,
       renderScale: 1,
+      naturalColorCorrection: false,
     };
     const renderer = await createRenderer(canvas, settings);
     const { scene, gridTexture } = createGameScene(renderer.engine);

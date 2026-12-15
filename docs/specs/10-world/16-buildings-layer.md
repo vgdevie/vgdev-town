@@ -88,7 +88,7 @@ u16 count;        count × {
   переключает здание, пропсы и машины участка независимо по порогам LOD
   зданий, декора и машин из настроек графики; при приближении восстанавливает
   детальные модели. Порог зданий по умолчанию и гистерезис задаются в
-  `building.lodViewHeightMeters` и `building.lodHysteresisFraction`.
+  `graphics.defaultBuildingLodViewHeightMeters` и `building.lodHysteresisFraction`.
   Для декора на вдвое большей высоте кадра включаются [силуэты LOD2](../30-rendering/35-props-system.md#дальние-силуэты).
   Мелкие пропсы участка дополнительно [скрываются по экранному размеру](../30-rendering/35-props-system.md#скрытие).
   LOD2-бокс в игре не отображается.

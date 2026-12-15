@@ -15,6 +15,40 @@ describe("parseGraphicsSettings", () => {
     });
   });
 
+  it("uses the chosen device profile without overwriting stored settings", () => {
+    expect(parseGraphicsSettings(null).settings).toMatchObject({
+      backend: "auto",
+      msaa: false,
+      shaderPrecision: "medium",
+      renderScale: "device",
+      rotationSupersampling: false,
+      fxaa: false,
+      naturalColorCorrection: true,
+      textureFilter: "pixel",
+      anisotropy: 4,
+      chunkBorders: false,
+      shadows: true,
+      shadowMapSize: 1024,
+      shadowNormalBias: 0.15625,
+      decorationDensityPercent: 20,
+      decorationLodViewHeight: 90,
+      vehicleLodViewHeight: 380,
+      buildingLodViewHeight: 140,
+      tripIntensity: 1.5,
+    });
+    expect(
+      parseGraphicsSettings({
+        shadows: false,
+        decorationDensityPercent: 60,
+        tripIntensity: 2,
+      }).settings,
+    ).toMatchObject({
+      shadows: false,
+      decorationDensityPercent: 60,
+      tripIntensity: 2,
+    });
+  });
+
   it("keeps valid values and replaces invalid or unknown ones", () => {
     const { settings, invalidKeys } = parseGraphicsSettings({
       backend: "webgl2",
@@ -66,7 +100,7 @@ describe("parseGraphicsSettings", () => {
 
   it("preserves the color correction preference and rejects non-booleans", () => {
     expect(parseGraphicsSettings({}).settings.naturalColorCorrection).toBe(
-      false,
+      true,
     );
     expect(
       parseGraphicsSettings({ naturalColorCorrection: true }).settings
@@ -74,7 +108,7 @@ describe("parseGraphicsSettings", () => {
     ).toBe(true);
     const invalid = parseGraphicsSettings({ naturalColorCorrection: "on" });
     expect(invalid.invalidKeys).toEqual(["naturalColorCorrection"]);
-    expect(invalid.settings.naturalColorCorrection).toBe(false);
+    expect(invalid.settings.naturalColorCorrection).toBe(true);
   });
 
   it("accepts bounded integer decoration density only", () => {
@@ -95,9 +129,9 @@ describe("parseGraphicsSettings", () => {
     ).toEqual(["decorationDensityPercent"]);
   });
 
-  it("accepts a bounded trip multiplier and defaults old preferences to one", () => {
+  it("accepts a bounded trip multiplier and defaults old preferences", () => {
     expect(parseGraphicsSettings({ msaa: false }).settings.tripIntensity).toBe(
-      1,
+      1.5,
     );
     for (const value of [-1, 5.01, NaN, Infinity, "2"]) {
       expect(
@@ -197,7 +231,10 @@ describe("needsReload", () => {
     const active = { ...DEFAULT_GRAPHICS_SETTINGS };
     expect(needsReload(active, { ...active, fxaa: !active.fxaa })).toBe(false);
     expect(
-      needsReload(active, { ...active, naturalColorCorrection: true }),
+      needsReload(active, {
+        ...active,
+        naturalColorCorrection: !active.naturalColorCorrection,
+      }),
     ).toBe(false);
     expect(needsReload(active, { ...active, shadows: !active.shadows })).toBe(
       false,

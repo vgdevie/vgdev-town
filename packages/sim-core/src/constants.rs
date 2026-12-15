@@ -774,6 +774,11 @@ pub mod pwa {
 }
 
 pub mod graphics {
+    pub const DEFAULT_DECORATION_DENSITY_PERCENT: i32 = 20;
+    pub const DEFAULT_DECORATION_LOD_VIEW_HEIGHT_METERS: i32 = 90;
+    pub const DEFAULT_VEHICLE_LOD_VIEW_HEIGHT_METERS: i32 = 380;
+    pub const DEFAULT_BUILDING_LOD_VIEW_HEIGHT_METERS: i32 = 140;
+    pub const DEFAULT_TRIP_INTENSITY: f64 = 1.5;
     pub const LOD_MIN_VIEW_HEIGHT_METERS: i32 = 20;
     pub const LOD_MAX_VIEW_HEIGHT_METERS: i32 = 640;
     pub const LOD_VIEW_HEIGHT_STEP_METERS: i32 = 10;
