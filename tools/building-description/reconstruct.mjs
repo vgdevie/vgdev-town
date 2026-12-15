@@ -19,6 +19,12 @@ import {
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { nearestPaletteIndex } from "../../packages/shared/color.ts";
+import {
+  CAMERA_PRESETS,
+  getCameraPreset,
+  parseCameraSelection,
+  serializeCameraPreset,
+} from "../render-headless/camera-presets.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const maxAttempts = 3;
@@ -59,7 +65,12 @@ const workspaceLog = (folder, line) =>
 
 function parseCommand(args) {
   const [command, subcommand, ...tail] = args;
-  const action = command === "gap" ? "gap" : subcommand;
+  const action =
+    command === "gap" ||
+    command === "camera-sheet" ||
+    command === "camera-select"
+      ? command
+      : subcommand;
   const stringOption = { type: "string" };
   const options = {
     init: {
@@ -74,28 +85,44 @@ function parseCommand(args) {
       workaround: stringOption,
       impact: stringOption,
     },
+    "camera-sheet": {},
+    "camera-select": {},
   };
   if (
     !Object.hasOwn(options, action) ||
     (command === "reconstruct" && action === "gap")
   ) {
-    throw argumentError("Expected reconstruct init, reconstruct step or gap.");
+    throw argumentError(
+      "Expected reconstruct init, reconstruct step, gap, camera-sheet or camera-select.",
+    );
   }
   const { values, positionals, tokens } = parseArgs({
-    args: command === "gap" ? args.slice(1) : tail,
+    args:
+      command === "gap"
+        ? args.slice(1)
+        : command === "camera-sheet" || command === "camera-select"
+          ? [subcommand, ...tail]
+          : tail,
     options: { ...options[action], json: { type: "boolean" } },
     allowPositionals: true,
     tokens: true,
   });
-  const [id] = positionals;
+  const expectedPositionals = action === "camera-select" ? 2 : 1;
+  const [id, presetNumber] = positionals;
   if (
-    positionals.length !== 1 ||
+    positionals.length !== expectedPositionals ||
     !/^[a-z0-9][a-z0-9_-]*$/.test(id) ||
     /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)
   )
     throw argumentError(
       "Expected one workspace id using lowercase letters, digits, _ or -.",
     );
+  if (
+    action === "camera-select" &&
+    (!/^[1-8]$/.test(presetNumber) || !getCameraPreset(Number(presetNumber)))
+  ) {
+    throw argumentError("Camera preset number must be between 1 and 8.");
+  }
   const singleOptions = tokens.filter(
     (token) => token.kind === "option" && token.name !== "image",
   );
@@ -104,7 +131,7 @@ function parseCommand(args) {
   ) {
     throw argumentError("Options may only appear once except --image.");
   }
-  return { action, id, values };
+  return { action, id, presetNumber, values };
 }
 
 async function objectOption(value, option) {
@@ -292,7 +319,8 @@ async function logColorSamples(folder, name, result) {
         result.schema_gaps.push({
           field: `colors.${sampleName}`,
           observed: `Reference sample RGB [${sample.rgb.join(",")}] is ${match.deltaE.toFixed(6)} DeltaE2000 from palette index ${match.index}`,
-          workaround: "Use the nearest palette entry while palette expansion is reviewed",
+          workaround:
+            "Use the nearest palette entry while palette expansion is reviewed",
           impact: "medium",
         });
         await workspaceLog(
@@ -302,7 +330,49 @@ async function logColorSamples(folder, name, result) {
       }
     }
   }
-  result.skipped = result.skipped.filter(({ step }) => step !== "sample_colors");
+  result.skipped = result.skipped.filter(
+    ({ step }) => step !== "sample_colors",
+  );
+}
+
+async function renderCameraSheetBuilding(...args) {
+  const { renderCameraSheet } = await import("../render-headless/cli.mjs");
+  return renderCameraSheet(...args);
+}
+
+async function renderCameraPresetBuilding(...args) {
+  const { renderCameraPreset } = await import("../render-headless/cli.mjs");
+  return renderCameraPreset(...args);
+}
+
+function skippedSteps(cameraPreset, box, reference) {
+  const skipped = cameraPreset
+    ? deferredSteps.filter(({ step }) => step !== "match_camera")
+    : deferredSteps;
+  return box
+    ? skipped
+    : [
+        ...skipped,
+        {
+          step: "proportions",
+          reason: `No bbox for primary reference (${reference})`,
+        },
+      ];
+}
+
+async function loadSelectedCamera(folder, version) {
+  for (let current = version; current > 0; current -= 1) {
+    const path = join(folder, "renders", `v${current}`, "camera.json");
+    const value = await loadReport(path);
+    if (value) {
+      try {
+        return { preset: parseCameraSelection(value), value };
+      } catch (error) {
+        throw new CliError("INVALID_CAMERA_SELECTION", error.message);
+      }
+    }
+  }
+  return undefined;
 }
 
 async function step(folder, values, result, render) {
@@ -328,6 +398,7 @@ async function step(folder, values, result, render) {
     );
   }
   const manifest = await readJson(join(folder, "input", "source.json"));
+  const selectedCamera = await loadSelectedCamera(folder, result.final_version);
   await updateBboxes(folder, manifest, values.bbox);
   const text = await readFile(values.desc, "utf8");
   await mkdir(dirname(reportPath), { recursive: true });
@@ -416,7 +487,7 @@ async function step(folder, values, result, render) {
     step: "proportions",
     reason: `No bbox for primary reference (${reference})`,
   };
-  result.skipped = box ? deferredSteps : [...deferredSteps, proportionsSkipped];
+  result.skipped = skippedSteps(selectedCamera, box, reference);
   await logColorSamples(folder, name, result);
   if (!box)
     await workspaceLog(
@@ -430,7 +501,14 @@ async function step(folder, values, result, render) {
       join(folder, "renders", name),
       asset,
       Boolean(box),
+      selectedCamera?.preset,
     );
+    if (selectedCamera) {
+      await writeJson(
+        join(folder, "renders", name, "camera.json"),
+        selectedCamera.value,
+      );
+    }
     timing.build_ms = buildMs;
     timing.render_ms = renderMs;
     await writeFile(join(asset, "description.json"), text);
@@ -503,6 +581,118 @@ async function step(folder, values, result, render) {
   };
 }
 
+async function cameraSheet(folder, result, renderSheet) {
+  if (!result.final_version) {
+    throw new CliError(
+      "VERSION_NOT_READY",
+      "Build a reconstruction version before rendering a camera sheet.",
+    );
+  }
+  const version = result.final_version;
+  const description = join(folder, `desc_v${version}.json`);
+  const output = join(folder, "renders", `v${version}`, "camera-sheet.png");
+  await renderSheet(description, output, CAMERA_PRESETS);
+  return {
+    ok: true,
+    version,
+    sheet: output,
+    presets: CAMERA_PRESETS,
+  };
+}
+
+async function selectCamera(folder, presetNumber, result, renderPreset) {
+  if (!result.final_version) {
+    throw new CliError(
+      "VERSION_NOT_READY",
+      "Build a reconstruction version before selecting a camera preset.",
+    );
+  }
+  const version = result.final_version;
+  const versionFolder = join(folder, "renders", `v${version}`);
+  const description = join(folder, `desc_v${version}.json`);
+  const sheet = join(versionFolder, "camera-sheet.png");
+  try {
+    await readFile(sheet);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      throw new CliError(
+        "CAMERA_SHEET_REQUIRED",
+        "Render the camera sheet before selecting a preset.",
+      );
+    }
+    throw error;
+  }
+  const preset = getCameraPreset(Number(presetNumber));
+  const selection = serializeCameraPreset(preset);
+  const manifest = await readJson(join(folder, "input", "source.json"));
+  const reference = manifest.images[0].file;
+  const box = Object.hasOwn(manifest.bbox, reference)
+    ? manifest.bbox[reference]
+    : undefined;
+  const rendered = await renderPreset(
+    description,
+    join(versionFolder, "ref.png"),
+    preset,
+    join(folder, "build", `v${version}`),
+    Boolean(box),
+  );
+  const reportPath = join(folder, "validate", `v${version}.json`);
+  const report = await readJson(reportPath);
+  const wasProportionMismatch = report.errors.some(
+    ({ code }) => code === "PROPORTION_MISMATCH",
+  );
+  if (box && report.proportions) {
+    if (!(
+      Number.isFinite(rendered.silhouetteAspect) &&
+      rendered.silhouetteAspect > 0
+    )) {
+      throw new CliError(
+        "INVALID_SILHOUETTE_ASPECT",
+        "Selected camera did not return a valid silhouette aspect ratio.",
+      );
+    }
+    const expected = box[2] / box[3];
+    const difference = Math.abs(rendered.silhouetteAspect / expected - 1);
+    const ok = difference <= proportionTolerance + Number.EPSILON;
+    report.proportions = {
+      image: reference,
+      expected,
+      actual: rendered.silhouetteAspect,
+      difference,
+      ok,
+    };
+    report.errors = report.errors.filter(
+      ({ code }) => code !== "PROPORTION_MISMATCH",
+    );
+    if (!ok) {
+      report.errors.push({
+        code: "PROPORTION_MISMATCH",
+        path: "/bbox",
+        message: `Silhouette differs from ${reference} by ${(100 * difference).toFixed(1)}%; revise the description or bbox.`,
+      });
+    }
+    await writeJson(reportPath, report);
+    if (result.status === "ready_for_review" || wasProportionMismatch) {
+      result.status = report.errors.length ? "stopped" : "ready_for_review";
+    }
+  }
+  const timing = result.timings.find(
+    ({ version: timingVersion }) => timingVersion === version,
+  );
+  if (timing && rendered.buildMs !== undefined) {
+    timing.build_ms += rendered.buildMs;
+    timing.render_ms += rendered.renderMs;
+  }
+  await writeJson(join(versionFolder, "camera.json"), selection);
+  result.skipped = result.skipped.filter(({ step }) => step !== "match_camera");
+  await writeJson(join(folder, "result.json"), result);
+  await workspaceLog(
+    folder,
+    `Selected camera preset ${preset.number} (${preset.name}) for v${version} and following versions.`,
+  );
+  return { ok: true, version, camera: selection };
+}
+
 async function gap(folder, values, result) {
   const { field, observed, workaround, impact } = values;
   if (
@@ -529,10 +719,12 @@ export async function runReconstructionCli(
   {
     workspace = join(root, "workspace", "buildings"),
     render = renderBuilding,
+    renderSheet = renderCameraSheetBuilding,
+    renderPreset = renderCameraPresetBuilding,
   } = {},
 ) {
   try {
-    const { action, id, values } = parseCommand(args);
+    const { action, id, presetNumber, values } = parseCommand(args);
     const folder = join(workspace, id);
     let response;
     if (action === "init") {
@@ -542,10 +734,20 @@ export async function runReconstructionCli(
       const lock = await open(lockPath, "wx");
       try {
         const result = await readJson(join(folder, "result.json"));
-        response =
-          action === "step"
-            ? await step(folder, values, result, render)
-            : await gap(folder, values, result);
+        if (action === "step") {
+          response = await step(folder, values, result, render);
+        } else if (action === "gap") {
+          response = await gap(folder, values, result);
+        } else if (action === "camera-sheet") {
+          response = await cameraSheet(folder, result, renderSheet);
+        } else {
+          response = await selectCamera(
+            folder,
+            presetNumber,
+            result,
+            renderPreset,
+          );
+        }
       } finally {
         await lock.close();
         await unlink(lockPath);

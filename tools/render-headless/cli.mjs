@@ -2,11 +2,13 @@
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testPort } from "../testing/test-ports.mjs";
 import { nearestPaletteIndex as nearestPaletteIndexLab } from "../../packages/shared/color.ts";
+import { CAMERA_PRESETS } from "./camera-presets.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const gameRoot = path.join(root, "apps", "game");
@@ -18,6 +20,19 @@ const { PNG } = createRequire(
 const DEFAULT_VIEWS = ["iso", "north", "east", "south", "west", "top"];
 const SUPPORTED_VIEWS = new Set(DEFAULT_VIEWS);
 const DEFAULT_SEED = 1;
+const CAMERA_SHEET_COLUMNS = 2;
+const CAMERA_SHEET_ROWS = 4;
+const CAMERA_SHEET_HEADER_HEIGHT = 96;
+const DIGITS = {
+  1: ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+  2: ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+  3: ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+  4: ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+  5: ["11111", "10000", "10000", "11110", "00001", "00001", "11110"],
+  6: ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
+  7: ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+  8: ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+};
 
 export function parseRenderArguments(args) {
   if (args[0] !== "views") {
@@ -113,6 +128,72 @@ export function parseRenderArguments(args) {
 
 function nearestPaletteIndex(palette, rgb) {
   return nearestPaletteIndexLab(palette, rgb).index;
+}
+
+export function composeCameraSheet(images, presets = CAMERA_PRESETS) {
+  if (
+    images.length !== CAMERA_SHEET_COLUMNS * CAMERA_SHEET_ROWS ||
+    presets.length !== images.length ||
+    images.some(
+      ({ width, height }) =>
+        width !== images[0].width || height !== images[0].height,
+    )
+  ) {
+    throw new Error(
+      `Camera sheet requires eight equal-sized images; received ${images.map(({ width, height }) => `${width}x${height}`).join(", ")}.`,
+    );
+  }
+  const imageWidth = images[0].width;
+  const imageHeight = images[0].height;
+  const cellHeight = imageHeight + CAMERA_SHEET_HEADER_HEIGHT;
+  const sheet = new PNG({
+    width: imageWidth * CAMERA_SHEET_COLUMNS,
+    height: cellHeight * CAMERA_SHEET_ROWS,
+  });
+  sheet.data.fill(255);
+  for (let index = 0; index < images.length; index += 1) {
+    const column = index % CAMERA_SHEET_COLUMNS;
+    const row = Math.floor(index / CAMERA_SHEET_COLUMNS);
+    const x = column * imageWidth;
+    const y = row * cellHeight;
+    const image = images[index];
+    for (let imageRow = 0; imageRow < imageHeight; imageRow += 1) {
+      const sourceStart = imageRow * imageWidth * 4;
+      const destinationStart =
+        ((y + CAMERA_SHEET_HEADER_HEIGHT + imageRow) * sheet.width + x) * 4;
+      image.data.copy(
+        sheet.data,
+        destinationStart,
+        sourceStart,
+        sourceStart + imageWidth * 4,
+      );
+    }
+    const glyph = DIGITS[presets[index].number];
+    if (!glyph) throw new Error("Camera preset numbers must be 1 through 8.");
+    const scale = 10;
+    const originX = x + 24;
+    const originY = y + 13;
+    for (let glyphY = 0; glyphY < glyph.length; glyphY += 1) {
+      for (let glyphX = 0; glyphX < glyph[glyphY].length; glyphX += 1) {
+        if (glyph[glyphY][glyphX] !== "1") continue;
+        for (let pixelY = 0; pixelY < scale; pixelY += 1) {
+          for (let pixelX = 0; pixelX < scale; pixelX += 1) {
+            const offset =
+              ((originY + glyphY * scale + pixelY) * sheet.width +
+                originX +
+                glyphX * scale +
+                pixelX) *
+              4;
+            sheet.data[offset] = 24;
+            sheet.data[offset + 1] = 24;
+            sheet.data[offset + 2] = 24;
+            sheet.data[offset + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+  return sheet;
 }
 
 /**
@@ -271,7 +352,7 @@ const reconstructionNames = {
   top: "top",
 };
 
-async function renderViews(args, reconstruction) {
+async function renderViews(args, reconstruction, cameraSheet) {
   const options = parseRenderArguments(args);
   const descriptionText = await readFile(options.descriptionFile, "utf8");
   const descriptionValue = JSON.parse(descriptionText);
@@ -319,7 +400,7 @@ async function renderViews(args, reconstruction) {
     );
     const buildMs = performance.now() - buildStart;
     const renderStart = performance.now();
-    await mkdir(outputDirectory, { recursive: true });
+    if (!cameraSheet) await mkdir(outputDirectory, { recursive: true });
     server = await startVite(Boolean(reconstruction));
     const url = server?.resolvedUrls?.local[0] ?? "http://127.0.0.1:5173/";
     const { chromium } = requireFromGame("@playwright/test");
@@ -337,17 +418,34 @@ async function renderViews(args, reconstruction) {
       if (message.type() === "error") errors.push(message.text());
     });
     let silhouetteAspect;
-    for (const view of options.views) {
+    const views = cameraSheet
+      ? cameraSheet.presets.map((preset) => ({ view: "custom", preset }))
+      : options.views.map((view) => ({ view }));
+    const sheetImages = [];
+    for (const { view, preset } of views) {
       const query = new URLSearchParams({
         test: "building_preview",
         asset: assetDirectory,
         view,
         rotate: options.rotation,
       });
-      if (reconstruction?.measure && view === "iso") query.set("measure", "1");
-      if (options.customCamera) {
-        query.set("alpha", String(options.customCamera.alpha));
-        query.set("beta", String(options.customCamera.beta));
+      if (reconstruction?.measure && (view === "iso" || view === "custom")) {
+        query.set("measure", "1");
+      }
+      const camera =
+        preset ??
+        (reconstruction?.camera && view === "iso"
+          ? {
+              alphaDegrees: reconstruction.camera.alphaDegrees,
+              tiltDegrees: reconstruction.camera.tiltDegrees,
+            }
+          : undefined) ??
+        options.customCamera;
+      if (camera) {
+        if (reconstruction?.camera && view === "iso")
+          query.set("view", "custom");
+        query.set("alpha", String(camera.alphaDegrees ?? camera.alpha));
+        query.set("beta", String(camera.tiltDegrees ?? camera.beta));
       }
       await page.goto(`${url}?${query}`, {
         waitUntil: "domcontentloaded",
@@ -364,7 +462,7 @@ async function renderViews(args, reconstruction) {
         undefined,
         { timeout: 10000 },
       );
-      if (reconstruction?.measure && view === "iso") {
+      if (reconstruction?.measure && (view === "iso" || view === "custom")) {
         await page.locator("#app[data-silhouette-aspect]").waitFor();
         silhouetteAspect = Number(
           await page.locator("#app").getAttribute("data-silhouette-aspect"),
@@ -375,25 +473,45 @@ async function renderViews(args, reconstruction) {
           );
         }
       }
-      const outputPath = path.join(
-        options.outputFile ??
-          path.join(
-            outputDirectory,
-            reconstruction
-              ? `${reconstructionNames[view]}.png`
-              : `${assetId}_${view}.png`,
-          ),
-      );
-      await mkdir(path.dirname(outputPath), { recursive: true });
-      await page.locator(".game-canvas").screenshot({ path: outputPath });
+      let outputPath;
+      if (cameraSheet) {
+        sheetImages.push(
+          PNG.sync.read(await page.locator(".game-canvas").screenshot()),
+        );
+      } else {
+        outputPath = path.join(
+          options.outputFile ??
+            path.join(
+              outputDirectory,
+              reconstruction
+                ? `${reconstructionNames[view]}.png`
+                : `${assetId}_${view}.png`,
+            ),
+        );
+        await mkdir(path.dirname(outputPath), { recursive: true });
+        await page.locator(".game-canvas").screenshot({ path: outputPath });
+      }
       if (errors.length) {
         throw new Error(
           `Building preview emitted browser errors:\n${errors.join("\n")}`,
         );
       }
-      if (!reconstruction) console.log(`Rendered ${view} → ${outputPath}`);
+      if (!reconstruction && !cameraSheet)
+        console.log(`Rendered ${view} → ${outputPath}`);
     }
-    if (reconstruction) {
+    if (cameraSheet) {
+      const outputPath = path.resolve(cameraSheet.outputFile);
+      await mkdir(path.dirname(outputPath), { recursive: true });
+      await new Promise((resolve, reject) => {
+        const output = createWriteStream(outputPath);
+        const image = composeCameraSheet(sheetImages, cameraSheet.presets);
+        output.once("error", reject);
+        output.once("finish", resolve);
+        image.once("error", reject);
+        image.pack().pipe(output);
+      });
+    }
+    if (reconstruction?.assetDirectory) {
       await cp(temporaryDirectory, reconstruction.assetDirectory, {
         recursive: true,
       });
@@ -415,11 +533,45 @@ export function renderReconstruction(
   renders,
   assetDirectory,
   measure,
+  camera,
 ) {
   return renderViews(["views", description, "--output-dir", renders], {
     assetDirectory,
     measure,
+    camera,
   });
+}
+
+export function renderCameraSheet(description, outputFile, presets) {
+  return renderViews(
+    ["views", description],
+    { isolated: true },
+    { outputFile, presets },
+  );
+}
+
+export function renderCameraPreset(
+  description,
+  outputFile,
+  preset,
+  assetDirectory,
+  measure,
+) {
+  return renderViews(
+    [
+      "views",
+      description,
+      "--camera",
+      `${preset.alphaDegrees},${preset.tiltDegrees}`,
+      "--png",
+      outputFile,
+    ],
+    {
+      assetDirectory,
+      measure,
+      camera: preset,
+    },
+  );
 }
 
 export async function runCli(args) {

@@ -81,7 +81,9 @@ export async function runCli(args, io = process) {
       const argument = tail[index];
       if (argument === "--json") {
         if (json) {
-          io.stderr.write("[ARGUMENT_ERROR] --json may only be specified once\n");
+          io.stderr.write(
+            "[ARGUMENT_ERROR] --json may only be specified once\n",
+          );
           return 2;
         }
         json = true;
@@ -158,11 +160,18 @@ export async function runCli(args, io = process) {
         ok: false,
         errors: [{ code, message: error.message }],
       };
-      io.stdout.write(`${json ? JSON.stringify(response, null, 2) : `[${code}] ${error.message}\n`}\n`);
+      io.stdout.write(
+        `${json ? JSON.stringify(response, null, 2) : `[${code}] ${error.message}\n`}\n`,
+      );
       return 1;
     }
   }
-  if (args[0] === "reconstruct" || args[0] === "gap") {
+  if (
+    args[0] === "reconstruct" ||
+    args[0] === "gap" ||
+    args[0] === "camera-sheet" ||
+    args[0] === "camera-select"
+  ) {
     const { runReconstructionCli } = await import("./reconstruct.mjs");
     return runReconstructionCli(args, io);
   }

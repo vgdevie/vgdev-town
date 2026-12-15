@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
-import { parseRenderArguments } from "./cli.mjs";
+import { composeCameraSheet, parseRenderArguments } from "./cli.mjs";
+
+const { PNG } = createRequire(
+  new URL("../building-description/cli.mjs", import.meta.url),
+)("pngjs");
 
 test("renders all standard building views by default", () => {
   const parsed = parseRenderArguments(["views", "building.json"]);
@@ -88,4 +93,29 @@ test("rejects unsupported, repeated, and conflicting view options", () => {
       ]),
     /requires exactly one view/,
   );
+});
+
+test("composes the numbered camera presets in a two-column, four-row sheet", () => {
+  const images = Array.from({ length: 8 }, (_, index) => {
+    const image = new PNG({ width: 120, height: 100 });
+    for (let offset = 0; offset < image.data.length; offset += 4) {
+      image.data[offset] = index + 1;
+      image.data[offset + 3] = 255;
+    }
+    return image;
+  });
+  const sheet = composeCameraSheet(images);
+  const pixel = (x, y) => [
+    ...sheet.data.subarray(
+      (y * sheet.width + x) * 4,
+      (y * sheet.width + x) * 4 + 4,
+    ),
+  ];
+
+  assert.equal(sheet.width, 240);
+  assert.equal(sheet.height, 4 * (100 + 96));
+  assert.deepEqual(pixel(0, 96), [1, 0, 0, 255]);
+  assert.deepEqual(pixel(120, 96), [2, 0, 0, 255]);
+  assert.deepEqual(pixel(0, 2 * (100 + 96) + 96), [5, 0, 0, 255]);
+  assert.deepEqual(pixel(44, 13), [24, 24, 24, 255]);
 });

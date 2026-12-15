@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { runReconstructionCli } from "./reconstruct.mjs";
@@ -29,12 +29,31 @@ async function setup(t, aspects = []) {
   const workspace = join(dir, "workspace", "buildings");
   const folder = join(workspace, "sample");
   const calls = [];
-  const render = async (desc, renders, asset, measure) => {
-    calls.push({ description: basename(desc), measure });
+  const cameraCalls = [];
+  const render = async (desc, renders, asset, measure, camera) => {
+    calls.push({
+      description: basename(desc),
+      measure,
+      ...(camera && { camera: camera.number }),
+    });
     await mkdir(renders, { recursive: true });
     await mkdir(asset, { recursive: true });
     for (const view of views) await writeFile(join(renders, view), bytes);
     return { buildMs: 1, renderMs: 2, silhouetteAspect: aspects.shift() };
+  };
+  const renderSheet = async (_desc, output, presets) => {
+    assert.equal(presets.length, 8);
+    await mkdir(dirname(output), { recursive: true });
+    await writeFile(output, bytes);
+  };
+  const renderPreset = async (_desc, output, preset, _asset, measure) => {
+    cameraCalls.push({ preset: preset.number, measure });
+    await writeFile(output, bytes);
+    return {
+      buildMs: 3,
+      renderMs: 4,
+      silhouetteAspect: 1,
+    };
   };
   async function run(...args) {
     let stdout = "";
@@ -47,7 +66,7 @@ async function setup(t, aspects = []) {
           },
         },
       },
-      { workspace, render },
+      { workspace, render, renderSheet, renderPreset },
     );
     return { code, ...JSON.parse(stdout) };
   }
@@ -58,7 +77,18 @@ async function setup(t, aspects = []) {
     run("reconstruct", "step", "sample", "--desc", draft, ...args);
   const read = async (...path) =>
     JSON.parse(await readFile(join(folder, ...path), "utf8"));
-  return { bytes, calls, draft, folder, init, initialize, read, run, step };
+  return {
+    bytes,
+    calls,
+    cameraCalls,
+    draft,
+    folder,
+    init,
+    initialize,
+    read,
+    run,
+    step,
+  };
 }
 
 test("records references, versions, skipped steps and proportion decisions", async (t) => {
@@ -178,5 +208,71 @@ test("a valid retry renders without bbox, but a high-impact gap stops further st
   assert.match(
     await readFile(join(folder, "log.md"), "utf8"),
     /description invalid.*retry allowed[\s\S]*Skipped v1 proportions[\s\S]*Schema gap \(high\)/,
+  );
+});
+
+test("camera sheet selection is saved, rerenders ref and persists for later versions", async (t) => {
+  const { bytes, calls, cameraCalls, folder, initialize, read, run, step } =
+    await setup(t, [1, 1]);
+  assert.equal((await initialize()).code, 0);
+  assert.equal((await step("--bbox", '{"front.png":[0,0,100,100]}')).code, 0);
+
+  const sheet = await run("camera-sheet", "sample");
+  assert.equal(sheet.code, 0);
+  assert.equal(sheet.version, 1);
+  assert.deepEqual(
+    sheet.presets.map(({ number }) => number),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+  assert.deepEqual(
+    await readFile(join(folder, "renders", "v1", "camera-sheet.png")),
+    bytes,
+  );
+
+  const selection = await run("camera-select", "sample", "3");
+  assert.equal(selection.code, 0);
+  assert.deepEqual(selection.camera, {
+    schema: "building-camera/1",
+    preset: 3,
+    name: "SE 30°",
+    alpha_degrees: -45,
+    tilt_degrees: 30,
+  });
+  assert.deepEqual(
+    await read("renders", "v1", "camera.json"),
+    selection.camera,
+  );
+  assert.deepEqual(cameraCalls, [{ preset: 3, measure: true }]);
+  assert.equal((await read("validate", "v1.json")).proportions.actual, 1);
+  assert.equal(
+    (await read("result.json")).skipped.some(
+      ({ step: skippedStep }) => skippedStep === "match_camera",
+    ),
+    false,
+  );
+
+  assert.equal((await step()).code, 0);
+  assert.deepEqual(calls.at(-1), {
+    description: "desc_v2.json",
+    measure: true,
+    camera: 3,
+  });
+  assert.deepEqual(
+    await read("renders", "v2", "camera.json"),
+    selection.camera,
+  );
+});
+
+test("camera selection requires a rendered sheet and a known preset", async (t) => {
+  const { initialize, run, step } = await setup(t);
+  assert.equal((await initialize()).code, 0);
+  assert.equal((await step()).code, 0);
+  assert.equal(
+    (await run("camera-select", "sample", "9")).errors[0].code,
+    "ARGUMENT_ERROR",
+  );
+  assert.equal(
+    (await run("camera-select", "sample", "1")).errors[0].code,
+    "CAMERA_SHEET_REQUIRED",
   );
 });
