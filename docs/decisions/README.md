@@ -29,3 +29,4 @@
 | [0023](0023-traffic-debug-worker-contract.md) | Отладка трафика Worker и стабильные ID машин |
 | [0024](0024-building-generator-typescript.md) | Генератор зданий на TypeScript |
 | [0025](0025-building-geometry.md) | Пиксельная геометрия крыш и отступов зданий |
+| [0026](0026-building-three-lods.md) | Три уровня детализации зданий и батч коробок на дальнем зуме |

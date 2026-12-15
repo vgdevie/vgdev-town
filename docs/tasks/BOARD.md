@@ -128,6 +128,7 @@
 | [M5-33](A-engine/M5-33.md) | Батч машин на участках вдали | A | agent | — | standard | review |
 | [M5-34](A-engine/M5-34.md) | Объединение частей LOD1 зданий | A | agent | — | heavy | review |
 | [M5-35](A-engine/M5-35.md) | Стриминг чанков на дальнем зуме без лишних мешей | A | agent | — | standard | review |
+| [M5-36](A-engine/M5-36.md) | Здания в игре: запечённый LOD1 и батч коробок LOD2 по чанку | A | agent | C-26, M5-34, M5-35 | heavy | todo |
 
 ### M7
 
@@ -155,8 +156,11 @@
 | [C-21](C-buildings/C-21.md) | Цвета из референса: `img.sample_colors` и `evidence.json` | C | agent | C-20 | standard | review |
 | [C-22](C-buildings/C-22.md) | Субагент-критик со схемой ответа | C | agent | C-20 | standard | review |
 | [C-23](C-buildings/C-23.md) | Ракурс референса по пресетам камеры | C | agent | C-20, C-04 | standard | review |
-| [C-24](C-buildings/C-24.md) | Галерея утверждения, accept/reject и примеры для скила | C | agent+human | C-20, C-22, C-25 | standard | todo |
+| [C-24](C-buildings/C-24.md) | Галерея утверждения, accept/reject и примеры для скила | C | agent+human | C-20, C-22, C-25 | standard | review |
 | [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | done |
+| [C-26](C-buildings/C-26.md) | Три уровня детализации в генераторе и метаданные `asset.json` | C | agent | C-02, C-03 | heavy | todo |
+| [C-27](C-buildings/C-27.md) | Бюджеты LOD в валидаторе и оркестраторе | C | agent | C-26, C-25, C-20 | standard | todo |
+| [C-28](C-buildings/C-28.md) | Рендер уровней и раздел «Уровни детализации» в галерее | C | agent | C-26, C-27, C-24 | standard | todo |
 
 ### Поток E
 

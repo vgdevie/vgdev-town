@@ -31,7 +31,12 @@ core.building.res_lowrise_03/
   "slope_shape": null,
   "tags": ["residential", "lowrise", "brick", "1960s"],
   "trip_profile": { "residents": 40, "jobs": 0, "visitors": 0, "freight": 0, "vehicle_mix": { "car_a": 0.6, "car_b": 0.4 } },
-  "lods": [{ "node": "LOD0", "tris": 1800 }, { "node": "LOD1", "tris": 300 }, { "node": "LOD2", "tris": 12 }],
+  "lods": [
+    { "node": "LOD0", "tris": 1800, "meshes": 9, "materials": 2, "textures": { "albedo": [512, 256], "emissive": [512, 256] } },
+    { "node": "LOD1", "tris": 220, "meshes": 2, "materials": 2, "textures": { "facade": [128, 64] } },
+    { "node": "LOD2", "tris": 36, "meshes": 1, "materials": 1, "textures": {} }
+  ],
+  "lot_props": [{ "prop": "core:prop/tree_birch", "far": "silhouette" }],
   "sockets": [{ "id": "roof_ac", "pos_px": [20, 48, 30], "tags": ["roof", "hvac"] }],
   "source": { "type": "own_photo", "rights": "owned" },
   "release_blocked": false,
@@ -43,3 +48,7 @@ core.building.res_lowrise_03/
 - `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md).
 - `footprint_tiles` — только прямоугольник `[w, d]` (Q63); экземпляр в мире — `../10-world/16-buildings-layer.md`.
 - Если `description_hash` или версии генератора/модулей не совпадают с текущими → ассет помечается к пересборке.
+
+## Уровни детализации в `asset.json`
+- `lods` пишет сборка (`46`): для каждого уровня — треугольники, меши, материалы и размеры текстур. Значения считаются по фактическому содержимому `model.glb`, а не оцениваются.
+- `lot_props` — пропсы участка из `lot_props.json` с видом их дальнего представления по каталогу (`silhouette` для пропсов и деревьев, `lod1_instances` для машин на парковке; `null`, если его нет).
