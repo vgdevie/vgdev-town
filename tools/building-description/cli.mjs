@@ -67,6 +67,101 @@ function printHuman(results) {
 }
 
 export async function runCli(args, io = process) {
+  if (args[0] === "colors") {
+    const [id, ...tail] = args.slice(1);
+    if (!id || /[^a-z0-9_-]/.test(id)) {
+      io.stderr.write(
+        "Usage: building colors <id> --region name:x,y,w,h [--region ...] [--json]\n",
+      );
+      return 2;
+    }
+    const regionValues = [];
+    let json = false;
+    for (let index = 0; index < tail.length; index += 1) {
+      const argument = tail[index];
+      if (argument === "--json") {
+        if (json) {
+          io.stderr.write("[ARGUMENT_ERROR] --json may only be specified once\n");
+          return 2;
+        }
+        json = true;
+      } else if (argument === "--region") {
+        const value = tail[index + 1];
+        if (!value) {
+          io.stderr.write("[ARGUMENT_ERROR] Provide a value after --region\n");
+          return 2;
+        }
+        regionValues.push(value);
+        index += 1;
+      } else {
+        io.stderr.write(`[ARGUMENT_ERROR] Unknown option: ${argument}\n`);
+        return 2;
+      }
+    }
+    try {
+      const { parseRegions, sampleReferenceColors } =
+        await import("./color-sampling.mjs");
+      const regions = parseRegions(regionValues);
+      const workspaceRoot = resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../workspace/buildings",
+      );
+      const folder = resolve(workspaceRoot, id);
+      const result = JSON.parse(
+        await readFile(resolve(folder, "result.json"), "utf8"),
+      );
+      if (!result.final_version) {
+        throw new Error("The reconstruction has no rendered version.");
+      }
+      const evidenceVersion = `v${result.final_version}`;
+      const assetsRoot = resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../assets",
+      );
+      const sampled = await sampleReferenceColors({
+        folder,
+        regions,
+        palettePath: resolve(assetsRoot, "palette/core.png"),
+        evidenceVersion,
+      });
+      const descPath = resolve(folder, `desc_${evidenceVersion}.json`);
+      const description = JSON.parse(await readFile(descPath, "utf8"));
+      description.colors ??= {};
+      for (const { name } of regions) {
+        description.colors[name] = { sample: name };
+      }
+      await writeFile(descPath, `${JSON.stringify(description, null, 2)}\n`);
+
+      const response = {
+        ok: true,
+        id,
+        evidence: `${evidenceVersion}`,
+        samples: sampled.samples.map((sample) => ({
+          name: sample.name,
+          rgb: sample.rgb,
+          paletteIndex: sample.paletteIndex,
+          deltaE2000: Number(sample.deltaE.toFixed(6)),
+        })),
+      };
+      if (json) {
+        io.stdout.write(`${JSON.stringify(response, null, 2)}\n`);
+      } else {
+        io.stdout.write(
+          `Sampled ${response.samples.length} region(s) in ${evidenceVersion}.\n`,
+        );
+      }
+      return 0;
+    } catch (error) {
+      const code =
+        error.code === "ENOENT" ? "WORKSPACE_NOT_FOUND" : "COLOR_SAMPLE_ERROR";
+      const response = {
+        ok: false,
+        errors: [{ code, message: error.message }],
+      };
+      io.stdout.write(`${json ? JSON.stringify(response, null, 2) : `[${code}] ${error.message}\n`}\n`);
+      return 1;
+    }
+  }
   if (args[0] === "reconstruct" || args[0] === "gap") {
     const { runReconstructionCli } = await import("./reconstruct.mjs");
     return runReconstructionCli(args, io);

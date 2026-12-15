@@ -1,5 +1,6 @@
 import type { BuildingDescription, Facade } from "./description.ts";
 import { GAME_CONSTANTS } from "../shared/constants.ts";
+import { nearestPaletteIndex as nearestPaletteIndexLab } from "../shared/color.ts";
 import {
   facadeModuleFor,
   parseFacadePattern,
@@ -100,20 +101,7 @@ function nearestPaletteIndex(
   palette: Uint8Array,
   rgb: readonly [number, number, number],
 ): number {
-  let bestIndex = 0;
-  let bestDistance = Infinity;
-  for (let index = 0; index < palette.length / 4; index += 1) {
-    const color = paletteColor(palette, index);
-    const distance =
-      (color[0] - rgb[0]) ** 2 +
-      (color[1] - rgb[1]) ** 2 +
-      (color[2] - rgb[2]) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestIndex = index;
-    }
-  }
-  return bestIndex;
+  return nearestPaletteIndexLab(palette, [rgb[0], rgb[1], rgb[2]]).index;
 }
 
 function shadeIndex(index: number, delta: number): number {

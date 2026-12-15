@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
+import { PNG } from "pngjs";
 import {
   decodeImage,
   makeCliIssue,
@@ -17,6 +18,7 @@ import {
   validateBuildingSource,
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
+import { nearestPaletteIndex } from "../../packages/shared/color.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const maxAttempts = 3;
@@ -259,6 +261,50 @@ async function renderBuilding(...args) {
   return renderReconstruction(...args);
 }
 
+async function logColorSamples(folder, name, result) {
+  let evidence;
+  try {
+    evidence = await readJson(join(folder, `evidence_${name}.json`));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    try {
+      evidence = await readJson(join(folder, "evidence.json"));
+    } catch (fallbackError) {
+      if (fallbackError.code !== "ENOENT") throw fallbackError;
+      return;
+    }
+  }
+  const palette = PNG.sync.read(
+    await readFile(join(root, "assets", "palette", "core.png")),
+  ).data;
+  const paletteGapThreshold = 10;
+  for (const [sampleName, sample] of Object.entries(evidence.samples ?? {})) {
+    const match = nearestPaletteIndex(palette, sample.rgb);
+    await workspaceLog(
+      folder,
+      `${name}: color sample ${sampleName} rgb=[${sample.rgb.join(",")}] palette=${match.index} DeltaE2000=${match.deltaE.toFixed(6)}.`,
+    );
+    if (match.deltaE >= paletteGapThreshold) {
+      const duplicate = result.schema_gaps.some(
+        ({ field }) => field === `colors.${sampleName}`,
+      );
+      if (!duplicate) {
+        result.schema_gaps.push({
+          field: `colors.${sampleName}`,
+          observed: `Reference sample RGB [${sample.rgb.join(",")}] is ${match.deltaE.toFixed(6)} DeltaE2000 from palette index ${match.index}`,
+          workaround: "Use the nearest palette entry while palette expansion is reviewed",
+          impact: "medium",
+        });
+        await workspaceLog(
+          folder,
+          `${name}: palette schema_gap candidate for ${sampleName}: DeltaE2000=${match.deltaE.toFixed(6)}.`,
+        );
+      }
+    }
+  }
+  result.skipped = result.skipped.filter(({ step }) => step !== "sample_colors");
+}
+
 async function step(folder, values, result, render) {
   if (!values.desc) throw argumentError("Provide --desc <description.json>.");
   if (result.schema_gaps.some(({ impact }) => impact === "high")) {
@@ -298,7 +344,20 @@ async function step(folder, values, result, render) {
     };
   }
   if (!validation) {
+    let evidence;
+    try {
+      evidence = await readJson(join(folder, `evidence_${name}.json`));
+      await writeJson(join(folder, "evidence.json"), evidence);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      try {
+        evidence = await readJson(join(folder, "evidence.json"));
+      } catch (fallbackError) {
+        if (fallbackError.code !== "ENOENT") throw fallbackError;
+      }
+    }
     validation = await validateBuildingDescription(description, {
+      evidence,
       assetDirectory: folder,
     });
     if (
@@ -358,6 +417,7 @@ async function step(folder, values, result, render) {
     reason: `No bbox for primary reference (${reference})`,
   };
   result.skipped = box ? deferredSteps : [...deferredSteps, proportionsSkipped];
+  await logColorSamples(folder, name, result);
   if (!box)
     await workspaceLog(
       folder,

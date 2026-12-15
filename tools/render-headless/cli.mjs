@@ -6,6 +6,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testPort } from "../testing/test-ports.mjs";
+import { nearestPaletteIndex as nearestPaletteIndexLab } from "../../packages/shared/color.ts";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const gameRoot = path.join(root, "apps", "game");
@@ -111,20 +112,7 @@ export function parseRenderArguments(args) {
 }
 
 function nearestPaletteIndex(palette, rgb) {
-  let selected = 0;
-  let bestDistance = Infinity;
-  for (let index = 0; index < palette.length / 4; index += 1) {
-    const offset = index * 4;
-    const distance =
-      (palette[offset] - rgb[0]) ** 2 +
-      (palette[offset + 1] - rgb[1]) ** 2 +
-      (palette[offset + 2] - rgb[2]) ** 2;
-    if (distance < bestDistance) {
-      selected = index;
-      bestDistance = distance;
-    }
-  }
-  return selected;
+  return nearestPaletteIndexLab(palette, rgb).index;
 }
 
 /**
