@@ -71,11 +71,18 @@ workspace/buildings/<id>/
 ### CLI раньше MCP
 Оркестратор и инструменты — CLI с JSON-выходом (`pnpm building …`). Агенты в Claude Code и Copilot вызывают их напрямую; MCP-сервер (C-07) — тонкая обёртка над теми же командами для запуска без shell и для моддеров. Логика в MCP-сервере не дублируется.
 
+- `pnpm --silent building reconstruct init <id> --image <png|jpg> [--image …] [--source …] [--hint …] --json` копирует 1–3 изображения под исходными именами. `--source` принимает JSON-объект, путь к JSON с метаданными источника или `own_photo` / `own_drawing` для своих материалов. Без флага читается `source.json` рядом с первым изображением; без подтверждённых прав запуск невозможен. `--hint` принимает объект JSON или путь к нему.
+- `pnpm --silent building reconstruct step <id> --desc <file> [--bbox …] --json` принимает `bbox` как объект JSON или путь к нему. Поле `source` описания должно совпасть с записанным при `init`. При ошибке описания возвращаются структурированные ошибки и `retry`; допускаются две повторные подачи для той же версии. После исчерпания попыток статус `stopped`.
+- `pnpm --silent building gap <id> --field … --observed … --workaround … --impact high|medium|low --json` записывает пробел схемы. Блокирующий пробел не позволяет запустить следующий шаг.
+- `--silent` убирает заголовок скрипта pnpm: в stdout остаётся один JSON-ответ. Неуспешный ответ содержит `ok: false` и `errors`.
+
 ### Рабочая папка (контракт)
 - `workspace/buildings/<id>/` — вне Git (`/workspace/*` в `.gitignore`); в репозиторий попадает только утверждённый ассет (`assets/buildings/<id>/`) и, для тестового набора, референсы со своими или свободными правами (C-05).
-- `source.json`: `{ "images": [{ "file", "sha256" }], "source": { … по `45`, «Источник» }, "hints": { "class", "footprint_tiles", "era" }, "bbox": { "<image>": [x, y, w, h] } }` — `bbox` здания на каждом референсе отмечает строитель на шаге 2 (нужен для пропорций и пресетов камеры).
-- Версии: `desc_vN.json`, `evidence_vN.json`, `renders/vN/{ref,n,e,s,w,top}.png`, `critic/vN.json`, `validate/vN.json`.
+- `input/source.json`: `{ "images": [{ "file", "sha256" }], "source": { … по `45`, «Источник» }, "hints": { "class", "footprint_tiles", "era" }, "bbox": { "<image>": [x, y, w, h] } }`. `file` — имя файла относительно `input/`; первое изображение — основное. Строитель отмечает bbox здания в пикселях; новые отметки дополняют сохранённые.
+- Версии: `desc_vN.json`, `evidence_vN.json`, `build/vN/`, `renders/vN/{ref,n,e,s,w,top}.png`, `critic/vN.json`, `validate/vN.json`. До выбора пресета `ref` — стандартная изометрия.
+- Пропорции: ширина / высота проекции здания в кадре `ref` без участка и его пропсов сравнивается с bbox основного изображения. Расхождение больше 15% — `PROPORTION_MISMATCH`; версия остаётся в папке, статус `stopped`, исправление подаётся следующей версией. Если bbox основного изображения не задан, шаг отмечается пропущенным.
 - `result.json`: `{ "status": "ready_for_review" | "stopped" | "accepted" | "rejected", "iterations", "final_version", "skipped", "schema_gaps", "critic_last", "validator", "timings", "model_calls" }`.
+- `iterations` — число собранных и отрендеренных версий (до 5); `final_version` — номер последней такой версии, `null` до её появления. `timings` хранит записи попыток с номером версии и временем валидации, сборки и рендера в миллисекундах (только для выполненных этапов). Без вызовов моделей `model_calls` пуст; `critic_last` и `validator` равны `null` до соответствующих шагов, проверка описания и пропорций лежит в `validate/vN.json`. До первого готового прогона и при ошибке `status` — `stopped`; `ready_for_review` не означает утверждение ассета.
 
 ### Ракурс по пресетам
 - Рендер «контактного листа»: 8 пресетов (4 поворота × наклоны 30° и 45°) одним PNG с подписями. Критик (или строитель) выбирает номер, ближайший к референсу; выбор пишется в `renders/vN/camera.json` и используется для кадра `ref` и в галерее.

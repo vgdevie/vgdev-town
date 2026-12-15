@@ -2637,6 +2637,13 @@ async function startBuildingPreview(): Promise<void> {
     applicationRoot.dataset.renderFrame = String(++renderedFrame);
   });
   scene.executeWhenReady(() => {
+    if (parameters.has("measure")) {
+      scene.onAfterRenderObservable.addOnce(() => {
+        applicationRoot.dataset.silhouetteAspect = String(
+          layout.silhouetteAspect(),
+        );
+      });
+    }
     applicationRoot.dataset.testReady = "true";
   });
 }

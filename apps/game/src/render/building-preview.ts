@@ -1,4 +1,5 @@
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
 import { SceneLoader } from "@babylonjs/core/Loading/sceneLoader.js";
@@ -18,6 +19,7 @@ export interface BuildingPreviewLayout {
   width: number;
   height: number;
   depth: number;
+  silhouetteAspect: () => number;
 }
 
 export async function createBuildingPreview(
@@ -91,5 +93,51 @@ export async function createBuildingPreview(
     width: maximum.x - minimum.x,
     height: maximum.y - minimum.y,
     depth: maximum.z - minimum.z,
+    silhouetteAspect: () => {
+      const camera = scene.activeCamera;
+      if (!camera) throw new Error("Building preview camera is missing.");
+      const engine = scene.getEngine();
+      const viewport = camera.viewport.toGlobal(
+        engine.getRenderWidth(),
+        engine.getRenderHeight(),
+      );
+      let left = Infinity;
+      let right = -Infinity;
+      let top = Infinity;
+      let bottom = -Infinity;
+      const point = Vector3.Zero();
+      const projected = Vector3.Zero();
+      for (const mesh of meshes) {
+        if (
+          !mesh.isEnabled() ||
+          !mesh.isVisible ||
+          mesh.name.startsWith("lot_")
+        )
+          continue;
+        const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+        if (!positions) continue;
+        const transform = mesh
+          .getWorldMatrix()
+          .multiply(scene.getTransformMatrix());
+        for (let i = 0; i < positions.length; i += 3) {
+          Vector3.FromArrayToRef(positions, i, point);
+          Vector3.ProjectToRef(
+            point,
+            Matrix.IdentityReadOnly,
+            transform,
+            viewport,
+            projected,
+          );
+          left = Math.min(left, projected.x);
+          right = Math.max(right, projected.x);
+          top = Math.min(top, projected.y);
+          bottom = Math.max(bottom, projected.y);
+        }
+      }
+      if (!(right > left && bottom > top)) {
+        throw new Error("Building preview has no measurable silhouette.");
+      }
+      return (right - left) / (bottom - top);
+    },
   };
 }

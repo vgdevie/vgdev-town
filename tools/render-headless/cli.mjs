@@ -2,9 +2,10 @@
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { testPort } from "../testing/test-ports.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const gameRoot = path.join(root, "apps", "game");
@@ -245,21 +246,44 @@ export async function createPreviewMetadata(
   );
 }
 
-async function startVite() {
-  const response = await fetch("http://127.0.0.1:5173").catch(() => undefined);
-  if (response?.ok) return undefined;
+async function startVite(isolated) {
+  if (!isolated) {
+    const response = await fetch("http://127.0.0.1:5173").catch(
+      () => undefined,
+    );
+    if (response?.ok) return undefined;
+  }
   const vitePath = requireFromGame.resolve("vite");
   const { createServer } = await import(pathToFileURL(vitePath).href);
   const server = await createServer({
     configFile: path.join(gameRoot, "vite.config.ts"),
     root: gameRoot,
-    server: { host: "127.0.0.1", port: 5173, strictPort: true },
+    ...(isolated && { logLevel: "error" }),
+    server: {
+      host: "127.0.0.1",
+      port: isolated ? testPort(3) : 5173,
+      strictPort: !isolated,
+    },
   });
-  await server.listen();
+  try {
+    await server.listen();
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
   return server;
 }
 
-async function renderViews(args) {
+const reconstructionNames = {
+  iso: "ref",
+  north: "n",
+  east: "e",
+  south: "s",
+  west: "w",
+  top: "top",
+};
+
+async function renderViews(args, reconstruction) {
   const options = parseRenderArguments(args);
   const descriptionText = await readFile(options.descriptionFile, "utf8");
   const descriptionValue = JSON.parse(descriptionText);
@@ -288,6 +312,7 @@ async function renderViews(args) {
   let server;
   let browser;
   try {
+    const buildStart = performance.now();
     execFileSync(
       process.execPath,
       [
@@ -297,15 +322,18 @@ async function renderViews(args) {
         options.descriptionFile,
         temporaryDirectory,
       ],
-      { cwd: root, stdio: "inherit" },
+      { cwd: root, stdio: reconstruction ? "pipe" : "inherit" },
     );
     await createPreviewMetadata(
       { path: options.descriptionFile, value: descriptionValue },
       temporaryDirectory,
       options.seed,
     );
+    const buildMs = performance.now() - buildStart;
+    const renderStart = performance.now();
     await mkdir(outputDirectory, { recursive: true });
-    server = await startVite();
+    server = await startVite(Boolean(reconstruction));
+    const url = server?.resolvedUrls?.local[0] ?? "http://127.0.0.1:5173/";
     const { chromium } = requireFromGame("@playwright/test");
     browser = await chromium.launch({
       headless: true,
@@ -320,6 +348,7 @@ async function renderViews(args) {
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
+    let silhouetteAspect;
     for (const view of options.views) {
       const query = new URLSearchParams({
         test: "building_preview",
@@ -327,11 +356,12 @@ async function renderViews(args) {
         view,
         rotate: options.rotation,
       });
+      if (reconstruction?.measure && view === "iso") query.set("measure", "1");
       if (options.customCamera) {
         query.set("alpha", String(options.customCamera.alpha));
         query.set("beta", String(options.customCamera.beta));
       }
-      await page.goto(`http://127.0.0.1:5173/?${query}`, {
+      await page.goto(`${url}?${query}`, {
         waitUntil: "domcontentloaded",
       });
       await page.locator("#app").waitFor({ state: "visible", timeout: 30000 });
@@ -346,9 +376,25 @@ async function renderViews(args) {
         undefined,
         { timeout: 10000 },
       );
+      if (reconstruction?.measure && view === "iso") {
+        await page.locator("#app[data-silhouette-aspect]").waitFor();
+        silhouetteAspect = Number(
+          await page.locator("#app").getAttribute("data-silhouette-aspect"),
+        );
+        if (!(Number.isFinite(silhouetteAspect) && silhouetteAspect > 0)) {
+          throw new Error(
+            "Building preview returned an invalid silhouette aspect ratio.",
+          );
+        }
+      }
       const outputPath = path.join(
         options.outputFile ??
-          path.join(outputDirectory, `${assetId}_${view}.png`),
+          path.join(
+            outputDirectory,
+            reconstruction
+              ? `${reconstructionNames[view]}.png`
+              : `${assetId}_${view}.png`,
+          ),
       );
       await mkdir(path.dirname(outputPath), { recursive: true });
       await page.locator(".game-canvas").screenshot({ path: outputPath });
@@ -357,13 +403,35 @@ async function renderViews(args) {
           `Building preview emitted browser errors:\n${errors.join("\n")}`,
         );
       }
-      console.log(`Rendered ${view} → ${outputPath}`);
+      if (!reconstruction) console.log(`Rendered ${view} → ${outputPath}`);
     }
+    if (reconstruction) {
+      await cp(temporaryDirectory, reconstruction.assetDirectory, {
+        recursive: true,
+      });
+    }
+    return {
+      buildMs,
+      renderMs: performance.now() - renderStart,
+      silhouetteAspect,
+    };
   } finally {
     await browser?.close();
     await server?.close();
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
+}
+
+export function renderReconstruction(
+  description,
+  renders,
+  assetDirectory,
+  measure,
+) {
+  return renderViews(["views", description, "--output-dir", renders], {
+    assetDirectory,
+    measure,
+  });
 }
 
 export async function runCli(args) {

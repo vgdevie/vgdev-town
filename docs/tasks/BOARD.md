@@ -151,7 +151,7 @@
 | [C-17](C-buildings/C-17.md) | Каталог природных и дворовых пропсов с LOD | C | agent | C-16 | standard | review |
 | [C-18](C-buildings/C-18.md) | Пиксельная фактура крон деревьев и правило фактуры материалов | C | agent | C-17 | standard | review |
 | [C-19](C-buildings/C-19.md) | Школа: каталожные пропсы участка и зернистые покрытия и крыши | C | agent | C-17, C-18 | standard | review |
-| [C-20](C-buildings/C-20.md) | Оркестратор реконструкции: рабочая папка, версии, журнал | C | agent | C-01, C-02, C-04 | heavy | todo |
+| [C-20](C-buildings/C-20.md) | Оркестратор реконструкции: рабочая папка, версии, журнал | C | agent | C-01, C-02, C-04 | heavy | review |
 | [C-21](C-buildings/C-21.md) | Цвета из референса: `img.sample_colors` и `evidence.json` | C | agent | C-20 | standard | todo |
 | [C-22](C-buildings/C-22.md) | Субагент-критик со схемой ответа | C | agent | C-20 | standard | todo |
 | [C-23](C-buildings/C-23.md) | Ракурс референса по пресетам камеры | C | agent | C-20, C-04 | standard | todo |

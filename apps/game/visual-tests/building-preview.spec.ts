@@ -53,7 +53,7 @@ test("generated building uses the game preview renderer @buildings", async ({
 
   for (const view of ["iso", "north"]) {
     await page.goto(
-      `/?test=building_preview&asset=${encodeURIComponent(assetUrl)}&view=${view}`,
+      `/?test=building_preview&asset=${encodeURIComponent(assetUrl)}&view=${view}&measure=1`,
     );
     await expect(page.locator("#app")).toHaveAttribute(
       "data-test-ready",
@@ -65,6 +65,10 @@ test("generated building uses the game preview renderer @buildings", async ({
     );
     const background = screenshot.data.subarray(0, 3);
     let nonBackgroundPixels = 0;
+    let left = screenshot.width;
+    let right = -1;
+    let top = screenshot.height;
+    let bottom = -1;
     for (let offset = 0; offset < screenshot.data.length; offset += 4) {
       if (
         screenshot.data[offset] !== background[0] ||
@@ -72,11 +76,25 @@ test("generated building uses the game preview renderer @buildings", async ({
         screenshot.data[offset + 2] !== background[2]
       ) {
         nonBackgroundPixels += 1;
+        const pixel = offset / 4;
+        const x = pixel % screenshot.width;
+        const y = Math.floor(pixel / screenshot.width);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
       }
     }
     expect(nonBackgroundPixels).toBeGreaterThan(
       screenshot.width * screenshot.height * 0.05,
     );
+    const aspect = Number(
+      await page.locator("#app").getAttribute("data-silhouette-aspect"),
+    );
+    const width = right - left + 1;
+    const height = bottom - top + 1;
+    expect(aspect).toBeGreaterThan((width - 2) / (height + 2));
+    expect(aspect).toBeLessThan((width + 2) / (height - 2));
   }
   expect(errors).toEqual([]);
 });

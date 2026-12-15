@@ -45,6 +45,7 @@ const ajv = new Ajv2020({
 });
 const validateDescriptionSchema = ajv.compile(descriptionSchema);
 const validateEvidenceSchema = ajv.compile(evidenceSchema);
+const validateSourceSchema = ajv.compile(descriptionSchema.$defs.source);
 const sides = ["n", "e", "s", "w"];
 const patternToken = /^([A-Z])(?:@([1-9][0-9]*))?(?:\*([1-9][0-9]*))?$/;
 const builtInLetters = ["W", "D", "S", "G", "B", "A"];
@@ -565,7 +566,7 @@ function semanticIssues(description, evidence, evidenceIsValid) {
   return { errors, warnings };
 }
 
-async function decodeImage(path, bytes) {
+export async function decodeImage(path, bytes) {
   const extension = path.toLowerCase().split(".").at(-1);
   if (extension === "png") {
     const image = PNG.sync.read(bytes);
@@ -766,6 +767,10 @@ async function checkReleaseBlock(description, assetDirectory) {
             "asset.json must set release_blocked to true for game screenshot references",
         },
       ];
+}
+
+export function validateBuildingSource(source) {
+  return schemaIssues(validateSourceSchema, source, "/source");
 }
 
 export async function validateBuildingDescription(description, options = {}) {

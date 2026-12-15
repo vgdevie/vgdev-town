@@ -67,6 +67,10 @@ function printHuman(results) {
 }
 
 export async function runCli(args, io = process) {
+  if (args[0] === "reconstruct" || args[0] === "gap") {
+    const { runReconstructionCli } = await import("./reconstruct.mjs");
+    return runReconstructionCli(args, io);
+  }
   if (args[0] === "fill-parking") {
     const [lotPropsFile, seedFlag, seedValue] = args.slice(1);
     const seed = Number(seedValue);
