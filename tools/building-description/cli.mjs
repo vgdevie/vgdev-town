@@ -172,7 +172,10 @@ export async function runCli(args, io = process) {
     args[0] === "camera-sheet" ||
     args[0] === "camera-select" ||
     args[0] === "critic-input" ||
-    args[0] === "critic-save"
+    args[0] === "critic-save" ||
+    args[0] === "gallery" ||
+    args[0] === "accept" ||
+    args[0] === "reject"
   ) {
     const { runReconstructionCli } = await import("./reconstruct.mjs");
     return runReconstructionCli(args, io);

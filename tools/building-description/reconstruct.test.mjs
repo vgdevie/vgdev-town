@@ -28,6 +28,8 @@ async function setup(t, aspects = []) {
   await writeFile(draft, await readFile(description));
   const workspace = join(dir, "workspace", "buildings");
   const folder = join(workspace, "sample");
+  const assets = join(dir, "assets", "buildings");
+  const examples = join(dir, "examples");
   const calls = [];
   const cameraCalls = [];
   const render = async (desc, renders, asset, measure, camera) => {
@@ -66,7 +68,7 @@ async function setup(t, aspects = []) {
           },
         },
       },
-      { workspace, render, renderSheet, renderPreset },
+      { workspace, render, renderSheet, renderPreset, assets, examples },
     );
     return { code, ...JSON.parse(stdout) };
   }
@@ -78,10 +80,12 @@ async function setup(t, aspects = []) {
   const read = async (...path) =>
     JSON.parse(await readFile(join(folder, ...path), "utf8"));
   return {
+    assets,
     bytes,
     calls,
     cameraCalls,
     draft,
+    examples,
     folder,
     init,
     initialize,
@@ -90,6 +94,145 @@ async function setup(t, aspects = []) {
     step,
   };
 }
+
+test("gallery writes local comparisons and distinguishes missing and empty critic reports", async (t) => {
+  const { draft, folder, initialize, run, step } = await setup(t);
+  await initialize();
+  const building = JSON.parse(await readFile(draft, "utf8"));
+  building.confidence["facades.n"] = 0.59;
+  await writeFile(draft, JSON.stringify(building));
+  assert.equal((await step()).code, 0);
+  await run(
+    "gap",
+    "sample",
+    "--field",
+    "facades.n",
+    "--observed",
+    "<tag>",
+    "--workaround",
+    "copy",
+    "--impact",
+    "low",
+  );
+  const gallery = await run("gallery");
+  assert.deepEqual(gallery.ids, ["sample"]);
+  const html = await readFile(gallery.path, "utf8");
+  assert.match(
+    html,
+    /class="comparison"[\s\S]*src="\.\.\/buildings\/sample\/input\/front\.png"[\s\S]*src="\.\.\/buildings\/sample\/renders\/v1\/ref\.png"[\s\S]*Четыре стороны/,
+  );
+  assert.equal((html.match(/<img /g) ?? []).length, 6);
+  assert.match(html, /Находки критика<\/h3><p class="empty">нет данных/);
+  assert.match(html, /<mark>facades\.n: 0\.59<\/mark>/);
+  assert.doesNotMatch(html, /<mark>facades\.e: 0\.6<\/mark>/);
+  assert.match(html, /&lt;tag&gt;/);
+  assert.doesNotMatch(html, /<tag>|<script/);
+  const response = join(folder, "critic.json");
+  await writeFile(
+    response,
+    JSON.stringify({
+      verdict: "good_enough",
+      camera_preset: null,
+      findings: [],
+    }),
+  );
+  assert.equal((await run("critic-save", "sample", response)).code, 0);
+  await run("gallery", "sample");
+  assert.match(await readFile(gallery.path, "utf8"), /Замечаний нет/);
+});
+
+test("reject records feedback and permits a new run after a good-enough verdict", async (t) => {
+  const { folder, initialize, read, run, step } = await setup(t);
+  await initialize();
+  await step();
+  const response = join(folder, "critic.json");
+  await writeFile(
+    response,
+    JSON.stringify({
+      verdict: "good_enough",
+      camera_preset: null,
+      findings: [],
+    }),
+  );
+  await run("critic-save", "sample", response);
+  assert.equal((await step()).errors[0].code, "ITERATION_GOOD_ENOUGH");
+  assert.equal((await run("reject", "sample", "Нужен другой фасад")).code, 0);
+  assert.equal((await read("result.json")).status, "rejected");
+  assert.deepEqual(await read("rejection.json"), {
+    version: 1,
+    remark: "Нужен другой фасад",
+  });
+  assert.equal((await step()).result.status, "ready_for_review");
+});
+
+test("accept rebuilds human edits, registers the asset, and writes a diff only on approval", async (t) => {
+  const { assets, examples, folder, initialize, read, run, step } =
+    await setup(t);
+  await initialize();
+  await step();
+  const missing = await run("accept", "sample");
+  assert.equal(missing.errors[0].code, "ASSET_METADATA_MISSING");
+  assert.equal((await read("result.json")).status, "ready_for_review");
+  await assert.rejects(readFile(join(assets, "catalog.json")), {
+    code: "ENOENT",
+  });
+  await writeFile(
+    join(folder, "build", "v1", "asset.json"),
+    JSON.stringify({
+      version: 1,
+      lods: [{ node: "LOD0", tris: 400 }],
+    }),
+  );
+  const edited = await read("desc_v1.json");
+  edited.masses[0].floors = 4;
+  edited.colors.brick_red = { sample: "brick" };
+  const { images } = await read("input", "source.json");
+  await writeFile(
+    join(folder, "evidence_v1.json"),
+    JSON.stringify({
+      schema: "building-evidence/1",
+      images: { front: { path: "input/front.png", sha256: images[0].sha256 } },
+      samples: {
+        brick: { image: "front", px: [0, 0], radius: 0, rgb: [100, 50, 25] },
+      },
+    }),
+  );
+  await writeFile(join(folder, "desc_v1.json"), JSON.stringify(edited));
+  const accepted = await run("accept", "sample");
+  assert.equal(
+    accepted.code,
+    0,
+    JSON.stringify(accepted.errors ?? accepted.issues),
+  );
+  assert.equal((await read("result.json")).status, "accepted");
+  const published = join(assets, "sample");
+  assert.deepEqual(
+    JSON.parse(await readFile(join(published, "description.json"), "utf8")),
+    edited,
+  );
+  assert.equal(
+    (await readFile(join(published, "build", "model.glb")))
+      .subarray(0, 4)
+      .toString(),
+    "glTF",
+  );
+  const catalog = JSON.parse(
+    await readFile(join(assets, "catalog.json"), "utf8"),
+  );
+  assert.equal(catalog.buildings[0].id, edited.id);
+  assert.equal(
+    accepted.result.validator.warnings.some(
+      ({ code }) => code === "IMAGE_UNAVAILABLE",
+    ),
+    true,
+  );
+  const diff = await readFile(join(examples, "sample.md"), "utf8");
+  assert.match(diff, /@@ "\/masses\/0\/floors" @@\s+- 5\s+\+ 4/);
+  assert.equal(
+    (await run("reject", "sample", "Too late")).errors[0].code,
+    "REVIEW_STATE",
+  );
+});
 
 test("records references, versions, skipped steps and proportion decisions", async (t) => {
   const { bytes, calls, folder, initialize, read, step } = await setup(
@@ -195,7 +338,10 @@ test("critic input is isolated and critic responses are schema-validated", async
     top: "renders/v1/top.png",
   });
   const packageText = JSON.stringify(input);
-  assert.doesNotMatch(packageText, /desc_v1\.json|log\.md|reasoning|builder|description/);
+  assert.doesNotMatch(
+    packageText,
+    /desc_v1\.json|log\.md|reasoning|builder|description/,
+  );
 
   const invalid = join(folder, "invalid-critic.json");
   await writeFile(
@@ -224,7 +370,10 @@ test("critic input is isolated and critic responses are schema-validated", async
       verdict: "good_enough",
     }),
   );
-  await writeFile(join(folder, "critic", "v1.attempts.json"), JSON.stringify({ attempts: 0, retry: false }));
+  await writeFile(
+    join(folder, "critic", "v1.attempts.json"),
+    JSON.stringify({ attempts: 0, retry: false }),
+  );
   const saved = await run("critic-save", "sample", valid);
   assert.equal(saved.code, 0);
   assert.deepEqual(await read("critic", "v1.json"), {
