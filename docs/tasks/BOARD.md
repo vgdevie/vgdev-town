@@ -87,6 +87,7 @@
 | [M4-44](A-engine/M4-44.md) | Баг: старая текстура обочин у шоссе, региональных и съездов | A | agent | M4-42 | standard | review |
 | [M4-45](A-engine/M4-45.md) | Баг: сужение полосы разгона стоит на тайл раньше конца съезда | A | agent | M4-43 | heavy | review |
 | [M4-46](A-engine/M4-46.md) | Улучшение: сглаживание острых углов на стыках дорог | A | agent | M4-43, M4-44 | heavy | review |
+| [M4-47](A-engine/M4-47.md) | Постановка шаблонов развязок в панели | A | agent | M4-12, M4-22, M4-23 | standard | todo |
 
 ### M5
 
@@ -135,10 +136,10 @@
 | [C-02](C-buildings/C-02.md) | Генератор: геометрия | C | agent | C-01 | standard | review |
 | [C-03](C-buildings/C-03.md) | Генератор: текстуры фасадов | C | agent | C-02 | standard | review |
 | [C-04](C-buildings/C-04.md) | Headless-рендер | C | agent | M0-07, C-02 | standard | review |
-| [C-05](C-buildings/C-05.md) | Тестовые описания зданий | C | agent+human | C-01, C-02, C-03 | standard | todo |
+| [C-05](C-buildings/C-05.md) | Тестовый набор референсов и метрики пайплайна | C | agent+human | C-20, C-21, C-22, C-23, C-25 | standard | todo |
 | [C-06](C-buildings/C-06.md) | Стартовая библиотека модулей фасадов | C | human | C-03 | standard | todo |
-| [C-07](C-buildings/C-07.md) | MCP-сервер инструментов | C | agent | C-01, C-02, C-03, C-04 | standard | todo |
-| [C-08](C-buildings/C-08.md) | Агентный флоу, критик, галерея | C | agent+human | C-07, C-05 | standard | todo |
+| [C-07](C-buildings/C-07.md) | MCP-сервер: тонкая обёртка над CLI пайплайна | C | agent | C-20, C-21, C-22, C-23, C-24, C-25 | standard | todo |
+| [C-08](C-buildings/C-08.md) | Скил строителя и пилотный прогон пайплайна | C | agent+human | C-05, C-24 | heavy | todo |
 | [C-09](C-buildings/C-09.md) | Необязательная атрибуция своих и CC0-референсов | C | agent | C-01 | standard | review |
 | [C-10](C-buildings/C-10.md) | Территория участка здания: покрытия и деревья | C | agent | C-04 | standard | review |
 | [C-11](C-buildings/C-11.md) | Плейсхолдер парковки со случайным заполнением по типу транспорта | C | agent | C-10 | standard | review |
@@ -150,6 +151,12 @@
 | [C-17](C-buildings/C-17.md) | Каталог природных и дворовых пропсов с LOD | C | agent | C-16 | standard | review |
 | [C-18](C-buildings/C-18.md) | Пиксельная фактура крон деревьев и правило фактуры материалов | C | agent | C-17 | standard | review |
 | [C-19](C-buildings/C-19.md) | Школа: каталожные пропсы участка и зернистые покрытия и крыши | C | agent | C-17, C-18 | standard | review |
+| [C-20](C-buildings/C-20.md) | Оркестратор реконструкции: рабочая папка, версии, журнал | C | agent | C-01, C-02, C-04 | heavy | todo |
+| [C-21](C-buildings/C-21.md) | Цвета из референса: `img.sample_colors` и `evidence.json` | C | agent | C-20 | standard | todo |
+| [C-22](C-buildings/C-22.md) | Субагент-критик со схемой ответа | C | agent | C-20 | standard | todo |
+| [C-23](C-buildings/C-23.md) | Ракурс референса по пресетам камеры | C | agent | C-20, C-04 | standard | todo |
+| [C-24](C-buildings/C-24.md) | Галерея утверждения, accept/reject и примеры для скила | C | agent+human | C-20, C-22, C-25 | standard | todo |
+| [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | todo |
 
 ### Поток E
 
