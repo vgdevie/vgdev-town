@@ -110,10 +110,21 @@ export async function validateAsset(assetPath) {
 
   if (descriptionResult.value) {
     const description = descriptionResult.value;
+    const evidence = await readJson(resolve(absolute, "evidence.json"));
+    if (evidence.error) {
+      errors.push(
+        issue(
+          "JSON_PARSE_ERROR",
+          "/evidence",
+          `could not read evidence.json: ${evidence.error.message}`,
+        ),
+      );
+    }
     const descriptionValidation = await validateBuildingDescription(
       description,
       {
         assetDirectory: absolute,
+        evidence: evidence.value,
       },
     );
     errors.push(...descriptionValidation.errors);

@@ -2,13 +2,19 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   appendFile,
+  cp,
   mkdir,
+  mkdtemp,
   open,
   readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { PNG } from "pngjs";
 import {
@@ -19,6 +25,8 @@ import {
   validateBuildingSource,
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
+import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
+import { galleryHtml } from "./gallery.mjs";
 import { nearestPaletteIndex } from "../../packages/shared/color.ts";
 import {
   CAMERA_PRESETS,
@@ -40,8 +48,7 @@ const deferredSteps = [
   ["silhouette_iou", "Not in MVP"],
   ["asset_validate", "C-25"],
   ["catalog_search", "Not in MVP"],
-  ["gallery", "C-24"],
-  ["catalog_add", "Only after human approval; C-25"],
+  ["catalog_add", "Only after human approval"],
   ["batch", "Not in MVP"],
 ].map(([step, reason]) => ({ step, reason }));
 
@@ -62,9 +69,38 @@ const isRecord = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const workspaceLog = (folder, line) =>
   appendFile(join(folder, "log.md"), `- ${line}\n`);
+const isWorkspaceId = (id) =>
+  /^[a-z0-9][a-z0-9_-]*$/.test(id) &&
+  !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id);
 
 function parseCommand(args) {
   const [command, subcommand, ...tail] = args;
+  if (["gallery", "accept", "reject"].includes(command)) {
+    const { positionals, tokens } = parseArgs({
+      args: args.slice(1),
+      options: { json: { type: "boolean" } },
+      allowPositionals: true,
+      tokens: true,
+    });
+    const [id, remark] = positionals;
+    if (
+      tokens.filter((token) => token.kind === "option").length > 1 ||
+      (command === "gallery" && !positionals.every(isWorkspaceId)) ||
+      (command === "accept" &&
+        (positionals.length !== 1 || !isWorkspaceId(id))) ||
+      (command === "reject" &&
+        (positionals.length !== 2 || !isWorkspaceId(id) || !remark.trim()))
+    ) {
+      throw argumentError(
+        `Expected ${command} ${
+          { gallery: "[id…]", accept: "<id>", reject: '<id> "<remark>"' }[
+            command
+          ]
+        }.`,
+      );
+    }
+    return { action: command, id, values: { ids: positionals, remark } };
+  }
   if (command === "critic-input" || command === "critic-save") {
     const { values, positionals, tokens } = parseArgs({
       args: args.slice(1),
@@ -83,18 +119,13 @@ function parseCommand(args) {
       );
     }
     const [id, responseFile] = positionals;
-    if (
-      !/^[a-z0-9][a-z0-9_-]*$/.test(id) ||
-      /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)
-    ) {
+    if (!isWorkspaceId(id)) {
       throw argumentError(
         "Expected one workspace id using lowercase letters, digits, _ or -. ",
       );
     }
     if (
-      tokens.some(
-        (token) => token.kind === "option" && token.name !== "json",
-      )
+      tokens.some((token) => token.kind === "option" && token.name !== "json")
     ) {
       throw argumentError("Unknown critic command option.");
     }
@@ -149,11 +180,7 @@ function parseCommand(args) {
   });
   const expectedPositionals = action === "camera-select" ? 2 : 1;
   const [id, presetNumber] = positionals;
-  if (
-    positionals.length !== expectedPositionals ||
-    !/^[a-z0-9][a-z0-9_-]*$/.test(id) ||
-    /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)
-  )
+  if (positionals.length !== expectedPositionals || !isWorkspaceId(id))
     throw argumentError(
       "Expected one workspace id using lowercase letters, digits, _ or -.",
     );
@@ -418,7 +445,10 @@ async function loadSelectedCamera(folder, version) {
 async function step(folder, values, result, render) {
   if (!values.desc) throw argumentError("Provide --desc <description.json>.");
   const critic = result.critic_last;
+  const rejection = await readRejection(folder);
   if (
+    critic?.version === result.final_version &&
+    rejection?.version !== result.final_version &&
     critic?.verdict === "good_enough" &&
     !critic.findings?.some(({ severity }) =>
       ["high", "medium"].includes(severity),
@@ -458,6 +488,7 @@ async function step(folder, values, result, render) {
   const started = performance.now();
   let description;
   let validation;
+  let evidence;
   try {
     description = JSON.parse(text);
   } catch (error) {
@@ -467,7 +498,6 @@ async function step(folder, values, result, render) {
     };
   }
   if (!validation) {
-    let evidence;
     try {
       evidence = await readJson(join(folder, `evidence_${name}.json`));
       await writeJson(join(folder, "evidence.json"), evidence);
@@ -564,6 +594,7 @@ async function step(folder, values, result, render) {
     timing.build_ms = buildMs;
     timing.render_ms = renderMs;
     await writeFile(join(asset, "description.json"), text);
+    if (evidence) await writeJson(join(asset, "evidence.json"), evidence);
     const hasBuildArtifacts =
       existsSync(join(asset, "model.glb")) &&
       existsSync(join(asset, "albedo.png")) &&
@@ -745,7 +776,12 @@ async function selectCamera(folder, presetNumber, result, renderPreset) {
   return { ok: true, version, camera: selection };
 }
 
-function collectDescriptionFields(value, fields = new Set(), paths = new Set(), path = "") {
+function collectDescriptionFields(
+  value,
+  fields = new Set(),
+  paths = new Set(),
+  path = "",
+) {
   if (Array.isArray(value)) {
     for (const [index, item] of value.entries()) {
       collectDescriptionFields(item, fields, paths, `${path}/${index}`);
@@ -834,7 +870,9 @@ async function criticSave(folder, values, result) {
       folder,
       `${name}: critic response invalid (${validation.errors
         .map(({ code, path }) => `${code} ${path}`)
-        .join("; ")}); ${attempts < 2 ? "retry allowed" : "retry limit reached"}.`,
+        .join(
+          "; ",
+        )}); ${attempts < 2 ? "retry allowed" : "retry limit reached"}.`,
     );
     return {
       ok: false,
@@ -882,6 +920,279 @@ async function gap(folder, values, result) {
   return { ok: true, result };
 }
 
+const rejectionPath = (folder) => join(folder, "rejection.json");
+const readRejection = (folder) => loadReport(rejectionPath(folder));
+
+async function localImage(directory, path) {
+  try {
+    if (!(await stat(path)).isFile())
+      throw new Error(`Not an image file: ${path}`);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  return relative(directory, path).split(sep).map(encodeURIComponent).join("/");
+}
+
+async function gallery(workspace, ids) {
+  const directory = join(dirname(workspace), "gallery");
+  if (!ids.length) {
+    ids = (await readdir(workspace, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && isWorkspaceId(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+  }
+  ids = [...new Set(ids)];
+  const cards = await Promise.all(
+    ids.map(async (id) => {
+      const folder = join(workspace, id);
+      const result = await readJson(join(folder, "result.json"));
+      const manifest = await readJson(join(folder, "input", "source.json"));
+      const file = manifest.images?.[0]?.file;
+      if (
+        typeof file !== "string" ||
+        !file ||
+        file === "." ||
+        file === ".." ||
+        /[/\\:]/.test(file)
+      ) {
+        throw new CliError(
+          "INVALID_REFERENCE",
+          `Invalid primary reference filename for ${id}.`,
+        );
+      }
+      const original = await localImage(directory, join(folder, "input", file));
+      const rejection = (await readRejection(folder))?.remark;
+      const version = result.final_version;
+      if (version === null)
+        return { id, result, original, renders: {}, rejection };
+      if (!Number.isSafeInteger(version) || version < 1) {
+        throw new CliError(
+          "INVALID_VERSION",
+          `Invalid final version for ${id}.`,
+        );
+      }
+      const name = `v${version}`;
+      const rendersFolder = join(folder, "renders", name);
+      const [description, camera, currentCritic, validator, renders] =
+        await Promise.all([
+          readJson(join(folder, `desc_${name}.json`)),
+          loadReport(join(rendersFolder, "camera.json")),
+          loadReport(join(folder, "critic", `${name}.json`)),
+          loadReport(join(folder, "validate", `${name}.json`)),
+          Promise.all(
+            ["ref", "n", "e", "s", "w"].map(async (view) => [
+              view,
+              await localImage(directory, join(rendersFolder, `${view}.png`)),
+            ]),
+          ),
+        ]);
+      return {
+        id,
+        result,
+        original,
+        description,
+        camera,
+        validator,
+        rejection,
+        critic: currentCritic
+          ? { ...currentCritic, version }
+          : result.critic_last,
+        renders: Object.fromEntries(renders),
+      };
+    }),
+  );
+  const path = join(directory, "index.html");
+  await mkdir(directory, { recursive: true });
+  await writeFile(path, galleryHtml(cards));
+  return { ok: true, path, ids };
+}
+
+function descriptionDiff(before, after, path = "") {
+  if (isDeepStrictEqual(before, after)) return [];
+  if (
+    Array.isArray(before) &&
+    Array.isArray(after) &&
+    before.length === after.length
+  ) {
+    return before.flatMap((item, index) =>
+      descriptionDiff(item, after[index], `${path}/${index}`),
+    );
+  }
+  if (isRecord(before) && isRecord(after)) {
+    return [
+      ...new Set([...Object.keys(before), ...Object.keys(after)]),
+    ].flatMap((key) =>
+      descriptionDiff(
+        Object.hasOwn(before, key) ? before[key] : undefined,
+        Object.hasOwn(after, key) ? after[key] : undefined,
+        `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`,
+      ),
+    );
+  }
+  return [
+    `    @@ ${JSON.stringify(path)} @@`,
+    ...(before === undefined ? [] : [`    - ${JSON.stringify(before)}`]),
+    ...(after === undefined ? [] : [`    + ${JSON.stringify(after)}`]),
+  ];
+}
+
+async function accept(folder, id, result, assets, examples) {
+  const version = result.final_version;
+  if (
+    result.status !== "ready_for_review" ||
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    result.schema_gaps.some(({ impact }) => impact === "high")
+  ) {
+    throw new CliError(
+      "REVIEW_STATE",
+      "Only a ready_for_review version without blocking gaps can be accepted.",
+    );
+  }
+  const name = `v${version}`;
+  const report = await readJson(join(folder, "validate", `${name}.json`));
+  if (report.errors.length) {
+    throw new CliError(
+      "ASSET_VALIDATION_FAILED",
+      "Resolve the current version's validation errors before approval.",
+      report.errors,
+    );
+  }
+  const build = join(folder, "build", name);
+  const published = join(assets, id);
+  const catalog = join(assets, "catalog.json");
+  const text = await readFile(join(folder, `desc_${name}.json`), "utf8");
+  const description = JSON.parse(text);
+  const before = await readJson(join(build, "description.json"));
+  const manifest = await readJson(join(folder, "input", "source.json"));
+  if (
+    description.id !== before.id ||
+    !isDeepStrictEqual(description.source, manifest.source)
+  ) {
+    throw new CliError(
+      "REVIEW_IDENTITY_CHANGED",
+      "Approval edits must preserve the building id and recorded source.",
+    );
+  }
+  if (
+    existsSync(published) ||
+    (await catalogList(catalog)).some((entry) => entry.id === description.id)
+  ) {
+    throw new CliError(
+      "ASSET_EXISTS",
+      `An approved asset already exists for ${id} or ${description.id}.`,
+    );
+  }
+  const assetMetadata = await loadReport(join(build, "asset.json"));
+  if (!assetMetadata) {
+    throw new CliError(
+      "ASSET_METADATA_MISSING",
+      `Add current asset.json metadata to build/${name} before approval.`,
+    );
+  }
+  const edits = descriptionDiff(before, description);
+  await mkdir(assets, { recursive: true });
+  const staging = await mkdtemp(join(assets, ".review-"));
+  try {
+    const asset = join(staging, id);
+    const output = join(asset, "build");
+    await mkdir(output, { recursive: true });
+    await writeJson(join(asset, "asset.json"), assetMetadata);
+    await writeFile(join(asset, "description.json"), text);
+    const builtEvidence = await loadReport(join(build, "evidence.json"));
+    const evidence =
+      (await loadReport(join(folder, `evidence_${name}.json`))) ??
+      builtEvidence ??
+      (await loadReport(join(folder, "evidence.json")));
+    if (evidence) await writeJson(join(asset, "evidence.json"), evidence);
+    if (edits.length || !isDeepStrictEqual(evidence, builtEvidence)) {
+      const { runCli } = await import("./cli.mjs");
+      let diagnostics = "";
+      const code = await runCli(
+        ["build", join(asset, "description.json"), output],
+        {
+          stdout: { write() {} },
+          stderr: {
+            write: (line) => {
+              diagnostics += line;
+            },
+          },
+        },
+      );
+      if (code !== 0)
+        throw new CliError("APPROVAL_BUILD_FAILED", diagnostics.trim());
+    } else {
+      await cp(build, output, {
+        recursive: true,
+        filter: (path) =>
+          path === build ||
+          !["asset.json", "description.json", "evidence.json"].includes(
+            basename(path),
+          ),
+      });
+    }
+    const validation = await validateAsset(asset);
+    if (!validation.ok) {
+      throw new CliError(
+        "ASSET_VALIDATION_FAILED",
+        "Asset validation failed.",
+        validation.errors,
+      );
+    }
+    await rename(asset, published);
+    let entry;
+    try {
+      entry = await catalogAdd(published, catalog);
+    } catch (error) {
+      await rename(published, asset);
+      throw error;
+    }
+    if (edits.length) {
+      await mkdir(examples, { recursive: true });
+      await writeFile(
+        join(examples, `${id}.md`),
+        `# ${id} — правки при утверждении v${version}\n\n${edits.join("\n")}\n`,
+      );
+    }
+    result.status = "accepted";
+    result.validator = { ...validation, asset: published };
+    result.skipped = result.skipped.filter(
+      ({ step }) =>
+        !["asset_validate", "gallery", "catalog_add"].includes(step),
+    );
+    await writeJson(join(folder, "result.json"), result);
+    await workspaceLog(
+      folder,
+      `${name}: accepted${edits.length ? " with human edits" : ""}.`,
+    );
+    return { ok: true, asset: published, entry, result };
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+async function reject(folder, remark, result) {
+  if (
+    !["ready_for_review", "stopped", "rejected"].includes(result.status) ||
+    !result.final_version
+  ) {
+    throw new CliError(
+      "REVIEW_STATE",
+      "Only an unapproved rendered version can be rejected.",
+    );
+  }
+  const rejection = { version: result.final_version, remark: remark.trim() };
+  await writeJson(rejectionPath(folder), rejection);
+  result.status = "rejected";
+  await writeJson(join(folder, "result.json"), result);
+  await workspaceLog(
+    folder,
+    `v${rejection.version}: rejected; see rejection.json.`,
+  );
+  return { ok: true, rejection, result };
+}
+
 export async function runReconstructionCli(
   args,
   io,
@@ -890,10 +1201,24 @@ export async function runReconstructionCli(
     render = renderBuilding,
     renderSheet = renderCameraSheetBuilding,
     renderPreset = renderCameraPresetBuilding,
+    assets = join(root, "assets", "buildings"),
+    examples = join(
+      root,
+      ".claude",
+      "skills",
+      "building-from-reference",
+      "examples",
+    ),
   } = {},
 ) {
   try {
     const { action, id, presetNumber, values } = parseCommand(args);
+    if (action === "gallery") {
+      io.stdout.write(
+        `${JSON.stringify(await gallery(workspace, values.ids), null, 2)}\n`,
+      );
+      return 0;
+    }
     const folder = join(workspace, id);
     let response;
     if (action === "init") {
@@ -903,6 +1228,15 @@ export async function runReconstructionCli(
       const lock = await open(lockPath, "wx");
       try {
         const result = await readJson(join(folder, "result.json"));
+        if (
+          result.status === "accepted" &&
+          ["step", "gap", "camera-select", "critic-save"].includes(action)
+        ) {
+          throw new CliError(
+            "REVIEW_STATE",
+            "An accepted reconstruction cannot be changed.",
+          );
+        }
         if (action === "step") {
           response = await step(folder, values, result, render);
         } else if (action === "gap") {
@@ -920,6 +1254,10 @@ export async function runReconstructionCli(
           response = await criticInput(folder, result);
         } else if (action === "critic-save") {
           response = await criticSave(folder, values, result);
+        } else if (action === "accept") {
+          response = await accept(folder, id, result, assets, examples);
+        } else if (action === "reject") {
+          response = await reject(folder, values.remark, result);
         }
       } finally {
         await lock.close();
