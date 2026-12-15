@@ -140,8 +140,8 @@ test("records references, versions, skipped steps and proportion decisions", asy
   assert.equal(result.iterations, 2);
   assert.equal(result.final_version, 2);
   assert.equal(
-    result.skipped.find(({ step }) => step === "critic").reason,
-    "C-22",
+    result.skipped.some(({ step }) => step === "critic"),
+    false,
   );
   assert.equal(
     result.skipped.some(({ step }) => step === "proportions"),
@@ -175,6 +175,67 @@ test("rejects missing rights, keeps structured validation errors and stops after
   assert.equal((await step()).errors[0].code, "RETRY_LIMIT");
   assert.deepEqual(calls, []);
   assert.equal((await read("result.json")).final_version, null);
+});
+
+test("critic input is isolated and critic responses are schema-validated", async (t) => {
+  const { folder, initialize, read, run, step } = await setup(t);
+  assert.equal((await initialize()).code, 0);
+  assert.equal((await step()).code, 0);
+
+  const input = await run("critic-input", "sample");
+  assert.equal(input.code, 0);
+  assert.equal(input.critic_schema, "building-critic/1");
+  assert.ok(input.fields.includes("masses"));
+  assert.deepEqual(input.renders, {
+    ref: "renders/v1/ref.png",
+    n: "renders/v1/n.png",
+    e: "renders/v1/e.png",
+    s: "renders/v1/s.png",
+    w: "renders/v1/w.png",
+    top: "renders/v1/top.png",
+  });
+  const packageText = JSON.stringify(input);
+  assert.doesNotMatch(packageText, /desc_v1\.json|log\.md|reasoning|builder|description/);
+
+  const invalid = join(folder, "invalid-critic.json");
+  await writeFile(
+    invalid,
+    JSON.stringify({
+      findings: [],
+      camera_preset: null,
+      verdict: "maybe",
+    }),
+  );
+  const first = await run("critic-save", "sample", invalid);
+  assert.equal(first.code, 1);
+  assert.equal(first.retry, true);
+  assert.equal(first.errors[0].code, "SCHEMA_VALIDATION_FAILED");
+  const second = await run("critic-save", "sample", invalid);
+  assert.equal(second.code, 1);
+  assert.equal(second.retry, false);
+  assert.equal((await read("result.json")).status, "stopped");
+
+  const valid = join(folder, "valid-critic.json");
+  await writeFile(
+    valid,
+    JSON.stringify({
+      findings: [],
+      camera_preset: 1,
+      verdict: "good_enough",
+    }),
+  );
+  await writeFile(join(folder, "critic", "v1.attempts.json"), JSON.stringify({ attempts: 0, retry: false }));
+  const saved = await run("critic-save", "sample", valid);
+  assert.equal(saved.code, 0);
+  assert.deepEqual(await read("critic", "v1.json"), {
+    findings: [],
+    camera_preset: 1,
+    verdict: "good_enough",
+  });
+  const result = await read("result.json");
+  assert.equal(result.status, "ready_for_review");
+  assert.equal(result.critic_last.version, 1);
+  assert.equal(result.critic_last.verdict, "good_enough");
 });
 
 test("a valid retry renders without bbox, but a high-impact gap stops further steps", async (t) => {

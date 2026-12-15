@@ -14,6 +14,7 @@ import { PNG } from "pngjs";
 import {
   decodeImage,
   makeCliIssue,
+  validateBuildingCritic,
   validateBuildingDescription,
   validateBuildingSource,
 } from "./validate.mjs";
@@ -36,7 +37,6 @@ const deferredSteps = [
   ["sample_colors", "C-21"],
   ["infer_hidden", "Builder supplies inferred fields"],
   ["match_camera", "C-23; ref uses default isometric view"],
-  ["critic", "C-22"],
   ["silhouette_iou", "Not in MVP"],
   ["asset_validate", "C-25"],
   ["catalog_search", "Not in MVP"],
@@ -65,6 +65,46 @@ const workspaceLog = (folder, line) =>
 
 function parseCommand(args) {
   const [command, subcommand, ...tail] = args;
+  if (command === "critic-input" || command === "critic-save") {
+    const { values, positionals, tokens } = parseArgs({
+      args: args.slice(1),
+      options: { json: { type: "boolean" } },
+      allowPositionals: true,
+      tokens: true,
+    });
+    if (
+      (command === "critic-input" && positionals.length !== 1) ||
+      (command === "critic-save" && positionals.length !== 2)
+    ) {
+      throw argumentError(
+        command === "critic-input"
+          ? "Expected critic-input <id>."
+          : "Expected critic-save <id> <response.json>.",
+      );
+    }
+    const [id, responseFile] = positionals;
+    if (
+      !/^[a-z0-9][a-z0-9_-]*$/.test(id) ||
+      /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)
+    ) {
+      throw argumentError(
+        "Expected one workspace id using lowercase letters, digits, _ or -. ",
+      );
+    }
+    if (
+      tokens.some(
+        (token) => token.kind === "option" && token.name !== "json",
+      )
+    ) {
+      throw argumentError("Unknown critic command option.");
+    }
+    return {
+      action: command,
+      id,
+      presetNumber: undefined,
+      values: { ...values, responseFile },
+    };
+  }
   const action =
     command === "gap" ||
     command === "camera-sheet" ||
@@ -377,6 +417,18 @@ async function loadSelectedCamera(folder, version) {
 
 async function step(folder, values, result, render) {
   if (!values.desc) throw argumentError("Provide --desc <description.json>.");
+  const critic = result.critic_last;
+  if (
+    critic?.verdict === "good_enough" &&
+    !critic.findings?.some(({ severity }) =>
+      ["high", "medium"].includes(severity),
+    )
+  ) {
+    throw new CliError(
+      "ITERATION_GOOD_ENOUGH",
+      "Iteration stopped by an accepted good-enough critic verdict.",
+    );
+  }
   if (result.schema_gaps.some(({ impact }) => impact === "high")) {
     throw new CliError(
       "SCHEMA_GAP",
@@ -693,6 +745,123 @@ async function selectCamera(folder, presetNumber, result, renderPreset) {
   return { ok: true, version, camera: selection };
 }
 
+function collectDescriptionFields(value, fields = new Set(), paths = new Set(), path = "") {
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      collectDescriptionFields(item, fields, paths, `${path}/${index}`);
+    }
+    return { fields, paths };
+  }
+  if (!isRecord(value)) return { fields, paths };
+  for (const [key, child] of Object.entries(value)) {
+    fields.add(key);
+    const childPath = `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+    paths.add(childPath);
+    collectDescriptionFields(child, fields, paths, childPath);
+  }
+  return { fields, paths };
+}
+
+async function criticInput(folder, result) {
+  if (!result.final_version) {
+    throw new CliError(
+      "CRITIC_NOT_READY",
+      "No rendered reconstruction version is ready for critic input.",
+    );
+  }
+  const version = result.final_version;
+  const name = `v${version}`;
+  const manifest = await readJson(join(folder, "input", "source.json"));
+  const description = await readJson(join(folder, `desc_${name}.json`));
+  const { fields, paths } = collectDescriptionFields(description);
+  const renders = {};
+  for (const view of ["ref", "n", "e", "s", "w", "top"]) {
+    const path = join(folder, "renders", name, `${view}.png`);
+    try {
+      await readFile(path);
+      renders[view] = `renders/${name}/${view}.png`;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  return {
+    ok: true,
+    critic_schema: "building-critic/1",
+    version,
+    references: manifest.images.map(({ file, sha256 }) => ({ file, sha256 })),
+    bbox: manifest.bbox,
+    renders,
+    fields: [...fields].sort(),
+    field_paths: [...paths].sort(),
+  };
+}
+
+async function criticSave(folder, values, result) {
+  if (!values.responseFile) throw argumentError("Provide <response.json>.");
+  if (!result.final_version) {
+    throw new CliError(
+      "CRITIC_NOT_READY",
+      "No rendered reconstruction version is ready for a critic response.",
+    );
+  }
+  const version = result.final_version;
+  const name = `v${version}`;
+  let critic;
+  try {
+    critic = await readJson(resolve(values.responseFile));
+  } catch (error) {
+    throw new CliError(
+      "CRITIC_RESPONSE_READ_ERROR",
+      `Could not read critic response: ${error.message}`,
+    );
+  }
+  const validation = validateBuildingCritic(critic);
+  const criticFolder = join(folder, "critic");
+  await mkdir(criticFolder, { recursive: true });
+  const attemptsPath = join(criticFolder, `${name}.attempts.json`);
+  let attempts = 0;
+  try {
+    attempts = (await readJson(attemptsPath)).attempts ?? 0;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (validation.errors.length) {
+    attempts += 1;
+    await writeJson(attemptsPath, { attempts, retry: attempts < 2 });
+    if (attempts >= 2) result.status = "stopped";
+    await writeJson(join(folder, "result.json"), result);
+    await workspaceLog(
+      folder,
+      `${name}: critic response invalid (${validation.errors
+        .map(({ code, path }) => `${code} ${path}`)
+        .join("; ")}); ${attempts < 2 ? "retry allowed" : "retry limit reached"}.`,
+    );
+    return {
+      ok: false,
+      retry: attempts < 2,
+      errors: validation.errors,
+      result,
+    };
+  }
+  await writeJson(attemptsPath, { attempts: 0, retry: false });
+  await writeJson(join(criticFolder, `${name}.json`), critic);
+  result.critic_last = { version, ...critic };
+  const isGoodEnough =
+    critic.verdict === "good_enough" &&
+    !critic.findings.some(({ severity }) =>
+      ["high", "medium"].includes(severity),
+    );
+  if (isGoodEnough || result.iterations >= maxIterations) {
+    result.status = "ready_for_review";
+  }
+  await writeJson(join(folder, "result.json"), result);
+  await workspaceLog(
+    folder,
+    `${name}: critic saved ${critic.findings.length} finding(s); verdict ${critic.verdict}.${isGoodEnough ? " Iterations stopped: good enough." : ""}`,
+  );
+  return { ok: true, version, critic, result };
+}
+
 async function gap(folder, values, result) {
   const { field, observed, workaround, impact } = values;
   if (
@@ -740,13 +909,17 @@ export async function runReconstructionCli(
           response = await gap(folder, values, result);
         } else if (action === "camera-sheet") {
           response = await cameraSheet(folder, result, renderSheet);
-        } else {
+        } else if (action === "camera-select") {
           response = await selectCamera(
             folder,
             presetNumber,
             result,
             renderPreset,
           );
+        } else if (action === "critic-input") {
+          response = await criticInput(folder, result);
+        } else if (action === "critic-save") {
+          response = await criticSave(folder, values, result);
         }
       } finally {
         await lock.close();

@@ -37,6 +37,12 @@ const evidenceSchema = JSON.parse(
     "utf8",
   ),
 );
+const criticSchema = JSON.parse(
+  await readFile(
+    resolve(shared, "schemas/building-critic.schema.json"),
+    "utf8",
+  ),
+);
 const ajv = new Ajv2020({
   allErrors: true,
   allowMatchingProperties: true,
@@ -46,6 +52,7 @@ const ajv = new Ajv2020({
 const validateDescriptionSchema = ajv.compile(descriptionSchema);
 const validateEvidenceSchema = ajv.compile(evidenceSchema);
 const validateSourceSchema = ajv.compile(descriptionSchema.$defs.source);
+const validateCriticSchema = ajv.compile(criticSchema);
 const sides = ["n", "e", "s", "w"];
 const patternToken = /^([A-Z])(?:@([1-9][0-9]*))?(?:\*([1-9][0-9]*))?$/;
 const builtInLetters = ["W", "D", "S", "G", "B", "A"];
@@ -825,6 +832,16 @@ export async function validateBuildingDescription(description, options = {}) {
     }
   }
   return { errors: stableIssues(errors), warnings: stableIssues(warnings) };
+}
+
+export function validateBuildingCritic(critic) {
+  if (validateCriticSchema(critic)) {
+    return { errors: [], warnings: [] };
+  }
+  return {
+    errors: schemaIssues(validateCriticSchema, critic),
+    warnings: [],
+  };
 }
 
 export function validateLod1MaterialBudget(meshes) {

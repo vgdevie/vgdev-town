@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vgdev-town.invalid/schemas/building-critic.schema.json",
+  "title": "Building critic/1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings", "camera_preset", "verdict"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "observed", "expected", "severity"],
+        "properties": {
+          "field": { "type": "string", "minLength": 1 },
+          "observed": { "type": "string", "minLength": 1 },
+          "expected": { "type": "string", "minLength": 1 },
+          "severity": {
+            "type": "string",
+            "enum": ["high", "medium", "low"]
+          }
+        }
+      }
+    },
+    "camera_preset": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 8
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["continue", "good_enough"]
+    }
+  }
+}
