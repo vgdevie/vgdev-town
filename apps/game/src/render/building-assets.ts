@@ -214,6 +214,9 @@ export class BuildingMaterials {
     // Alpha test keeps parapet cut-outs crisp and avoids the blended pass.
     this.facade.transparencyMode = Material.MATERIAL_ALPHATEST;
     this.facade.useAlphaFromDiffuseTexture = true;
+    this.facade.specularColor.setAll(
+      GAME_CONSTANTS.building.roofSpecularStrength,
+    );
     this.detail = new StandardMaterial(`${prefix}-detail-material`, scene);
     this.detail.diffuseColor = colorFromRgb(metadata.detailColor);
     this.detail.specularColor.setAll(
