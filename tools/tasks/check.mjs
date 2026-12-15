@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateBoards } from "./board.mjs";
+import { archiveCutoffDates, generateBoards } from "./board.mjs";
 import { loadTasks, TASK_FIELDS, TASK_STATUSES } from "./metadata.mjs";
 
 const root = path.resolve(
@@ -82,18 +82,27 @@ export function checkTasks(rootPath = root, now = new Date()) {
   errors.push(...checkAdrNumbers(rootPath));
   errors.push(...checkSpecHistory(path.join(rootPath, "docs", "specs")));
   if (tasks.some(({ metadata }) => !Array.isArray(metadata.deps))) return errors;
-  const expected = generateBoards(rootPath, now);
-  for (const [file, contents] of [
-    ["BOARD.md", expected.board],
-    ["ARCHIVE.md", expected.archive],
-  ]) {
+  const read = (file) => {
     const actualPath = path.join(rootPath, "docs", "tasks", file);
-    if (
-      !fs.existsSync(actualPath) ||
-      fs.readFileSync(actualPath, "utf8") !== contents
-    ) {
-      errors.push(`docs/tasks/${file} is stale; run "pnpm task board"`);
-    }
+    return fs.existsSync(actualPath)
+      ? fs.readFileSync(actualPath, "utf8").replace(/\r\n/g, "\n")
+      : undefined;
+  };
+  const actual = { board: read("BOARD.md"), archive: read("ARCHIVE.md") };
+  // Archiving by age alone must not fail checks: accept boards generated on
+  // any earlier day as long as they describe the current task files.
+  const fresh = archiveCutoffDates(tasks, now).some((date) => {
+    const expected = generateBoards(rootPath, date, tasks);
+    return (
+      expected.board === actual.board && expected.archive === actual.archive
+    );
+  });
+  if (!fresh) {
+    const expected = generateBoards(rootPath, now, tasks);
+    if (expected.board !== actual.board)
+      errors.push('docs/tasks/BOARD.md is stale; run "pnpm task board"');
+    if (expected.archive !== actual.archive)
+      errors.push('docs/tasks/ARCHIVE.md is stale; run "pnpm task board"');
   }
   return errors;
 }

@@ -53,13 +53,10 @@
 | [M4-07](A-engine/M4-07.md) | Меши дорог на земле | A | agent | M4-19, M4-17, M1-03 | standard | review |
 | [M4-08](A-engine/M4-08.md) | Меши мостов, опор и устоев | A | agent | M4-06, M4-07 | standard | review |
 | [M4-09](A-engine/M4-09.md) | Граф полос, перестроение в склейке, кластеры перекрёстков | A | agent | M4-18, M4-19, M4-15 | heavy | review |
-| [M4-10](A-engine/M4-10.md) | Широкие дороги, переходы и улучшение на месте | A | agent | — | standard | cancelled |
 | [M4-11](A-engine/M4-11.md) | Съезды и развязки на склейке | A | agent | M4-06, M4-18, M4-19 | heavy | review |
 | [M4-12](A-engine/M4-12.md) | Чертежи и встроенные шаблоны развязок | A | agent | M4-11 | standard | review |
 | [M4-13](A-engine/M4-13.md) | UI инструмента дорог | A | agent+human | M4-17, M4-18, M4-06 | standard | review |
 | [M4-14](A-engine/M4-14.md) | Приёмка дорог на устройстве: S4, S4b, замеры | A | agent+human | M4-12, M4-13, M4-21, M3-03, M4-30 | standard | todo |
-| [M4-15](A-engine/M4-15.md) | Резкие повороты вместо дуг: каталог и протокол | A | agent | M4-03 | standard | done |
-| [M4-16](A-engine/M4-16.md) | Контракт выбора дороги на двух уровнях | A | agent | M4-02 | standard | done |
 | [M4-17](A-engine/M4-17.md) | Диагонали 45°: куски, занятость, планировщик | A | agent | M4-04 | heavy | done |
 | [M4-18](A-engine/M4-18.md) | Склейка параллельных односторонних дорог | A | agent | M4-04, M4-17 | heavy | done |
 | [M4-19](A-engine/M4-19.md) | Перекрёстки разных типов и примыкания к шоссе | A | agent | M4-04, M4-18 | heavy | done |
@@ -135,7 +132,6 @@
 
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
-| [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | heavy | done |
 | [C-02](C-buildings/C-02.md) | Генератор: геометрия | C | agent | C-01 | standard | review |
 | [C-03](C-buildings/C-03.md) | Генератор: текстуры фасадов | C | agent | C-02 | standard | review |
 | [C-04](C-buildings/C-04.md) | Headless-рендер | C | agent | M0-07, C-02 | standard | review |

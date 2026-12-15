@@ -46,8 +46,28 @@ function isArchived(task, now) {
   );
 }
 
-export function generateBoards(rootPath = root, now = new Date()) {
-  const tasks = loadTasks(rootPath).sort(taskOrder);
+/**
+ * Dates at which the archive split changes, up to `now`: boards generated on
+ * any earlier day equal the boards for one of these dates.
+ */
+export function archiveCutoffDates(tasks, now = new Date()) {
+  const dates = new Map([[0, new Date(0)]]);
+  for (const { metadata } of tasks) {
+    const closed = Date.parse(`${metadata.closed_at}T00:00:00Z`);
+    const cutoff = closed + archiveAfterDays * dayMs;
+    if (Number.isFinite(cutoff) && cutoff <= now.getTime())
+      dates.set(cutoff, new Date(cutoff));
+  }
+  dates.set(now.getTime(), now);
+  return [...dates.values()];
+}
+
+export function generateBoards(
+  rootPath = root,
+  now = new Date(),
+  loaded = loadTasks(rootPath),
+) {
+  const tasks = [...loaded].sort(taskOrder);
   const archived = tasks.filter((task) => isArchived(task, now));
   const active = tasks.filter((task) => !isArchived(task, now));
   const lines = [
@@ -74,10 +94,12 @@ export function generateBoards(rootPath = root, now = new Date()) {
     lines.push(`### Поток ${stream}`, "", table(group), "");
   }
 
-  const sections = fs.readFileSync(
-    path.join(rootPath, "docs", "tasks", "BOARD-sections.md"),
-    "utf8",
-  );
+  const sections = fs
+    .readFileSync(
+      path.join(rootPath, "docs", "tasks", "BOARD-sections.md"),
+      "utf8",
+    )
+    .replace(/\r\n/g, "\n");
   lines.push(sections.trimEnd(), "");
   const board = `${lines.join("\n").trimEnd()}\n`;
   const archive = [

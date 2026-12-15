@@ -73,6 +73,30 @@ test("task check catches broken dependencies and cycles", (t) => {
   );
 });
 
+test("task check accepts boards that are only behind on age-based archiving", (t) => {
+  const { root } = fixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "docs", "tasks", "A-engine", "M0-01.md");
+  fs.writeFileSync(
+    file,
+    fs
+      .readFileSync(file, "utf8")
+      .replace('status: "todo"', 'status: "done"')
+      .replace("closed_at: null", 'closed_at: "2026-12-01"'),
+  );
+  writeBoards(root, new Date("2026-12-08T00:00:00Z"));
+  const later = new Date("2026-12-20T00:00:00Z");
+  assert.deepEqual(checkTasks(root, later), []);
+
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, "utf8").replace("Fixture M0-01", "Renamed M0-01"),
+  );
+  assert.ok(
+    checkTasks(root, later).some((error) => error.includes("BOARD.md is stale")),
+  );
+});
+
 test("task check catches stale boards, invalid metadata, and review without an outcome", (t) => {
   const { root } = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
