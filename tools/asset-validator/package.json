@@ -1,0 +1,8 @@
+{
+  "name": "@vgdev/asset-validator",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "asset-validator": "./cli.mjs"
+  }
+}

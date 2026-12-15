@@ -156,7 +156,7 @@
 | [C-22](C-buildings/C-22.md) | Субагент-критик со схемой ответа | C | agent | C-20 | standard | todo |
 | [C-23](C-buildings/C-23.md) | Ракурс референса по пресетам камеры | C | agent | C-20, C-04 | standard | todo |
 | [C-24](C-buildings/C-24.md) | Галерея утверждения, accept/reject и примеры для скила | C | agent+human | C-20, C-22, C-25 | standard | todo |
-| [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | todo |
+| [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | done |
 
 ### Поток E
 

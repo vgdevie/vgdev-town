@@ -64,6 +64,8 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  tools/asset-validator: {}
+
   tools/building-description:
     dependencies:
       ajv:
@@ -75,6 +77,8 @@ importers:
       pngjs:
         specifier: 7.0.0
         version: 7.0.0
+
+  tools/catalog: {}
 
 packages:
 

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   appendFile,
   mkdir,
@@ -15,6 +16,7 @@ import {
   validateBuildingDescription,
   validateBuildingSource,
 } from "./validate.mjs";
+import { validateAsset } from "../asset-validator/validate.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const maxAttempts = 3;
@@ -371,6 +373,20 @@ async function step(folder, values, result, render) {
     );
     timing.build_ms = buildMs;
     timing.render_ms = renderMs;
+    await writeFile(join(asset, "description.json"), text);
+    const hasBuildArtifacts =
+      existsSync(join(asset, "model.glb")) &&
+      existsSync(join(asset, "albedo.png")) &&
+      existsSync(join(asset, "emissive.png"));
+    if (hasBuildArtifacts) {
+      const assetValidation = await validateAsset(asset);
+      report.errors.push(...assetValidation.errors);
+      report.warnings.push(...assetValidation.warnings);
+      result.validator = assetValidation;
+      result.skipped = result.skipped.filter(
+        ({ step }) => step !== "asset_validate",
+      );
+    }
     if (manifest.source.type === "game_screenshot_reference") {
       await writeJson(join(asset, "asset.json"), { release_blocked: true });
     }
