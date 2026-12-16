@@ -990,6 +990,16 @@ test("building tool levels the lot and renders a placed building @ui", async ({
       >;
       const node = [...chunks.values()].flat()[0];
       if (!node) throw new Error("Missing placed building.");
+      const renderList = node.anchor
+        .getScene()
+        .getLightByName("terrain-sun")
+        ?.getShadowGenerator()
+        ?.getShadowMap()?.renderList;
+      if (!renderList) throw new Error("Missing shared shadow map.");
+      const shadowCasters = () =>
+        renderList
+          .filter((mesh) => mesh.isDescendantOf(node.anchor))
+          .map((mesh) => mesh.name);
       const sample = (
         height: number,
         buildingThreshold?: number,
@@ -1034,7 +1044,17 @@ test("building tool levels the lot and renders a placed building @ui", async ({
         };
       };
       const near = sample(1);
+      const nearCasters = shadowCasters();
       const far = sample(640, undefined, undefined, undefined, 320);
+      const farCasters = shadowCasters();
+      const litLod1 = node.anchor
+        .getChildMeshes()
+        .filter((mesh) => /-LOD1-(facade|surfaces)$/.test(mesh.name))
+        .every(
+          (mesh) =>
+            mesh.receiveShadows &&
+            mesh.lightSources.some((light) => light.name === "building-fill"),
+        );
       const restored = sample(1);
       const decorationOnly = sample(100, 200, 70, 200);
       const billboardOnly = sample(100, 200, 40, 200);
@@ -1051,12 +1071,21 @@ test("building tool levels the lot and renders a placed building @ui", async ({
         billboardOnly,
         vehicleOnly,
         buildingOnly,
+        nearCasters,
+        farCasters,
+        litLod1,
       };
     } finally {
       BuildingLayer.prototype.setViewHeight = original;
     }
   });
   expect(lods.near.props).toBeGreaterThan(0);
+  expect(lods.nearCasters.some((name) => name.endsWith("_walls"))).toBe(true);
+  expect(lods.farCasters).toHaveLength(2);
+  expect(
+    lods.farCasters.every((name) => /-LOD1-(facade|surfaces)$/.test(name)),
+  ).toBe(true);
+  expect(lods.litLod1).toBe(true);
   expect(lods.near.cars).toBeGreaterThan(0);
   // Far lot decoration and parked cars are drawn by shared chunk batches.
   expect(lods.far.props).toBe(0);
@@ -1087,6 +1116,30 @@ test("building tool levels the lot and renders a placed building @ui", async ({
   expect(lods.buildingOnly.carTriangles).toBe(lods.near.carTriangles);
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "building-tool-placed.png",
+    { animations: "disabled", timeout: 20000 },
+  );
+  await page.evaluate(async () => {
+    const { BuildingLayer } = await import("/src/render/building-layer.ts");
+    const setViewHeight = BuildingLayer.prototype.setViewHeight;
+    BuildingLayer.prototype.setViewHeight = function (
+      height,
+      viewportHeight,
+      _buildingThreshold,
+      propThreshold,
+      vehicleThreshold,
+    ) {
+      setViewHeight.call(
+        this,
+        height,
+        viewportHeight,
+        1,
+        propThreshold,
+        vehicleThreshold,
+      );
+    };
+  });
+  await expect(page.locator(".game-canvas")).toHaveScreenshot(
+    "building-tool-lod1.png",
     { animations: "disabled", timeout: 20000 },
   );
 });

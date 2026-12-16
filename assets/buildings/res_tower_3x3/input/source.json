@@ -1,0 +1,23 @@
+{
+  "images": [
+    {
+      "file": "tower_ref.png",
+      "sha256": "6f345522147c3ac0f1ee9d17aa31c305fa796e397baa898e42fa93c8991b51e8"
+    }
+  ],
+  "hints": {
+    "class": "residential",
+    "footprint_tiles": [
+      3,
+      3
+    ]
+  },
+  "bbox": {
+    "tower_ref.png": [
+      42,
+      34,
+      158,
+      262
+    ]
+  }
+}

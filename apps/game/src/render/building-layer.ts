@@ -1,6 +1,7 @@
 /** Renders placed buildings from streamed chunks with their lot props and parked vehicles. */
 // spec: 16#отображение
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
 import type { AssetContainer } from "@babylonjs/core/assetContainer.js";
 import {
   Matrix,
@@ -35,6 +36,10 @@ import {
   type NatureBillboardInstance,
 } from "./nature-billboards";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
+import type { ShadowCasters } from "./terrain-shadows";
+
+// Outside Babylon's default mesh mask, so existing terrain/road lighting is unchanged.
+const buildingLightMask = 0x10000000;
 
 interface LoadedBuilding {
   container: AssetContainer;
@@ -47,6 +52,8 @@ interface PlacedNode {
   anchor: TransformNode;
   instance: PlacedBuildingInstance;
   levels: readonly [TransformNode, TransformNode];
+  casters: readonly [AbstractMesh[], AbstractMesh[]];
+  casterLod?: 0 | 1;
   props: readonly [TransformNode, TransformNode];
   propMeshes: readonly Mesh[][];
   propSizeBands: readonly number[];
@@ -124,6 +131,7 @@ export class BuildingLayer {
   private readonly versions = new Map<string, number>();
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
+  private readonly fill: HemisphericLight;
   private lod: 0 | 1 = 0;
   private propLod: DecorationLod = 0;
   private propCullBand = 0;
@@ -141,7 +149,13 @@ export class BuildingLayer {
       billboards: readonly NatureBillboardInstance[],
     ) => void,
     private readonly onRenderedCount: (count: number) => void = () => {},
+    private readonly shadows?: ShadowCasters,
   ) {
+    this.fill = new HemisphericLight("building-fill", Vector3.Up(), scene);
+    this.fill.includeOnlyWithLayerMask = buildingLightMask;
+    this.fill.intensity = GAME_CONSTANTS.building.fillLightIntensity;
+    this.fill.groundColor.setAll(1);
+    this.fill.specular.setAll(0);
     this.templates = new LotPropTemplates(scene);
     this.simpleTemplates = new LotPropTemplates(scene, true);
   }
@@ -321,6 +335,7 @@ export class BuildingLayer {
     }
     this.templates.dispose();
     this.simpleTemplates.dispose();
+    this.fill.dispose();
     for (const asset of this.assets.values()) {
       void asset.then(
         ({ container, materials }) => {
@@ -378,9 +393,15 @@ export class BuildingLayer {
         container.meshes.splice(
           0,
           container.meshes.length,
-          ...container.meshes.filter((mesh) => !mergedSources.has(mesh)),
-          ...mergedMeshes,
+          ...new Set([
+            ...container.meshes.filter((mesh) => !mergedSources.has(mesh)),
+            ...mergedMeshes,
+          ]),
         );
+        for (const mesh of container.meshes) {
+          mesh.layerMask |= buildingLightMask;
+          mesh.receiveShadows = true;
+        }
         await materials.ready;
         return { container, materials, metadata, lod1Meshes: mergedMeshes };
       })();
@@ -481,11 +502,22 @@ export class BuildingLayer {
       vehicles,
       `${name}-lod0`,
     );
-    for (const mesh of anchor.getChildMeshes()) mesh.isPickable = false;
+    for (const mesh of anchor.getChildMeshes()) {
+      mesh.isPickable = false;
+      mesh.layerMask |= buildingLightMask;
+      mesh.receiveShadows = true;
+    }
+    const casters = (level: TransformNode) =>
+      level
+        .getChildMeshes()
+        .filter(
+          (mesh) => mesh.getTotalVertices() > 0 && !mesh.name.includes("-lot_"),
+        );
     const node: PlacedNode = {
       anchor,
       instance,
       levels: [levels[0], levels[1]],
+      casters: [casters(levels[0]), casters(levels[1])],
       props,
       propMeshes,
       propSizeBands: propMeshes[0].map((mesh) => decorationSizeBand(mesh)),
@@ -506,6 +538,16 @@ export class BuildingLayer {
       node.levels[level].setEnabled(level === this.lod);
     }
     node.vehicles.setEnabled(this.vehicleLod === 0);
+    if (node.casterLod !== this.lod) {
+      this.removeCasters(node);
+      for (const mesh of node.casters[this.lod]) this.shadows?.add(mesh);
+      node.casterLod = this.lod;
+    }
+  }
+
+  private removeCasters(node: PlacedNode): void {
+    if (node.casterLod === undefined) return;
+    for (const mesh of node.casters[node.casterLod]) this.shadows?.remove(mesh);
   }
 
   private position({ anchor, instance }: PlacedNode): void {
@@ -519,8 +561,9 @@ export class BuildingLayer {
   }
 
   private removeNodes(key: string): void {
-    for (const { anchor } of this.chunks.get(key) ?? []) {
-      anchor.dispose(false, false);
+    for (const node of this.chunks.get(key) ?? []) {
+      this.removeCasters(node);
+      node.anchor.dispose(false, false);
     }
     this.removeLotVehicleBatch(key);
     if (this.chunks.delete(key) && !this.disposed) this.reportCount();

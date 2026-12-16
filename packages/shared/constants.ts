@@ -825,6 +825,7 @@ export const GAME_CONSTANTS = {
     lodHysteresisFraction: 0.1,
     lotAmbientFraction: 0.3,
     roofSpecularStrength: 0.06,
+    fillLightIntensity: 0.45,
     sectionVersion: 1,
     maxBuildingsPerChunk: 128,
     maxFootprintTiles: 8,

@@ -1083,6 +1083,24 @@ async function accept(folder, id, result, assets, examples) {
     const output = join(asset, "build");
     await mkdir(output, { recursive: true });
     await writeFile(join(asset, "description.json"), text);
+    const input = join(folder, "input");
+    const manifest = await readJson(join(input, "source.json"));
+    const archivedInput = join(asset, "input");
+    await mkdir(archivedInput);
+    for (const { file, sha256 } of manifest.images) {
+      if (file !== basename(file) || !/\.(png|jpe?g)$/i.test(file)) {
+        throw argumentError(`Invalid reference filename: ${file}.`);
+      }
+      const bytes = await readFile(join(input, file));
+      if (digest(bytes) !== sha256) {
+        throw new CliError(
+          "REFERENCE_CHANGED",
+          `Reference hash changed: ${file}.`,
+        );
+      }
+      await writeFile(join(archivedInput, file), bytes);
+    }
+    await writeJson(join(archivedInput, "source.json"), manifest);
     const builtEvidence = await loadReport(join(build, "evidence.json"));
     const evidence =
       (await loadReport(join(folder, `evidence_${name}.json`))) ??

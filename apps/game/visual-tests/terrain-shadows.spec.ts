@@ -280,7 +280,7 @@ test("shadow graphics settings are saved without reload @terrain", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const graphics = page.getByRole("region", { name: "Graphics (technical)" });
-  const shadows = graphics.getByLabel("Terrain shadows", { exact: true });
+  const shadows = graphics.getByLabel("Shadows", { exact: true });
   await expect(shadows).toBeChecked();
   await shadows.uncheck();
   const saved = () =>

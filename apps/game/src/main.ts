@@ -821,6 +821,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           (count) => {
             applicationRoot.dataset.renderedBuildings = String(count);
           },
+          shadows,
         )
       : undefined;
   buildingLayer?.setOrigin(originX, originZ);

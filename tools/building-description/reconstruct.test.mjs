@@ -234,18 +234,27 @@ test("accept rebuilds human edits, registers the asset, and writes a diff only o
   const edited = await read("desc_v1.json");
   edited.masses[0].floors = 4;
   edited.colors.brick_red = { sample: "brick" };
-  const { images } = await read("input", "source.json");
+  const manifest = await read("input", "source.json");
+  const { images } = manifest;
   await writeFile(
     join(folder, "evidence_v1.json"),
     JSON.stringify({
       schema: "building-evidence/1",
       images: { front: { path: "input/front.png", sha256: images[0].sha256 } },
       samples: {
-        brick: { image: "front", px: [0, 0], radius: 0, rgb: [100, 50, 25] },
+        brick: { image: "front", px: [0, 0], radius: 0, rgb: [0, 0, 0] },
       },
     }),
   );
   await writeFile(join(folder, "desc_v1.json"), JSON.stringify(edited));
+  const reference = join(folder, "input", "front.png");
+  const original = await readFile(reference);
+  await writeFile(reference, Buffer.concat([original, Buffer.from([1])]));
+  assert.equal(
+    (await run("accept", "sample")).errors[0].code,
+    "REFERENCE_CHANGED",
+  );
+  await writeFile(reference, original);
   const accepted = await run("accept", "sample");
   assert.equal(
     accepted.code,
@@ -254,6 +263,14 @@ test("accept rebuilds human edits, registers the asset, and writes a diff only o
   );
   assert.equal((await read("result.json")).status, "accepted");
   const published = join(assets, "sample");
+  assert.deepEqual(
+    await readFile(join(published, "input", "front.png")),
+    original,
+  );
+  assert.deepEqual(
+    JSON.parse(await readFile(join(published, "input", "source.json"), "utf8")),
+    manifest,
+  );
   assert.notEqual(
     JSON.parse(await readFile(join(published, "asset.json"), "utf8"))
       .description_hash,
@@ -277,7 +294,7 @@ test("accept rebuilds human edits, registers the asset, and writes a diff only o
     accepted.result.validator.warnings.some(
       ({ code }) => code === "IMAGE_UNAVAILABLE",
     ),
-    true,
+    false,
   );
   const diff = await readFile(join(examples, "sample.md"), "utf8");
   assert.match(diff, /@@ "\/masses\/0\/floors" @@\s+- 5\s+\+ 4/);
@@ -349,7 +366,10 @@ test("records references, versions, skipped steps and proportion decisions", asy
 
 test("ignores source metadata and stops after two description retries", async (t) => {
   const { calls, draft, init, read, step } = await setup(t);
-  assert.equal((await init("--source", '{"type":"unknown","rights":"unknown"}')).code, 0);
+  assert.equal(
+    (await init("--source", '{"type":"unknown","rights":"unknown"}')).code,
+    0,
+  );
   await writeFile(draft, "{");
   const first = await step();
   assert.equal(first.errors[0].code, "JSON_PARSE_ERROR");
