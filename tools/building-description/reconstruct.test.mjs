@@ -364,6 +364,63 @@ test("records references, versions, skipped steps and proportion decisions", asy
   }
 });
 
+test("a shape sketch is checked before the build and can be replaced later", async (t) => {
+  const { calls, draft, init, read, run, step } = await setup(t);
+  const sketch = join(dirname(draft), "sketch.obj");
+  const box = (height) =>
+    [
+      ...[0, height].flatMap((y) =>
+        [
+          [0, 0],
+          [10, 0],
+          [10, -10],
+          [0, -10],
+        ].map(([x, z]) => `v ${x} ${y} ${z}`),
+      ),
+      "f 1 2 3 4",
+      "f 5 6 7 8",
+    ].join("\n");
+  await writeFile(sketch, box(16.25));
+  assert.equal(
+    (await init("--shape", sketch, "--shape-anchor", "corner")).errors[0].code,
+    "INVALID_SHAPE",
+  );
+  const started = await init("--shape", sketch);
+  assert.equal(started.code, 0);
+  assert.deepEqual(started.shape.masses, [
+    { id: "sketch_1", rect_px: [0, 0, 32, 32], floors: 5, height_px: 50 },
+  ]);
+  assert.equal((await read("input", "source.json")).shape.file, "shape.obj");
+  assert.equal((await read("shape.json")).footprint_tiles.join(), "1,1");
+
+  const fixture = JSON.parse(await readFile(draft, "utf8"));
+  fixture.masses[0].floors = 2;
+  await writeFile(draft, JSON.stringify(fixture));
+  const mismatch = await step();
+  assert.equal(mismatch.retry, true);
+  assert.deepEqual(
+    mismatch.errors.map(({ code, path }) => `${code} ${path}`),
+    ["SHAPE_MISMATCH /masses/0/floors"],
+  );
+  assert.deepEqual(calls, []);
+  fixture.masses[0].floors = 5;
+  await writeFile(draft, JSON.stringify(fixture));
+  assert.equal((await step()).version, 1);
+  assert.equal(calls.length, 1);
+
+  await writeFile(sketch, box(40));
+  assert.equal(
+    (await run("reconstruct", "shape", "sample", "--shape", sketch)).code,
+    0,
+  );
+  const taller = await step();
+  assert.deepEqual(
+    taller.errors.map(({ code, path }) => `${code} ${path}`),
+    ["SHAPE_MISMATCH /masses/0/floors"],
+  );
+  assert.equal(calls.length, 1);
+});
+
 test("ignores source metadata and stops after two description retries", async (t) => {
   const { calls, draft, init, read, step } = await setup(t);
   assert.equal(

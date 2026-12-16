@@ -31,11 +31,17 @@ description: Рецепт сборки здания по референсу (MVP
 1. **Init.** Перед повтором после `reject` прочитать `W/rejection.json`.
    ```
    pnpm --silent building reconstruct init <id> --image <ref.png> [--image …] \
-     [--hint '{"class":"school","footprint_tiles":[5,3]}'] --json
+     [--hint '{"class":"school","footprint_tiles":[5,3]}'] \
+     [--shape <sketch.obj> [--shape-scale 1] [--shape-anchor center|origin]] --json
    ```
+   Набросок формы (OBJ, Y вверх, −Z север, метры) даёт только человек; его
+   можно добавить и позже: `pnpm --silent building reconstruct shape <id> --shape <sketch.obj> --json`.
 2. **Описание и bbox.** Открыть референс, посчитать этажи и пролёты по каждому
    видимому фасаду, массы, крышу, первый этаж, детали; записать
    `W/desc_v1.json` по `45` с `confidence`; поле `source` не требуется.
+   Если есть `W/shape.json`: открыть `W/shape-top.png` (север вверху, светлее —
+   выше) и взять `rect_px`/`floors` масс из `shape.json.masses`; по референсу —
+   фасады, крыши, первый этаж, цвета и детали.
    Отметить bbox здания на основном референсе в пикселях
    `[x, y, w, h]` без участка (нужен для проверки пропорций).
    Отметить на основном референсе области чистого материала (без тени и
@@ -67,7 +73,8 @@ description: Рецепт сборки здания по референсу (MVP
    ```
    `bbox` нужен только при первом вызове или для уточнения. Ответ `ok: false`
    с `retry: true` и ошибками описания — исправить тот же `desc_vN.json` и
-   повторить (до 2 повторов). `PROPORTION_MISMATCH` — пересчитать этажи,
+   повторить (до 2 повторов). `SHAPE_MISMATCH` — привести массы к наброску
+   (`path` указывает поле; `message` — IoU или высоты). `PROPORTION_MISMATCH` — пересчитать этажи,
    высоту этажа, ширину масс или bbox; ошибки `/lods/…` и `/lot_props` —
    раздел «Ошибки бюджетов LOD». Результат — `W/renders/vN/`, отчёт — `W/validate/vN.json`.
 5. **Контактный лист** (на первой версии или если ракурс `ref` не похож):

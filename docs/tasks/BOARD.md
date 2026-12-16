@@ -161,7 +161,7 @@
 | [C-35](C-buildings/C-35.md) | Нейтральная мелкозернистая фактура плоской кровли | C | agent | — | standard | todo |
 | [C-36](C-buildings/C-36.md) | Трава участка здания как трава рельефа | C | agent | — | standard | review |
 | [C-37](C-buildings/C-37.md) | Подъезд к парковке участка от края footprint | C | agent | — | standard | done |
-| [C-38](C-buildings/C-38.md) | Набросок формы здания OBJ во флоу реконструкции | C | agent | — | heavy | todo |
+| [C-38](C-buildings/C-38.md) | Набросок формы здания OBJ во флоу реконструкции | C | agent | — | heavy | review |
 
 ### Поток E
 

@@ -837,6 +837,8 @@ export const GAME_CONSTANTS = {
     minFloors: 1,
     maxFloors: 60,
     minMassSidePixels: 8,
+    shapeSketchMinIou: 0.8,
+    shapeSketchMaxMasses: 12,
     maxTextureRequestCharacters: 200,
     maxSocketTags: 8,
     maxRoofOverhangPixels: 4,

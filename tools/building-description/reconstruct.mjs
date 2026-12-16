@@ -27,6 +27,13 @@ import {
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
 import { galleryHtml } from "./gallery.mjs";
+import {
+  rasterizeShape,
+  shapeIssues,
+  shapeTopPng,
+  ShapeSketchError,
+  summarizeShape,
+} from "./shape-sketch.mjs";
 import { nearestPaletteIndex } from "../../packages/shared/color.ts";
 import {
   CAMERA_PRESETS,
@@ -143,12 +150,19 @@ function parseCommand(args) {
       ? command
       : subcommand;
   const stringOption = { type: "string" };
+  const shapeOptions = {
+    shape: stringOption,
+    "shape-scale": stringOption,
+    "shape-anchor": stringOption,
+  };
   const options = {
     init: {
       image: { type: "string", multiple: true },
       source: stringOption,
       hint: stringOption,
+      ...shapeOptions,
     },
+    shape: shapeOptions,
     step: { desc: stringOption, bbox: stringOption },
     gap: {
       field: stringOption,
@@ -164,7 +178,7 @@ function parseCommand(args) {
     (command === "reconstruct" && action === "gap")
   ) {
     throw argumentError(
-      "Expected reconstruct init, reconstruct step, gap, camera-sheet or camera-select.",
+      "Expected reconstruct init, reconstruct shape, reconstruct step, gap, camera-sheet or camera-select.",
     );
   }
   const { values, positionals, tokens } = parseArgs({
@@ -233,6 +247,7 @@ async function init(folder, values) {
   }
   const names = new Set();
   const images = [];
+  const shape = await loadShape(values, hints);
   for (const path of paths) {
     const file = basename(path);
     const key = file.toLowerCase();
@@ -257,6 +272,7 @@ async function init(folder, values) {
     images: images.map(({ file, sha256 }) => ({ file, sha256 })),
     hints,
     bbox: {},
+    ...(shape && { shape: shape.manifest }),
   };
   await writeJson(join(input, "source.json"), manifest);
   const result = {
@@ -285,7 +301,97 @@ async function init(folder, values) {
   for (const { step, reason } of result.skipped) {
     await workspaceLog(folder, `Skipped ${step}: ${reason}.`);
   }
-  return { ok: true, source: manifest, result };
+  if (shape) await writeShape(folder, shape);
+  return {
+    ok: true,
+    source: manifest,
+    result,
+    ...(shape && { shape: shape.summary }),
+  };
+}
+
+async function loadShape(values, hints) {
+  if (values.shape === undefined) {
+    if (
+      values["shape-scale"] !== undefined ||
+      values["shape-anchor"] !== undefined
+    ) {
+      throw argumentError(
+        "--shape-scale and --shape-anchor require --shape <sketch.obj>.",
+      );
+    }
+    return undefined;
+  }
+  const scale =
+    values["shape-scale"] === undefined ? 1 : Number(values["shape-scale"]);
+  const anchor = values["shape-anchor"] ?? "center";
+  const bytes = await readFile(values.shape);
+  try {
+    const sketch = rasterizeShape(bytes.toString("utf8"), {
+      scale,
+      anchor,
+      footprintTiles: hints.footprint_tiles,
+    });
+    return {
+      bytes,
+      sketch,
+      summary: summarizeShape(sketch),
+      manifest: {
+        file: "shape.obj",
+        sha256: digest(bytes),
+        scale,
+        anchor,
+        footprint_tiles: sketch.footprint_tiles,
+      },
+    };
+  } catch (error) {
+    if (error instanceof ShapeSketchError) {
+      throw new CliError("INVALID_SHAPE", error.message);
+    }
+    throw error;
+  }
+}
+
+async function writeShape(folder, shape) {
+  await writeFile(join(folder, "input", shape.manifest.file), shape.bytes);
+  await writeJson(join(folder, "shape.json"), {
+    ...shape.manifest,
+    ...shape.summary,
+  });
+  await writeFile(join(folder, "shape-top.png"), shapeTopPng(shape.sketch));
+  await workspaceLog(
+    folder,
+    `Shape sketch: ${shape.summary.footprint_tiles.join("×")} tiles, up to ${shape.summary.max_floors} floors, ${shape.summary.masses.length} suggested masses (coverage ${shape.summary.coverage}).`,
+  );
+}
+
+async function attachShape(folder, values) {
+  if (values.shape === undefined) {
+    throw argumentError("Provide --shape <sketch.obj>.");
+  }
+  const manifestPath = join(folder, "input", "source.json");
+  const manifest = await readJson(manifestPath);
+  const shape = await loadShape(values, manifest.hints);
+  manifest.shape = shape.manifest;
+  await writeJson(manifestPath, manifest);
+  await writeShape(folder, shape);
+  return { ok: true, shape: shape.summary };
+}
+
+async function sketchIssues(folder, shape, description) {
+  const bytes = await readFile(join(folder, "input", shape.file));
+  if (digest(bytes) !== shape.sha256) {
+    throw new CliError(
+      "REFERENCE_CHANGED",
+      `Shape sketch hash changed: ${shape.file}.`,
+    );
+  }
+  const sketch = rasterizeShape(bytes.toString("utf8"), {
+    scale: shape.scale,
+    anchor: shape.anchor,
+    footprintTiles: shape.footprint_tiles,
+  });
+  return shapeIssues(description, sketch);
 }
 
 async function updateBboxes(folder, manifest, input) {
@@ -498,6 +604,11 @@ async function step(folder, values, result, render) {
       evidence,
       assetDirectory: folder,
     });
+    if (validation.errors.length === 0 && manifest.shape) {
+      validation.errors.push(
+        ...(await sketchIssues(folder, manifest.shape, description)),
+      );
+    }
   }
   const failed = validation.errors.length > 0;
   const report = {
@@ -1100,6 +1211,16 @@ async function accept(folder, id, result, assets, examples) {
       }
       await writeFile(join(archivedInput, file), bytes);
     }
+    if (manifest.shape) {
+      const bytes = await readFile(join(input, manifest.shape.file));
+      if (digest(bytes) !== manifest.shape.sha256) {
+        throw new CliError(
+          "REFERENCE_CHANGED",
+          `Shape sketch hash changed: ${manifest.shape.file}.`,
+        );
+      }
+      await writeFile(join(archivedInput, manifest.shape.file), bytes);
+    }
     await writeJson(join(archivedInput, "source.json"), manifest);
     const builtEvidence = await loadReport(join(build, "evidence.json"));
     const evidence =
@@ -1245,7 +1366,9 @@ export async function runReconstructionCli(
         const result = await readJson(join(folder, "result.json"));
         if (
           result.status === "accepted" &&
-          ["step", "gap", "camera-select", "critic-save"].includes(action)
+          ["step", "shape", "gap", "camera-select", "critic-save"].includes(
+            action,
+          )
         ) {
           throw new CliError(
             "REVIEW_STATE",
@@ -1254,6 +1377,8 @@ export async function runReconstructionCli(
         }
         if (action === "step") {
           response = await step(folder, values, result, render);
+        } else if (action === "shape") {
+          response = await attachShape(folder, values);
         } else if (action === "gap") {
           response = await gap(folder, values, result);
         } else if (action === "camera-sheet") {

@@ -834,6 +834,8 @@ pub mod building {
     pub const MIN_FLOORS: i32 = 1;
     pub const MAX_FLOORS: i32 = 60;
     pub const MIN_MASS_SIDE_PIXELS: i32 = 8;
+    pub const SHAPE_SKETCH_MIN_IOU: f64 = 0.8;
+    pub const SHAPE_SKETCH_MAX_MASSES: i32 = 12;
     pub const MAX_TEXTURE_REQUEST_CHARACTERS: i32 = 200;
     pub const MAX_SOCKET_TAGS: i32 = 8;
     pub const MAX_ROOF_OVERHANG_PIXELS: i32 = 4;
