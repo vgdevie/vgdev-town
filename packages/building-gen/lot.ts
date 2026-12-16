@@ -62,6 +62,24 @@ const vehicleModels: Record<ParkingVehicleClass, readonly string[]> = {
   bus: ["bus"],
 };
 
+export function assetLotProps(description: BuildingDescription) {
+  type Far = "silhouette" | "lod1_instances" | null;
+  const entries = new Map<string, Far>();
+  for (const prop of description.lot?.props ?? []) {
+    if (prop.kind === "tree") {
+      entries.set("tree", "silhouette");
+    } else if (prop.kind === "parking") {
+      for (const model of vehicleModels[prop.vehicle_class]) {
+        entries.set(model, "lod1_instances");
+      }
+    } else if (prop.kind === "prop") {
+      const simplified = propCatalogEntry(prop.asset)?.lods[1];
+      entries.set(prop.asset, simplified?.length ? "silhouette" : null);
+    }
+  }
+  return Array.from(entries, ([prop, far]) => ({ prop, far }));
+}
+
 function cellPixels(): number {
   return (
     GAME_CONSTANTS.grid.texturePixelsPerTile /

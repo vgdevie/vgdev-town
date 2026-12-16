@@ -720,14 +720,14 @@ export function buildBuildingGeometry(
       evidence,
     );
     const pad = new MeshBuilder("lod2_lot");
-    addBox(pad, [
-      0,
-      0,
-      0,
-      widthPx,
-      GAME_CONSTANTS.building.lotPadHeightPixels,
-      depthPx,
-    ]);
+    const height = GAME_CONSTANTS.building.lotPadHeightPixels;
+    pad.addQuad(
+      [0, height, 0],
+      [widthPx, height, 0],
+      [widthPx, height, depthPx],
+      [0, height, depthPx],
+      [0, 1, 0],
+    );
     lod2Parts.push(colorMesh(pad.finish(), () => lotColor));
     minX = Math.min(minX, 0);
     maxX = Math.max(maxX, widthPx);

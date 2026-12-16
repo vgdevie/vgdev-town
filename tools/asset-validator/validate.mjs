@@ -5,6 +5,7 @@ import {
   makeCliIssue,
   validateBuildingDescription,
 } from "../building-description/validate.mjs";
+import { validateBuildingLods } from "./building-lods.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -90,6 +91,7 @@ export async function validateAsset(assetPath) {
 
   const descriptionPath = resolve(absolute, "description.json");
   const descriptionResult = await readJson(descriptionPath);
+  let descriptionValid = false;
   if (descriptionResult.missing) {
     errors.push(
       issue(
@@ -129,6 +131,7 @@ export async function validateAsset(assetPath) {
     );
     errors.push(...descriptionValidation.errors);
     warnings.push(...descriptionValidation.warnings);
+    descriptionValid = descriptionValidation.errors.length === 0;
 
     if (
       !Array.isArray(description.footprint_tiles) ||
@@ -219,12 +222,13 @@ export async function validateAsset(assetPath) {
 
   const assetJsonPath = resolve(absolute, "asset.json");
   const assetResult = await readJson(assetJsonPath);
+  let lodReport;
   if (assetResult.missing) {
-    warnings.push(
+    errors.push(
       issue(
         "ASSET_METADATA_MISSING",
         "/asset.json",
-        "asset.json is not present; add metadata before catalog registration",
+        "asset.json is required to validate the building LODs",
       ),
     );
   } else if (assetResult.error) {
@@ -235,68 +239,13 @@ export async function validateAsset(assetPath) {
         `could not read asset.json: ${assetResult.error.message}`,
       ),
     );
-  } else {
-    const asset = assetResult.value;
-    if (!Array.isArray(asset.lods) || asset.lods.length === 0) {
-      errors.push(
-        issue(
-          "INVALID_LOD_DATA",
-          "/lods",
-          "asset.json must contain a non-empty lods array",
-        ),
-      );
-    } else {
-      const lod0 = asset.lods.find((lod) => lod.node === "LOD0");
-      const lod1 = asset.lods.find((lod) => lod.node === "LOD1");
-      if (!lod0 || !Number.isInteger(lod0.tris)) {
-        errors.push(
-          issue(
-            "INVALID_LOD_DATA",
-            "/lods/LOD0",
-            "LOD0 triangle data is missing",
-          ),
-        );
-      } else if (lod0.tris > 3000) {
-        errors.push(
-          issue(
-            "LOD0_TRIANGLE_BUDGET",
-            "/lods/LOD0/tris",
-            `LOD0 has ${lod0.tris} triangles; maximum is 3000`,
-          ),
-        );
-      }
-      if (!lod1 || !Number.isInteger(lod1.tris)) {
-        if (lod0?.tris > 500) {
-          errors.push(
-            issue(
-              "INVALID_LOD_DATA",
-              "/lods/LOD1",
-              "LOD1 is required when LOD0 exceeds 500 triangles",
-            ),
-          );
-        }
-      } else if (lod1.tris > 300) {
-        errors.push(
-          issue(
-            "LOD1_TRIANGLE_BUDGET",
-            "/lods/LOD1/tris",
-            `LOD1 has ${lod1.tris} triangles; maximum is 300`,
-          ),
-        );
-      }
-      if (
-        Number.isInteger(asset.lod1_material_count) &&
-        asset.lod1_material_count > 2
-      ) {
-        errors.push(
-          issue(
-            "LOD1_MATERIAL_BUDGET",
-            "/lod1_material_count",
-            `LOD1 uses ${asset.lod1_material_count} materials; maximum is 2`,
-          ),
-        );
-      }
-    }
+  } else if (buildRoot && descriptionValid) {
+    lodReport = await validateBuildingLods(
+      buildRoot,
+      descriptionResult.value,
+      assetResult.value,
+      errors,
+    );
   }
 
   const uniqueErrors = new Map();
@@ -318,5 +267,6 @@ export async function validateAsset(assetPath) {
     ok: errorsOut.length === 0,
     errors: errorsOut,
     warnings: warningsOut,
+    ...lodReport,
   };
 }

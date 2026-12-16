@@ -86,10 +86,15 @@ test("builds the lot pad from surfaces, markings and the mass cut-out", () => {
   }
 });
 
-test("keeps descriptions without a lot unchanged and reports lot props", () => {
+test("reports lot props and adds only two triangles for the LOD2 lot", () => {
   const plain = buildGeometry(base);
   assert.deepEqual(plain.lot, { trees: [], parking: [] });
   const geometry = buildGeometry(lotDescription());
+  assert.equal(
+    geometry.lods[2].meshes[0].indices.length -
+      plain.lods[2].meshes[0].indices.length,
+    6,
+  );
   assert.deepEqual(geometry.lot.trees, [{ id: "t1", pos_px: [36, 1, 4] }]);
   assert.deepEqual(geometry.lot.parking, [
     {
@@ -117,10 +122,7 @@ test("keeps descriptions without a lot unchanged and reports lot props", () => {
     geometry.lods[1].meshes[1].colors,
     "LOD1 surfaces carry palette colors",
   );
-  assert.ok(
-    geometry.lods[2].meshes[0].colors,
-    "LOD2 carries vertex colors",
-  );
+  assert.ok(geometry.lods[2].meshes[0].colors, "LOD2 carries vertex colors");
 });
 
 test("fills parking deterministically from the seed and occupancy", () => {

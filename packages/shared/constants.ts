@@ -910,3 +910,12 @@ export const ROAD_MAX_LEVEL = GAME_CONSTANTS.roads.roadMaxLevel;
 export const ROAD_RULER_MAX_TILES = GAME_CONSTANTS.roads.roadRulerMaxTiles;
 export const DEMOLISH_MAX_TILES = GAME_CONSTANTS.buildTools.demolishMaxTiles;
 export const BRIDGE_LEVEL_STEPS = GAME_CONSTANTS.terrain.bridgeLevelSteps;
+export const BUILDING_LOD_BUDGETS = {
+  lod0Triangles: 3000,
+  lod1Triangles: 300,
+  lod1Meshes: 2,
+  lod1Materials: 2,
+  lod1TextureDivisor: 4,
+  lod2TrianglesPerMass: 12,
+  lod2LotTriangles: 2,
+} as const;

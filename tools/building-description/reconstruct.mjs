@@ -46,7 +46,7 @@ const deferredSteps = [
   ["infer_hidden", "Builder supplies inferred fields"],
   ["match_camera", "C-23; ref uses default isometric view"],
   ["silhouette_iou", "Not in MVP"],
-  ["asset_validate", "C-25"],
+  ["asset_validate", "Build has not been validated"],
   ["catalog_search", "Not in MVP"],
   ["catalog_add", "Only after human approval"],
   ["batch", "Not in MVP"],
@@ -595,22 +595,22 @@ async function step(folder, values, result, render) {
     timing.render_ms = renderMs;
     await writeFile(join(asset, "description.json"), text);
     if (evidence) await writeJson(join(asset, "evidence.json"), evidence);
-    const hasBuildArtifacts =
-      existsSync(join(asset, "model.glb")) &&
-      existsSync(join(asset, "albedo.png")) &&
-      existsSync(join(asset, "emissive.png"));
-    if (hasBuildArtifacts) {
-      const assetValidation = await validateAsset(asset);
-      report.errors.push(...assetValidation.errors);
-      report.warnings.push(...assetValidation.warnings);
-      result.validator = assetValidation;
-      result.skipped = result.skipped.filter(
-        ({ step }) => step !== "asset_validate",
-      );
-    }
-    if (manifest.source.type === "game_screenshot_reference") {
-      await writeJson(join(asset, "asset.json"), { release_blocked: true });
-    }
+    const assetValidation = await validateAsset(asset);
+    report.errors.push(
+      ...assetValidation.errors.map((error) =>
+        error.path.startsWith("/lods") || error.path === "/lot_props"
+          ? {
+              ...error,
+              message: `${error.message}. Simplify the description or record a schema_gap if simplification is not possible.`,
+            }
+          : error,
+      ),
+    );
+    report.warnings.push(...assetValidation.warnings);
+    result.validator = assetValidation;
+    result.skipped = result.skipped.filter(
+      ({ step }) => step !== "asset_validate",
+    );
     if (box) {
       if (!(Number.isFinite(silhouetteAspect) && silhouetteAspect > 0)) {
         throw new Error("Missing rendered silhouette aspect ratio.");
@@ -1098,7 +1098,6 @@ async function accept(folder, id, result, assets, examples) {
     const asset = join(staging, id);
     const output = join(asset, "build");
     await mkdir(output, { recursive: true });
-    await writeJson(join(asset, "asset.json"), assetMetadata);
     await writeFile(join(asset, "description.json"), text);
     const builtEvidence = await loadReport(join(build, "evidence.json"));
     const evidence =
@@ -1122,7 +1121,9 @@ async function accept(folder, id, result, assets, examples) {
       );
       if (code !== 0)
         throw new CliError("APPROVAL_BUILD_FAILED", diagnostics.trim());
+      await rename(join(output, "asset.json"), join(asset, "asset.json"));
     } else {
+      await writeJson(join(asset, "asset.json"), assetMetadata);
       await cp(build, output, {
         recursive: true,
         filter: (path) =>

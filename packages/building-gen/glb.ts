@@ -32,13 +32,33 @@ interface GlbDocument {
     };
   }[];
   readonly meshes: readonly {
+    readonly name?: string;
     readonly primitives: readonly {
       readonly indices?: number;
-      readonly attributes: { readonly POSITION: number };
+      readonly attributes: {
+        readonly POSITION: number;
+        readonly COLOR_0?: number;
+      };
       readonly material?: number;
+      readonly mode?: number;
     }[];
   }[];
+  readonly materials?: readonly {
+    readonly pbrMetallicRoughness?: {
+      readonly baseColorTexture?: TextureInfo;
+      readonly metallicRoughnessTexture?: TextureInfo;
+    };
+    readonly normalTexture?: TextureInfo;
+    readonly occlusionTexture?: TextureInfo;
+    readonly emissiveTexture?: TextureInfo;
+  }[];
+  readonly textures?: readonly { readonly source: number }[];
+  readonly images?: readonly { readonly uri?: string }[];
   readonly accessors: readonly { readonly count: number }[];
+}
+
+interface TextureInfo {
+  readonly index: number;
 }
 
 function materialGroup(lod: string, mesh: string): string {
@@ -209,7 +229,8 @@ function encodeMeshData(geometry: BuildingGeometry): GlbParts {
           type: "VEC2",
         });
       }
-      const colorAccessor = colorView === undefined ? undefined : accessors.length;
+      const colorAccessor =
+        colorView === undefined ? undefined : accessors.length;
       if (colorView !== undefined) {
         if (mesh.colors?.length !== (mesh.positions.length / 3) * 4) {
           throw new Error(`Mesh "${mesh.name}" has invalid vertex colors`);
@@ -237,7 +258,9 @@ function encodeMeshData(geometry: BuildingGeometry): GlbParts {
               POSITION: positionAccessor,
               NORMAL: normalAccessor,
               ...(uvAccessor === undefined ? {} : { TEXCOORD_0: uvAccessor }),
-              ...(colorAccessor === undefined ? {} : { COLOR_0: colorAccessor }),
+              ...(colorAccessor === undefined
+                ? {}
+                : { COLOR_0: colorAccessor }),
             },
             indices: indexAccessor,
             material: materialIndex(materialGroup(lod.name, mesh.name)),
@@ -307,6 +330,18 @@ export function glbMeshSummary(buffer: Uint8Array): {
   meshNames: string[];
   lodNodeIndices: number[];
 } {
+  const json = readGlbDocument(buffer);
+  return {
+    nodeNames: json.nodes.map((node) => node.name ?? ""),
+    meshNames: json.meshes.map((mesh) => mesh.name ?? ""),
+    lodNodeIndices: [
+      ...(json.nodes[json.scenes[json.scene].nodes[0]].extensions?.MSFT_lod
+        ?.ids ?? []),
+    ],
+  };
+}
+
+function readGlbDocument(buffer: Uint8Array): GlbDocument {
   if (buffer.byteLength < 20) throw new Error("GLB is shorter than its header");
   const view = new DataView(
     buffer.buffer,
@@ -323,51 +358,45 @@ export function glbMeshSummary(buffer: Uint8Array): {
   ) {
     throw new Error("Invalid GLB JSON chunk");
   }
-  const json = JSON.parse(
+  return JSON.parse(
     new TextDecoder().decode(buffer.subarray(20, 20 + jsonLength)),
-  );
-  return {
-    nodeNames: json.nodes.map((node: { name: string }) => node.name),
-    meshNames: json.meshes.map((mesh: { name: string }) => mesh.name),
-    lodNodeIndices:
-      json.nodes[json.scenes[json.scene].nodes[0]].extensions.MSFT_lod.ids,
-  };
+  ) as GlbDocument;
 }
 
 export function glbLodMetrics(
   buffer: Uint8Array,
   textureSizes: LodTextureSizes = {},
 ): GlbLodMetrics[] {
-  if (buffer.byteLength < 20) throw new Error("GLB is shorter than its header");
-  const view = new DataView(
-    buffer.buffer,
-    buffer.byteOffset,
-    buffer.byteLength,
-  );
-  if (
-    view.getUint32(0, true) !== 0x46546c67 ||
-    view.getUint32(4, true) !== 2
-  ) {
-    throw new Error("Invalid GLB header");
-  }
-  const jsonLength = view.getUint32(12, true);
-  if (
-    view.getUint32(16, true) !== JSON_CHUNK_TYPE ||
-    20 + jsonLength > buffer.byteLength
-  ) {
-    throw new Error("Invalid GLB JSON chunk");
-  }
-  const json = JSON.parse(
-    new TextDecoder().decode(buffer.subarray(20, 20 + jsonLength)),
-  ) as GlbDocument;
-  return (["LOD0", "LOD1", "LOD2"] as const).map((name) => {
-    const root = json.nodes.find((node) => node.name === name);
-    if (!root) throw new Error(`GLB is missing ${name}`);
-    const meshIndices = (root.children ?? [])
-      .map((index) => json.nodes[index]?.mesh)
-      .filter((index): index is number => index !== undefined);
+  return inspectGlbLods(buffer).map(({ metrics }) => ({
+    ...metrics,
+    textures: textureSizes[metrics.node] ?? {},
+  }));
+}
+
+export function inspectGlbLods(buffer: Uint8Array) {
+  const json = readGlbDocument(buffer);
+  const rootIndex = json.scenes[json.scene].nodes[0];
+  const [lod2, lod1] = json.nodes[rootIndex].extensions?.MSFT_lod?.ids ?? [];
+  return (["LOD0", "LOD1", "LOD2"] as const).map((name, level) => {
+    const root = json.nodes[[rootIndex, lod1, lod2][level]];
+    if (root?.name !== name) throw new Error(`GLB is missing ${name}`);
+    const meshIndices: number[] = [];
+    const visited = new Set<number>();
+    const visit = (index: number) => {
+      if (visited.has(index) || !json.nodes[index]) {
+        throw new Error(`${name} contains an invalid node reference`);
+      }
+      visited.add(index);
+      const { mesh, children } = json.nodes[index];
+      if (mesh !== undefined) meshIndices.push(mesh);
+      for (const child of children ?? []) visit(child);
+    };
+    visit([rootIndex, lod1, lod2][level]);
     let tris = 0;
-    const materialIndices = new Set<number>();
+    const materialIndices = new Set<number | undefined>();
+    const textureUris = new Set<string>();
+    let texturedSurfaces = false;
+    let hasVertexColors = true;
     for (const meshIndex of meshIndices) {
       const mesh = json.meshes[meshIndex];
       if (!mesh) throw new Error(`${name} references a missing mesh`);
@@ -376,21 +405,51 @@ export function glbLodMetrics(
           primitive.indices === undefined
             ? json.accessors[primitive.attributes.POSITION]?.count
             : json.accessors[primitive.indices]?.count;
-        if (indexCount === undefined || indexCount % 3 !== 0) {
+        if (
+          (primitive.mode !== undefined && primitive.mode !== 4) ||
+          indexCount === undefined ||
+          indexCount % 3 !== 0
+        ) {
           throw new Error(`${name} contains a non-triangle primitive`);
         }
         tris += indexCount / 3;
-        if (primitive.material !== undefined) {
-          materialIndices.add(primitive.material);
+        const color = primitive.attributes.COLOR_0;
+        hasVertexColors &&=
+          color !== undefined &&
+          json.accessors[color]?.count ===
+            json.accessors[primitive.attributes.POSITION]?.count;
+        materialIndices.add(primitive.material);
+        if (primitive.material === undefined) continue;
+        const material = json.materials?.[primitive.material];
+        if (!material) throw new Error(`${name} references a missing material`);
+        for (const texture of [
+          material.pbrMetallicRoughness?.baseColorTexture,
+          material.pbrMetallicRoughness?.metallicRoughnessTexture,
+          material.normalTexture,
+          material.occlusionTexture,
+          material.emissiveTexture,
+        ]) {
+          if (!texture) continue;
+          if (mesh.name !== "LOD1-facade") texturedSurfaces = true;
+          const source = json.textures?.[texture.index]?.source;
+          const uri =
+            source === undefined ? undefined : json.images?.[source]?.uri;
+          if (!uri)
+            throw new Error(`${name} references an unsupported texture image`);
+          textureUris.add(uri);
         }
       }
     }
     return {
-      node: name,
-      tris,
-      meshes: meshIndices.length,
-      materials: materialIndices.size,
-      textures: textureSizes[name] ?? {},
+      metrics: {
+        node: name,
+        tris,
+        meshes: meshIndices.length,
+        materials: materialIndices.size,
+      },
+      textureUris: [...textureUris],
+      texturedSurfaces,
+      hasVertexColors,
     };
   });
 }

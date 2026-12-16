@@ -4,12 +4,15 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
-import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
+import {
+  BUILDING_LOD_BUDGETS,
+  GAME_CONSTANTS,
+} from "../../packages/shared/constants.ts";
 import {
   buildFacadeAtlas,
   downsampleFacadeAtlas,
 } from "../../packages/building-gen/facades.ts";
-import { propCatalogEntry } from "../../assets/props/catalog.mts";
+import { assetLotProps } from "../../packages/building-gen/lot.ts";
 import { encodeGrayscalePng, encodeIndexedPng } from "./indexed-png.mjs";
 import { loadFacadeLibrary } from "./facade-library.mjs";
 import {
@@ -69,36 +72,6 @@ function printHuman(results) {
       );
     }
   }
-}
-
-const parkingModels = {
-  car: ["car_a", "car_b"],
-  truck: ["truck"],
-  bus: ["bus"],
-};
-
-function assetLotProps(description, lot) {
-  const entries = new Map();
-  const add = (prop, far) => {
-    entries.set(prop, { prop, far });
-  };
-  if (lot.trees.length > 0) add("tree", "silhouette");
-  for (const { asset } of lot.props ?? []) {
-    const catalogEntry = propCatalogEntry(asset);
-    add(
-      asset,
-      catalogEntry?.lods[1]?.length > 0 ? "silhouette" : null,
-    );
-  }
-  for (const { vehicle_class: vehicleClass } of lot.parking) {
-    for (const model of parkingModels[vehicleClass]) {
-      add(model, "lod1_instances");
-    }
-  }
-  if (description.lot?.props.some((prop) => prop.kind === "tree")) {
-    add("tree", "silhouette");
-  }
-  return [...entries.values()];
 }
 
 export async function runCli(args, io = process) {
@@ -311,11 +284,19 @@ export async function runCli(args, io = process) {
       palette,
       evidence,
     );
-    const lod1FacadeAtlas = downsampleFacadeAtlas(facadeAtlas, 4);
+    const lod1FacadeAtlas = downsampleFacadeAtlas(
+      facadeAtlas,
+      BUILDING_LOD_BUDGETS.lod1TextureDivisor,
+    );
     const destination =
       outputDirectory ?? resolve(dirname(resolve(descriptionFile)), "build");
     const outputPath = resolve(destination, "model.glb");
-    const geometry = buildBuildingGeometry(input, facadeAtlas, palette, evidence);
+    const geometry = buildBuildingGeometry(
+      input,
+      facadeAtlas,
+      palette,
+      evidence,
+    );
     const lod1Issues = validateLod1MaterialBudget(
       geometry.lods.find(({ name }) => name === "LOD1")?.meshes,
     );
@@ -413,7 +394,7 @@ export async function runCli(args, io = process) {
         (value) => typeof value === "string",
       ),
       lods,
-      lot_props: assetLotProps(input, geometry.lot),
+      lot_props: assetLotProps(input),
       sockets: geometry.sockets,
       source: input.source,
       release_blocked: input.source?.type === "game_screenshot_reference",

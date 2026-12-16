@@ -13,6 +13,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { runReconstructionCli } from "./reconstruct.mjs";
+import { runCli as runBuildingCli } from "./cli.mjs";
 
 const description = new URL("./fixtures/valid.json", import.meta.url);
 const source = JSON.parse(await readFile(description, "utf8")).source;
@@ -39,7 +40,15 @@ async function setup(t, aspects = []) {
       ...(camera && { camera: camera.number }),
     });
     await mkdir(renders, { recursive: true });
-    await mkdir(asset, { recursive: true });
+    const diagnostics = [];
+    assert.equal(
+      await runBuildingCli(["build", desc, asset], {
+        stdout: { write() {} },
+        stderr: { write: (line) => diagnostics.push(line) },
+      }),
+      0,
+      diagnostics.join(""),
+    );
     for (const view of views) await writeFile(join(renders, view), bytes);
     return { buildMs: 1, renderMs: 2, silhouetteAspect: aspects.shift() };
   };
@@ -169,20 +178,13 @@ test("accept rebuilds human edits, registers the asset, and writes a diff only o
   const { assets, examples, folder, initialize, read, run, step } =
     await setup(t);
   await initialize();
-  await step();
-  const missing = await run("accept", "sample");
-  assert.equal(missing.errors[0].code, "ASSET_METADATA_MISSING");
-  assert.equal((await read("result.json")).status, "ready_for_review");
-  await assert.rejects(readFile(join(assets, "catalog.json")), {
-    code: "ENOENT",
-  });
-  await writeFile(
-    join(folder, "build", "v1", "asset.json"),
-    JSON.stringify({
-      version: 1,
-      lods: [{ node: "LOD0", tris: 400 }],
-    }),
+  const stepped = await step();
+  assert.equal(stepped.result.validator.ok, true);
+  assert.equal(
+    stepped.result.skipped.some(({ step }) => step === "asset_validate"),
+    false,
   );
+  const before = await read("build", "v1", "asset.json");
   const edited = await read("desc_v1.json");
   edited.masses[0].floors = 4;
   edited.colors.brick_red = { sample: "brick" };
@@ -206,6 +208,11 @@ test("accept rebuilds human edits, registers the asset, and writes a diff only o
   );
   assert.equal((await read("result.json")).status, "accepted");
   const published = join(assets, "sample");
+  assert.notEqual(
+    JSON.parse(await readFile(join(published, "asset.json"), "utf8"))
+      .description_hash,
+    before.description_hash,
+  );
   assert.deepEqual(
     JSON.parse(await readFile(join(published, "description.json"), "utf8")),
     edited,
