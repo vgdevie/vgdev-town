@@ -10,7 +10,7 @@ description: Рецепт сборки здания по референсу (MVP
 ## Жёсткие правила
 
 - Менять **только** `workspace/buildings/<id>/desc_vN.json` и evidence
-  (`evidence*.json`, только командой `building colors`). Код, схему,
+  (`evidence*.json`, только семплером шага 3, вручную не писать). Код, схему,
   генератор, библиотеку модулей (`47`) и палитру — **никогда**, даже если
   кажется, что исправление в одну строку.
 - Чего нельзя выразить описанием — записать `schema_gap` с обходным решением
@@ -18,7 +18,7 @@ description: Рецепт сборки здания по референсу (MVP
 - Не читать готовые описания этого же здания в `assets/buildings/` и его
   пример в `examples/<id>.md`: реконструкция идёт только по референсу.
 - Без подтверждённых источника и прав — не начинать.
-- Цвета — только образцы `building colors` или индекс палитры; RGB вручную не
+- Цвета — только образцы шага 3 или индекс палитры; RGB вручную не
   писать. Размеры — подсчётом этажей и пролётов, скрытые стороны — `inferred`.
 - Все команды — `pnpm --silent building … --json`: в stdout ровно один JSON;
   при `ok: false` читать `errors[].code`/`path`, не stderr.
@@ -38,18 +38,29 @@ description: Рецепт сборки здания по референсу (MVP
    `W/desc_v1.json` по `45` с `source` как при init и `confidence`.
    Отметить bbox здания на основном референсе в пикселях
    `[x, y, w, h]` без участка (нужен для проверки пропорций).
-   Для v1 цвета — индексы палитры `{ "palette": <i> }`, ближайшие на глаз.
-3. **Цвета.** `building colors` работает с последней отрендеренной версией,
-   поэтому образцы снимаются после первого `step` (шаг 4) и действуют с v2.
-   Все области — одним вызовом (каждый вызов перезаписывает evidence);
-   имя области = ключ материала в `colors`:
-   ```
-   pnpm --silent building colors <id> --region brick:120,340,40,30 --region roof:200,60,30,12 --json
-   ```
-   Команда заменяет эти ключи `colors` в `desc_vN.json` на `{ "sample": … }`
-   и пишет `evidence_vN.json` + `evidence.json`. Следующую версию начинать
-   с копии этого файла. `deltaE2000` заметно выше, чем у остальных областей, —
-      область захватила тень, блик или соседний материал: переснять меньшей областью.
+   Отметить на основном референсе области чистого материала (без тени и
+   блика) для каждого ключа `colors`.
+3. **Цвета** — до `step`, все области одним вызовом (каждый вызов
+   перезаписывает evidence); имя области = ключ материала в `colors`.
+   - **v1** (ещё нет сборки; `building colors` до первого рендера отвечает
+     `COLOR_SAMPLE_ERROR`). Из корня репозитория вызвать тот же семплер, что и
+     команда, — код не меняется:
+     ```
+     node --input-type=module -e "import {parseRegions,sampleReferenceColors} from './tools/building-description/color-sampling.mjs'; const r=await sampleReferenceColors({folder:'workspace/buildings/<id>',regions:parseRegions(process.argv.slice(1)),palettePath:'assets/palette/core.png',evidenceVersion:'v1'}); console.log(JSON.stringify(r.samples))" brick:120,340,40,30 roof:200,60,30,12
+     ```
+     Он пишет `evidence_v1.json` + `evidence.json`; в `desc_v1.json` указать
+     `"colors": { "brick": { "sample": "brick" }, … }`.
+   - **v2+** (новые или переснятые области): сначала
+     ```
+     pnpm --silent building colors <id> --region brick:120,340,40,30 --region roof:200,60,30,12 --json
+     ```
+     Команда ставит `{ "sample": … }` в `desc_vN.json` последней версии и
+     пишет `evidence_vN.json` + `evidence.json`; затем `desc_v(N+1).json`
+     начинать с копии `desc_vN.json`. `step` новой версии возьмёт `evidence.json`.
+   Если `deltaE` области заметно выше, чем у остальных, она захватила тень,
+   блик или соседний материал: переснять меньшей областью. Вместо образца
+   можно указать индекс палитры `{ "palette": <i> }`, если материала на
+   референсе не видно.
 4. **Step** (проверка, сборка, рендер, валидатор с бюджетами LOD):
    ```
    pnpm --silent building reconstruct step <id> --desc W/desc_vN.json --bbox '{"<ref.png>":[x,y,w,h]}' --json
