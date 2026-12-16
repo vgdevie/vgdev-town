@@ -31,11 +31,11 @@ description: Рецепт сборки здания по референсу (MVP
 1. **Init.** Перед повтором после `reject` прочитать `W/rejection.json`.
    ```
    pnpm --silent building reconstruct init <id> --image <ref.png> [--image …] \
-     --source own_photo|own_drawing|<source.json> [--hint '{"class":"school","footprint_tiles":[5,3]}'] --json
+     [--hint '{"class":"school","footprint_tiles":[5,3]}'] --json
    ```
 2. **Описание и bbox.** Открыть референс, посчитать этажи и пролёты по каждому
    видимому фасаду, массы, крышу, первый этаж, детали; записать
-   `W/desc_v1.json` по `45` с `source` как при init и `confidence`.
+   `W/desc_v1.json` по `45` с `confidence`; поле `source` не требуется.
    Отметить bbox здания на основном референсе в пикселях
    `[x, y, w, h]` без участка (нужен для проверки пропорций).
    Отметить на основном референсе области чистого материала (без тени и
