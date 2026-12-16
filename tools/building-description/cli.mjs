@@ -396,8 +396,6 @@ export async function runCli(args, io = process) {
       lods,
       lot_props: assetLotProps(input),
       sockets: geometry.sockets,
-      source: input.source,
-      release_blocked: input.source?.type === "game_screenshot_reference",
       palette: "core",
     };
     await writeFile(

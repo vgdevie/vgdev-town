@@ -367,52 +367,5 @@
     "path": "/colors/brick_red",
     "value": { "sample": "Not A Sample" },
     "code": "INVALID_COLOR_REFERENCE"
-  },
-  {
-    "name": "source rights mismatch",
-    "op": "set",
-    "path": "/source/rights",
-    "value": "cc0",
-    "code": "INVALID_SOURCE"
-  },
-  {
-    "name": "CC BY source missing author",
-    "op": "set-many",
-    "values": {
-      "/source/type": "licensed_photo",
-      "/source/rights": "cc_by",
-      "/source/license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "/source/author": null
-    },
-    "code": "INVALID_SOURCE"
-  },
-  {
-    "name": "CC0 source missing license url",
-    "op": "set-many",
-    "values": {
-      "/source/type": "licensed_photo",
-      "/source/rights": "cc0"
-    },
-    "code": "INVALID_SOURCE"
-  },
-  {
-    "name": "licensed source missing license url",
-    "op": "set-many",
-    "values": {
-      "/source/type": "licensed_photo",
-      "/source/rights": "licensed",
-      "/source/license_url": null
-    },
-    "code": "INVALID_SOURCE"
-  },
-  {
-    "name": "licensed source malformed license url",
-    "op": "set-many",
-    "values": {
-      "/source/type": "licensed_photo",
-      "/source/rights": "licensed",
-      "/source/license_url": "not a URL"
-    },
-    "code": "INVALID_SOURCE"
   }
 ]

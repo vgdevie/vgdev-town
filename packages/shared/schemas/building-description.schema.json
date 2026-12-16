@@ -17,8 +17,7 @@
     "details",
     "colors",
     "sockets",
-    "confidence",
-    "source"
+    "confidence"
   ],
   "properties": {
     "schema": { "const": "building-description/1" },
@@ -94,7 +93,7 @@
         "^x_": {}
       }
     },
-    "source": { "$ref": "#/$defs/source" }
+    "source": {}
   },
   "$defs": {
     "moduleId": {
@@ -503,69 +502,6 @@
         }
       ]
     },
-    "source": {
-      "type": "object",
-      "additionalProperties": false,
-      "patternProperties": { "^x_": {} },
-      "required": ["type", "rights"],
-      "properties": {
-        "type": {
-          "enum": [
-            "own_photo",
-            "own_drawing",
-            "licensed_photo",
-            "public_domain",
-            "game_screenshot_reference"
-          ]
-        },
-        "author": { "type": "string", "minLength": 1 },
-        "rights": {
-          "enum": [
-            "owned",
-            "licensed",
-            "cc_by",
-            "cc0",
-            "public_domain",
-            "reference_only"
-          ]
-        },
-        "license_url": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^https?://[^\\s]+$"
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": { "type": { "enum": ["own_photo", "own_drawing"] } }
-          },
-          "then": { "properties": { "rights": { "const": "owned" } } }
-        },
-        {
-          "if": { "properties": { "type": { "const": "licensed_photo" } } },
-          "then": {
-            "properties": {
-              "rights": { "enum": ["licensed", "cc_by", "cc0"] }
-            },
-            "required": ["license_url"],
-            "if": {
-              "properties": { "rights": { "enum": ["licensed", "cc_by"] } }
-            },
-            "then": { "required": ["author"] }
-          }
-        },
-        {
-          "if": { "properties": { "type": { "const": "public_domain" } } },
-          "then": { "properties": { "rights": { "const": "public_domain" } } }
-        },
-        {
-          "if": {
-            "properties": { "type": { "const": "game_screenshot_reference" } }
-          },
-          "then": { "properties": { "rights": { "const": "reference_only" } } }
-        }
-      ]
-    }
+    "source": {}
   }
 }

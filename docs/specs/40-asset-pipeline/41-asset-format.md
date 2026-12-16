@@ -40,8 +40,6 @@ core.building.res_lowrise_03/
   ],
   "lot_props": [{ "prop": "core:prop/tree_birch", "far": "silhouette" }],
   "sockets": [{ "id": "roof_ac", "pos_px": [20, 48, 30], "tags": ["roof", "hvac"] }],
-  "source": { "type": "own_photo", "rights": "owned" },
-  "release_blocked": false,
   "palette": "core"
 }
 ```

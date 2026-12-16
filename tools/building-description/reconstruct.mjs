@@ -22,7 +22,6 @@ import {
   makeCliIssue,
   validateBuildingCritic,
   validateBuildingDescription,
-  validateBuildingSource,
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
@@ -219,17 +218,6 @@ async function init(folder, values) {
   const paths = values.image ?? [];
   if (paths.length < 1 || paths.length > 3)
     throw argumentError("Provide 1 to 3 --image arguments.");
-  const sourceValue = values.source ?? join(dirname(paths[0]), "source.json");
-  const source = ["own_photo", "own_drawing"].includes(sourceValue)
-    ? { type: sourceValue, rights: "owned" }
-    : await objectOption(sourceValue, "--source");
-  const sourceIssues = validateBuildingSource(source);
-  if (sourceIssues.length)
-    throw new CliError(
-      "INVALID_SOURCE",
-      "Invalid source or rights.",
-      sourceIssues,
-    );
   const hints = values.hint ? await objectOption(values.hint, "--hint") : {};
   for (const [key, value] of Object.entries(hints)) {
     const valid =
@@ -266,14 +254,10 @@ async function init(folder, values) {
     await writeFile(join(input, file), bytes);
   const manifest = {
     images: images.map(({ file, sha256 }) => ({ file, sha256 })),
-    source,
     hints,
     bbox: {},
   };
   await writeJson(join(input, "source.json"), manifest);
-  if (source.type === "game_screenshot_reference") {
-    await writeJson(join(folder, "asset.json"), { release_blocked: true });
-  }
   const result = {
     status: "stopped",
     iterations: 0,
@@ -513,18 +497,6 @@ async function step(folder, values, result, render) {
       evidence,
       assetDirectory: folder,
     });
-    if (
-      !validation.errors.length &&
-      !isDeepStrictEqual(description.source, manifest.source)
-    ) {
-      validation.errors.push(
-        makeCliIssue(
-          "INVALID_SOURCE",
-          "/source",
-          "Must match the source recorded at init.",
-        ),
-      );
-    }
   }
   const failed = validation.errors.length > 0;
   const report = {
@@ -1080,14 +1052,12 @@ async function accept(folder, id, result, assets, examples) {
   const text = await readFile(join(folder, `desc_${name}.json`), "utf8");
   const description = JSON.parse(text);
   const before = await readJson(join(build, "description.json"));
-  const manifest = await readJson(join(folder, "input", "source.json"));
   if (
-    description.id !== before.id ||
-    !isDeepStrictEqual(description.source, manifest.source)
+    description.id !== before.id
   ) {
     throw new CliError(
       "REVIEW_IDENTITY_CHANGED",
-      "Approval edits must preserve the building id and recorded source.",
+      "Approval edits must preserve the building id.",
     );
   }
   if (

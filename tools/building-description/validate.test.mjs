@@ -160,21 +160,15 @@ test("accepts the valid description fixture with no warnings", async () => {
   assert.deepEqual(result, { errors: [], warnings: [] });
 });
 
-test("accepts owned references and CC0 photos without author attribution", async () => {
-  for (const source of [
-    { type: "own_photo", rights: "owned" },
-    { type: "own_drawing", rights: "owned" },
-    {
-      type: "licensed_photo",
-      rights: "cc0",
-      license_url: "https://creativecommons.org/publicdomain/zero/1.0/",
-    },
-  ]) {
+test("accepts descriptions with missing or arbitrary source metadata", async () => {
+  for (const source of [undefined, { type: "unknown", rights: "unknown" }, "not-source-data"]) {
+    const withoutSource = structuredClone(validDescription);
+    delete withoutSource.source;
     const result = await validateBuildingDescription({
-      ...validDescription,
-      source,
+      ...withoutSource,
+      ...(source === undefined ? {} : { source }),
     });
-    assert.deepEqual(result, { errors: [], warnings: [] }, source.type);
+    assert.deepEqual(result, { errors: [], warnings: [] });
   }
 });
 
@@ -342,34 +336,6 @@ test("checks evidence schema, sample references, and image hashes", async (t) =>
   );
 });
 
-test("requires release blocking for game screenshot sources", async (t) => {
-  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-source-"));
-  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
-  const description = structuredClone(validDescription);
-  description.source = {
-    type: "game_screenshot_reference",
-    rights: "reference_only",
-  };
-  await writeFile(
-    resolve(assetDirectory, "asset.json"),
-    JSON.stringify({ release_blocked: false }),
-  );
-  const blocked = await validateBuildingDescription(description, {
-    assetDirectory,
-  });
-  assert.ok(
-    blocked.errors.some((issue) => issue.code === "RELEASE_BLOCK_REQUIRED"),
-  );
-
-  await writeFile(
-    resolve(assetDirectory, "asset.json"),
-    JSON.stringify({ release_blocked: true }),
-  );
-  const allowed = await validateBuildingDescription(description, {
-    assetDirectory,
-  });
-  assert.deepEqual(allowed, { errors: [], warnings: [] });
-});
 
 test("validates sampled colors against the available image", async (t) => {
   const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-evidence-"));

@@ -51,7 +51,6 @@ const ajv = new Ajv2020({
 });
 const validateDescriptionSchema = ajv.compile(descriptionSchema);
 const validateEvidenceSchema = ajv.compile(evidenceSchema);
-const validateSourceSchema = ajv.compile(descriptionSchema.$defs.source);
 const validateCriticSchema = ajv.compile(criticSchema);
 const sides = ["n", "e", "s", "w"];
 const patternToken = /^([A-Z])(?:@([1-9][0-9]*))?(?:\*([1-9][0-9]*))?$/;
@@ -78,7 +77,6 @@ function codeForPath(path) {
   if (path.startsWith("/sockets/")) return "INVALID_SOCKET";
   if (path === "/lot" || path.startsWith("/lot/")) return "INVALID_LOT";
   if (path.startsWith("/confidence")) return "INVALID_CONFIDENCE";
-  if (path.startsWith("/source")) return "INVALID_SOURCE";
   if (path.startsWith("/colors")) return "INVALID_COLOR_REFERENCE";
   return "SCHEMA_VALIDATION_FAILED";
 }
@@ -748,36 +746,8 @@ async function validateImageSamples(evidence, assetDirectory) {
   return { errors, warnings };
 }
 
-async function checkReleaseBlock(description, assetDirectory) {
-  if (description.source.type !== "game_screenshot_reference") return [];
-  const assetPath = resolve(assetDirectory, "asset.json");
-  let asset;
-  try {
-    asset = JSON.parse(await readFile(assetPath, "utf8"));
-  } catch {
-    return [
-      {
-        code: "RELEASE_BLOCK_REQUIRED",
-        path: "/source",
-        message:
-          "game screenshot references require a readable asset.json with release_blocked: true",
-      },
-    ];
-  }
-  return asset.release_blocked === true
-    ? []
-    : [
-        {
-          code: "RELEASE_BLOCK_REQUIRED",
-          path: "/source",
-          message:
-            "asset.json must set release_blocked to true for game screenshot references",
-        },
-      ];
-}
-
 export function validateBuildingSource(source) {
-  return schemaIssues(validateSourceSchema, source, "/source");
+  return [];
 }
 
 export async function validateBuildingDescription(description, options = {}) {
@@ -816,20 +786,6 @@ export async function validateBuildingDescription(description, options = {}) {
     );
     errors.push(...imageIssues.errors);
     warnings.push(...imageIssues.warnings);
-  }
-  if (description.source.type === "game_screenshot_reference") {
-    if (options.assetDirectory) {
-      errors.push(
-        ...(await checkReleaseBlock(description, options.assetDirectory)),
-      );
-    } else {
-      errors.push({
-        code: "RELEASE_BLOCK_REQUIRED",
-        path: "/source",
-        message:
-          "game screenshot references require a sibling asset.json with release_blocked: true",
-      });
-    }
   }
   return { errors: stableIssues(errors), warnings: stableIssues(warnings) };
 }

@@ -70,8 +70,7 @@
   "sockets": [
     { "id": "roof_ac", "mass": "main", "on": "roof", "tags": ["hvac"] }
   ],
-  "confidence": { "floors": 0.95, "roof.type": 0.7, "facades.e": 0.4 },
-  "source": { "type": "own_photo", "rights": "owned" }
+  "confidence": { "floors": 0.95, "roof.type": 0.7, "facades.e": 0.4 }
 }
 ```
 
@@ -170,17 +169,11 @@
 - Нарушения — `INVALID_LOT`.
 - Сборка пишет `lot_props.json`: деревья (`pos_px`), парковки с местами (`pos_px`, `heading`) и, если есть, `props` (`id`, `asset`, `pos_px`, `heading`). Пропсы не запекаются в GLB. Машины на местах выбирает `fillParking(parking, seed)`: занятость и модель зависят только от seed. Seed размещённого здания — `parkingSeed(worldSeed, origin)`, где `worldSeed` — младшие 32 бита u64 seed мира. CLI: `building fill-parking <lot_props.json> --seed <uint32>`; превью — `pnpm render views … --seed <uint32>` (по умолчанию 1).
 
-### Источник (Q62)
+### Источник
 
-`source.type` и `source.rights` обязательны. Дополнительные требования:
-
-| `source.type`               | `rights`            | обязательно                                        |
-| --------------------------- | ------------------- | -------------------------------------------------- |
-| `own_photo`, `own_drawing`  | `owned`             | —                                                  |
-| `licensed_photo`            | `licensed`, `cc_by` | `author`, `license_url`                            |
-| `licensed_photo`            | `cc0`               | `license_url`                                      |
-| `public_domain`             | `public_domain`     | —                                                  |
-| `game_screenshot_reference` | `reference_only`    | в `asset.json` обязательно `release_blocked: true` |
+Источник изображения не является обязательным метаданным флоу импорта.
+Поле `source` в описании необязательное и не валидируется. Если оно передано,
+значение сохраняется без проверки происхождения, прав или формата.
 
 ### Цвета и доказательства (Q47)
 

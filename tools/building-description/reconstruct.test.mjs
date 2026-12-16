@@ -16,7 +16,6 @@ import { runReconstructionCli } from "./reconstruct.mjs";
 import { runCli as runBuildingCli } from "./cli.mjs";
 
 const description = new URL("./fixtures/valid.json", import.meta.url);
-const source = JSON.parse(await readFile(description, "utf8")).source;
 const views = ["e.png", "n.png", "ref.png", "s.png", "top.png", "w.png"];
 
 async function setup(t, aspects = []) {
@@ -88,7 +87,7 @@ async function setup(t, aspects = []) {
   }
   const init = (...args) =>
     run("reconstruct", "init", "sample", "--image", reference, ...args);
-  const initialize = () => init("--source", JSON.stringify(source));
+  const initialize = () => init();
   const step = (...args) =>
     run("reconstruct", "step", "sample", "--desc", draft, ...args);
   const read = async (...path) =>
@@ -302,7 +301,6 @@ test("records references, versions, skipped steps and proportion decisions", asy
         sha256: createHash("sha256").update(bytes).digest("hex"),
       },
     ],
-    source,
     hints: {},
     bbox: {},
   });
@@ -346,26 +344,19 @@ test("records references, versions, skipped steps and proportion decisions", asy
   );
   for (const version of ["v1", "v2"]) {
     assert.deepEqual(await readdir(join(folder, "renders", version)), views);
-    assert.deepEqual((await read(`desc_${version}.json`)).source, source);
   }
 });
 
-test("rejects missing rights, keeps structured validation errors and stops after two retries", async (t) => {
-  const { calls, draft, init, initialize, read, step } = await setup(t);
-  assert.notEqual((await init()).code, 0);
-  assert.equal(
-    (await init("--source", '{"type":"own_drawing","rights":"public_domain"}'))
-      .errors[0].code,
-    "INVALID_SOURCE",
-  );
-  assert.equal((await initialize()).code, 0);
+test("ignores source metadata and stops after two description retries", async (t) => {
+  const { calls, draft, init, read, step } = await setup(t);
+  assert.equal((await init("--source", '{"type":"unknown","rights":"unknown"}')).code, 0);
   await writeFile(draft, "{");
   const first = await step();
   assert.equal(first.errors[0].code, "JSON_PARSE_ERROR");
   assert.equal(first.retry, true);
   await writeFile(draft, "{}");
   const second = await step();
-  assert(second.errors.some(({ path }) => path === "/source"));
+  assert(second.errors.some(({ path }) => path === "/schema"));
   assert.equal(second.retry, true);
   const third = await step();
   assert.equal(third.retry, false);
