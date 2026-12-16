@@ -3,6 +3,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import type { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Material } from "@babylonjs/core/Materials/material.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
@@ -24,6 +25,8 @@ import {
   type SurfaceGrainAtlasLayer,
   type SurfaceGrainKind,
 } from "./surface-grain";
+import { flatGrassTilePixels, sharedTerrainArt } from "./terrain-material";
+import { receiveTerrainShadows } from "./terrain-shadows";
 import { createTreeFoliageTexture, treeFoliageUvs } from "./tree-foliage";
 import { createVehicleModel } from "./vehicle-renderer";
 
@@ -172,6 +175,7 @@ export class BuildingMaterials {
   private readonly detail: StandardMaterial;
   private readonly named = new Map<string, StandardMaterial>();
   private readonly grains = new Map<SurfaceGrainKind, Texture>();
+  private readonly terrainGrass?: RawTexture;
   private lod1Flat?: StandardMaterial;
   private lod1Facade?: StandardMaterial;
   private lod1Textures: Texture[] = [];
@@ -205,8 +209,32 @@ export class BuildingMaterials {
     };
     const albedo = load("albedo.png");
     const emissive = load("emissive.png");
-    this.ready = Promise.all(loads).then(() => undefined);
     this.textures = [albedo, emissive];
+    if (
+      Object.keys(metadata.lotColors ?? {}).some(
+        (material) => lotGrainKind(material) === "grass",
+      )
+    ) {
+      const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+      const grass = RawTexture.CreateRGBATexture(
+        new Uint8Array(tile * tile * 4),
+        tile,
+        tile,
+        scene,
+        true,
+        false,
+        Texture.NEAREST_LINEAR_MIPLINEAR,
+      );
+      grass.name = `${prefix}-lot-terrain-grass`;
+      grass.wrapU = Texture.WRAP_ADDRESSMODE;
+      grass.wrapV = Texture.WRAP_ADDRESSMODE;
+      this.terrainGrass = grass;
+      this.textures.push(grass);
+      loads.push(
+        sharedTerrainArt().then((art) => grass.update(flatGrassTilePixels(art))),
+      );
+    }
+    this.ready = Promise.all(loads).then(() => undefined);
     this.facade = new StandardMaterial(`${prefix}-facade-material`, scene);
     this.facade.diffuseTexture = albedo;
     this.facade.emissiveTexture = emissive;
@@ -239,6 +267,11 @@ export class BuildingMaterials {
       return;
     }
     const lotMatch = /^lot_(.+)$/.exec(mesh.name);
+    if (lotMatch && this.terrainGrass && lotGrainKind(lotMatch[1]) === "grass") {
+      mesh.material = this.terrainGrassMaterial(this.terrainGrass);
+      projectTerrainUvs(mesh);
+      return;
+    }
     if (lotMatch) {
       mesh.material = this.flat(
         mesh.name,
@@ -472,6 +505,22 @@ export class BuildingMaterials {
     };
   }
 
+  /** Lot lawn drawn with the terrain grass tile and terrain lighting (C-36). */
+  private terrainGrassMaterial(texture: RawTexture): StandardMaterial {
+    const name = "lot-terrain-grass";
+    let material = this.named.get(name);
+    if (!material) {
+      material = new StandardMaterial(`${this.prefix}-${name}`, this.scene);
+      material.diffuseTexture = texture;
+      material.emissiveTexture = texture;
+      material.emissiveColor = Color3.White();
+      material.specularColor = Color3.Black();
+      receiveTerrainShadows(material, true);
+      this.named.set(name, material);
+    }
+    return material;
+  }
+
   private flat(
     name: string,
     color: Rgb,
@@ -594,6 +643,24 @@ function projectGrainUvs(mesh: AbstractMesh): void {
   const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
   if (!positions || !normals) return;
   mesh.setVerticesData(VertexBuffer.UVKind, treeFoliageUvs(positions, normals));
+}
+
+/**
+ * One terrain tile per texture repeat in description pixels. The GLB stores
+ * description x negated, so u flips it back to keep tiles aligned with terrain.
+ */
+function projectTerrainUvs(mesh: AbstractMesh): void {
+  if (!(mesh instanceof Mesh)) return;
+  const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+  if (!positions) return;
+  const tileMeters =
+    GAME_CONSTANTS.grid.texturePixelsPerTile * GAME_CONSTANTS.grid.metersPerPixel;
+  const uvs = new Float32Array((positions.length / 3) * 2);
+  for (let vertex = 0; vertex < positions.length / 3; vertex++) {
+    uvs[vertex * 2] = -positions[vertex * 3] / tileMeters;
+    uvs[vertex * 2 + 1] = positions[vertex * 3 + 2] / tileMeters;
+  }
+  mesh.setVerticesData(VertexBuffer.UVKind, uvs);
 }
 
 /** Lazily created templates shared by all lot props of a scene. */

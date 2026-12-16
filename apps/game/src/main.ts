@@ -31,7 +31,7 @@ import {
   type GraphicsSettings,
 } from "./render/graphics-settings";
 import { createGraphicsPanel, type GraphicsPanel } from "./ui/graphics-panel";
-import { loadTerrainArt } from "./render/terrain-material";
+import { sharedTerrainArt } from "./render/terrain-material";
 import {
   createRoadCatalogPreview,
   createRoadPathPreview,
@@ -612,7 +612,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     void flushAutosave().catch(reportSaveError);
   }
 
-  const terrainArt = await loadTerrainArt();
+  const terrainArt = await sharedTerrainArt();
   if (fatalWorkerError) throw fatalWorkerError;
   const isFixture =
     testScene === "chunk_seams" ||

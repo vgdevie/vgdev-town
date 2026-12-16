@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   composeChunkTerrainTexture,
+  flatGrassTilePixels,
+  flatTerrainLightingBand,
   surfaceTintShadeOffset,
   type TerrainArt,
 } from "./terrain-material";
@@ -70,6 +72,29 @@ function surfaceAt(
 }
 
 describe("terrain material composition", () => {
+  it("draws a lot grass tile exactly like an untinted level grass tile", () => {
+    const terrain = art();
+    const grass = terrain.textureIndices[GAME_CONSTANTS.terrain.surfaceGrass];
+    grass.forEach((_, pixel) => (grass[pixel] = pixel % paletteWidth));
+    const level = geometry();
+    level.lightingBands.fill(flatTerrainLightingBand());
+    const chunk = composeChunkTerrainTexture(terrain, level, 0, 0);
+    let tile = 0;
+    while (surfaceTintShadeOffset(0n, tile % side, Math.floor(tile / side)))
+      tile += 1;
+    const tileX = tile % side;
+    const tileZ = Math.floor(tile / side);
+    const lot = flatGrassTilePixels(terrain);
+    for (let z = 0; z < tilePixels; z++) {
+      for (let x = 0; x < tilePixels; x++) {
+        const offset = (z * tilePixels + x) * 4;
+        expect([...lot.subarray(offset, offset + 4)]).toEqual(
+          colorAt(chunk, tileX * tilePixels + x, tileZ * tilePixels + z),
+        );
+      }
+    }
+  });
+
   it("uses a 4x4 Bayer transition between neighboring surface textures", () => {
     const terrain = geometry();
     const center = halo * haloWidth + halo;

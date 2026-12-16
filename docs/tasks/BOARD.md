@@ -159,6 +159,9 @@
 | [C-33](C-buildings/C-33.md) | Настраиваемый выносной козырёк с опорами | C | agent | — | standard | todo |
 | [C-34](C-buildings/C-34.md) | Модули кровельного оборудования и материалов | C | agent | — | standard | todo |
 | [C-35](C-buildings/C-35.md) | Нейтральная мелкозернистая фактура плоской кровли | C | agent | — | standard | todo |
+| [C-36](C-buildings/C-36.md) | Трава участка здания как трава рельефа | C | agent | — | standard | review |
+| [C-37](C-buildings/C-37.md) | Подъезд к парковке участка от края footprint | C | agent | — | standard | todo |
+| [C-38](C-buildings/C-38.md) | Набросок формы здания OBJ во флоу реконструкции | C | agent | — | heavy | todo |
 
 ### Поток E
 

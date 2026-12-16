@@ -184,6 +184,44 @@ export async function loadTerrainArt(): Promise<TerrainArt> {
   return { palette, textureIndices };
 }
 
+let sharedArt: Promise<TerrainArt> | undefined;
+
+/** Loads the terrain art once per page; buildings and terrain share the same textures. */
+export function sharedTerrainArt(): Promise<TerrainArt> {
+  sharedArt ??= loadTerrainArt().catch((error: unknown) => {
+    sharedArt = undefined;
+    throw error;
+  });
+  return sharedArt;
+}
+
+/** Lighting band of a level terrain tile; mirrors `buildTerrainGeometry`. */
+export function flatTerrainLightingBand(): number {
+  const [lx, ly, lz] = GAME_CONSTANTS.terrain.lightDirection;
+  const levels = GAME_CONSTANTS.terrain.lightingLevels;
+  const illumination = Math.max(0, ly / Math.hypot(lx, ly, lz));
+  return Math.min(levels - 1, Math.floor(illumination * levels));
+}
+
+/** RGBA pixels of one level, untinted grass tile exactly as the terrain draws it. */
+export function flatGrassTilePixels(art: TerrainArt): Uint8Array {
+  validateTerrainArt(art);
+  const grass = surfaceTextureIndex(GAME_CONSTANTS.terrain.surfaceGrass);
+  const band =
+    flatTerrainLightingBand() - GAME_CONSTANTS.terrain.paletteShadeOffset;
+  const texture = art.textureIndices[grass];
+  const pixels = new Uint8Array(texture.length * 4);
+  for (let pixel = 0; pixel < texture.length; pixel++) {
+    const shade = Math.min(
+      paletteWidth - 1,
+      Math.max(0, texture[pixel] + band),
+    );
+    const offset = (grass * paletteWidth + shade) * 4;
+    pixels.set(art.palette.subarray(offset, offset + 4), pixel * 4);
+  }
+  return pixels;
+}
+
 function validateTerrainGeometry(geometry: TerrainGeometry): void {
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const haloWidth = side + GAME_CONSTANTS.terrain.surfaceHaloTiles * 2;
