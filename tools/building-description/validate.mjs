@@ -9,6 +9,7 @@ import {
   propCatalogEntry,
   propFootprint,
 } from "../../assets/props/catalog.mts";
+import { lotSurfaceKind } from "../../packages/building-gen/lot-surface.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const shared = resolve(root, "packages/shared");
@@ -298,6 +299,140 @@ function lotIssues(description, error) {
       );
     }
     occupied.push({ rect, label: `lot prop "${prop.id}"` });
+  }
+  parkingAccessIssues(
+    description,
+    cellPixels,
+    footprintWidth,
+    footprintDepth,
+    error,
+  );
+}
+
+function parkingAccessIssues(
+  description,
+  cellPixels,
+  footprintWidth,
+  footprintDepth,
+  error,
+) {
+  const lot = description.lot;
+  const parkings = lot.props
+    .map((prop, index) => ({ prop, index }))
+    .filter(({ prop }) => prop.kind === "parking");
+  if (parkings.length === 0) return;
+  const inside = (x, z) =>
+    x >= 0 && z >= 0 && x < footprintWidth && z < footprintDepth;
+  if (
+    parkings.some(({ prop }) => {
+      const [x, z, width, depth] = prop.cells.map((v) => v * cellPixels);
+      return !inside(x, z) || !inside(x + width - 1, z + depth - 1);
+    })
+  ) {
+    return;
+  }
+  const fill = (grid, [x, z, width, depth], value) => {
+    for (
+      let row = Math.max(0, z);
+      row < Math.min(footprintDepth, z + depth);
+      row++
+    ) {
+      grid.fill(
+        value,
+        row * footprintWidth + Math.max(0, x),
+        row * footprintWidth + Math.min(footprintWidth, x + width),
+      );
+    }
+  };
+  const drivable = new Uint8Array(footprintWidth * footprintDepth);
+  fill(
+    drivable,
+    [0, 0, footprintWidth, footprintDepth],
+    lotSurfaceKind(lot.ground) === "asphalt" ? 1 : 0,
+  );
+  for (const surface of lot.surfaces) {
+    fill(
+      drivable,
+      surface.rect_px,
+      lotSurfaceKind(surface.material) === "asphalt" ? 1 : 0,
+    );
+  }
+  for (const mass of description.masses) fill(drivable, mass.rect_px, 0);
+  const propRects = lot.props.map((prop) => {
+    if (prop.kind === "parking") return prop.cells;
+    if (prop.kind === "tree") return [...prop.cell, 1, 1];
+    const entry = propCatalogEntry(prop.asset);
+    return (
+      entry && [...prop.cell, ...propFootprint(entry, prop.heading ?? "n")]
+    );
+  });
+  for (const rect of propRects) {
+    if (rect)
+      fill(
+        drivable,
+        rect.map((v) => v * cellPixels),
+        0,
+      );
+  }
+  for (const { prop, index } of parkings) {
+    const [x, z, width, depth] = prop.cells.map((v) => v * cellPixels);
+    const band = {
+      s: [x, z - cellPixels, width, cellPixels],
+      n: [x, z + depth, width, cellPixels],
+      w: [x - cellPixels, z, cellPixels, depth],
+      e: [x + width, z, cellPixels, depth],
+    }[prop.aisle];
+    if (!inside(band[0], band[1])) continue;
+    const path = `/lot/props/${index}/cells`;
+    const seeds = [];
+    for (let row = band[1]; row < band[1] + band[3]; row++) {
+      for (let column = band[0]; column < band[0] + band[2]; column++) {
+        seeds.push(row * footprintWidth + column);
+      }
+    }
+    if (seeds.some((pixel) => !drivable[pixel])) {
+      error(
+        "INVALID_LOT",
+        path,
+        `parking "${prop.id}" must touch the footprint edge on its aisle side "${prop.aisle}" or have an asphalt aisle ${cellPixels} px wide along that side`,
+      );
+      continue;
+    }
+    const seen = new Uint8Array(drivable.length);
+    for (const pixel of seeds) seen[pixel] = 1;
+    let reachesEdge = false;
+    while (seeds.length > 0 && !reachesEdge) {
+      const pixel = seeds.pop();
+      const column = pixel % footprintWidth;
+      const row = (pixel - column) / footprintWidth;
+      if (
+        column === 0 ||
+        row === 0 ||
+        column === footprintWidth - 1 ||
+        row === footprintDepth - 1
+      ) {
+        reachesEdge = true;
+        break;
+      }
+      for (const next of [
+        pixel - 1,
+        pixel + 1,
+        pixel - footprintWidth,
+        pixel + footprintWidth,
+      ]) {
+        if (!seen[next] && drivable[next]) {
+          seen[next] = 1;
+          seeds.push(next);
+        }
+      }
+    }
+    if (!reachesEdge) {
+      error(
+        "INVALID_LOT",
+        path,
+        `parking "${prop.id}" aisle "${prop.aisle}" has no asphalt driveway to the footprint edge`,
+      );
+    }
   }
 }
 

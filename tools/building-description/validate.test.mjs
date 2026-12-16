@@ -212,7 +212,7 @@ test("validates lot surfaces, trees and parking stalls", async () => {
   base.colors.asphalt = { palette: 50 };
   base.lot = {
     ground: "asphalt",
-    surfaces: [{ material: "lawn", rect_px: [32, 0, 32, 8] }],
+    surfaces: [{ material: "lawn", rect_px: [32, 24, 32, 8] }],
     props: [
       { kind: "tree", id: "t1", cell: [4, 0] },
       {
@@ -252,6 +252,63 @@ test("validates lot surfaces, trees and parking stalls", async () => {
       ),
       `${path}=${JSON.stringify(value)}: ${JSON.stringify(errors)}`,
     );
+  }
+});
+
+test("requires parking to reach the footprint edge from its aisle side over asphalt", async () => {
+  const base = structuredClone(validDescription);
+  base.footprint_tiles = [3, 3];
+  base.colors.lawn = { palette: 10 };
+  base.colors.asphalt = { palette: 50 };
+  base.lot = {
+    ground: "lawn",
+    surfaces: [],
+    props: [
+      {
+        kind: "parking",
+        id: "p1",
+        cells: [4, 2, 4, 2],
+        vehicle_class: "car",
+        aisle: "s",
+      },
+    ],
+  };
+  const lotErrors = async (lot) => {
+    const description = structuredClone(base);
+    Object.assign(description.lot, lot);
+    const { errors } = await validateBuildingDescription(description);
+    return errors.filter((issue) => issue.code === "INVALID_LOT");
+  };
+  const atEdge = { ...base.lot.props[0], cells: [4, 0, 4, 2] };
+  assert.deepEqual(await lotErrors({ props: [atEdge] }), []);
+  assert.deepEqual(
+    await lotErrors({
+      surfaces: [
+        { material: "asphalt", rect_px: [32, 8, 32, 8] },
+        { material: "asphalt", rect_px: [56, 0, 8, 8] },
+      ],
+    }),
+    [],
+  );
+  const cases = [
+    [{}, /must touch the footprint edge on its aisle side "s"/u],
+    [
+      { surfaces: [{ material: "asphalt", rect_px: [32, 8, 32, 8] }] },
+      /has no asphalt driveway to the footprint edge/u,
+    ],
+    [
+      {
+        surfaces: [{ material: "asphalt", rect_px: [32, 0, 32, 16] }],
+        props: [base.lot.props[0], { kind: "tree", id: "t1", cell: [5, 1] }],
+      },
+      /must touch the footprint edge/u,
+    ],
+  ];
+  for (const [lot, message] of cases) {
+    const errors = await lotErrors(lot);
+    assert.equal(errors.length, 1, JSON.stringify(errors));
+    assert.equal(errors[0].path, "/lot/props/0/cells");
+    assert.match(errors[0].message, message);
   }
 });
 

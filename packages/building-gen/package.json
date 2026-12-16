@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./lot": "./lot.ts"
+    "./lot": "./lot.ts",
+    "./lot-surface": "./lot-surface.ts"
   },
   "devDependencies": {
     "pngjs": "7.0.0",

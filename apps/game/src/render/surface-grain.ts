@@ -1,6 +1,7 @@
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import { lotSurfaceKind } from "@vgdev/building-gen/lot-surface";
 
 export type SurfaceGrainKind = "grass" | "paving" | "asphalt" | "roof";
 
@@ -175,7 +176,5 @@ export function createSurfaceGrainAtlas(
 
 /** Picks the grain pattern from a lot material id such as `grass` or `paving_stone`. */
 export function lotGrainKind(material: string): SurfaceGrainKind {
-  if (/grass|lawn|turf/.test(material)) return "grass";
-  if (/pav|tile|stone|brick|plaza/.test(material)) return "paving";
-  return "asphalt";
+  return lotSurfaceKind(material);
 }
