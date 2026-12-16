@@ -1,20 +1,22 @@
-/** Buildings that the debug tools can place and the world renderer can draw. */
+/** Buildings that the build tools can place and the world renderer can draw. */
 // spec: 16#отображение
+import { GENERATED_BUILDING_CATALOG } from "./building-catalog.generated";
+
 export interface BuildingCatalogEntry {
   assetId: string;
   /** Directory with `model.glb`, textures and `preview.json` built by `pnpm building:game-assets`. */
   directory: string;
+  /** Isometric preview shown in the tools panel, same render as the review gallery. */
+  thumbnail: string;
   /** Footprint at rotation 0, as in the building description. */
   size: readonly [width: number, depth: number];
+  /** Name of the approved asset folder, used as the tool label. */
+  label: string;
 }
 
-export const BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
-  {
-    assetId: "core:building/school_5x3",
-    directory: `${import.meta.env.BASE_URL}buildings/school_5x3`,
-    size: [5, 3],
-  },
-];
+/** Filled from `assets/buildings/catalog.json` by `pnpm building:game-assets`. */
+export const BUILDING_CATALOG: readonly BuildingCatalogEntry[] =
+  GENERATED_BUILDING_CATALOG;
 
 export function buildingCatalogEntry(
   assetId: string,

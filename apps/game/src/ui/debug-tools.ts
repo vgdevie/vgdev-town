@@ -4,22 +4,26 @@ import {
   type SimWorkerCommand,
   type WorldBounds,
 } from "@vgdev/shared";
-import type { ActiveToolId } from "./tools/registry";
+import {
+  buildingAssetId,
+  type ActiveToolId,
+  type BuildingToolId,
+} from "./tools/registry";
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 import { buildingCatalogEntry } from "../render/building-catalog";
-
-export const DEBUG_SCHOOL_ASSET_ID = "core:building/school_5x3";
 
 type BuildingRotation = Extract<
   SimWorkerCommand,
   { t: "building.place" }
 >["rotation"];
 
-type DebugTool = Extract<
-  ActiveToolId,
-  "home" | "work" | "shop" | "warehouse" | "remove-marker" | "wall" | "school"
->;
+type DebugTool =
+  | Extract<
+      ActiveToolId,
+      "home" | "work" | "shop" | "warehouse" | "remove-marker" | "wall"
+    >
+  | BuildingToolId;
 
 const wallTypes: readonly EdgeOverrideWallType[] = [
   "auto",
@@ -155,8 +159,8 @@ export function createDebugTools(
       onUnavailable();
       return;
     }
-    if (tool === "school") {
-      const entry = buildingCatalogEntry(DEBUG_SCHOOL_ASSET_ID);
+    if (buildingAssetId(tool) !== undefined) {
+      const entry = buildingCatalogEntry(buildingAssetId(tool)!);
       if (!entry) return;
       const origin = centredBuildingOrigin(
         selected.tile,
@@ -201,8 +205,9 @@ export function createDebugTools(
         wallType,
       });
     } else {
-      if (!tool) return;
-      const kind = tool === "warehouse" ? "depot" : tool;
+      if (!tool || buildingAssetId(tool) !== undefined) return;
+      const kind =
+        tool === "warehouse" ? "depot" : (tool as "home" | "work" | "shop");
       run({
         t: "debug.marker.place",
         tile: selected.tile,
@@ -264,7 +269,7 @@ function isDebugTool(tool: ActiveToolId | null): tool is DebugTool {
     tool === "warehouse" ||
     tool === "remove-marker" ||
     tool === "wall" ||
-    tool === "school"
+    buildingAssetId(tool) !== undefined
   );
 }
 

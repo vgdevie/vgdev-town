@@ -1,0 +1,90 @@
+{
+  "schema": "building-description/1",
+  "id": "core:building/res_tower_3x3",
+  "class": {
+    "type": "residential",
+    "subtype": "tower",
+    "era": "1970s",
+    "region_style": "eastern_europe"
+  },
+  "footprint_tiles": [3, 3],
+  "masses": [
+    {
+      "id": "tower",
+      "rect_px": [26, 32, 44, 58],
+      "floors": 11,
+      "floor_height_px": 10,
+      "ground_floor_height_px": 12,
+      "roof": { "type": "flat", "material": "roof_dark", "parapet_px": 2 }
+    },
+    {
+      "id": "core",
+      "rect_px": [66, 44, 8, 16],
+      "floors": 11,
+      "floor_height_px": 10,
+      "ground_floor_height_px": 12,
+      "roof": { "type": "flat", "material": "roof_dark", "parapet_px": 1 }
+    }
+  ],
+  "facades": {
+    "s": {
+      "material": "cream",
+      "bay_width_px": 8,
+      "pattern": "W B W B W",
+      "ground_floor": { "kind": "entrance", "pattern": "B B D B B" },
+      "window_module": "win_1960_double",
+      "door_module": "door_entrance_metal",
+      "cornice": "cornice_simple",
+      "inferred": false
+    },
+    "e": {
+      "material": "cream",
+      "bay_width_px": 8,
+      "pattern": "W B W W B W B",
+      "ground_floor": { "kind": "plain", "pattern": "B B W B W B B" },
+      "window_module": "win_1960_double",
+      "cornice": "cornice_simple",
+      "balconies": { "module": "balcony_concrete", "floors": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "bays": [4] },
+      "inferred": false
+    },
+    "n": { "copy_of": "s", "simplify": true, "inferred": true },
+    "w": { "mirror_of": "e", "inferred": true }
+  },
+  "details": [],
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      { "material": "asphalt", "rect_px": [0, 0, 96, 24] },
+      { "material": "paving", "rect_px": [0, 24, 96, 8] },
+      { "material": "paving", "rect_px": [20, 32, 56, 60] }
+    ],
+    "props": [
+      { "id": "park_w", "kind": "parking", "cells": [1, 1, 4, 2], "vehicle_class": "car", "aisle": "s" },
+      { "id": "park_e", "kind": "parking", "cells": [7, 1, 4, 2], "vehicle_class": "car", "aisle": "s" },
+      { "id": "tree_w1", "kind": "tree", "cell": [0, 5] },
+      { "id": "tree_w2", "kind": "tree", "cell": [1, 8] },
+      { "id": "tree_w3", "kind": "tree", "cell": [0, 10] },
+      { "id": "tree_e1", "kind": "tree", "cell": [11, 5] },
+      { "id": "tree_e2", "kind": "tree", "cell": [10, 8] },
+      { "id": "tree_e3", "kind": "tree", "cell": [11, 10] },
+      { "id": "tree_n", "kind": "tree", "cell": [9, 11] },
+      { "id": "bench_w", "kind": "prop", "asset": "core:prop/bench_wood", "cell": [2, 6], "heading": "e" },
+      { "id": "bench_e", "kind": "prop", "asset": "core:prop/bench_wood", "cell": [10, 6], "heading": "w" },
+      { "id": "bin_w", "kind": "prop", "asset": "core:prop/bin_street", "cell": [2, 4] },
+      { "id": "bin_e", "kind": "prop", "asset": "core:prop/bin_street", "cell": [9, 4] }
+    ]
+  },
+  "colors": {
+    "cream": { "palette": 94 },
+    "roof_dark": { "sample": "roof_dark" },
+    "grass": { "sample": "grass" },
+    "paving": { "palette": 62 },
+    "asphalt": { "palette": 66 }
+  },
+  "sockets": [],
+  "confidence": { "floors": 0.8, "masses.tower.rect_px": 0.5, "facades.e": 0.6, "facades.n": 0.3 }
+}
+
+
+
+

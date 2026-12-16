@@ -1,13 +1,23 @@
 import { createIcon, type IconName } from "../icons";
+import {
+  BUILDING_CATALOG,
+  buildingCatalogEntry,
+  type BuildingCatalogEntry,
+} from "../../render/building-catalog";
 import { UI_STRINGS } from "../strings";
 import {
   TOOL_REGISTRY,
+  buildingAssetId,
+  buildingToolId,
   type ActiveToolId,
   type CategoryId,
   type ToggleId,
   type ToolLabelKey,
 } from "./registry";
 import { createToolSubmenu, type ToolSubmenuRow } from "./submenu";
+
+const buildingLabel = (entry: BuildingCatalogEntry) =>
+  entry.label.replaceAll("_", " ");
 
 export const TOOL_CHANGE_EVENT = "toolchange";
 
@@ -69,7 +79,7 @@ export function createBuildToolsPanel(
     debugWallQuay: strings.debugWallQuay,
     debugWallTypePrevious: strings.debugWallTypePrevious,
     debugWallTypeNext: strings.debugWallTypeNext,
-    debugSchool: strings.debugSchool,
+    buildingsTitle: strings.buildingsTitle,
     buildToolRoadGraph: strings.buildToolRoadGraph,
   };
   const root = document.createElement("section");
@@ -154,6 +164,15 @@ export function createBuildToolsPanel(
         icon: "water",
         label: strings.toolEraseWater,
         parent: "terrain",
+      };
+    }
+    const buildingId = buildingAssetId(tool);
+    if (buildingId !== undefined) {
+      const building = buildingCatalogEntry(buildingId);
+      return {
+        icon: "building",
+        label: building ? buildingLabel(building) : buildingId,
+        parent: "buildings",
       };
     }
     const entry = TOOL_REGISTRY.find(
@@ -282,6 +301,34 @@ export function createBuildToolsPanel(
         });
       }
       grid.append(button);
+    }
+    if (currentCategory === "buildings") {
+      for (const building of BUILDING_CATALOG) {
+        const id = buildingToolId(building.assetId);
+        const name = buildingLabel(building);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "build-tools__item build-tools__item--building";
+        button.dataset.toolId = id;
+        button.dataset.kind = "tool";
+        button.setAttribute("aria-label", name);
+        button.setAttribute("aria-pressed", String(currentTool === id));
+        const thumbnail = document.createElement("img");
+        thumbnail.className = "build-tools__thumbnail";
+        thumbnail.src = building.thumbnail;
+        thumbnail.alt = "";
+        thumbnail.loading = "lazy";
+        const label = document.createElement("span");
+        label.textContent = name;
+        button.append(thumbnail, label);
+        button.addEventListener("click", () => {
+          setCurrentTool(id);
+          currentCategory = null;
+          lastCategory = null;
+          close();
+        });
+        grid.append(button);
+      }
     }
   };
   const open = () => {

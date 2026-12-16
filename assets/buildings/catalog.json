@@ -1,0 +1,20 @@
+{
+  "schema": "building-catalog/1",
+  "buildings": [
+    {
+      "id": "core:building/res_tower_3x3",
+      "class": "residential",
+      "footprint": [
+        3,
+        3
+      ],
+      "tags": [
+        "residential",
+        "tower",
+        "1970s",
+        "eastern_europe"
+      ],
+      "version": 1
+    }
+  ]
+}

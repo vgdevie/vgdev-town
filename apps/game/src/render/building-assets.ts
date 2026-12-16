@@ -173,13 +173,14 @@ export class BuildingMaterials {
   private readonly named = new Map<string, StandardMaterial>();
   private readonly grains = new Map<SurfaceGrainKind, Texture>();
   private lod1Flat?: StandardMaterial;
+  private lod1Facade?: StandardMaterial;
   private lod1Textures: Texture[] = [];
   /** Resolves when both textures have loaded; rejects when one fails. */
   readonly ready: Promise<void>;
 
   constructor(
     private readonly scene: Scene,
-    assetDirectory: string,
+    private readonly assetDirectory: string,
     private readonly metadata: BuildingMetadata,
     private readonly prefix = "building",
   ) {
@@ -266,6 +267,10 @@ export class BuildingMaterials {
     root: TransformNode,
     meshes: readonly AbstractMesh[],
   ): { sourceMeshes: Mesh[]; mergedMeshes: Mesh[] } {
+    const baked = meshes.every(
+      (mesh) => mesh.name === "LOD1-facade" || mesh.name === "LOD1-surfaces",
+    );
+    if (meshes.length > 0 && baked) return this.useBakedLod1(meshes);
     const facadeMeshes: Mesh[] = [];
     const flatMeshes: Mesh[] = [];
     for (const mesh of meshes) {
@@ -311,9 +316,65 @@ export class BuildingMaterials {
     this.facade.dispose();
     this.detail.dispose();
     this.lod1Flat?.dispose();
+    this.lod1Facade?.dispose();
     for (const texture of this.textures) texture.dispose();
     for (const texture of this.grains.values()) texture.dispose();
     for (const texture of this.lod1Textures) texture.dispose();
+  }
+
+  /** Uses the LOD1 meshes baked by the generator: facade texture and vertex-coloured surfaces. */
+  private useBakedLod1(meshes: readonly AbstractMesh[]): {
+    sourceMeshes: Mesh[];
+    mergedMeshes: Mesh[];
+  } {
+    const baked: Mesh[] = [];
+    for (const mesh of meshes) {
+      if (!(mesh instanceof Mesh)) {
+        throw new Error(`LOD1 mesh "${mesh.name}" cannot be used.`);
+      }
+      if (mesh.name === "LOD1-facade") {
+        mesh.material = this.bakedLod1Facade();
+      } else {
+        mesh.material = this.bakedLod1Surfaces();
+        mesh.useVertexColors = true;
+      }
+      baked.push(mesh);
+    }
+    validateLod1MaterialBudget(baked);
+    return { sourceMeshes: [], mergedMeshes: baked };
+  }
+
+  private bakedLod1Facade(): StandardMaterial {
+    if (this.lod1Facade) return this.lod1Facade;
+    const texture = new Texture(
+      `${this.assetDirectory}/lod1_facade.png`,
+      this.scene,
+      false,
+      false,
+      Texture.NEAREST_SAMPLINGMODE,
+    );
+    this.lod1Textures.push(texture);
+    const material = new StandardMaterial(
+      `${this.prefix}-lod1-facade-material`,
+      this.scene,
+    );
+    material.diffuseTexture = texture;
+    material.transparencyMode = Material.MATERIAL_ALPHATEST;
+    material.useAlphaFromDiffuseTexture = true;
+    material.specularColor.setAll(GAME_CONSTANTS.building.roofSpecularStrength);
+    this.lod1Facade = material;
+    return material;
+  }
+
+  private bakedLod1Surfaces(): StandardMaterial {
+    if (this.lod1Flat) return this.lod1Flat;
+    const material = new StandardMaterial(
+      `${this.prefix}-lod1-surfaces-material`,
+      this.scene,
+    );
+    material.specularColor.setAll(0);
+    this.lod1Flat = material;
+    return material;
   }
 
   private createLod1FlatMaterial(meshes: readonly Mesh[]): {

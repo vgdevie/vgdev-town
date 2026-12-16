@@ -43,7 +43,7 @@ import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
 import { createDemolitionTool } from "./ui/demolition-tool";
 import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
-import type { ActiveToolId } from "./ui/tools/registry";
+import { buildingAssetId, type ActiveToolId } from "./ui/tools/registry";
 import { workerErrorReason } from "./ui/worker-error";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
@@ -1374,7 +1374,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               tools?.setTool("navigate");
               return;
             }
-            if (tool === "school") {
+            if (buildingAssetId(tool) !== undefined) {
               const updateRotationSubmenu = () => {
                 const rotation = debugTools?.getBuildingRotation() ?? 0;
                 buildTools?.setSubmenuRows([

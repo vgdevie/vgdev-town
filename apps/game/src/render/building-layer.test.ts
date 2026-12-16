@@ -30,7 +30,7 @@ it("keeps parked-vehicle instance bindings independent across chunks and removal
     () => {},
   );
   const instance: PlacedBuildingInstance = {
-    assetId: "core:building/school_5x3",
+    assetId: "core:building/res_tower_3x3",
     originX: 0,
     originZ: 0,
     width: 5,

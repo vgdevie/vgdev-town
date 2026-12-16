@@ -1,0 +1,92 @@
+{
+  "id": "core:building/res_tower_3x3",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "size_px": [
+    96,
+    114,
+    96
+  ],
+  "description_hash": "ac884b072a0f450033fdda87d18212348b6bc1b464712109475aae3425f58e5e",
+  "generator_version": "0.0.0",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "residential",
+    "tower",
+    "1970s",
+    "eastern_europe"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 430,
+      "meshes": 12,
+      "materials": 3,
+      "textures": {
+        "albedo": [
+          288,
+          120
+        ],
+        "emissive": [
+          288,
+          120
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 106,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          72,
+          30
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 26,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "tree",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_wood",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_street",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}

@@ -639,6 +639,16 @@ body {
   flex: none;
 }
 
+.build-tools__thumbnail {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  flex: none;
+  border-radius: 0.2rem;
+  object-fit: contain;
+  object-position: 50% 50%;
+  image-rendering: pixelated;
+}
+
 .build-tools__item[aria-pressed="true"] {
   border-color: #b7d7a0;
   background: #35784d;

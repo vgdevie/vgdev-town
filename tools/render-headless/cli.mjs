@@ -602,6 +602,13 @@ export function renderReconstruction(
   });
 }
 
+export function renderIsoThumbnail(description, outputFile) {
+  return renderViews(
+    ["views", description, "--views", "iso", "--png", outputFile],
+    { isolated: true },
+  );
+}
+
 export function renderCameraSheet(description, outputFile, presets) {
   return renderViews(
     ["views", description],

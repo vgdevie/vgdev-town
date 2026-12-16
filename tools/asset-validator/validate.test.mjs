@@ -28,13 +28,13 @@ test("reports missing build artifacts and unknown modules", async (t) => {
   const description = JSON.parse(
     await readFile(
       new URL(
-        "../../assets/buildings/school_5x3/description.json",
+        "../../assets/buildings/res_tower_3x3/description.json",
         import.meta.url,
       ),
       "utf8",
     ),
   );
-  description.facades.s.modules.C = "missing_module";
+  description.facades.s.window_module = "missing_module";
   const directory = await mkdtemp(join(tmpdir(), "vgdev-asset-"));
   t.after(() => rm(directory, { recursive: true }));
   await writeFile(

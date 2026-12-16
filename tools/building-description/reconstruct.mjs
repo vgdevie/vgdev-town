@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   appendFile,
@@ -15,7 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { isDeepStrictEqual, parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { PNG } from "pngjs";
 import {
   decodeImage,
@@ -1052,9 +1053,7 @@ async function accept(folder, id, result, assets, examples) {
   const text = await readFile(join(folder, `desc_${name}.json`), "utf8");
   const description = JSON.parse(text);
   const before = await readJson(join(build, "description.json"));
-  if (
-    description.id !== before.id
-  ) {
+  if (description.id !== before.id) {
     throw new CliError(
       "REVIEW_IDENTITY_CHANGED",
       "Approval edits must preserve the building id.",
@@ -1179,6 +1178,15 @@ async function reject(folder, remark, result) {
   return { ok: true, rejection, result };
 }
 
+/** Regenerates the game copies and tools-panel thumbnails of approved buildings. */
+async function publishGameAssets() {
+  await promisify(execFile)(
+    process.execPath,
+    [join(root, "tools", "render-headless", "game-assets.mjs")],
+    { cwd: root, maxBuffer: 16 * 1024 * 1024 },
+  );
+}
+
 export async function runReconstructionCli(
   args,
   io,
@@ -1188,6 +1196,9 @@ export async function runReconstructionCli(
     renderSheet = renderCameraSheetBuilding,
     renderPreset = renderCameraPresetBuilding,
     assets = join(root, "assets", "buildings"),
+    publishGame = assets === join(root, "assets", "buildings")
+      ? publishGameAssets
+      : undefined,
     examples = join(
       root,
       ".claude",
@@ -1242,6 +1253,17 @@ export async function runReconstructionCli(
           response = await criticSave(folder, values, result);
         } else if (action === "accept") {
           response = await accept(folder, id, result, assets, examples);
+          if (response.ok && publishGame) {
+            try {
+              await publishGame();
+              response.game_assets = { ok: true };
+            } catch (error) {
+              response.game_assets = {
+                ok: false,
+                message: `Run pnpm building:game-assets: ${error.message}`,
+              };
+            }
+          }
         } else if (action === "reject") {
           response = await reject(folder, values.remark, result);
         }

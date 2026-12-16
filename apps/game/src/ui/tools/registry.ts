@@ -29,10 +29,10 @@ export type ToolLabelKey =
   | "debugWallQuay"
   | "debugWallTypePrevious"
   | "debugWallTypeNext"
-  | "debugSchool"
+  | "buildingsTitle"
   | "buildToolRoadGraph";
 
-type ToolCategoryId = "roads" | "terrain" | "debug";
+type ToolCategoryId = "roads" | "terrain" | "buildings" | "debug";
 
 interface ToolDefinition {
   id: string;
@@ -55,6 +55,13 @@ export const TOOL_REGISTRY = [
     parent: null,
     icon: "terrain",
     labelKey: "terrainTitle",
+    kind: "category",
+  },
+  {
+    id: "buildings",
+    parent: null,
+    icon: "building",
+    labelKey: "buildingsTitle",
     kind: "category",
   },
   {
@@ -199,13 +206,6 @@ export const TOOL_REGISTRY = [
     kind: "tool",
   },
   {
-    id: "school",
-    parent: "debug",
-    icon: "school",
-    labelKey: "debugSchool",
-    kind: "tool",
-  },
-  {
     id: "road-graph",
     parent: "debug",
     icon: "graph",
@@ -218,5 +218,22 @@ type RegistryEntry = (typeof TOOL_REGISTRY)[number];
 
 export type CategoryId = Extract<RegistryEntry, { kind: "category" }>["id"];
 export type ToggleId = Extract<RegistryEntry, { kind: "toggle" }>["id"];
+/** Tools generated from the approved building catalog: `building:<assetId>`. */
+export type BuildingToolId = `building:${string}`;
 export type ActiveToolId =
-  Extract<RegistryEntry, { kind: "tool" }>["id"] | "flatten" | "erase";
+  | Extract<RegistryEntry, { kind: "tool" }>["id"]
+  | "flatten"
+  | "erase"
+  | BuildingToolId;
+
+export function buildingToolId(assetId: string): BuildingToolId {
+  return `building:${assetId}`;
+}
+
+export function buildingAssetId(
+  tool: ActiveToolId | null | undefined,
+): string | undefined {
+  return typeof tool === "string" && tool.startsWith("building:")
+    ? tool.slice("building:".length)
+    : undefined;
+}

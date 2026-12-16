@@ -167,6 +167,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
   await expect(panel.locator(".build-tools__item")).toHaveText([
     "Roads",
     "Terrain",
+    "Buildings",
     "Demolish",
     "Eyedropper",
     "Debug",
@@ -216,7 +217,6 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "Warehouse",
     "Remove marker",
     "Wall type",
-    "School",
     "Road graph",
   ]);
   const graph = panel.getByRole("button", { name: "Road graph" });
@@ -925,7 +925,7 @@ test.describe("Russian locale", () => {
   });
 });
 
-test("debug school tool levels the lot and renders a placed school @ui", async ({
+test("building tool levels the lot and renders a placed building @ui", async ({
   page,
 }) => {
   await page.addInitScript(observeHistoryWorker);
@@ -937,8 +937,12 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const toolPanel = page.getByRole("dialog", { name: "Tools" });
-  await toolPanel.getByRole("button", { name: "Debug", exact: true }).click();
-  await toolPanel.getByRole("button", { name: "School", exact: true }).click();
+  await toolPanel
+    .getByRole("button", { name: "Buildings", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "res tower 3x3", exact: true })
+    .click();
   const rotationRow = page.locator(
     '.tool-submenu [data-row="building-rotation"]',
   );
@@ -1006,7 +1010,9 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
           .filter((mesh) => mesh.isEnabled() && mesh.getTotalIndices() > 0);
         const buildingMeshes = meshes.filter(
           (mesh) =>
-            !mesh.name.includes("-prop-") && !mesh.name.includes("-vehicle-"),
+            !mesh.name.includes("-prop-") &&
+            !mesh.name.includes("-vehicle-") &&
+            !/-lod\d-tree-/.test(mesh.name),
         );
         return {
           triangles: meshes.reduce(
@@ -1080,7 +1086,7 @@ test("debug school tool levels the lot and renders a placed school @ui", async (
   expect(lods.buildingOnly.propTriangles).toBe(lods.near.propTriangles);
   expect(lods.buildingOnly.carTriangles).toBe(lods.near.carTriangles);
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
-    "debug-school-placed.png",
+    "building-tool-placed.png",
     { animations: "disabled", timeout: 20000 },
   );
 });

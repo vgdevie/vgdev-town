@@ -111,7 +111,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           rejectPlacement = reject;
           buildings.setChunk(0, 0, [
             {
-              assetId: "core:building/school_5x3",
+              assetId: "core:building/res_tower_3x3",
               originX: 6,
               originZ: 5,
               width: 5,
@@ -150,7 +150,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
             };
           }>
         >;
-        const loaded = await loadedAssets.get("core:building/school_5x3");
+        const loaded = await loadedAssets.get("core:building/res_tower_3x3");
         const templateLod1 = loaded?.container.transformNodes.find(
           (node) => node.name === "LOD1",
         );
@@ -271,7 +271,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
             1,
             0,
             [side, side + 6].map((originX) => ({
-              assetId: "core:building/school_5x3",
+              assetId: "core:building/res_tower_3x3",
               originX,
               originZ: 5,
               width: 5,
