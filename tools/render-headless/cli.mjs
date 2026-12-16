@@ -8,6 +8,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { testPort } from "../testing/test-ports.mjs";
 import { nearestPaletteIndex as nearestPaletteIndexLab } from "../../packages/shared/color.ts";
+import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 import { CAMERA_PRESETS } from "./camera-presets.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -37,7 +38,7 @@ const DIGITS = {
 export function parseRenderArguments(args) {
   if (args[0] !== "views") {
     throw new Error(
-      "Usage: render views <description.json> [--output-dir <directory> | --png <file>] [--views <list> | --camera <alpha,beta>] [--rotate 0|90|180|270] [--seed <uint32>]",
+      "Usage: render views <description.json> [--output-dir <directory> | --png <file>] [--views <list> | --camera <alpha,beta>] [--lod 0|1|2] [--rotate 0|90|180|270] [--seed <uint32>]",
     );
   }
   const descriptionFile = args[1];
@@ -50,6 +51,7 @@ export function parseRenderArguments(args) {
   let customCamera;
   let rotation;
   let seed;
+  let lod;
   for (let index = 2; index < args.length; index += 1) {
     const option = args[index];
     const value = args[index + 1];
@@ -96,6 +98,9 @@ export function parseRenderArguments(args) {
         throw new Error("--seed must be an unsigned 32-bit integer.");
       }
       seed = Number(value);
+    } else if (option === "--lod" && lod === undefined) {
+      if (!/^[012]$/.test(value)) throw new Error("--lod must be 0, 1, or 2.");
+      lod = Number(value);
     } else {
       throw new Error(`Unknown or repeated option "${option}".`);
     }
@@ -123,6 +128,7 @@ export function parseRenderArguments(args) {
     customCamera,
     rotation: rotation ?? "0",
     seed: seed ?? DEFAULT_SEED,
+    lod: lod ?? 0,
   };
 }
 
@@ -401,7 +407,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
     const buildMs = performance.now() - buildStart;
     const renderStart = performance.now();
     if (!cameraSheet) await mkdir(outputDirectory, { recursive: true });
-    server = await startVite(Boolean(reconstruction));
+    server = await startVite(Boolean(reconstruction) || options.lod !== 0);
     const url = server?.resolvedUrls?.local[0] ?? "http://127.0.0.1:5173/";
     const { chromium } = requireFromGame("@playwright/test");
     browser = await chromium.launch({
@@ -421,17 +427,43 @@ async function renderViews(args, reconstruction, cameraSheet) {
     const views = cameraSheet
       ? cameraSheet.presets.map((preset) => ({ view: "custom", preset }))
       : options.views.map((view) => ({ view }));
+    const farViewHeights = reconstruction?.lodRenders
+      ? [
+          GAME_CONSTANTS.building.lodViewHeightMeters,
+          GAME_CONSTANTS.building.lod2ViewHeightMeters,
+        ]
+      : undefined;
+    if (farViewHeights) {
+      const view = options.customCamera ? "custom" : "iso";
+      views.push(
+        { view, lod: 1, filename: "lod1.png" },
+        { view, lod: 2, filename: "lod2.png" },
+        { view, lod: 1, viewHeight: farViewHeights[0] },
+        { view, lod: 2, viewHeight: farViewHeights[1] },
+      );
+    }
     const sheetImages = [];
-    for (const { view, preset } of views) {
+    const farImages = [];
+    for (const {
+      view,
+      preset,
+      lod = options.lod,
+      filename,
+      viewHeight,
+    } of views) {
       const query = new URLSearchParams({
         test: "building_preview",
         asset: assetDirectory,
         view,
         rotate: options.rotation,
+        lod: String(lod),
       });
-      if (reconstruction?.measure && (view === "iso" || view === "custom")) {
-        query.set("measure", "1");
-      }
+      const measure =
+        reconstruction?.measure &&
+        lod === 0 &&
+        (view === "iso" || view === "custom");
+      if (measure) query.set("measure", "1");
+      if (viewHeight !== undefined) query.set("viewHeight", String(viewHeight));
       const camera =
         preset ??
         (reconstruction?.camera && view === "iso"
@@ -445,7 +477,14 @@ async function renderViews(args, reconstruction, cameraSheet) {
         if (reconstruction?.camera && view === "iso")
           query.set("view", "custom");
         query.set("alpha", String(camera.alphaDegrees ?? camera.alpha));
-        query.set("beta", String(camera.tiltDegrees ?? camera.beta));
+        query.set(
+          "beta",
+          String(
+            viewHeight === undefined
+              ? (camera.tiltDegrees ?? camera.beta)
+              : GAME_CONSTANTS.camera.pitchDegrees,
+          ),
+        );
       }
       await page.goto(`${url}?${query}`, {
         waitUntil: "domcontentloaded",
@@ -462,7 +501,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
         undefined,
         { timeout: 10000 },
       );
-      if (reconstruction?.measure && (view === "iso" || view === "custom")) {
+      if (measure) {
         await page.locator("#app[data-silhouette-aspect]").waitFor();
         silhouetteAspect = Number(
           await page.locator("#app").getAttribute("data-silhouette-aspect"),
@@ -474,13 +513,19 @@ async function renderViews(args, reconstruction, cameraSheet) {
         }
       }
       let outputPath;
-      if (cameraSheet) {
+      if (viewHeight !== undefined) {
+        farImages.push(
+          PNG.sync.read(await page.locator(".game-canvas").screenshot()),
+        );
+      } else if (cameraSheet) {
         sheetImages.push(
           PNG.sync.read(await page.locator(".game-canvas").screenshot()),
         );
       } else {
         outputPath = path.join(
-          options.outputFile ??
+          (filename
+            ? path.join(outputDirectory, filename)
+            : options.outputFile) ??
             path.join(
               outputDirectory,
               reconstruction
@@ -498,6 +543,19 @@ async function renderViews(args, reconstruction, cameraSheet) {
       }
       if (!reconstruction && !cameraSheet)
         console.log(`Rendered ${view} → ${outputPath}`);
+    }
+    if (reconstruction?.lodRenders) {
+      const [left, right] = farImages;
+      const sheet = new PNG({
+        width: left.width + right.width,
+        height: left.height,
+      });
+      PNG.bitblt(left, sheet, 0, 0, left.width, left.height, 0, 0);
+      PNG.bitblt(right, sheet, 0, 0, right.width, right.height, left.width, 0);
+      await writeFile(
+        path.join(outputDirectory, "far.png"),
+        PNG.sync.write(sheet),
+      );
     }
     if (cameraSheet) {
       const outputPath = path.resolve(cameraSheet.outputFile);
@@ -520,6 +578,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
       buildMs,
       renderMs: performance.now() - renderStart,
       silhouetteAspect,
+      farViewHeights,
     };
   } finally {
     await browser?.close();
@@ -539,6 +598,7 @@ export function renderReconstruction(
     assetDirectory,
     measure,
     camera,
+    lodRenders: true,
   });
 }
 
@@ -570,6 +630,7 @@ export function renderCameraPreset(
       assetDirectory,
       measure,
       camera: preset,
+      lodRenders: true,
     },
   );
 }

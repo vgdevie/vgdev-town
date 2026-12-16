@@ -50,7 +50,12 @@ async function setup(t, aspects = []) {
       diagnostics.join(""),
     );
     for (const view of views) await writeFile(join(renders, view), bytes);
-    return { buildMs: 1, renderMs: 2, silhouetteAspect: aspects.shift() };
+    return {
+      buildMs: 1,
+      renderMs: 2,
+      silhouetteAspect: aspects.shift(),
+      farViewHeights: [240, 640],
+    };
   };
   const renderSheet = async (_desc, output, presets) => {
     assert.equal(presets.length, 8);
@@ -130,7 +135,9 @@ test("gallery writes local comparisons and distinguishes missing and empty criti
     html,
     /class="comparison"[\s\S]*src="\.\.\/buildings\/sample\/input\/front\.png"[\s\S]*src="\.\.\/buildings\/sample\/renders\/v1\/ref\.png"[\s\S]*Четыре стороны/,
   );
-  assert.equal((html.match(/<img /g) ?? []).length, 6);
+  assert.equal((html.match(/<img /g) ?? []).length, 7);
+  assert.match(html, /LOD1<\/figcaption><p class="empty">нет данных/);
+  assert.match(html, /LOD2<\/figcaption><p class="empty">нет данных/);
   assert.match(html, /Находки критика<\/h3><p class="empty">нет данных/);
   assert.match(html, /<mark>facades\.n: 0\.59<\/mark>/);
   assert.doesNotMatch(html, /<mark>facades\.e: 0\.6<\/mark>/);
@@ -148,6 +155,46 @@ test("gallery writes local comparisons and distinguishes missing and empty criti
   assert.equal((await run("critic-save", "sample", response)).code, 0);
   await run("gallery", "sample");
   assert.match(await readFile(gallery.path, "utf8"), /Замечаний нет/);
+});
+
+test("gallery shows versioned LOD images, measured budgets, and exceeded cells", async (t) => {
+  const { folder, initialize, read, run, step } = await setup(t);
+  await initialize();
+  await step();
+  const frame = await readFile(join(folder, "renders", "v1", "ref.png"));
+  for (const image of ["lod1.png", "lod2.png", "far.png"]) {
+    await writeFile(join(folder, "renders", "v1", image), frame);
+  }
+  const report = await read("validate", "v1.json");
+  report.lod.lods[1].tris = report.lod.budgets[1].tris + 1;
+  report.errors.push({
+    code: "LOD1_TRIANGLE_BUDGET",
+    path: "/lods/LOD1/tris",
+    message: "Too many triangles",
+  });
+  const reportPath = join(folder, "validate", "v1.json");
+  await writeFile(reportPath, JSON.stringify(report));
+  const gallery = await run("gallery", "sample");
+  const html = await readFile(gallery.path, "utf8");
+  assert.match(
+    html,
+    /Уровни детализации[\s\S]*ref\.png[\s\S]*lod1\.png[\s\S]*lod2\.png[\s\S]*far\.png/,
+  );
+  assert.match(html, /LOD1 — 240 м слева, LOD2 — 640 м справа/);
+  const { tris } = report.lod.lods[0];
+  assert.ok(
+    html.includes(`${tris} / ${report.lod.budgets[0].tris} — <strong>в норме`),
+  );
+  assert.ok(
+    html.includes(
+      `${report.lod.lods[1].tris} / ${report.lod.budgets[1].tris} — <strong>превышено`,
+    ),
+  );
+
+  delete report.lod;
+  await writeFile(reportPath, JSON.stringify(report));
+  await run("gallery", "sample");
+  assert.doesNotMatch(await readFile(gallery.path, "utf8"), /<caption>Бюджеты/);
 });
 
 test("reject records feedback and permits a new run after a good-enough verdict", async (t) => {

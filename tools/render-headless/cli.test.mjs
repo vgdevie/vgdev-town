@@ -60,6 +60,25 @@ test("parses the lot fill seed", () => {
   }
 });
 
+test("selects only supported building LODs", () => {
+  const args = ["views", "building.json"];
+  assert.equal(parseRenderArguments(args).lod, 0);
+  for (const lod of [1, 2]) {
+    assert.equal(
+      parseRenderArguments([...args, "--lod", String(lod)]).lod,
+      lod,
+    );
+  }
+  assert.throws(
+    () => parseRenderArguments([...args, "--lod", "3"]),
+    /--lod must be/,
+  );
+  assert.throws(
+    () => parseRenderArguments([...args, "--lod", "1", "--lod", "2"]),
+    /repeated option/,
+  );
+});
+
 test("rejects unsupported, repeated, and conflicting view options", () => {
   assert.throws(
     () => parseRenderArguments(["views", "building.json", "--views", "near"]),

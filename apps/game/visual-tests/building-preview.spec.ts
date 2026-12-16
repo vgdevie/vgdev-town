@@ -6,6 +6,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { createPreviewMetadata } from "../../../tools/render-headless/cli.mjs";
 import { PROP_CATALOG } from "../../../assets/props/catalog.mts";
+import { GAME_CONSTANTS } from "../../../packages/shared/constants.ts";
 
 const publicRoot = path.resolve(process.cwd(), "public");
 const assetDirectory = path.join(publicRoot, `render-headless-${randomUUID()}`);
@@ -96,6 +97,51 @@ test("generated building uses the game preview renderer @buildings", async ({
     expect(aspect).toBeGreaterThan((width - 2) / (height + 2));
     expect(aspect).toBeLessThan((width + 2) / (height - 2));
   }
+  expect(errors).toEqual([]);
+});
+
+test("preview renders baked LODs at the requested world-space scale @buildings", async ({
+  page,
+}) => {
+  const { lodViewHeightMeters, lod2ViewHeightMeters } = GAME_CONSTANTS.building;
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  async function render(lod: number, height: number) {
+    const url = `/?test=building_preview&asset=${encodeURIComponent(assetUrl)}&lod=${lod}&viewHeight=${height}`;
+    await page.goto(url);
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-render-frame",
+      /^[1-9]\d*$/,
+      { timeout: 90_000 },
+    );
+    return PNG.sync.read(await page.locator(".game-canvas").screenshot());
+  }
+  function width(image: ReturnType<typeof PNG.sync.read>) {
+    const background = image.data.subarray(0, 3);
+    let left = Infinity;
+    let right = -Infinity;
+    for (let offset = 0; offset < image.data.length; offset += 4) {
+      if (background.equals(image.data.subarray(offset, offset + 3))) continue;
+      const x = (offset / 4) % image.width;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    }
+    return right - left + 1;
+  }
+  const lod1 = await render(1, lodViewHeightMeters);
+  const lod2 = await render(2, lodViewHeightMeters);
+  const far = await render(2, lod2ViewHeightMeters);
+  expect(width(lod1)).toBeGreaterThan(0);
+  expect(lod1.data.equals(lod2.data)).toBe(false);
+  expect(width(far)).toBeGreaterThan(0);
+  expect(
+    Math.abs(
+      width(far) - (width(lod2) * lodViewHeightMeters) / lod2ViewHeightMeters,
+    ),
+  ).toBeLessThanOrEqual(2);
   expect(errors).toEqual([]);
 });
 

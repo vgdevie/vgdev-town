@@ -2563,7 +2563,20 @@ async function startBuildingPreview(): Promise<void> {
   const { scene, ground } = createGameScene(renderer.engine);
   ground.isVisible = false;
   scene.animationsEnabled = false;
-  const layout = await createBuildingPreview(scene, assetDirectory);
+  const lod = Number(parameters.get("lod") ?? "0");
+  if (lod !== 0 && lod !== 1 && lod !== 2) {
+    throw new Error("Building preview LOD must be 0, 1, or 2.");
+  }
+  const requestedHeight = parameters.get("viewHeight");
+  const fixedViewHeight =
+    requestedHeight === null ? undefined : Number(requestedHeight);
+  if (
+    fixedViewHeight !== undefined &&
+    !(Number.isFinite(fixedViewHeight) && fixedViewHeight > 0)
+  ) {
+    throw new Error("Building preview viewHeight must be positive and finite.");
+  }
+  const layout = await createBuildingPreview(scene, assetDirectory, lod);
   const camera = createCamera("building-preview-camera", scene, canvas);
   camera.target.copyFrom(layout.center);
   const view = parameters.get("view") ?? "iso";
@@ -2620,6 +2633,7 @@ async function startBuildingPreview(): Promise<void> {
     renderer.engine.resize();
     const aspectRatio = canvas.clientWidth / canvas.clientHeight;
     const viewHeight =
+      fixedViewHeight ??
       maxDimension * GAME_CONSTANTS.debug.buildingPreviewCameraViewScale;
     const viewWidth = viewHeight * aspectRatio;
     camera.orthoLeft = -viewWidth / 2;

@@ -818,6 +818,7 @@ pub mod rotation {
 
 pub mod building {
     pub const LOD_VIEW_HEIGHT_METERS: i32 = 240;
+    pub const LOD2_VIEW_HEIGHT_METERS: i32 = 640;
     pub const LOD_HYSTERESIS_FRACTION: f64 = 0.1;
     pub const LOT_AMBIENT_FRACTION: f64 = 0.3;
     pub const ROOF_SPECULAR_STRENGTH: f64 = 0.06;

@@ -821,6 +821,7 @@ export const GAME_CONSTANTS = {
   },
   building: {
     lodViewHeightMeters: 240,
+    lod2ViewHeightMeters: 640,
     lodHysteresisFraction: 0.1,
     lotAmbientFraction: 0.3,
     roofSpecularStrength: 0.06,

@@ -25,20 +25,54 @@ export interface BuildingPreviewLayout {
 export async function createBuildingPreview(
   scene: Scene,
   assetDirectory: string,
+  lod: 0 | 1 | 2 = 0,
 ): Promise<BuildingPreviewLayout> {
   await import("@babylonjs/loaders/glTF/index.js");
+  const selectedLod = `LOD${lod}`;
   const [metadata, container] = await Promise.all([
     loadBuildingMetadata(assetDirectory),
     LoadAssetContainerAsync(`${assetDirectory}/model.glb`, scene, {
       pluginOptions: {
-        gltf: { extensionOptions: { MSFT_lod: { enabled: false } } },
+        gltf: {
+          extensionOptions: { MSFT_lod: { enabled: false } },
+          onParsed:
+            lod === 0
+              ? undefined
+              : ({ json }) => {
+                  const gltf = json as {
+                    scene: number;
+                    scenes: { nodes: number[] }[];
+                    nodes: { name?: string }[];
+                  };
+                  const index = gltf.nodes.findIndex(
+                    ({ name }) => name === selectedLod,
+                  );
+                  if (index < 0)
+                    throw new Error(`Building GLB is missing ${selectedLod}.`);
+                  // Keep LOD0 for the common framing; only the selected level is visible.
+                  gltf.scenes[gltf.scene].nodes.push(index);
+                },
+        },
       },
     }),
   ]);
   container.addAllToScene();
-  const materials = new BuildingMaterials(scene, assetDirectory, metadata);
+  const fullRoot = container.transformNodes.find(({ name }) => name === "LOD0");
+  const visibleRoot = container.transformNodes.find(
+    ({ name }) => name === selectedLod,
+  );
+  if (!fullRoot || !visibleRoot) {
+    throw new Error(
+      `Building GLB is missing preview roots LOD0/${selectedLod}.`,
+    );
+  }
+  const materials =
+    lod === 0
+      ? new BuildingMaterials(scene, assetDirectory, metadata)
+      : undefined;
   const meshes = container.meshes.filter(
-    (mesh): mesh is AbstractMesh => mesh.getTotalVertices() > 0,
+    (mesh): mesh is AbstractMesh =>
+      mesh.getTotalVertices() > 0 && mesh.isDescendantOf(fullRoot),
   );
   if (meshes.length === 0) {
     throw new Error("Building GLB contains no renderable meshes.");
@@ -51,33 +85,49 @@ export async function createBuildingPreview(
     minimum = Vector3.Minimize(minimum, bounds.minimumWorld);
     maximum = Vector3.Maximize(maximum, bounds.maximumWorld);
     mesh.isPickable = false;
-    materials.assign(mesh);
+    materials?.assign(mesh);
   }
 
-  const root = container.meshes[0];
-  root.computeWorldMatrix(true);
-  const world = root.getWorldMatrix();
-  const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
-  placeLotProps(
-    new LotPropTemplates(scene),
-    metadata,
-    ([x, y, z]) =>
-      Vector3.TransformCoordinates(
-        new Vector3(
-          -x * metersPerPixel,
-          y * metersPerPixel,
-          z * metersPerPixel,
+  if (lod === 0) {
+    const root = container.meshes[0];
+    root.computeWorldMatrix(true);
+    const world = root.getWorldMatrix();
+    const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
+    placeLotProps(
+      new LotPropTemplates(scene),
+      metadata,
+      ([x, y, z]) =>
+        Vector3.TransformCoordinates(
+          new Vector3(
+            -x * metersPerPixel,
+            y * metersPerPixel,
+            z * metersPerPixel,
+          ),
+          world,
         ),
-        world,
-      ),
-    (heading) => {
-      const [dx, dz] = sideDirections[heading];
-      const direction = Vector3.TransformNormal(new Vector3(-dx, 0, dz), world);
-      return Math.atan2(direction.x, direction.z);
-    },
-    null,
-    "building-lot",
-  );
+      (heading) => {
+        const [dx, dz] = sideDirections[heading];
+        const direction = Vector3.TransformNormal(
+          new Vector3(-dx, 0, dz),
+          world,
+        );
+        return Math.atan2(direction.x, direction.z);
+      },
+      null,
+      "building-lot",
+    );
+  } else {
+    fullRoot.setEnabled(false);
+  }
+  const visibleMeshes =
+    lod === 0
+      ? meshes
+      : visibleRoot
+          .getChildMeshes()
+          .filter((mesh) => mesh.getTotalVertices() > 0);
+  if (visibleMeshes.length === 0) {
+    throw new Error(`Building GLB has no renderable meshes in ${selectedLod}.`);
+  }
   const center = minimum.add(maximum).scale(0.5);
   const hemispheric = new HemisphericLight(
     "building-preview-hemispheric",
@@ -112,7 +162,7 @@ export async function createBuildingPreview(
       let bottom = -Infinity;
       const point = Vector3.Zero();
       const projected = Vector3.Zero();
-      for (const mesh of meshes) {
+      for (const mesh of visibleMeshes) {
         if (
           !mesh.isEnabled() ||
           !mesh.isVisible ||

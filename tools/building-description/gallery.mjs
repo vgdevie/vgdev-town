@@ -41,6 +41,67 @@ function inferredPaths(description, path = "") {
   ];
 }
 
+function lodSection(renders, validator) {
+  const { lod, errors } = validator ?? {};
+  const table = lod?.lods?.length
+    ? `<div class="budget-table"><table>
+    <caption>Бюджеты уровней детализации</caption>
+    <thead><tr><th>Уровень</th><th>Треугольники</th><th>Меши</th><th>Материалы</th><th>Текстуры</th></tr></thead>
+    <tbody>${lod.lods
+      .map(({ node, tris, meshes, materials, textures }, index) => {
+        const budget = lod.budgets[index];
+        const cell = (value, limit, metric) => {
+          const exceeded = errors.some(
+            ({ path, code }) =>
+              path === `/lods/${node}/${metric}` &&
+              (code.endsWith("_BUDGET") || code === "LOD1_SURFACE_TEXTURE"),
+          );
+          return `<td>${escape(value)}${
+            limit === undefined
+              ? ""
+              : ` / ${escape(limit)} — <strong>${exceeded ? "превышено" : "в норме"}</strong>`
+          }</td>`;
+        };
+        const sizes = Object.entries(textures)
+          .map(([name, size]) => `${name} ${size.join("×")}`)
+          .join(", ");
+        return `<tr><th scope="row">${escape(node)}</th>
+        ${cell(tris, budget.tris, "tris")}${cell(meshes, budget.meshes, "meshes")}
+        ${cell(materials, budget.materials, "materials")}
+        ${cell(sizes || "0", budget.textureSize?.join("×") ?? budget.textures, "textures")}
+      </tr>`;
+      })
+      .join("")}</tbody>
+  </table></div>`
+    : noData;
+  const farLabels = {
+    silhouette: "есть силуэт",
+    lod1_instances: "есть упрощённые инстансы",
+  };
+  const farLabel = lod?.far_view_heights
+    ? `Дальний зум без увеличения: LOD1 — ${lod.far_view_heights[0]} м слева, LOD2 — ${lod.far_view_heights[1]} м справа (предварительный порог)`
+    : "Дальний зум без увеличения";
+  return `<section class="lod-review"><h3>Уровни детализации</h3>
+    <div class="lod-views">${figure("LOD0", renders.ref)}${figure("LOD1", renders.lod1)}${figure("LOD2", renders.lod2)}</div>
+    <div class="far-view">
+      ${figure(farLabel, renders.far)}
+      ${renders.far ? `<a href="${escape(renders.far)}">Открыть кадр в исходном размере</a>` : ""}
+    </div>
+    ${table}
+    <h4>Дальние представления пропсов участка</h4>
+    ${
+      lod
+        ? list(
+            lod.lot_props,
+            ({ prop, far }) =>
+              `<code>${escape(prop)}</code> — ${farLabels[far] ?? "нет дальнего представления"}`,
+            "<p>На участке нет пропсов.</p>",
+          )
+        : noData
+    }
+  </section>`;
+}
+
 function card({
   id,
   result,
@@ -82,6 +143,7 @@ function card({
       .map(([side, label]) => figure(label, renders[side]))
       .join("\n")}
   </div></section>
+  ${lodSection(renders, validator)}
   <section><h3>Находки критика</h3>${findings}</section>
   <section><h3>Пробелы схемы (schema_gaps)</h3>${list(
     gaps,
@@ -143,11 +205,18 @@ export function galleryHtml(cards) {
   body { max-width: 100rem; margin: auto; padding: 1rem clamp(.75rem, 3vw, 2.5rem); }
   figure { margin: 0; min-width: 0; }
   figcaption { font-weight: 600; margin-bottom: .35rem; }
-  .comparison, .sides { display: grid; gap: 1rem; }
+  .comparison, .sides, .lod-views { display: grid; gap: 1rem; }
   .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .comparison figure { display: flex; flex-direction: column; }
   .sides { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .lod-views { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   img { display: block; width: 100%; object-fit: contain; background: #80808022; border-radius: .4rem; }
+  .far-view { margin-block: 1rem; }
+  .far-view img { width: auto; max-width: 100%; }
+  .budget-table { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  caption { text-align: left; font-weight: 600; }
+  th, td { padding: .35rem .6rem; border-bottom: 1px solid #80808066; text-align: left; }
   .comparison img { height: min(62vh, 42vw); margin-top: auto; }
   article + article { border-top: 1px solid; margin-top: 2rem; }
   section { margin-block: 1.5rem; }
@@ -156,7 +225,7 @@ export function galleryHtml(cards) {
   pre { overflow: auto; max-height: 28rem; padding: 1rem; background: #80808022; }
   .empty { font-style: italic; }
   .remark { white-space: pre-wrap; overflow-wrap: anywhere; }
-  @media (max-width: 40rem) { .sides { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 40rem) { .sides, .lod-views { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>

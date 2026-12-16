@@ -578,13 +578,14 @@ async function step(folder, values, result, render) {
     );
   try {
     const asset = join(folder, "build", name);
-    const { buildMs, renderMs, silhouetteAspect } = await render(
-      descPath,
-      join(folder, "renders", name),
-      asset,
-      Boolean(box),
-      selectedCamera?.preset,
-    );
+    const { buildMs, renderMs, silhouetteAspect, farViewHeights } =
+      await render(
+        descPath,
+        join(folder, "renders", name),
+        asset,
+        Boolean(box),
+        selectedCamera?.preset,
+      );
     if (selectedCamera) {
       await writeJson(
         join(folder, "renders", name, "camera.json"),
@@ -607,6 +608,15 @@ async function step(folder, values, result, render) {
       ),
     );
     report.warnings.push(...assetValidation.warnings);
+    if (assetValidation.lods) {
+      const { lods, budgets, lot_props } = assetValidation;
+      report.lod = {
+        lods,
+        budgets,
+        lot_props,
+        far_view_heights: farViewHeights,
+      };
+    }
     result.validator = assetValidation;
     result.skipped = result.skipped.filter(
       ({ step }) => step !== "asset_validate",
@@ -653,7 +663,7 @@ async function step(folder, values, result, render) {
   await writeJson(join(folder, "result.json"), result);
   await workspaceLog(
     folder,
-    `${name}: built and rendered ref, n, e, s, w, top; ${report.proportions ? `proportions ${report.proportions.ok ? "passed" : "failed"}; ` : ""}${result.status}.`,
+    `${name}: built and rendered ref, n, e, s, w, top, lod1, lod2, far; ${report.proportions ? `proportions ${report.proportions.ok ? "passed" : "failed"}; ` : ""}${result.status}.`,
   );
   return {
     ok: !report.errors.length,
@@ -754,11 +764,14 @@ async function selectCamera(folder, presetNumber, result, renderPreset) {
         message: `Silhouette differs from ${reference} by ${(100 * difference).toFixed(1)}%; revise the description or bbox.`,
       });
     }
-    await writeJson(reportPath, report);
     if (result.status === "ready_for_review" || wasProportionMismatch) {
       result.status = report.errors.length ? "stopped" : "ready_for_review";
     }
   }
+  if (report.lod && rendered.farViewHeights) {
+    report.lod.far_view_heights = rendered.farViewHeights;
+  }
+  await writeJson(reportPath, report);
   const timing = result.timings.find(
     ({ version: timingVersion }) => timingVersion === version,
   );
@@ -981,10 +994,12 @@ async function gallery(workspace, ids) {
           loadReport(join(folder, "critic", `${name}.json`)),
           loadReport(join(folder, "validate", `${name}.json`)),
           Promise.all(
-            ["ref", "n", "e", "s", "w"].map(async (view) => [
-              view,
-              await localImage(directory, join(rendersFolder, `${view}.png`)),
-            ]),
+            ["ref", "n", "e", "s", "w", "lod1", "lod2", "far"].map(
+              async (view) => [
+                view,
+                await localImage(directory, join(rendersFolder, `${view}.png`)),
+              ],
+            ),
           ),
         ]);
       return {
