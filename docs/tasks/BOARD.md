@@ -131,7 +131,7 @@
 | [C-05](C-buildings/C-05.md) | Тестовый набор референсов и метрики пайплайна | C | agent+human | C-20, C-21, C-22, C-23, C-25 | standard | todo |
 | [C-06](C-buildings/C-06.md) | Стартовая библиотека модулей фасадов | C | human | C-03 | standard | todo |
 | [C-07](C-buildings/C-07.md) | MCP-сервер: тонкая обёртка над CLI пайплайна | C | agent | C-20, C-21, C-22, C-23, C-24, C-25 | standard | todo |
-| [C-08](C-buildings/C-08.md) | Скил строителя и пилотный прогон пайплайна | C | agent+human | C-05, C-24 | heavy | todo |
+| [C-08](C-buildings/C-08.md) | Скил строителя и пилотный прогон пайплайна | C | agent+human | C-05, C-24 | heavy | in-progress |
 | [C-09](C-buildings/C-09.md) | Необязательная атрибуция своих и CC0-референсов | C | agent | C-01 | standard | review |
 | [C-10](C-buildings/C-10.md) | Территория участка здания: покрытия и деревья | C | agent | C-04 | standard | review |
 | [C-11](C-buildings/C-11.md) | Плейсхолдер парковки со случайным заполнением по типу транспорта | C | agent | C-10 | standard | review |

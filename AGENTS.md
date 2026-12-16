@@ -13,9 +13,9 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
   [road-change](.claude/skills/road-change/SKILL.md),
   [visual-check](.claude/skills/visual-check/SKILL.md),
   [spec-editing](.claude/skills/spec-editing/SKILL.md),
-  [debug-scene](.claude/skills/debug-scene/SKILL.md);
-  заготовки: [building-from-reference](.claude/skills/building-from-reference/SKILL.md),
-  [import-map](.claude/skills/import-map/SKILL.md).
+  [debug-scene](.claude/skills/debug-scene/SKILL.md),
+  [building-from-reference](.claude/skills/building-from-reference/SKILL.md);
+  заготовка: [import-map](.claude/skills/import-map/SKILL.md).
 
 ## Как брать задачу
 
