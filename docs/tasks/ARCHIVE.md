@@ -31,11 +31,20 @@
 | [M1-02](A-engine/M1-02.md) | Операции рельефа | A | agent | M1-01, M1-09 | standard | done |
 | [M1-03](A-engine/M1-03.md) | Меш рельефа | A | agent | M1-01, M0-07 | standard | done |
 | [M1-04](A-engine/M1-04.md) | Материал рельефа и палитра | A | agent+human | M1-03 | standard | done |
+| [M1-05](A-engine/M1-05.md) | Стены, обрывы, набережные | A | agent | M1-02, M1-03, M1-06, M1-11, M4-03, M1-12 | standard | done |
 | [M1-06](A-engine/M1-06.md) | Тайловая модель воды | A | agent | M1-02 | standard | done |
 | [M1-07](A-engine/M1-07.md) | Отрисовка воды | A | agent+human | M1-06, M1-04 | standard | done |
 | [M1-08](A-engine/M1-08.md) | Отладочные инструменты рельефа и воды | A | agent+human | M1-02, M1-06 | standard | done |
 | [M1-09](A-engine/M1-09.md) | Инициализация мира и доступ к чанкам в Sim Worker | A | agent | M0-05, M1-01, B-02 | standard | done |
 | [M1-11](A-engine/M1-11.md) | Контракт сохранения ручного типа стены | A | agent | B-02, M1-01, M1-09 | heavy | done |
+| [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | heavy | done |
+| [M4-01](A-engine/M4-01.md) | Каталог кусков дорог и разъёмов | A | agent | M0-02, M1-01 | heavy | done |
+| [M4-02](A-engine/M4-02.md) | Контракт: секция roads v1 и команды дорог | A | agent | M4-01, B-02, M1-09 | standard | done |
+| [M4-03](A-engine/M4-03.md) | Тайловый слой дорог и автостыковка | A | agent | M4-01, M4-02, M4-16 | heavy | done |
+| [M4-04](A-engine/M4-04.md) | Протягивание дороги и предпросмотр | A | agent | M4-03, M4-15 | heavy | done |
+| [M4-05](A-engine/M4-05.md) | Дороги на рельефе: уклон, выемки, насыпи | A | agent | M4-04, M1-05 | heavy | done |
+| [M4-06](A-engine/M4-06.md) | Мосты: режимы высоты, опоры, зазоры | A | agent | M4-05 | heavy | done |
 | [M4-10](A-engine/M4-10.md) | Широкие дороги, переходы и улучшение на месте | A | agent | — | standard | cancelled |
 | [M4-15](A-engine/M4-15.md) | Резкие повороты вместо дуг: каталог и протокол | A | agent | M4-03 | standard | done |
 | [M4-16](A-engine/M4-16.md) | Контракт выбора дороги на двух уровнях | A | agent | M4-02 | standard | done |
+| [M4-19](A-engine/M4-19.md) | Перекрёстки разных типов и примыкания к шоссе | A | agent | M4-04, M4-18 | heavy | done |

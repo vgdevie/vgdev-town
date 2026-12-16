@@ -14,8 +14,8 @@ export type {
   ParkedVehicle,
   ParkingStall,
 } from "./lot.ts";
-export { buildFacadeAtlas } from "./facades.ts";
-export { encodeGlb, glbMeshSummary } from "./glb.ts";
+export { buildFacadeAtlas, downsampleFacadeAtlas } from "./facades.ts";
+export { encodeGlb, glbLodMetrics, glbMeshSummary } from "./glb.ts";
 export { buildMassShell } from "./mass.ts";
 export { buildRoofMesh, maximumRoofRise, roofRise } from "./roof.ts";
 export type {
@@ -41,4 +41,5 @@ export type {
   FacadeRegion,
 } from "./facades.ts";
 export type { BuildingGeometry, BuildingLod } from "./building.ts";
+export type { GlbLodMetrics, LodTextureSizes } from "./glb.ts";
 export type { MeshData } from "./mesh.ts";

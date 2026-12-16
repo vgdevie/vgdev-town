@@ -1,5 +1,6 @@
 import { GAME_CONSTANTS } from "../shared/constants.ts";
-import { addBox, MeshBuilder, wallFacing } from "./mesh.ts";
+import { nearestPaletteIndex } from "../shared/color.ts";
+import { addBox, MeshBuilder, mergeMeshData, wallFacing } from "./mesh.ts";
 import type { MeshData } from "./mesh.ts";
 import type {
   BuildingDescription,
@@ -7,7 +8,11 @@ import type {
   BuildingSocket,
   Facade,
 } from "./description.ts";
-import type { FacadeAtlas, FacadeRegion } from "./facades.ts";
+import type {
+  FacadeAtlas,
+  FacadeEvidence,
+  FacadeRegion,
+} from "./facades.ts";
 import { buildMassShell } from "./mass.ts";
 import type { PointXZ, PointXYZ } from "./mass.ts";
 import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
@@ -431,12 +436,182 @@ function socketPosition(socket: BuildingSocket, mass: BuildingMass): PointXYZ {
   }
 }
 
+type Rgb = readonly [number, number, number];
+
+function paletteColor(palette: Uint8Array, index: number): Rgb {
+  const offset = index * 4;
+  if (!Number.isInteger(index) || offset + 2 >= palette.length) {
+    throw new RangeError(`Palette index is out of range: ${index}`);
+  }
+  return [palette[offset], palette[offset + 1], palette[offset + 2]];
+}
+
+function materialColor(
+  description: BuildingDescription,
+  material: string,
+  palette: Uint8Array,
+  evidence?: FacadeEvidence,
+): Rgb {
+  const color = description.colors[material];
+  if (!color) throw new Error(`Unknown building color: ${material}`);
+  if (color.palette !== undefined) return paletteColor(palette, color.palette);
+  if (color.sample !== undefined) {
+    const sample = evidence?.samples?.[color.sample];
+    if (!sample) {
+      throw new Error(`Building color sample "${color.sample}" is unavailable`);
+    }
+    return paletteColor(
+      palette,
+      nearestPaletteIndex(palette, sample.rgb).index,
+    );
+  }
+  throw new Error(`Building color "${material}" has no palette value`);
+}
+
+function quantizedAverage(colors: readonly Rgb[], palette: Uint8Array): Rgb {
+  if (colors.length === 0) throw new Error("Cannot average an empty color set");
+  const average = [0, 0, 0] as [number, number, number];
+  for (const color of colors) {
+    average[0] += color[0];
+    average[1] += color[1];
+    average[2] += color[2];
+  }
+  average[0] = Math.round(average[0] / colors.length);
+  average[1] = Math.round(average[1] / colors.length);
+  average[2] = Math.round(average[2] / colors.length);
+  return paletteColor(palette, nearestPaletteIndex(palette, average).index);
+}
+
+function averageMassFacadeColor(
+  description: BuildingDescription,
+  mass: BuildingMass,
+  facadeAtlas: FacadeAtlas | undefined,
+  palette: Uint8Array,
+  evidence?: FacadeEvidence,
+): Rgb {
+  if (facadeAtlas) {
+    const regions = facadeAtlas.regions.filter(
+      (region) => region.mass === mass.id,
+    );
+    if (regions.length === 0) {
+      throw new Error(`Facade atlas has no regions for mass "${mass.id}"`);
+    }
+    const colors: Rgb[] = [];
+    for (const region of regions) {
+      for (let y = region.y; y < region.y + region.height; y += 1) {
+        for (let x = region.x; x < region.x + region.width; x += 1) {
+          const index = facadeAtlas.pixels[y * facadeAtlas.width + x];
+          if (index !== 255) colors.push(paletteColor(palette, index));
+        }
+      }
+    }
+    return quantizedAverage(colors, palette);
+  }
+
+  const [, , width, depth] = mass.rect_px;
+  const height = floorHeight(mass, mass.floors);
+  const weighted = [0, 0, 0];
+  let totalWeight = 0;
+  for (const side of facadeSides) {
+    const facade = massFacade(description, mass, side);
+    if (!facade.material) continue;
+    const sideWidth = side === "n" || side === "s" ? width : depth;
+    const weight = Math.max(1, sideWidth * height);
+    const color = materialColor(description, facade.material, palette, evidence);
+    totalWeight += weight;
+    weighted[0] += color[0] * weight;
+    weighted[1] += color[1] * weight;
+    weighted[2] += color[2] * weight;
+  }
+  if (totalWeight === 0) {
+    throw new Error(`Mass "${mass.id}" has no colored facade`);
+  }
+  const average: [number, number, number] = [
+    Math.round(weighted[0] / totalWeight),
+    Math.round(weighted[1] / totalWeight),
+    Math.round(weighted[2] / totalWeight),
+  ];
+  return paletteColor(palette, nearestPaletteIndex(palette, average).index);
+}
+
+function colorMesh(
+  mesh: MeshData,
+  colorAt: (normal: readonly [number, number, number]) => Rgb,
+): MeshData {
+  const colors = new Float32Array((mesh.positions.length / 3) * 4);
+  for (let index = 0; index < mesh.positions.length; index += 3) {
+    const color = colorAt([
+      mesh.normals[index],
+      mesh.normals[index + 1],
+      mesh.normals[index + 2],
+    ]);
+    const colorIndex = (index / 3) * 4;
+    colors[colorIndex] = color[0] / 255;
+    colors[colorIndex + 1] = color[1] / 255;
+    colors[colorIndex + 2] = color[2] / 255;
+    colors[colorIndex + 3] = 1;
+  }
+  return { ...mesh, colors };
+}
+
+function averageLotColor(
+  description: BuildingDescription,
+  meshes: readonly MeshData[],
+  palette: Uint8Array,
+  evidence?: FacadeEvidence,
+): Rgb {
+  let totalArea = 0;
+  const weighted = [0, 0, 0];
+  for (const mesh of meshes) {
+    if (mesh.name === "lot_marking") continue;
+    const match = /^lot_(.+)$/.exec(mesh.name);
+    if (!match) continue;
+    const color = materialColor(description, match[1], palette, evidence);
+    for (let index = 0; index < mesh.indices.length; index += 3) {
+      const a = mesh.indices[index] * 3;
+      const b = mesh.indices[index + 1] * 3;
+      const c = mesh.indices[index + 2] * 3;
+      if (mesh.normals[a + 1] < 0.5) continue;
+      const area =
+        Math.abs(
+          (mesh.positions[b] - mesh.positions[a]) *
+            (mesh.positions[c + 2] - mesh.positions[a + 2]) -
+            (mesh.positions[c] - mesh.positions[a]) *
+              (mesh.positions[b + 2] - mesh.positions[a + 2]),
+        ) / 2;
+      totalArea += area;
+      weighted[0] += color[0] * area;
+      weighted[1] += color[1] * area;
+      weighted[2] += color[2] * area;
+    }
+  }
+  if (totalArea === 0) throw new Error("Lot has no colored surface area");
+  return paletteColor(
+    palette,
+    nearestPaletteIndex(
+      palette,
+      weighted.map((channel) => Math.round(channel / totalArea)) as [
+        number,
+        number,
+        number,
+      ],
+    ).index,
+  );
+}
+
 export function buildBuildingGeometry(
   description: BuildingDescription,
-  facadeAtlas?: FacadeAtlas,
+  facadeAtlas: FacadeAtlas | undefined,
+  palette: Uint8Array,
+  evidence?: FacadeEvidence,
 ): BuildingGeometry {
+  if (palette.length === 0 || palette.length % 4 !== 0) {
+    throw new RangeError("Building geometry requires an RGBA palette");
+  }
   const lod0: MeshData[] = [];
-  const lod1: MeshData[] = [];
+  const lod1FacadeParts: MeshData[] = [];
+  const lod1SurfaceParts: MeshData[] = [];
+  const lod2Parts: MeshData[] = [];
   let highestPoint = 0;
   for (const mass of description.masses) {
     const shell = buildMassShell(mass);
@@ -453,7 +628,52 @@ export function buildBuildingGeometry(
     );
     lod0.push(...buildMassMeshes(mass, true, facadeAtlas));
     lod0.push(...addFacadeDetails(description, mass));
-    lod1.push(...buildMassMeshes(mass, true, facadeAtlas));
+    lod1FacadeParts.push(...buildMassMeshes(mass, false, facadeAtlas));
+    const roof = buildRoofMesh(
+        `mass_${mass.id}_roof`,
+        shell.topOutline,
+        shell.eaveHeightPx,
+        mass.roof,
+    );
+    lod1SurfaceParts.push(
+        colorMesh(roof, () =>
+          materialColor(description, mass.roof.material, palette, evidence),
+        ),
+    );
+
+    const [minX, minZ, width, depth] = mass.rect_px;
+    const box = new MeshBuilder(`lod2_mass_${mass.id}`);
+    addBox(box, [
+        minX,
+        0,
+        minZ,
+        minX + width,
+        shell.eaveHeightPx +
+          maximumRoofRise(
+            mass.roof,
+            Math.max(...xs) - Math.min(...xs),
+            Math.max(...zs) - Math.min(...zs),
+          ),
+        minZ + depth,
+    ]);
+    const roofColor = materialColor(
+        description,
+        mass.roof.material,
+        palette,
+        evidence,
+    );
+    const facadeColor = averageMassFacadeColor(
+        description,
+        mass,
+        facadeAtlas,
+        palette,
+        evidence,
+    );
+    lod2Parts.push(
+        colorMesh(box.finish(), (normal) =>
+          normal[1] > 0.5 ? roofColor : facadeColor,
+        ),
+    );
   }
 
   const [tileWidth, tileDepth] = description.footprint_tiles;
@@ -478,12 +698,28 @@ export function buildBuildingGeometry(
       maxY = Math.max(maxY, y);
     }
   }
-  const lod2 = new MeshBuilder("lod2_box");
-  addBox(lod2, [minX, 0, minZ, maxX, maxY, maxZ]);
-  const lod2Meshes = [lod2.finish()];
   const lotMeshes = buildLotMeshes(description);
   if (description.lot) {
-    const pad = new MeshBuilder(`lot_${description.lot.ground}`);
+    lod0.push(...lotMeshes);
+    lod1SurfaceParts.push(
+      ...lotMeshes
+        .filter((mesh) => mesh.name !== "lot_marking")
+        .map((mesh) => {
+          const material = /^lot_(.+)$/.exec(mesh.name)?.[1];
+          if (!material) {
+            throw new Error(`Unknown LOD1 lot surface mesh: ${mesh.name}`);
+          }
+          const color = materialColor(description, material, palette, evidence);
+          return colorMesh(mesh, () => color);
+        }),
+    );
+    const lotColor = averageLotColor(
+      description,
+      lotMeshes,
+      palette,
+      evidence,
+    );
+    const pad = new MeshBuilder("lod2_lot");
     addBox(pad, [
       0,
       0,
@@ -492,9 +728,7 @@ export function buildBuildingGeometry(
       GAME_CONSTANTS.building.lotPadHeightPixels,
       depthPx,
     ]);
-    lod2Meshes.push(pad.finish());
-    lod0.push(...lotMeshes);
-    lod1.push(...lotMeshes);
+    lod2Parts.push(colorMesh(pad.finish(), () => lotColor));
     minX = Math.min(minX, 0);
     maxX = Math.max(maxX, widthPx);
     minZ = Math.min(minZ, 0);
@@ -513,11 +747,19 @@ export function buildBuildingGeometry(
       tags: socket.tags,
     };
   });
+  const lod1 = [
+    ...(lod1FacadeParts.length
+      ? [mergeMeshData("LOD1-facade", lod1FacadeParts)]
+      : []),
+    ...(lod1SurfaceParts.length
+      ? [mergeMeshData("LOD1-surfaces", lod1SurfaceParts)]
+      : []),
+  ];
   return {
     lods: [
       { name: "LOD0", meshes: lod0 },
       { name: "LOD1", meshes: lod1 },
-      { name: "LOD2", meshes: lod2Meshes },
+      { name: "LOD2", meshes: [mergeMeshData("LOD2-box", lod2Parts)] },
     ],
     sockets,
     lot: buildLotProps(description),

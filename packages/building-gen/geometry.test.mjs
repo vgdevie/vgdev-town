@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { PNG } from "pngjs";
 import {
   buildBuildingGeometry,
   encodeGlb,
@@ -15,6 +16,11 @@ import { GAME_CONSTANTS } from "../shared/constants.ts";
 import { validateBuildingDescription } from "../../tools/building-description/validate.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const palette = new Uint8Array(
+  PNG.sync.read(await readFile(resolve(root, "assets/palette/core.png"))).data,
+);
+const buildGeometry = (description) =>
+  buildBuildingGeometry(description, undefined, palette);
 const source = JSON.parse(
   await readFile(
     resolve(root, "tools/building-description/fixtures/valid.json"),
@@ -50,6 +56,7 @@ test("builds every supported roof type with deterministic pixel-aligned meshes",
   for (const roof of expectedRoofTypes) {
     const description = structuredClone(source);
     description.masses[0].roof = roof;
+    description.colors.roof = { palette: 36 };
     description.masses[0].shape = "cyl12";
     description.masses[0].setback_px = 2;
     description.facades.s.balconies = {
@@ -71,7 +78,7 @@ test("builds every supported roof type with deterministic pixel-aligned meshes",
       [],
       `${roof.type} description is valid`,
     );
-    const geometry = buildBuildingGeometry(description);
+    const geometry = buildGeometry(description);
     assert.deepEqual(
       geometry.lods.map(({ name }) => name),
       ["LOD0", "LOD1", "LOD2"],
@@ -81,8 +88,17 @@ test("builds every supported roof type with deterministic pixel-aligned meshes",
     );
     assert.ok(geometry.lods[0].meshes.every((mesh) => mesh.indices.length > 0));
     assert.ok(
-      geometry.lods[1].meshes.every(({ name }) => !name.endsWith("_details")),
+      geometry.lods[1].meshes.every(({ name }) =>
+        ["LOD1-facade", "LOD1-surfaces"].includes(name),
+      ),
     );
+    assert.ok(
+      geometry.lods[1].meshes.length <= 2,
+      `${roof.type} LOD1 has at most two meshes`,
+    );
+    assert.equal(geometry.lods[2].meshes.length, 1);
+    assert.ok(geometry.lods[2].meshes[0].colors);
+    assert.equal(geometry.lods[2].meshes[0].uvs, undefined);
     for (const mesh of geometry.lods.flatMap(({ meshes }) => meshes)) {
       assert.equal(mesh.positions.length, mesh.normals.length);
       assert.equal(mesh.indices.length % 3, 0);
@@ -105,7 +121,7 @@ test("builds every supported roof type with deterministic pixel-aligned meshes",
     }
     assert.deepEqual(
       Array.from(encodeGlb(geometry)),
-      Array.from(encodeGlb(buildBuildingGeometry(description))),
+      Array.from(encodeGlb(buildGeometry(description))),
     );
   }
 });
@@ -115,16 +131,17 @@ test("matches the checked-in GLB geometry goldens for every roof type", () => {
     const description = structuredClone(source);
     description.masses[0].rect_px = [0, 0, 32, 24];
     description.masses[0].roof = roof;
+    description.colors.roof = { palette: 36 };
     description.facades.e.pattern = "W*2";
     const hash = createHash("sha256")
-      .update(encodeGlb(buildBuildingGeometry(description)))
+      .update(encodeGlb(buildGeometry(description)))
       .digest("hex");
     assert.equal(hash, goldens[roof.type], `geometry golden for ${roof.type}`);
   }
 });
 
 test("encodes LOD groups in a valid GLB without rendering lower LODs together", () => {
-  const geometry = buildBuildingGeometry(source);
+  const geometry = buildGeometry(source);
   const glb = encodeGlb(geometry);
   const header = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
   assert.equal(header.getUint32(0, true), 0x46546c67);
@@ -145,7 +162,7 @@ test("encodes LOD groups in a valid GLB without rendering lower LODs together", 
     summary.lodNodeIndices.map((index) => summary.nodeNames[index]),
     ["LOD2", "LOD1"],
   );
-  assert.ok(summary.meshNames.includes("lod2_box"));
+  assert.ok(summary.meshNames.includes("LOD2-box"));
   const binaryHeader = 20 + jsonLength;
   const binaryLength = header.getUint32(binaryHeader, true);
   assert.equal(header.getUint32(binaryHeader + 4, true), 0x004e4942);
@@ -195,6 +212,7 @@ test("encodes LOD groups in a valid GLB without rendering lower LODs together", 
   const lod2Xs = lod2.positions.filter((_, index) => index % 3 === 0);
   const lod2Ys = lod2.positions.filter((_, index) => index % 3 === 1);
   const lod2Zs = lod2.positions.filter((_, index) => index % 3 === 2);
+  const mass = source.masses[0];
   assert.deepEqual(
     [
       Math.round(
@@ -207,8 +225,14 @@ test("encodes LOD groups in a valid GLB without rendering lower LODs together", 
           GAME_CONSTANTS.grid.metersPerPixel,
       ),
     ],
-    geometry.size_px,
-    "LOD2 box covers the full generated bounds",
+    [
+      mass.rect_px[2],
+      mass.ground_floor_height_px +
+        mass.floor_height_px * (mass.floors - 1) +
+        maximumRoofRise(mass.roof, mass.rect_px[2], mass.rect_px[3]),
+      mass.rect_px[3],
+    ],
+    "LOD2 box follows the mass footprint and roof height",
   );
   assert.deepEqual(
     lod0Node.extras.sockets.map(({ id }) => id),
@@ -224,7 +248,8 @@ test("slope direction identifies the low edge of a shed roof", () => {
     slope_dir: "n",
     pitch: "steep",
   };
-  const roof = buildBuildingGeometry(description).lods[0].meshes.find(
+  description.colors.roof = { palette: 36 };
+  const roof = buildGeometry(description).lods[0].meshes.find(
     ({ name }) => name.endsWith("_roof"),
   );
   assert.ok(roof);

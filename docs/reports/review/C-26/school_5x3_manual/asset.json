@@ -1,0 +1,195 @@
+{
+  "id": "core:building/school_5x3",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    5,
+    3
+  ],
+  "size_px": [
+    160,
+    55,
+    96
+  ],
+  "description_hash": "dcb00383acbaf1b424b225f0a5ed3434018036cfba47b9ffd31fb89a90446427",
+  "generator_version": "0.0.0",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "civic",
+    "school",
+    "2000s",
+    "generic_modern"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 480,
+      "meshes": 16,
+      "materials": 3,
+      "textures": {
+        "albedo": [
+          572,
+          60
+        ],
+        "emissive": [
+          572,
+          60
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 140,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          143,
+          15
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 48,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/tree_oak",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_sandbox",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_swings",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_wood",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_slide",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_blossom",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_birch",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/flower_daisy",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_stone",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/grass_tuft",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_street",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_hedge",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_poplar",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/flower_lavender",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/flower_poppy",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/utility_substation",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_dumpster",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_wheelie",
+      "far": "silhouette"
+    },
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "roof_hvac_w",
+      "pos_px": [
+        40,
+        42,
+        56
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "roof_hvac_c",
+      "pos_px": [
+        76,
+        54,
+        54
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "roof_hvac_e",
+      "pos_px": [
+        116,
+        42,
+        56
+      ],
+      "tags": [
+        "hvac"
+      ]
+    }
+  ],
+  "source": {
+    "type": "own_drawing",
+    "rights": "owned"
+  },
+  "release_blocked": false,
+  "palette": "core"
+}

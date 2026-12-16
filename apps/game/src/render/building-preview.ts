@@ -2,7 +2,7 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
-import { SceneLoader } from "@babylonjs/core/Loading/sceneLoader.js";
+import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
@@ -27,12 +27,17 @@ export async function createBuildingPreview(
   assetDirectory: string,
 ): Promise<BuildingPreviewLayout> {
   await import("@babylonjs/loaders/glTF/index.js");
-  const [metadata, imported] = await Promise.all([
+  const [metadata, container] = await Promise.all([
     loadBuildingMetadata(assetDirectory),
-    SceneLoader.ImportMeshAsync("", `${assetDirectory}/`, "model.glb", scene),
+    LoadAssetContainerAsync(`${assetDirectory}/model.glb`, scene, {
+      pluginOptions: {
+        gltf: { extensionOptions: { MSFT_lod: { enabled: false } } },
+      },
+    }),
   ]);
+  container.addAllToScene();
   const materials = new BuildingMaterials(scene, assetDirectory, metadata);
-  const meshes = imported.meshes.filter(
+  const meshes = container.meshes.filter(
     (mesh): mesh is AbstractMesh => mesh.getTotalVertices() > 0,
   );
   if (meshes.length === 0) {
@@ -49,7 +54,7 @@ export async function createBuildingPreview(
     materials.assign(mesh);
   }
 
-  const root = imported.meshes[0];
+  const root = container.meshes[0];
   root.computeWorldMatrix(true);
   const world = root.getWorldMatrix();
   const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;

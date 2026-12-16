@@ -1,10 +1,15 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
-import { buildFacadeAtlas } from "../../packages/building-gen/facades.ts";
+import {
+  buildFacadeAtlas,
+  downsampleFacadeAtlas,
+} from "../../packages/building-gen/facades.ts";
+import { propCatalogEntry } from "../../assets/props/catalog.mts";
 import { encodeGrayscalePng, encodeIndexedPng } from "./indexed-png.mjs";
 import { loadFacadeLibrary } from "./facade-library.mjs";
 import {
@@ -64,6 +69,36 @@ function printHuman(results) {
       );
     }
   }
+}
+
+const parkingModels = {
+  car: ["car_a", "car_b"],
+  truck: ["truck"],
+  bus: ["bus"],
+};
+
+function assetLotProps(description, lot) {
+  const entries = new Map();
+  const add = (prop, far) => {
+    entries.set(prop, { prop, far });
+  };
+  if (lot.trees.length > 0) add("tree", "silhouette");
+  for (const { asset } of lot.props ?? []) {
+    const catalogEntry = propCatalogEntry(asset);
+    add(
+      asset,
+      catalogEntry?.lods[1]?.length > 0 ? "silhouette" : null,
+    );
+  }
+  for (const { vehicle_class: vehicleClass } of lot.parking) {
+    for (const model of parkingModels[vehicleClass]) {
+      add(model, "lod1_instances");
+    }
+  }
+  if (description.lot?.props.some((prop) => prop.kind === "tree")) {
+    add("tree", "silhouette");
+  }
+  return [...entries.values()];
 }
 
 export async function runCli(args, io = process) {
@@ -247,7 +282,7 @@ export async function runCli(args, io = process) {
       }
       return 1;
     }
-    const { buildBuildingGeometry, encodeGlb } =
+    const { buildBuildingGeometry, encodeGlb, glbLodMetrics } =
       await import("../../packages/building-gen/index.ts");
     const assetsRoot = resolve(
       dirname(fileURLToPath(import.meta.url)),
@@ -276,10 +311,11 @@ export async function runCli(args, io = process) {
       palette,
       evidence,
     );
+    const lod1FacadeAtlas = downsampleFacadeAtlas(facadeAtlas, 4);
     const destination =
       outputDirectory ?? resolve(dirname(resolve(descriptionFile)), "build");
     const outputPath = resolve(destination, "model.glb");
-    const geometry = buildBuildingGeometry(input, facadeAtlas);
+    const geometry = buildBuildingGeometry(input, facadeAtlas, palette, evidence);
     const lod1Issues = validateLod1MaterialBudget(
       geometry.lods.find(({ name }) => name === "LOD1")?.meshes,
     );
@@ -292,7 +328,8 @@ export async function runCli(args, io = process) {
       return 1;
     }
     await mkdir(destination, { recursive: true });
-    await writeFile(outputPath, encodeGlb(geometry));
+    const glb = encodeGlb(geometry);
+    await writeFile(outputPath, glb);
     if (input.lot) {
       await writeFile(
         resolve(destination, "lot_props.json"),
@@ -305,6 +342,15 @@ export async function runCli(args, io = process) {
         facadeAtlas.width,
         facadeAtlas.height,
         facadeAtlas.pixels,
+        palette,
+      ),
+    );
+    await writeFile(
+      resolve(destination, "lod1_facade.png"),
+      encodeIndexedPng(
+        lod1FacadeAtlas.width,
+        lod1FacadeAtlas.height,
+        lod1FacadeAtlas.pixels,
         palette,
       ),
     );
@@ -330,6 +376,52 @@ export async function runCli(args, io = process) {
         null,
         2,
       )}\n`,
+    );
+    const lods = glbLodMetrics(glb, {
+      LOD0: {
+        albedo: [facadeAtlas.width, facadeAtlas.height],
+        emissive: [facadeAtlas.width, facadeAtlas.height],
+      },
+      LOD1: {
+        facade: [lod1FacadeAtlas.width, lod1FacadeAtlas.height],
+      },
+      LOD2: {},
+    });
+    const packageMetadata = JSON.parse(
+      await readFile(
+        resolve(
+          dirname(fileURLToPath(import.meta.url)),
+          "../../packages/building-gen/package.json",
+        ),
+        "utf8",
+      ),
+    );
+    const assetMetadata = {
+      id: input.id,
+      version: 1,
+      category: "building",
+      footprint_tiles: input.footprint_tiles,
+      size_px: geometry.size_px,
+      description_hash: createHash("sha256")
+        .update(await readFile(descriptionPath))
+        .digest("hex"),
+      generator_version: packageMetadata.version,
+      modules_version: moduleLibrary.modulesVersion,
+      facades: ["n", "e", "s", "w", "roof"],
+      slope_shape: null,
+      tags: Object.values(input.class ?? {}).filter(
+        (value) => typeof value === "string",
+      ),
+      lods,
+      lot_props: assetLotProps(input, geometry.lot),
+      sockets: geometry.sockets,
+      source: input.source,
+      release_blocked: input.source?.type === "game_screenshot_reference",
+      palette: "core",
+    };
+    await writeFile(
+      resolve(destination, "asset.json"),
+      `${JSON.stringify(assetMetadata, null, 2)}\n`,
     );
     io.stdout.write(`${outputPath}\n`);
     return 0;

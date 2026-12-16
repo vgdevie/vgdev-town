@@ -47,6 +47,36 @@ export interface FacadeAtlas {
   readonly regions: readonly FacadeRegion[];
 }
 
+export function downsampleFacadeAtlas(
+  atlas: FacadeAtlas,
+  factor: number,
+): Pick<FacadeAtlas, "width" | "height" | "pixels" | "emissive"> {
+  if (!Number.isInteger(factor) || factor < 1) {
+    throw new RangeError("Facade atlas downsample factor must be positive");
+  }
+  const width = Math.max(1, Math.floor(atlas.width / factor));
+  const height = Math.max(1, Math.floor(atlas.height / factor));
+  const pixels = new Uint8Array(width * height);
+  const emissive = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = Math.min(
+      atlas.height - 1,
+      Math.floor((y + 0.5) * (atlas.height / height)),
+    );
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = Math.min(
+        atlas.width - 1,
+        Math.floor((x + 0.5) * (atlas.width / width)),
+      );
+      const sourceIndex = sourceY * atlas.width + sourceX;
+      const destinationIndex = y * width + x;
+      pixels[destinationIndex] = atlas.pixels[sourceIndex];
+      emissive[destinationIndex] = atlas.emissive[sourceIndex];
+    }
+  }
+  return { width, height, pixels, emissive };
+}
+
 export interface FacadeEvidence {
   readonly samples?: Readonly<
     Record<string, { readonly rgb: readonly [number, number, number] }>

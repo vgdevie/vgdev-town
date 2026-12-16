@@ -8,6 +8,7 @@ export interface MeshData {
   readonly normals: Float32Array;
   readonly indices: Uint32Array;
   readonly uvs?: Float32Array;
+  readonly colors?: Float32Array;
 }
 
 type Vector = readonly [number, number, number];
@@ -130,6 +131,52 @@ export class MeshBuilder {
       ...(this.hasUvs ? { uvs: new Float32Array(this.uvs) } : {}),
     };
   }
+}
+
+export function mergeMeshData(
+  name: string,
+  meshes: readonly MeshData[],
+): MeshData {
+  const hasUvs = meshes.some((mesh) => mesh.uvs !== undefined);
+  const hasColors = meshes.some((mesh) => mesh.colors !== undefined);
+  if (
+    meshes.some((mesh) => (mesh.uvs !== undefined) !== hasUvs) ||
+    meshes.some((mesh) => (mesh.colors !== undefined) !== hasColors)
+  ) {
+    throw new Error("Cannot merge meshes with inconsistent vertex attributes");
+  }
+  const vertexCount = meshes.reduce(
+    (sum, mesh) => sum + mesh.positions.length / 3,
+    0,
+  );
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const indices = new Uint32Array(
+    meshes.reduce((sum, mesh) => sum + mesh.indices.length, 0),
+  );
+  const uvs = hasUvs ? new Float32Array(vertexCount * 2) : undefined;
+  const colors = hasColors ? new Float32Array(vertexCount * 4) : undefined;
+  let vertexOffset = 0;
+  let indexOffset = 0;
+  for (const mesh of meshes) {
+    positions.set(mesh.positions, vertexOffset * 3);
+    normals.set(mesh.normals, vertexOffset * 3);
+    if (uvs && mesh.uvs) uvs.set(mesh.uvs, vertexOffset * 2);
+    if (colors && mesh.colors) colors.set(mesh.colors, vertexOffset * 4);
+    for (let index = 0; index < mesh.indices.length; index += 1) {
+      indices[indexOffset + index] = mesh.indices[index] + vertexOffset;
+    }
+    vertexOffset += mesh.positions.length / 3;
+    indexOffset += mesh.indices.length;
+  }
+  return {
+    name,
+    positions,
+    normals,
+    indices,
+    ...(uvs ? { uvs } : {}),
+    ...(colors ? { colors } : {}),
+  };
 }
 
 export function wallFacing(

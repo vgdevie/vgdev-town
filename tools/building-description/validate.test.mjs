@@ -12,7 +12,10 @@ import {
   validateBuildingDescription,
   validateLod1MaterialBudget,
 } from "./validate.mjs";
-import { glbMeshSummary } from "../../packages/building-gen/glb.ts";
+import {
+  glbLodMetrics,
+  glbMeshSummary,
+} from "../../packages/building-gen/glb.ts";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -72,21 +75,33 @@ function allIssues(validation) {
 test("validates LOD1 mesh groups against the two-material budget", () => {
   assert.deepEqual(
     validateLod1MaterialBudget([
-      { name: "mass_main_plinth" },
-      { name: "mass_main_walls" },
-      { name: "mass_main_roof" },
-      { name: "lot_marking" },
+      { name: "LOD1-facade" },
+      { name: "LOD1-surfaces" },
     ]),
     [],
   );
   assert.deepEqual(
-    validateLod1MaterialBudget([{ name: "mass_main_detail_panel" }]),
+    validateLod1MaterialBudget([{ name: "mass_main_walls" }]),
     [
       {
         code: "LOD1_MATERIAL_BUDGET",
         path: "/lods/LOD1/meshes/0",
         message:
-          'mesh "mass_main_detail_panel" has no supported LOD1 material group',
+          'mesh "mass_main_walls" has no supported LOD1 material group',
+      },
+    ],
+  );
+  assert.deepEqual(
+    validateLod1MaterialBudget([
+      { name: "LOD1-facade" },
+      { name: "LOD1-surfaces" },
+      { name: "LOD1-surfaces" },
+    ]),
+    [
+      {
+        code: "LOD1_MATERIAL_BUDGET",
+        path: "/lods/LOD1/meshes",
+        message: "LOD1 has 3 meshes; maximum is 2",
       },
     ],
   );
@@ -493,7 +508,9 @@ test("building CLI writes a GLB from a validated description", async (t) => {
   assert.equal(stdout.trim(), outputPath);
   const glb = new Uint8Array(await readFile(outputPath));
   const summary = glbMeshSummary(glb);
-  assert.ok(summary.meshNames.includes("lod2_box"));
+  assert.ok(summary.meshNames.includes("LOD2-box"));
+  assert.ok(summary.meshNames.includes("LOD1-facade"));
+  assert.ok(summary.meshNames.includes("LOD1-surfaces"));
   assert.ok(summary.nodeNames.includes("LOD0"));
   const glbView = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
   const jsonLength = glbView.getUint32(12, true);
@@ -511,12 +528,26 @@ test("building CLI writes a GLB from a validated description", async (t) => {
     glbJson.accessors[facadeMesh.primitives[0].attributes.POSITION].count,
     "each facade vertex has one UV coordinate",
   );
+  const lod1Facade = glbJson.meshes.find(({ name }) => name === "LOD1-facade");
+  assert.ok(lod1Facade?.primitives[0].attributes.TEXCOORD_0 !== undefined);
+  const lod2Box = glbJson.meshes.find(({ name }) => name === "LOD2-box");
+  assert.ok(lod2Box?.primitives[0].attributes.COLOR_0 !== undefined);
   const atlas = decodeIndexedPng(
     await readFile(resolve(outputDirectory, "albedo.png")),
   );
   assert.equal(atlas.palette.length, 3 * GAME_CONSTANTS.palette.coreColorCount);
   assert.ok(
     atlas.pixels.every(
+      (index) => index < GAME_CONSTANTS.palette.coreColorCount,
+    ),
+  );
+  const lod1FacadeImage = decodeIndexedPng(
+    await readFile(resolve(outputDirectory, "lod1_facade.png")),
+  );
+  assert.ok(lod1FacadeImage.width <= atlas.width / 4);
+  assert.ok(lod1FacadeImage.height <= atlas.height / 4);
+  assert.ok(
+    lod1FacadeImage.pixels.every(
       (index) => index < GAME_CONSTANTS.palette.coreColorCount,
     ),
   );
@@ -532,6 +563,22 @@ test("building CLI writes a GLB from a validated description", async (t) => {
   assert.deepEqual(
     atlasMetadata.regions.map(({ facade }) => facade),
     ["n", "e", "s", "w"],
+  );
+  const assetMetadata = JSON.parse(
+    await readFile(resolve(outputDirectory, "asset.json"), "utf8"),
+  );
+  assert.deepEqual(
+    assetMetadata.lods,
+    glbLodMetrics(glb, {
+      LOD0: {
+        albedo: [atlas.width, atlas.height],
+        emissive: [atlas.width, atlas.height],
+      },
+      LOD1: {
+        facade: [lod1FacadeImage.width, lod1FacadeImage.height],
+      },
+      LOD2: {},
+    }),
   );
 });
 

@@ -8,6 +8,7 @@
     "./lot": "./lot.ts"
   },
   "devDependencies": {
+    "pngjs": "7.0.0",
     "typescript": "5.9.3"
   }
 }

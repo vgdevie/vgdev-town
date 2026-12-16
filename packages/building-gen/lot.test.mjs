@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { PNG } from "pngjs";
 import {
   buildBuildingGeometry,
   buildLotMeshes,
@@ -12,6 +13,9 @@ import {
 import { GAME_CONSTANTS } from "../shared/constants.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const palette = new Uint8Array(
+  PNG.sync.read(await readFile(resolve(root, "assets/palette/core.png"))).data,
+);
 const base = JSON.parse(
   await readFile(
     resolve(root, "tools/building-description/fixtures/valid.json"),
@@ -19,9 +23,13 @@ const base = JSON.parse(
   ),
 );
 const mpp = GAME_CONSTANTS.grid.metersPerPixel;
+const buildGeometry = (description) =>
+  buildBuildingGeometry(description, undefined, palette);
 
 function lotDescription() {
   const description = structuredClone(base);
+  description.colors.asphalt = { palette: 34 };
+  description.colors.lawn = { palette: 35 };
   description.footprint_tiles = [2, 1];
   description.lot = {
     ground: "asphalt",
@@ -79,9 +87,9 @@ test("builds the lot pad from surfaces, markings and the mass cut-out", () => {
 });
 
 test("keeps descriptions without a lot unchanged and reports lot props", () => {
-  const plain = buildBuildingGeometry(base);
+  const plain = buildGeometry(base);
   assert.deepEqual(plain.lot, { trees: [], parking: [] });
-  const geometry = buildBuildingGeometry(lotDescription());
+  const geometry = buildGeometry(lotDescription());
   assert.deepEqual(geometry.lot.trees, [{ id: "t1", pos_px: [36, 1, 4] }]);
   assert.deepEqual(geometry.lot.parking, [
     {
@@ -97,8 +105,22 @@ test("keeps descriptions without a lot unchanged and reports lot props", () => {
   ]);
   // Lot spans 64 px; the gable overhang adds 2 px west of the footprint.
   assert.equal(geometry.size_px[0], 66);
-  const lod2 = geometry.lods[2].meshes.map((mesh) => mesh.name);
-  assert.deepEqual(lod2, ["lod2_box", "lot_asphalt"]);
+  assert.deepEqual(
+    geometry.lods[1].meshes.map((mesh) => mesh.name),
+    ["LOD1-facade", "LOD1-surfaces"],
+  );
+  assert.deepEqual(
+    geometry.lods[2].meshes.map((mesh) => mesh.name),
+    ["LOD2-box"],
+  );
+  assert.ok(
+    geometry.lods[1].meshes[1].colors,
+    "LOD1 surfaces carry palette colors",
+  );
+  assert.ok(
+    geometry.lods[2].meshes[0].colors,
+    "LOD2 carries vertex colors",
+  );
 });
 
 test("fills parking deterministically from the seed and occupancy", () => {
@@ -146,7 +168,7 @@ test("exports catalog props at ground level in the center of the rotated footpri
     },
     { kind: "prop", id: "fern", asset: "core:prop/grass_fern", cell: [7, 0] },
   ];
-  assert.deepEqual(buildBuildingGeometry(description).lot, {
+  assert.deepEqual(buildGeometry(description).lot, {
     trees: [],
     parking: [],
     props: [

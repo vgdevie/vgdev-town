@@ -1,0 +1,105 @@
+{
+  "schema": "facade-atlas/1",
+  "modules_version": "0.5.0",
+  "padding_px": 4,
+  "width_px": 572,
+  "height_px": 60,
+  "regions": [
+    {
+      "mass": "wing_w",
+      "facade": "n",
+      "x": 4,
+      "y": 4,
+      "width": 48,
+      "height": 40
+    },
+    {
+      "mass": "wing_w",
+      "facade": "e",
+      "x": 56,
+      "y": 4,
+      "width": 40,
+      "height": 40
+    },
+    {
+      "mass": "wing_w",
+      "facade": "s",
+      "x": 100,
+      "y": 4,
+      "width": 48,
+      "height": 40
+    },
+    {
+      "mass": "wing_w",
+      "facade": "w",
+      "x": 152,
+      "y": 4,
+      "width": 40,
+      "height": 40
+    },
+    {
+      "mass": "core",
+      "facade": "n",
+      "x": 196,
+      "y": 4,
+      "width": 24,
+      "height": 52
+    },
+    {
+      "mass": "core",
+      "facade": "e",
+      "x": 224,
+      "y": 4,
+      "width": 52,
+      "height": 52
+    },
+    {
+      "mass": "core",
+      "facade": "s",
+      "x": 280,
+      "y": 4,
+      "width": 24,
+      "height": 52
+    },
+    {
+      "mass": "core",
+      "facade": "w",
+      "x": 308,
+      "y": 4,
+      "width": 52,
+      "height": 52
+    },
+    {
+      "mass": "wing_e",
+      "facade": "n",
+      "x": 364,
+      "y": 4,
+      "width": 56,
+      "height": 40
+    },
+    {
+      "mass": "wing_e",
+      "facade": "e",
+      "x": 424,
+      "y": 4,
+      "width": 40,
+      "height": 40
+    },
+    {
+      "mass": "wing_e",
+      "facade": "s",
+      "x": 468,
+      "y": 4,
+      "width": 56,
+      "height": 40
+    },
+    {
+      "mass": "wing_e",
+      "facade": "w",
+      "x": 528,
+      "y": 4,
+      "width": 40,
+      "height": 40
+    }
+  ]
+}

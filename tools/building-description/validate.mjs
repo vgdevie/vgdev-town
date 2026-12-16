@@ -855,14 +855,20 @@ export function validateLod1MaterialBudget(meshes) {
       },
     ];
   }
+  if (meshes.length > 2) {
+    errors.push({
+      code: "LOD1_MATERIAL_BUDGET",
+      path: "/lods/LOD1/meshes",
+      message: `LOD1 has ${meshes.length} meshes; maximum is 2`,
+    });
+  }
   const groups = new Set();
   for (const [index, mesh] of meshes.entries()) {
     const name = mesh?.name;
     const group =
-      typeof name === "string" && /_(walls|plinth)$/.test(name)
+      name === "LOD1-facade"
         ? "facade"
-        : typeof name === "string" &&
-            (/^lot_/.test(name) || /^mass_.+_(roof|details)$/.test(name))
+        : name === "LOD1-surfaces"
           ? "surfaces"
           : undefined;
     if (!group) {
