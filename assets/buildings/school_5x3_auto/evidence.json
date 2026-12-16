@@ -1,0 +1,102 @@
+{
+  "schema": "building-evidence/1",
+  "images": {
+    "ref1": {
+      "path": "input/school-reference.png",
+      "sha256": "109a7635cf0dd284ff6d8c645068cfd3c7b74a63e9fd6655c2e9ba1164454322"
+    }
+  },
+  "samples": {
+    "brick_modern": {
+      "image": "ref1",
+      "px": [
+        255,
+        482
+      ],
+      "radius": 0,
+      "rgb": [
+        213,
+        106,
+        85
+      ]
+    },
+    "white_panel": {
+      "image": "ref1",
+      "px": [
+        648,
+        463
+      ],
+      "radius": 0,
+      "rgb": [
+        247,
+        248,
+        251
+      ]
+    },
+    "roof": {
+      "image": "ref1",
+      "px": [
+        543,
+        193
+      ],
+      "radius": 0,
+      "rgb": [
+        102,
+        110,
+        113
+      ]
+    },
+    "entry_roof": {
+      "image": "ref1",
+      "px": [
+        650,
+        200
+      ],
+      "radius": 0,
+      "rgb": [
+        160,
+        158,
+        159
+      ]
+    },
+    "grass": {
+      "image": "ref1",
+      "px": [
+        94,
+        491
+      ],
+      "radius": 0,
+      "rgb": [
+        109,
+        144,
+        25
+      ]
+    },
+    "paving": {
+      "image": "ref1",
+      "px": [
+        107,
+        446
+      ],
+      "radius": 0,
+      "rgb": [
+        175,
+        175,
+        175
+      ]
+    },
+    "asphalt": {
+      "image": "ref1",
+      "px": [
+        971,
+        504
+      ],
+      "radius": 0,
+      "rgb": [
+        100,
+        100,
+        100
+      ]
+    }
+  }
+}

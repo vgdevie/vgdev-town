@@ -15,6 +15,21 @@
         "eastern_europe"
       ],
       "version": 1
+    },
+    {
+      "id": "core:building/school_5x3_auto",
+      "class": "civic",
+      "footprint": [
+        5,
+        3
+      ],
+      "tags": [
+        "civic",
+        "school",
+        "modern",
+        "unknown"
+      ],
+      "version": 1
     }
   ]
 }

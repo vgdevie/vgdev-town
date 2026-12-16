@@ -9,4 +9,11 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     size: [3, 3],
     label: "res_tower_3x3",
   },
+  {
+    assetId: "core:building/school_5x3_auto",
+    directory: `${import.meta.env.BASE_URL}buildings/school_5x3_auto`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/school_5x3_auto/thumb.png`,
+    size: [5, 3],
+    label: "school_5x3_auto",
+  },
 ];

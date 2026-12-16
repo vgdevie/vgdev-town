@@ -1,0 +1,73 @@
+{
+  "schema": "facade-atlas/1",
+  "modules_version": "0.5.0",
+  "padding_px": 4,
+  "width_px": 472,
+  "height_px": 70,
+  "regions": [
+    {
+      "mass": "wings",
+      "facade": "n",
+      "x": 4,
+      "y": 4,
+      "width": 128,
+      "height": 52
+    },
+    {
+      "mass": "wings",
+      "facade": "e",
+      "x": 136,
+      "y": 4,
+      "width": 41,
+      "height": 52
+    },
+    {
+      "mass": "wings",
+      "facade": "s",
+      "x": 181,
+      "y": 4,
+      "width": 128,
+      "height": 52
+    },
+    {
+      "mass": "wings",
+      "facade": "w",
+      "x": 313,
+      "y": 4,
+      "width": 41,
+      "height": 52
+    },
+    {
+      "mass": "entry",
+      "facade": "n",
+      "x": 358,
+      "y": 4,
+      "width": 32,
+      "height": 62
+    },
+    {
+      "mass": "entry",
+      "facade": "e",
+      "x": 394,
+      "y": 4,
+      "width": 17,
+      "height": 62
+    },
+    {
+      "mass": "entry",
+      "facade": "s",
+      "x": 415,
+      "y": 4,
+      "width": 32,
+      "height": 62
+    },
+    {
+      "mass": "entry",
+      "facade": "w",
+      "x": 451,
+      "y": 4,
+      "width": 17,
+      "height": 62
+    }
+  ]
+}
