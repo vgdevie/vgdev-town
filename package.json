@@ -25,7 +25,7 @@
     "test": "pnpm test:typescript && pnpm test:road-catalog && pnpm test:building-description && pnpm test:building-gen && pnpm test:asset-validator && pnpm test:catalog && pnpm test:tasks && pnpm test:testing-tools && pnpm test:render-headless && cargo test --workspace",
     "test:tasks": "node --test tools/tasks/*.test.mjs",
     "test:testing-tools": "node --test tools/testing/*.test.mjs",
-    "test:render-headless": "node --test tools/render-headless/*.test.mjs",
+    "test:render-headless": "node --experimental-strip-types --test tools/render-headless/*.test.mjs",
     "road-goldens:update": "node tools/testing/road-goldens.mjs --update",
     "test:road-goldens": "node tools/testing/road-goldens.mjs",
     "test:building-description": "node --experimental-strip-types --test tools/building-description/*.test.mjs",
