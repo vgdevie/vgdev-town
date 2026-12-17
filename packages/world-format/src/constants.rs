@@ -855,6 +855,8 @@ pub mod building {
     pub const BLENDER_DEFAULT_PRESET: i32 = 5;
     pub const BLENDER_BACKGROUND: f64 = 0.18;
     pub const BLENDER_VIEW_PADDING: f64 = 1.1;
+    pub const BLENDER_RUN_LOG_TAIL_CHARACTERS: i32 = 4096;
+    pub const IMAGES_MODELING_MAX_ITERATIONS: i32 = 3;
     pub const BUNDLE_COLOR_WARN_DELTA_E: i32 = 10;
     pub const MAX_TEXTURE_REQUEST_CHARACTERS: i32 = 200;
     pub const MAX_SOCKET_TAGS: i32 = 8;

@@ -288,6 +288,48 @@ test("bundle init applies notes without letting them override shape and preserve
   );
 });
 
+test("images route requires a bundle and records the built package and modeling iterations", async (t) => {
+  const { dir, bytes, init, read, run } = await setup(t);
+  const max = GAME_CONSTANTS.building.imagesModelingMaxIterations;
+  for (const args of [
+    ["--route", "images", "--modeling-iterations", "1"],
+    ["--route", "model", "--modeling-iterations", "1"],
+  ]) {
+    assert.equal((await init(...args)).errors[0].code, "ARGUMENT_ERROR");
+  }
+  assert.equal((await init()).code, 0);
+  const packagePath = await writeZip(join(dir, "built.zip"), [
+    ["iso.png", bytes],
+  ]);
+  const attach = (...args) =>
+    run("reconstruct", "bundle", "sample", "--bundle", packagePath, ...args);
+  for (const iterations of [undefined, "0", String(max + 1), "1.5"]) {
+    const response = await attach(
+      "--route",
+      "images",
+      ...(iterations === undefined ? [] : ["--modeling-iterations", iterations]),
+    );
+    assert.equal(response.errors[0].code, "ARGUMENT_ERROR");
+  }
+  const response = await attach(
+    "--route",
+    "images",
+    "--modeling-iterations",
+    String(max),
+  );
+  // The package has no exports, so the mandatory Blender check stops the route.
+  assert.notEqual(response.code, 0);
+  const result = await read("result.json");
+  assert.equal(result.route, "images");
+  assert.equal(result.bundle_path, packagePath);
+  assert.equal(result.modeling_iterations, max);
+  await attach("--route", "description");
+  const described = await read("result.json");
+  assert.equal(described.route, "description");
+  assert.equal(Object.hasOwn(described, "bundle_path"), false);
+  assert.equal(Object.hasOwn(described, "modeling_iterations"), false);
+});
+
 test("unsafe bundles leave no output and a rejected replacement preserves the previous package", async (t) => {
   const { dir, folder, bytes, run } = await setup(t);
   const opts = GAME_CONSTANTS.building;

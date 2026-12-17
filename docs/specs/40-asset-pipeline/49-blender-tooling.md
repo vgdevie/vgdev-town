@@ -17,7 +17,7 @@ ADR 0029. Blender — инструмент машины агентов (сейч
 | `pnpm blender views <glb|blend> --out <dir> [--preset <n>]` | ортографические кадры фасадов, крыши и пресета игры с плоским светом (альбедо) |
 | `pnpm blender adapt <bundle-dir> --out <asset-dir>` | маршрут «модель» (ниже) |
 | `pnpm blender bake-facades <bundle-dir> --masses <shape.json> --out <dir>` | запечённые фасады для маршрута «описание» |
-| `pnpm blender run <script.py> -- …` | произвольный скрипт агента — только в маршруте «по картинкам», в рабочей папке |
+| `pnpm blender run <script.py> [-- …]` | произвольный скрипт агента — только в маршруте «по картинкам», в рабочей папке |
 
 - Для машинного чтения используйте `pnpm --silent blender …`: один JSON-отчёт, ненулевой код завершения при ошибке. `check` проверяет `shape.obj`, `visual.glb`, геометрию по `notes.json` и `building_ref.blend`, если сцена есть в папке. `sourceScene` показывает, проверялась ли сцена. Сходство с референсом, достоверность цветов и семантику деталей проверяет человек.
 - `views` пишет `n.png`, `e.png`, `s.png`, `w.png`, `top.png` и `ref.png`; без `--preset` используется SW 30° (№ 5). Материалы Principled и unlit рендерятся по альбедо, включая связанные текстуры.
@@ -40,3 +40,6 @@ ADR 0029. Blender — инструмент машины агентов (сейч
 
 ## Маршрут «по картинкам»
 - Строитель сам выполняет роль `docs/agents/blender-reference.md` через `pnpm blender run` (скрипты в рабочей папке, `workspace/buildings/<id>/blender/`), собирает пакет и подаёт его в маршрут «модель». Проверка `blender check` обязательна; критик сравнивает пакет с референсами до `adapt`.
+- `run` принимает только `.py` внутри `workspace/buildings/<id>/blender/` (после разрешения ссылок), запускает Blender с теми же флагами, что и остальные команды, с текущей папкой `blender/` и таймаутом `building.blenderTimeoutMs`. Каждый запуск, включая неудачный, дописывается строкой JSON в `blender/runs.jsonl`: время, путь скрипта, SHA-256, аргументы, код выхода, длительность, хвосты stdout/stderr (`building.blenderRunLogTailCharacters`). Ненулевой выход — `BLENDER_SCRIPT_FAILED`, путь вне папки — `BLENDER_SCRIPT_LOCATION`.
+- Итерация моделирования = правка скрипта → `run` → `check` → `views` → критик по `iso.png` и кадрам против референсов. Не больше `building.imagesModelingMaxIterations` (3) итераций; после последней пакет идёт в «модель» как есть, остаточные расхождения — в `notes.json.approximations` и отчёт.
+- Число итераций и путь к ZIP передаются в `reconstruct bundle … --route images --modeling-iterations <n>` (`48`, «Маршруты»).

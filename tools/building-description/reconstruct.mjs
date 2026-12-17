@@ -15,7 +15,15 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { PNG } from "pngjs";
 import {
@@ -213,11 +221,16 @@ function parseCommand(args) {
       image: { type: "string", multiple: true },
       bundle: stringOption,
       route: stringOption,
+      "modeling-iterations": stringOption,
       source: stringOption,
       hint: stringOption,
       ...shapeOptions,
     },
-    bundle: { bundle: stringOption, route: stringOption },
+    bundle: {
+      bundle: stringOption,
+      route: stringOption,
+      "modeling-iterations": stringOption,
+    },
     shape: shapeOptions,
     step: {
       desc: stringOption,
@@ -262,9 +275,28 @@ function parseCommand(args) {
   const expectedPositionals = action === "camera-select" ? 2 : 1;
   if (
     values.route !== undefined &&
-    !["model", "description"].includes(values.route)
+    !["model", "description", "images"].includes(values.route)
   )
-    throw argumentError("--route must be model or description.");
+    throw argumentError("--route must be model, description or images.");
+  const maxModeling = GAME_CONSTANTS.building.imagesModelingMaxIterations;
+  if (
+    (values.route === "images") !==
+      (values["modeling-iterations"] !== undefined) &&
+    action !== "step"
+  )
+    throw argumentError(
+      "--route images requires --modeling-iterations, and only it accepts the option.",
+    );
+  if (
+    values["modeling-iterations"] !== undefined &&
+    !(
+      /^[1-9]\d*$/.test(values["modeling-iterations"]) &&
+      Number(values["modeling-iterations"]) <= maxModeling
+    )
+  )
+    throw argumentError(
+      `--modeling-iterations must be an integer from 1 to ${maxModeling}.`,
+    );
   const [id, presetNumber] = positionals;
   if (positionals.length !== expectedPositionals || !isWorkspaceId(id))
     throw argumentError(
@@ -323,8 +355,8 @@ async function objectOption(value, option) {
 
 async function init(folder, values) {
   const paths = values.image ?? [];
-  if (!values.bundle && values.route === "model")
-    throw argumentError("--route model requires a bundle.");
+  if (!values.bundle && ["model", "images"].includes(values.route))
+    throw argumentError(`--route ${values.route} requires a bundle.`);
   if ((!values.bundle && paths.length < 1) || paths.length > 3)
     throw argumentError("Provide 1 to 3 --image arguments.");
   const hints = values.hint ? await objectOption(values.hint, "--hint") : {};
@@ -404,7 +436,7 @@ async function init(folder, values) {
   }
   if (bundle) {
     await writeBundle(folder, bundle);
-    await configureBundleRoute(folder, values.route, bundle, result, 1);
+    await configureBundleRoute(folder, values, bundle, result, 1);
   } else if (shape) await writeShape(folder, shape, hints);
   return {
     ok: true,
@@ -415,11 +447,23 @@ async function init(folder, values) {
   };
 }
 
-async function configureBundleRoute(folder, route, bundle, result, version) {
+async function configureBundleRoute(folder, values, bundle, result, version) {
   const checked = await logBlenderCheck(folder);
-  result.route = route ?? (checked.ok ? "model" : "description");
+  result.route = values.route ?? (checked.ok ? "model" : "description");
+  if (result.route === "images") {
+    const path = resolve(values.bundle);
+    const local = relative(root, path);
+    result.bundle_path =
+      local.startsWith("..") || isAbsolute(local)
+        ? path
+        : local.split(sep).join("/");
+    result.modeling_iterations = Number(values["modeling-iterations"]);
+  } else {
+    delete result.bundle_path;
+    delete result.modeling_iterations;
+  }
   await writeJson(join(folder, "result.json"), result);
-  if (result.route !== "model") return;
+  if (result.route === "description") return;
   if (!checked.ok)
     throw new CliError(
       checked.issues[0].code,
@@ -765,7 +809,7 @@ async function attachBundle(folder, values, result) {
   result.shape_gaps = bundle.shape?.summary.shape_gaps ?? [];
   result.critic_last = null;
   if (result.status === "ready_for_review") result.status = "stopped";
-  await configureBundleRoute(folder, values.route, bundle, result, version);
+  await configureBundleRoute(folder, values, bundle, result, version);
   return {
     ok: true,
     source: manifest,
@@ -1117,17 +1161,18 @@ async function step(
       result.route ??
       description?.geometry?.source ??
       "description";
+    const source = route === "images" ? "model" : route;
     if (
       description &&
-      route !== (description.geometry?.source ?? "description")
+      source !== (description.geometry?.source ?? "description")
     ) {
       throw argumentError(
         `--route ${route} does not match the description geometry source.`,
       );
     }
-    if (route === "model" && !(await visualModel(folder)))
+    if (source === "model" && !(await visualModel(folder)))
       throw argumentError(
-        "--route model requires a checked bundle with visual.glb.",
+        `--route ${route} requires a checked bundle with visual.glb.`,
       );
     result.route = route;
     try {
@@ -1145,7 +1190,7 @@ async function step(
       evidence,
       assetDirectory: folder,
     });
-    if (validation.errors.length === 0 && manifest.shape && route !== "model") {
+    if (validation.errors.length === 0 && manifest.shape && source !== "model") {
       validation.errors.push(
         ...(await sketchIssues(folder, manifest.shape, description)),
       );

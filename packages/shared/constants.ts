@@ -858,6 +858,8 @@ export const GAME_CONSTANTS = {
     blenderDefaultPreset: 5,
     blenderBackground: 0.18,
     blenderViewPadding: 1.1,
+    blenderRunLogTailCharacters: 4096,
+    imagesModelingMaxIterations: 3,
     bundleColorWarnDeltaE: 10,
     maxTextureRequestCharacters: 200,
     maxSocketTags: 8,

@@ -1,15 +1,26 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  appendFile,
   copyFile,
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import {
+  basename,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
@@ -219,6 +230,114 @@ export async function checkBundle(directory, { exportsOnly = false } = {}) {
     ...result,
     ok: result.ok && issues.length === 0,
     issues: [...issues, ...result.issues],
+  };
+}
+
+const workspaceRoot = resolve(import.meta.dirname, "../../workspace/buildings");
+const lastCharacters = (text) =>
+  (text ?? "").trim().slice(-building.blenderRunLogTailCharacters);
+
+// Agent scripts run only from workspace/buildings/<id>/blender/ and every run is journaled there.
+export async function runScript(
+  scriptPath,
+  args = [],
+  { workspace = workspaceRoot } = {},
+) {
+  const outside = () =>
+    new BlenderError(
+      "BLENDER_SCRIPT_LOCATION",
+      "Agent scripts must be .py files inside workspace/buildings/<id>/blender/.",
+    );
+  let root;
+  let script;
+  try {
+    root = await realpath(resolve(workspace));
+    script = await realpath(resolve(scriptPath));
+  } catch (error) {
+    if (error.code === "ENOENT") throw outside();
+    throw error;
+  }
+  const parts = relative(root, script).split(sep);
+  if (
+    parts.length < 3 ||
+    isAbsolute(relative(root, script)) ||
+    parts[0] === ".." ||
+    !/^[a-z0-9][a-z0-9_-]*$/.test(parts[0]) ||
+    parts[1] !== "blender" ||
+    extname(script).toLowerCase() !== ".py" ||
+    !(await stat(script)).isFile()
+  ) {
+    throw outside();
+  }
+  const directory = join(root, parts[0], "blender");
+  const executable = process.env.BLENDER_PATH || "blender";
+  const started = performance.now();
+  let exit = 0;
+  let stdout = "";
+  let stderr = "";
+  let failure = null;
+  try {
+    ({ stdout, stderr } = await exec(
+      executable,
+      [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1",
+        "--python",
+        script,
+        "--",
+        ...args,
+      ],
+      {
+        cwd: directory,
+        shell: false,
+        windowsHide: true,
+        timeout: building.blenderTimeoutMs,
+        killSignal: "SIGKILL",
+        maxBuffer: building.bundleMaxBytes,
+      },
+    ));
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      throw new BlenderError(
+        "BLENDER_NOT_FOUND",
+        "Blender was not found. Set BLENDER_PATH to blender.exe or add blender to PATH, then run pnpm blender doctor.",
+        error,
+      );
+    }
+    ({ stdout = "", stderr = "" } = error);
+    exit = Number.isInteger(error.code) ? error.code : 1;
+    failure = error.killed
+      ? issue(
+          "BLENDER_TIMEOUT",
+          `Blender exceeded ${building.blenderTimeoutMs} ms.`,
+        )
+      : issue(
+          "BLENDER_SCRIPT_FAILED",
+          lastCharacters(stderr) || lastCharacters(stdout) || error.message,
+        );
+  }
+  const entry = {
+    at: new Date().toISOString(),
+    script: relative(directory, script).split(sep).join("/"),
+    sha256: createHash("sha256")
+      .update(await readFile(script))
+      .digest("hex"),
+    args,
+    exit,
+    duration_ms: Math.round(performance.now() - started),
+    stdout: lastCharacters(stdout),
+    stderr: lastCharacters(stderr),
+  };
+  const journal = join(directory, "runs.jsonl");
+  await appendFile(journal, `${JSON.stringify(entry)}\n`);
+  return {
+    ok: failure === null,
+    ...entry,
+    journal,
+    issues: failure ? [failure] : [],
   };
 }
 
@@ -525,13 +644,17 @@ async function adaptAsset(directory, destination) {
 async function main(args) {
   const [command, ...tail] = args;
   const usage =
-    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | bake-facades <bundle-dir> --masses <shape.json> --out <dir> | views <glb|blend> --out <dir> [--preset <n>]";
+    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | bake-facades <bundle-dir> --masses <shape.json> --out <dir> | views <glb|blend> --out <dir> [--preset <n>] | run <workspace/buildings/<id>/blender/script.py> [-- args…]";
   if (command === "doctor" && tail.length === 0) {
     return invoke(command, {
       pixels: building.blenderDoctorPixels,
       background: building.blenderBackground,
       padding: building.blenderViewPadding,
     });
+  }
+  if (command === "run" && tail.length > 0 && !tail[0].startsWith("--")) {
+    const [file, ...rest] = tail;
+    return runScript(file, rest[0] === "--" ? rest.slice(1) : rest);
   }
   if (command === "check" && tail.length === 1 && !tail[0].startsWith("--")) {
     return checkBundle(tail[0]);

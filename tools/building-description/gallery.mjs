@@ -130,14 +130,15 @@ function card({
         "<p>Замечаний нет.</p>",
       )}`
     : noData;
+  const modelRoute = result.route === "model" || result.route === "images";
   return `<article id="${escape(id)}">
   <h2>${escape(id)}</h2>
-  <p>Статус: <code>${escape(status)}</code>${version ? ` · v${escape(version)}` : ""}</p>
+  <p>Статус: <code>${escape(status)}</code>${version ? ` · v${escape(version)}` : ""}${result.route === "images" ? ` · по картинкам, итераций моделирования: ${escape(result.modeling_iterations)}` : ""}</p>
   <section><h3>Модели</h3><p>Строитель: ${escape(models.builder ?? "не указана")} · Критик: ${escape(models.critic ?? "не указана")}</p></section>
   <div class="comparison${visualRenders ? " triptych" : ""}">
     ${figure("Оригинал", original)}
-    ${visualRenders ? figure(result.route === "model" ? "До стилизации · visual.glb" : "Модель-референс · visual.glb", visualRenders.ref) : ""}
-    ${figure(result.route === "model" ? "После стилизации" : camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
+    ${visualRenders ? figure(modelRoute ? "До стилизации · visual.glb" : "Модель-референс · visual.glb", visualRenders.ref) : ""}
+    ${figure(modelRoute ? "После стилизации" : camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
   </div>
   ${
     bundle

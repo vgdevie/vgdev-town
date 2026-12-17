@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 import { decodeImage } from "../building-description/validate.mjs";
-import { checkBundle } from "./cli.mjs";
+import { checkBundle, runScript } from "./cli.mjs";
 
 const exec = promisify(execFile);
 const cli = join(import.meta.dirname, "cli.mjs");
@@ -40,6 +40,74 @@ test("doctor reports a missing configured Blender executable", async (t) => {
   assert.equal(report.issues[0].code, "BLENDER_NOT_FOUND");
   assert.match(report.issues[0].message, /BLENDER_PATH/);
 });
+
+test("run rejects scripts outside a workspace blender folder", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "vgdev run scripts "));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  await mkdir(join(workspace, "school", "blender"), { recursive: true });
+  await mkdir(join(workspace, "school", "other"), { recursive: true });
+  for (const file of [
+    join(workspace, "school", "other", "model.py"),
+    join(workspace, "school", "blender", "model.txt"),
+    join(workspace, "model.py"),
+  ]) {
+    await writeFile(file, "print('never')\n");
+    await assert.rejects(runScript(file, [], { workspace }), {
+      code: "BLENDER_SCRIPT_LOCATION",
+    });
+  }
+  await assert.rejects(
+    runScript(join(workspace, "school", "blender", "missing.py"), [], {
+      workspace,
+    }),
+    { code: "BLENDER_SCRIPT_LOCATION" },
+  );
+  await assert.rejects(
+    stat(join(workspace, "school", "blender", "runs.jsonl")),
+    { code: "ENOENT" },
+  );
+});
+
+test(
+  "run executes a workspace script in its blender folder and journals it",
+  {
+    skip: process.env.BLENDER_PATH ? false : "BLENDER_PATH is not set",
+    timeout: 3 * timeout,
+  },
+  async (t) => {
+    const workspace = await mkdtemp(join(tmpdir(), "vgdev run scripts "));
+    t.after(() => rm(workspace, { recursive: true, force: true }));
+    const folder = join(workspace, "school", "blender");
+    await mkdir(join(folder, "scripts"), { recursive: true });
+    const good = join(folder, "scripts", "make.py");
+    await writeFile(
+      good,
+      "import sys, pathlib\npathlib.Path('made.txt').write_text(sys.argv[sys.argv.index('--') + 1])\n",
+    );
+    const bad = join(folder, "broken.py");
+    await writeFile(bad, "raise RuntimeError('model failed')\n");
+    const made = await runScript(good, ["a b"], { workspace });
+    assert.equal(made.ok, true, JSON.stringify(made));
+    assert.equal(await readFile(join(folder, "made.txt"), "utf8"), "a b");
+    const failed = await runScript(bad, [], { workspace });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.exit, 1);
+    assert.equal(failed.issues[0].code, "BLENDER_SCRIPT_FAILED");
+    assert.match(failed.issues[0].message, /model failed/);
+    const journal = (await readFile(join(folder, "runs.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      journal.map(({ script, args, exit }) => [script, args, exit]),
+      [
+        ["scripts/make.py", ["a b"], 0],
+        ["broken.py", [], 1],
+      ],
+    );
+    assert.match(journal[0].sha256, /^[0-9a-f]{64}$/);
+  },
+);
 
 test(
   "headless Blender reference bundles",
