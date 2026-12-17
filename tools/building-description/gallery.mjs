@@ -114,6 +114,7 @@ function card({
   rejection,
 }) {
   const { final_version: version, status, schema_gaps: gaps } = result;
+  const models = result.models ?? {};
   const inferred = inferredPaths(description);
   const low = Object.entries(description?.confidence ?? {}).filter(
     ([, score]) => score < confidenceThreshold,
@@ -129,6 +130,7 @@ function card({
   return `<article id="${escape(id)}">
   <h2>${escape(id)}</h2>
   <p>Статус: <code>${escape(status)}</code>${version ? ` · v${escape(version)}` : ""}</p>
+  <section><h3>Модели</h3><p>Строитель: ${escape(models.builder ?? "не указана")} · Критик: ${escape(models.critic ?? "не указана")}</p></section>
   <div class="comparison">
     ${figure("Оригинал", original)}
     ${figure(camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}

@@ -29,6 +29,14 @@ async function setup(t, aspects = []) {
   await writeFile(draft, await readFile(description));
   const workspace = join(dir, "workspace", "buildings");
   const folder = join(workspace, "sample");
+  const taskRoot = join(dir, "task-root");
+  const taskDirectory = join(taskRoot, "docs", "tasks", "C-buildings");
+  const taskFile = join(taskDirectory, "C-29.md");
+  await mkdir(taskDirectory, { recursive: true });
+  await writeFile(
+    taskFile,
+    '---\nid: "C-29"\nstatus: "todo"\n---\n\n# C-29\n',
+  );
   const assets = join(dir, "assets", "buildings");
   const examples = join(dir, "examples");
   const calls = [];
@@ -82,7 +90,15 @@ async function setup(t, aspects = []) {
           },
         },
       },
-      { workspace, render, renderSheet, renderPreset, assets, examples },
+      {
+        workspace,
+        taskRoot,
+        render,
+        renderSheet,
+        renderPreset,
+        assets,
+        examples,
+      },
     );
     return { code, ...JSON.parse(stdout) };
   }
@@ -102,6 +118,8 @@ async function setup(t, aspects = []) {
     examples,
     folder,
     init,
+    taskFile,
+    taskRoot,
     initialize,
     read,
     run,
@@ -344,6 +362,7 @@ test("records references, versions, skipped steps and proportion decisions", asy
     "iterations",
     "mode",
     "model_calls",
+    "models",
     "schema_gaps",
     "shape_gaps",
     "skipped",
@@ -351,6 +370,7 @@ test("records references, versions, skipped steps and proportion decisions", asy
     "timings",
     "validator",
   ]);
+  assert.deepEqual(result.models, { builder: null, critic: null });
   assert.equal(result.status, "ready_for_review");
   assert.equal(result.iterations, 2);
   assert.equal(result.final_version, 2);
@@ -573,7 +593,98 @@ test("critic input is isolated and critic responses are schema-validated", async
   assert.equal(result.critic_last.verdict, "good_enough");
 });
 
-test("a valid retry renders without bbox, but a high-impact gap stops further steps", async (t) => {
+test("shape mode excludes locked fields from critic input and reports model names", async (t) => {
+  const { draft, folder, init, read, run, step } = await setup(t);
+  const sketch = join(dirname(draft), "shape.obj");
+  await writeFile(
+    sketch,
+    await readFile(
+      fileURLToPath(new URL("./fixtures/shape-gable.obj", import.meta.url)),
+    ),
+  );
+  assert.equal((await init("--shape", sketch)).code, 0);
+
+  const scaffold = await read("desc_v1.json");
+  const descriptionDraft = JSON.parse(await readFile(description, "utf8"));
+  descriptionDraft.footprint_tiles = scaffold.footprint_tiles;
+  descriptionDraft.masses = scaffold.masses.map((mass, index) => ({
+    ...descriptionDraft.masses[index],
+    ...mass,
+    roof: { ...mass.roof, material: "roof_tile_red" },
+  }));
+  descriptionDraft.sockets = [];
+  await writeFile(draft, JSON.stringify(descriptionDraft));
+  const build = await step("--model", "builder-model");
+  assert.equal(build.code, 0, JSON.stringify(build));
+  assert.deepEqual(build.result.models, {
+    builder: "builder-model",
+    critic: null,
+  });
+
+  const input = await run("critic-input", "sample");
+  assert.equal(input.mode, "shape");
+  assert.equal(input.field_paths.includes("/masses/0/floors"), false);
+  assert.equal(input.field_paths.includes("/masses/0/roof/type"), false);
+  assert.equal(input.field_paths.includes("/masses/0/roof/material"), true);
+
+  const lockedResponse = join(folder, "locked-critic.json");
+  await writeFile(
+    lockedResponse,
+    JSON.stringify({
+      findings: [
+        {
+          field: "masses[0].roof.type",
+          observed: "flat",
+          expected: "gable",
+          severity: "high",
+        },
+      ],
+      camera_preset: null,
+      verdict: "continue",
+    }),
+  );
+  const rejected = await run(
+    "critic-save",
+    "sample",
+    lockedResponse,
+    "--model",
+    "critic-model",
+  );
+  assert.equal(rejected.code, 1);
+  assert.equal(rejected.errors[0].code, "CRITIC_SHAPE_LOCKED");
+
+  const validResponse = join(folder, "shape-critic.json");
+  await writeFile(
+    validResponse,
+    JSON.stringify({
+      findings: [],
+      camera_preset: null,
+      verdict: "good_enough",
+    }),
+  );
+  const saved = await run(
+    "critic-save",
+    "sample",
+    validResponse,
+    "--model",
+    "critic-model",
+  );
+  assert.equal(saved.code, 0);
+  assert.deepEqual(saved.result.models, {
+    builder: "builder-model",
+    critic: "critic-model",
+  });
+
+  const gallery = await run("gallery");
+  assert.match(
+    await readFile(gallery.path, "utf8"),
+    /Строитель: builder-model · Критик: critic-model/,
+  );
+  const evaluation = await run("eval");
+  assert.deepEqual(evaluation.runs[0].models, saved.result.models);
+});
+
+test("a valid retry renders without bbox, but a high-impact gap waits for a decision", async (t) => {
   const { calls, draft, folder, initialize, read, run, step } = await setup(t);
   assert.equal((await initialize()).code, 0);
   await writeFile(draft, "{}");
@@ -595,16 +706,105 @@ test("a valid retry renders without bbox, but a high-impact gap stops further st
     "high",
   );
   assert.equal(gap.code, 0);
-  assert.equal((await step()).errors[0].code, "SCHEMA_GAP");
+  assert.equal(gap.result.status, "waiting_decision");
+  assert.equal((await step()).errors[0].code, "WAITING_DECISION");
   assert.deepEqual(calls, [{ description: "desc_v1.json", measure: false }]);
   const result = await read("result.json");
-  assert.equal(result.status, "stopped");
+  assert.equal(result.status, "waiting_decision");
   assert.equal(result.final_version, 1);
   assert.equal(result.schema_gaps[0].impact, "high");
   assert.match(
     await readFile(join(folder, "log.md"), "utf8"),
     /description invalid.*retry allowed[\s\S]*Skipped v1 proportions[\s\S]*Schema gap \(high\)/,
   );
+});
+
+test("gap decisions either allow a workaround or resume after a linked task closes", async (t) => {
+  const workaroundRun = await setup(t);
+  assert.equal((await workaroundRun.initialize()).code, 0);
+  assert.equal((await workaroundRun.step()).code, 0);
+  const goodCritic = join(workaroundRun.folder, "good-critic.json");
+  await writeFile(
+    goodCritic,
+    JSON.stringify({
+      findings: [],
+      camera_preset: null,
+      verdict: "good_enough",
+    }),
+  );
+  assert.equal(
+    (await workaroundRun.run("critic-save", "sample", goodCritic)).code,
+    0,
+  );
+  await workaroundRun.run(
+    "gap",
+    "sample",
+    "--field",
+    "facades.core",
+    "--observed",
+    "A continuous glazed core",
+    "--workaround",
+    "Use the nearest facade module",
+    "--impact",
+    "high",
+  );
+  const workaround = await workaroundRun.run(
+    "gap-decide",
+    "sample",
+    "--field",
+    "facades.core",
+    "--workaround",
+  );
+  assert.equal(workaround.code, 0);
+  assert.equal(workaround.result.status, "ready_for_review");
+  assert.equal(workaround.result.schema_gaps[0].impact, "medium");
+  assert.deepEqual(workaround.result.schema_gaps[0].decision, {
+    kind: "workaround",
+    decided_by: "human",
+    version: 1,
+  });
+  assert.equal((await workaroundRun.step()).version, 2);
+
+  const waitingRun = await setup(t);
+  assert.equal((await waitingRun.initialize()).code, 0);
+  assert.equal((await waitingRun.step()).code, 0);
+  const gap = await waitingRun.run(
+    "gap",
+    "sample",
+    "--field",
+    "facades.core",
+    "--observed",
+    "A continuous glazed core",
+    "--workaround",
+    "Use the nearest facade module",
+    "--impact",
+    "high",
+    "--task",
+    "C-29",
+  );
+  assert.equal(gap.code, 0);
+  assert.equal(gap.result.schema_gaps[0].task, "C-29");
+  const decision = await waitingRun.run(
+    "gap-decide",
+    "sample",
+    "--field",
+    "facades.core",
+    "--wait-for",
+    "C-29",
+  );
+  assert.equal(decision.code, 0);
+  assert.equal(decision.result.status, "waiting_schema");
+  assert.equal((await waitingRun.step()).errors[0].code, "WAITING_SCHEMA");
+
+  await writeFile(
+    waitingRun.taskFile,
+    '---\nid: "C-29"\nstatus: "done"\n---\n\n# C-29\n',
+  );
+  const resumed = await waitingRun.step();
+  assert.equal(resumed.code, 0);
+  assert.equal(resumed.version, 2);
+  assert.equal(resumed.result.status, "ready_for_review");
+  assert.equal(resumed.result.schema_gaps[0].resolved, true);
 });
 
 test("camera sheet selection is saved, rerenders ref and persists for later versions", async (t) => {

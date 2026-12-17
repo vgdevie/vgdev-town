@@ -30,6 +30,7 @@ import { galleryHtml } from "./gallery.mjs";
 import {
   rasterizeShape,
   shapeLockIssues,
+  shapeLockedPaths,
   shapeTopPng,
   ShapeSketchError,
   summarizeShape,
@@ -41,6 +42,7 @@ import {
   parseCameraSelection,
   serializeCameraPreset,
 } from "../render-headless/camera-presets.mjs";
+import { TASK_ID_PATTERN, loadTasks } from "../tasks/metadata.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const maxAttempts = 3;
@@ -82,6 +84,21 @@ const isWorkspaceId = (id) =>
 
 function parseCommand(args) {
   const [command, subcommand, ...tail] = args;
+  if (command === "eval") {
+    const { positionals, tokens } = parseArgs({
+      args: args.slice(1),
+      options: { json: { type: "boolean" } },
+      allowPositionals: true,
+      tokens: true,
+    });
+    if (
+      tokens.some((token) => token.kind === "option" && token.name !== "json") ||
+      !positionals.every(isWorkspaceId)
+    ) {
+      throw argumentError("Expected eval [id…] [--json].");
+    }
+    return { action: command, id: undefined, values: { ids: positionals } };
+  }
   if (["gallery", "accept", "reject"].includes(command)) {
     const { positionals, tokens } = parseArgs({
       args: args.slice(1),
@@ -111,7 +128,10 @@ function parseCommand(args) {
   if (command === "critic-input" || command === "critic-save") {
     const { values, positionals, tokens } = parseArgs({
       args: args.slice(1),
-      options: { json: { type: "boolean" } },
+      options: {
+        ...(command === "critic-save" && { model: { type: "string" } }),
+        json: { type: "boolean" },
+      },
       allowPositionals: true,
       tokens: true,
     });
@@ -131,10 +151,24 @@ function parseCommand(args) {
         "Expected one workspace id using lowercase letters, digits, _ or -. ",
       );
     }
+    const allowedOptions =
+      command === "critic-save" ? ["json", "model"] : ["json"];
     if (
-      tokens.some((token) => token.kind === "option" && token.name !== "json")
+      tokens.some(
+        (token) =>
+          token.kind === "option" && !allowedOptions.includes(token.name),
+      )
     ) {
       throw argumentError("Unknown critic command option.");
+    }
+    const optionNames = tokens
+      .filter((token) => token.kind === "option")
+      .map(({ name }) => name);
+    if (new Set(optionNames).size !== optionNames.length) {
+      throw argumentError("Options may only appear once.");
+    }
+    if (values.model !== undefined && !values.model.trim()) {
+      throw argumentError("--model must not be empty.");
     }
     return {
       action: command,
@@ -145,6 +179,7 @@ function parseCommand(args) {
   }
   const action =
     command === "gap" ||
+    command === "gap-decide" ||
     command === "camera-sheet" ||
     command === "camera-select"
       ? command
@@ -163,12 +198,18 @@ function parseCommand(args) {
       ...shapeOptions,
     },
     shape: shapeOptions,
-    step: { desc: stringOption, bbox: stringOption },
+    step: { desc: stringOption, bbox: stringOption, model: stringOption },
     gap: {
       field: stringOption,
       observed: stringOption,
       workaround: stringOption,
       impact: stringOption,
+      task: stringOption,
+    },
+    "gap-decide": {
+      field: stringOption,
+      workaround: { type: "boolean" },
+      "wait-for": stringOption,
     },
     "camera-sheet": {},
     "camera-select": {},
@@ -183,9 +224,9 @@ function parseCommand(args) {
   }
   const { values, positionals, tokens } = parseArgs({
     args:
-      command === "gap"
+      command === "gap" || command === "gap-decide"
         ? args.slice(1)
-        : command === "camera-sheet" || command === "camera-select"
+        :         command === "camera-sheet" || command === "camera-select"
           ? [subcommand, ...tail]
           : tail,
     options: { ...options[action], json: { type: "boolean" } },
@@ -203,6 +244,26 @@ function parseCommand(args) {
     (!/^[1-8]$/.test(presetNumber) || !getCameraPreset(Number(presetNumber)))
   ) {
     throw argumentError("Camera preset number must be between 1 and 8.");
+  }
+  if (
+    (action === "step" || action === "critic-save") &&
+    values.model !== undefined &&
+    !values.model.trim()
+  ) {
+    throw argumentError("--model must not be empty.");
+  }
+  if (
+    action === "gap-decide" &&
+    Boolean(values.workaround) === Boolean(values["wait-for"])
+  ) {
+    throw argumentError("Choose exactly one of --workaround or --wait-for.");
+  }
+  if (
+    action === "gap-decide" &&
+    values["wait-for"] !== undefined &&
+    !TASK_ID_PATTERN.test(values["wait-for"])
+  ) {
+    throw argumentError("--wait-for must be a valid task ID.");
   }
   const singleOptions = tokens.filter(
     (token) => token.kind === "option" && token.name !== "image",
@@ -293,6 +354,7 @@ async function init(folder, values) {
     validator: null,
     timings: [],
     model_calls: [],
+    models: { builder: null, critic: null },
   };
   await writeJson(join(folder, "result.json"), result);
   await writeFile(join(folder, "log.md"), "# Reconstruction log\n\n");
@@ -591,13 +653,74 @@ async function loadSelectedCamera(folder, version) {
   return undefined;
 }
 
-async function step(folder, values, result, render) {
+function tasksById(taskRoot) {
+  return new Map(
+    loadTasks(taskRoot).map(({ metadata }) => [metadata.id, metadata]),
+  );
+}
+
+function unresolvedHighGaps(result) {
+  return result.schema_gaps.filter(
+    ({ impact, resolved, decision }) =>
+      impact === "high" && !resolved && !decision,
+  );
+}
+
+async function resumeWaitingSchema(folder, result, taskRoot) {
+  if (result.status !== "waiting_schema") return;
+  const waiting = result.schema_gaps.filter(
+    ({ decision, resolved }) =>
+      decision?.kind === "wait_for" && !resolved,
+  );
+  const tasks = tasksById(taskRoot);
+  const open = waiting.filter(
+    ({ decision }) => tasks.get(decision.task_id)?.status !== "done",
+  );
+  if (open.length) {
+    throw new CliError(
+      "WAITING_SCHEMA",
+      `Waiting for task(s): ${open.map(({ decision }) => decision.task_id).join(", ")}.`,
+    );
+  }
+  for (const gap of waiting) gap.resolved = true;
+  result.status = unresolvedHighGaps(result).length
+    ? "waiting_decision"
+    : result.final_version
+      ? "ready_for_review"
+      : "stopped";
+  await writeJson(join(folder, "result.json"), result);
+  await workspaceLog(
+    folder,
+    `Schema task(s) closed; continuing from the next version.`,
+  );
+}
+
+async function step(folder, values, result, render, taskRoot) {
   if (!values.desc) throw argumentError("Provide --desc <description.json>.");
+  result.models ??= { builder: null, critic: null };
+  if (values.model) result.models.builder = values.model.trim();
+  await resumeWaitingSchema(folder, result, taskRoot);
+  if (result.status === "waiting_schema") {
+    throw new CliError(
+      "WAITING_SCHEMA",
+      "Reconstruction is waiting for a schema task to close.",
+    );
+  }
+  if (result.status === "waiting_decision" || unresolvedHighGaps(result).length) {
+    throw new CliError(
+      "WAITING_DECISION",
+      "Reconstruction is waiting for a human schema-gap decision.",
+    );
+  }
   const critic = result.critic_last;
   const rejection = await readRejection(folder);
+  const decidedSinceCritic = result.schema_gaps.some(
+    ({ decision }) => decision?.version === result.final_version,
+  );
   if (
     critic?.version === result.final_version &&
     rejection?.version !== result.final_version &&
+    !decidedSinceCritic &&
     critic?.verdict === "good_enough" &&
     !critic.findings?.some(({ severity }) =>
       ["high", "medium"].includes(severity),
@@ -606,12 +729,6 @@ async function step(folder, values, result, render) {
     throw new CliError(
       "ITERATION_GOOD_ENOUGH",
       "Iteration stopped by an accepted good-enough critic verdict.",
-    );
-  }
-  if (result.schema_gaps.some(({ impact }) => impact === "high")) {
-    throw new CliError(
-      "SCHEMA_GAP",
-      "Reconstruction is stopped by a high-impact schema gap.",
     );
   }
   if (result.iterations >= maxIterations)
@@ -953,6 +1070,32 @@ function collectDescriptionFields(
   return { fields, paths };
 }
 
+function normalizedShapePath(path) {
+  return path.replace(/\/\d+(?=\/|$)/g, "/*");
+}
+
+function isShapeLockedPath(path, lockedPaths) {
+  const normalized = normalizedShapePath(path);
+  return lockedPaths.some((lockedPath) => {
+    const locked = normalizedShapePath(lockedPath);
+    if (locked === "/masses") return normalized === locked;
+    return (
+      locked === normalized ||
+      locked.startsWith(`${normalized}/`)
+    );
+  });
+}
+
+function isShapeLockedFinding(field, lockedPaths) {
+  if (typeof field !== "string") return false;
+  const path = `/${field
+    .replace(/^\//, "")
+    .replace(/\[(\d+)\]/g, "/$1")
+    .replace(/\[\]/g, "/*")
+    .replace(/\./g, "/")}`;
+  return isShapeLockedPath(path, lockedPaths);
+}
+
 async function criticInput(folder, result) {
   if (!result.final_version) {
     throw new CliError(
@@ -965,6 +1108,19 @@ async function criticInput(folder, result) {
   const manifest = await readJson(join(folder, "input", "source.json"));
   const description = await readJson(join(folder, `desc_${name}.json`));
   const { fields, paths } = collectDescriptionFields(description);
+  const lockedPaths =
+    result.mode === "shape"
+      ? shapeLockedPaths(await readJson(join(folder, "shape.json")))
+      : [];
+  const fieldPaths = [...paths].filter(
+    (path) => !isShapeLockedPath(path, lockedPaths),
+  );
+  const availableFields =
+    result.mode === "shape"
+      ? [...fields].filter((field) =>
+          fieldPaths.some((path) => path.split("/").includes(field)),
+        )
+      : [...fields];
   const renders = {};
   for (const view of ["ref", "n", "e", "s", "w", "top"]) {
     const path = join(folder, "renders", name, `${view}.png`);
@@ -978,16 +1134,29 @@ async function criticInput(folder, result) {
   return {
     ok: true,
     critic_schema: "building-critic/1",
+    mode: result.mode,
     version,
     references: manifest.images.map(({ file, sha256 }) => ({ file, sha256 })),
     bbox: manifest.bbox,
     renders,
-    fields: [...fields].sort(),
-    field_paths: [...paths].sort(),
+    fields: availableFields.sort(),
+    field_paths: fieldPaths.sort(),
   };
 }
 
 async function criticSave(folder, values, result) {
+  if (result.status === "waiting_decision") {
+    throw new CliError(
+      "WAITING_DECISION",
+      "Resolve high-impact schema gaps before saving another critic response.",
+    );
+  }
+  if (result.status === "waiting_schema") {
+    throw new CliError(
+      "WAITING_SCHEMA",
+      "Wait for the linked schema task to close before saving another critic response.",
+    );
+  }
   if (!values.responseFile) throw argumentError("Provide <response.json>.");
   if (!result.final_version) {
     throw new CliError(
@@ -997,6 +1166,8 @@ async function criticSave(folder, values, result) {
   }
   const version = result.final_version;
   const name = `v${version}`;
+  result.models ??= { builder: null, critic: null };
+  if (values.model) result.models.critic = values.model.trim();
   let critic;
   try {
     critic = await readJson(resolve(values.responseFile));
@@ -1007,6 +1178,26 @@ async function criticSave(folder, values, result) {
     );
   }
   const validation = validateBuildingCritic(critic);
+  if (
+    result.mode === "shape" &&
+    isRecord(critic) &&
+    Array.isArray(critic.findings)
+  ) {
+    const lockedPaths = shapeLockedPaths(
+      await readJson(join(folder, "shape.json")),
+    );
+    for (const [index, finding] of critic.findings.entries()) {
+      if (isShapeLockedFinding(finding?.field, lockedPaths)) {
+        validation.errors.push(
+          makeCliIssue(
+            "CRITIC_SHAPE_LOCKED",
+            `/findings/${index}/field`,
+            `The shape-mode critic cannot assess "${finding.field}".`,
+          ),
+        );
+      }
+    }
+  }
   const criticFolder = join(folder, "critic");
   await mkdir(criticFolder, { recursive: true });
   const attemptsPath = join(criticFolder, `${name}.attempts.json`);
@@ -1055,8 +1246,8 @@ async function criticSave(folder, values, result) {
   return { ok: true, version, critic, result };
 }
 
-async function gap(folder, values, result) {
-  const { field, observed, workaround, impact } = values;
+async function gap(folder, values, result, taskRoot) {
+  const { field, observed, workaround, impact, task: taskId } = values;
   if (
     ![field, observed, workaround].every((value) => value?.trim()) ||
     !["high", "medium", "low"].includes(impact)
@@ -1065,14 +1256,122 @@ async function gap(folder, values, result) {
       "Provide --field, --observed, --workaround and --impact high|medium|low.",
     );
   }
-  result.schema_gaps.push({ field, observed, workaround, impact });
-  if (impact === "high") result.status = "stopped";
+  let task;
+  if (taskId !== undefined) {
+    if (!TASK_ID_PATTERN.test(taskId)) {
+      throw argumentError("--task must be a valid task ID.");
+    }
+    task = tasksById(taskRoot).get(taskId);
+    if (!task) {
+      throw new CliError("TASK_NOT_FOUND", `Task ${taskId} does not exist.`);
+    }
+  }
+  result.schema_gaps.push({
+    field,
+    observed,
+    workaround,
+    impact,
+    ...(taskId && { task: taskId }),
+  });
+  if (impact === "high") result.status = "waiting_decision";
   await writeJson(join(folder, "result.json"), result);
   await workspaceLog(
     folder,
     `Schema gap (${impact}): ${field} — ${observed}. Workaround: ${workaround}.${impact === "high" ? " Stopped." : ""}`,
   );
   return { ok: true, result };
+}
+
+async function gapDecide(folder, values, result, taskRoot) {
+  const pending = result.schema_gaps.filter(
+    ({ field, impact, decision, resolved }) =>
+      field === values.field &&
+      impact === "high" &&
+      !decision &&
+      !resolved,
+  );
+  if (!values.field?.trim() || pending.length === 0) {
+    throw new CliError(
+      "SCHEMA_GAP_NOT_PENDING",
+      `No undecided high-impact schema gap for field "${values.field ?? ""}".`,
+    );
+  }
+
+  if (values["wait-for"]) {
+    const task = tasksById(taskRoot).get(values["wait-for"]);
+    if (!task) {
+      throw new CliError(
+        "TASK_NOT_FOUND",
+        `Task ${values["wait-for"]} does not exist.`,
+      );
+    }
+    if (["done", "cancelled"].includes(task.status)) {
+      throw new CliError(
+        "TASK_NOT_OPEN",
+        `Task ${values["wait-for"]} is already ${task.status}.`,
+      );
+    }
+    for (const gap of pending) {
+      gap.task = task.id;
+      gap.decision = {
+        kind: "wait_for",
+        task_id: task.id,
+        decided_by: "human",
+        version: result.final_version,
+      };
+    }
+  } else {
+    for (const gap of pending) {
+      gap.impact = "medium";
+      gap.decision = {
+        kind: "workaround",
+        decided_by: "human",
+        version: result.final_version,
+      };
+    }
+  }
+
+  const waitingForTask = result.schema_gaps.some(
+    ({ decision, resolved }) =>
+      decision?.kind === "wait_for" && !resolved,
+  );
+  result.status = waitingForTask
+    ? "waiting_schema"
+    : unresolvedHighGaps(result).length
+      ? "waiting_decision"
+      : result.final_version
+        ? "ready_for_review"
+        : "stopped";
+  await writeJson(join(folder, "result.json"), result);
+  await workspaceLog(
+    folder,
+    values["wait-for"]
+      ? `Human decision: wait for task ${values["wait-for"]} for ${values.field}.`
+      : `Human decision: accept workaround for ${values.field}; impact lowered to medium.`,
+  );
+  return { ok: true, result };
+}
+
+async function evaluate(workspace, ids) {
+  if (!ids.length) {
+    ids = (await readdir(workspace, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && isWorkspaceId(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+  }
+  const runs = await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const result = await readJson(join(workspace, id, "result.json"));
+      return {
+        id,
+        status: result.status,
+        iterations: result.iterations,
+        final_version: result.final_version,
+        models: result.models ?? { builder: null, critic: null },
+      };
+    }),
+  );
+  return { ok: true, runs };
 }
 
 const rejectionPath = (folder) => join(folder, "rejection.json");
@@ -1389,6 +1688,7 @@ export async function runReconstructionCli(
   io,
   {
     workspace = join(root, "workspace", "buildings"),
+    taskRoot = root,
     render = renderBuilding,
     renderSheet = renderCameraSheetBuilding,
     renderPreset = renderCameraPresetBuilding,
@@ -1407,6 +1707,12 @@ export async function runReconstructionCli(
 ) {
   try {
     const { action, id, presetNumber, values } = parseCommand(args);
+    if (action === "eval") {
+      io.stdout.write(
+        `${JSON.stringify(await evaluate(workspace, values.ids), null, 2)}\n`,
+      );
+      return 0;
+    }
     if (action === "gallery") {
       io.stdout.write(
         `${JSON.stringify(await gallery(workspace, values.ids), null, 2)}\n`,
@@ -1424,9 +1730,14 @@ export async function runReconstructionCli(
         const result = await readJson(join(folder, "result.json"));
         if (
           result.status === "accepted" &&
-          ["step", "shape", "gap", "camera-select", "critic-save"].includes(
-            action,
-          )
+          [
+            "step",
+            "shape",
+            "gap",
+            "gap-decide",
+            "camera-select",
+            "critic-save",
+          ].includes(action)
         ) {
           throw new CliError(
             "REVIEW_STATE",
@@ -1434,11 +1745,13 @@ export async function runReconstructionCli(
           );
         }
         if (action === "step") {
-          response = await step(folder, values, result, render);
+          response = await step(folder, values, result, render, taskRoot);
         } else if (action === "shape") {
           response = await attachShape(folder, values);
         } else if (action === "gap") {
-          response = await gap(folder, values, result);
+          response = await gap(folder, values, result, taskRoot);
+        } else if (action === "gap-decide") {
+          response = await gapDecide(folder, values, result, taskRoot);
         } else if (action === "camera-sheet") {
           response = await cameraSheet(folder, result, renderSheet);
         } else if (action === "camera-select") {

@@ -72,7 +72,7 @@ description: Рецепт сборки здания по референсу (MVP
    референсе не видно.
 4. **Step** (проверка, сборка, рендер, валидатор с бюджетами LOD):
    ```
-   pnpm --silent building reconstruct step <id> --desc W/desc_vN.json --bbox '{"<ref.png>":[x,y,w,h]}' --json
+   pnpm --silent building reconstruct step <id> --desc W/desc_vN.json --bbox '{"<ref.png>":[x,y,w,h]}' --model <имя-модели> --json
    ```
    `bbox` нужен только при первом вызове или для уточнения. Ответ `ok: false`
    с `retry: true` и ошибками описания — исправить тот же `desc_vN.json` и
@@ -80,7 +80,9 @@ description: Рецепт сборки здания по референсу (MVP
    заданные поля формы изменены: восстановить их по `shape.json` (путь указан
    в ошибке); `PROPORTION_MISMATCH` — пересчитать этажи, высоту этажа, ширину
    масс или bbox; ошибки `/lods/…` и `/lot_props` — раздел «Ошибки бюджетов
-   LOD». Результат — `W/renders/vN/`, отчёт — `W/validate/vN.json`.
+   LOD». Передавать `--model` с фактическим именем модели строителя, чтобы
+   `result.json.models.builder` было заполнено. Результат — `W/renders/vN/`,
+   отчёт — `W/validate/vN.json`.
 5. **Контактный лист** (на первой версии или если ракурс `ref` не похож):
    ```
    pnpm --silent building camera-sheet <id> --json
@@ -93,14 +95,17 @@ description: Рецепт сборки здания по референсу (MVP
    ```
    Передать субагенту **только** этот JSON (пути к референсам и рендерам,
    bbox, имена полей) и при наличии путь к контактному листу. Не передавать
-   описание, журнал, свои рассуждения и ожидания. Ответ субагента записать в
-   файл и сохранить:
+   описание, журнал, свои рассуждения и ожидания. В `mode: shape` поля формы
+   уже исключены из пакета; находки критика по ним нельзя сохранять. Ответ
+   субагента записать в файл и сохранить:
    ```
-   pnpm --silent building critic-save <id> W/critic/vN.response.json --json
+   pnpm --silent building critic-save <id> W/critic/vN.response.json --model <имя-модели> --json
    ```
    Невалидный ответ — вернуть критику ошибки (до 2 повторов). Если
    `camera_preset` не `null` и отличается от текущего —
    `pnpm --silent building camera-select <id> <номер> --json`.
+   Передавать фактическое имя модели критика в `--model`; оно попадёт в
+   `result.json.models.critic`, галерею и сводку `pnpm building eval`.
 7. **Правки.** Каждую находку `field` перенести в `desc_v(N+1).json`
    (копия `desc_vN.json` после `colors`). Не спорить с критиком; находки
    `low` — по возможности.
@@ -108,14 +113,29 @@ description: Рецепт сборки здания по референсу (MVP
    библиотекой модулей:
    ```
    pnpm --silent building gap <id> --field "masses[].facades" --observed "белая масса с ленточным остеклением" \
-     --workaround "кирпичная масса" --impact high|medium|low --json
+     --workaround "кирпичная масса" --impact high|medium|low [--task C-29] --json
    ```
-   `high` — без обхода здание не узнаётся; флоу встаёт до решения человека
-   (дальше сразу галерея). `medium`/`low` — собрать с обходом и продолжить.
+   Перед созданием задачи найди существующую по полю пробела, например
+   `rg -n --fixed-strings "masses[].facades" docs/tasks`. Если задача уже
+   открыта — передай её ID в `--task`, не создавай дубль.
+   `medium`/`low` — собрать с обходом и продолжить. `high` переводит прогон в
+   `waiting_decision`: **не задавай вопрос в сессии, не продолжай сборку и не
+   жди ответа**. Заверши прогон кратким итогом и выведи для каждого high-пробела
+   готовые команды решения:
+   ```
+   pnpm --silent building gap-decide <id> --field "masses[].facades" --workaround --json
+   pnpm --silent building gap-decide <id> --field "masses[].facades" --wait-for C-29 --json
+   ```
+   Вариант `--wait-for` печатай с найденным ID существующей задачи; если задачи
+   нет, не подставляй выдуманный ID. Если человек выбирает `--workaround`,
+   пробел понижается до `medium`, и следующая версия продолжает прогон. При
+   `--wait-for` статус становится `waiting_schema`; продолжай новой версией
+   только после закрытия связанной задачи.
 9. **Повтор** шагов 3–8, пока критик не вернёт `verdict: good_enough` без
    находок `high`/`medium`, или до 5 версий. `step` сам отказывает кодами
-   `ITERATION_GOOD_ENOUGH`, `ITERATION_LIMIT`, `SCHEMA_GAP`, `RETRY_LIMIT` —
-   это сигнал перейти к шагу 10, а не обходить.
+   `ITERATION_GOOD_ENOUGH`, `ITERATION_LIMIT`, `WAITING_DECISION`,
+   `WAITING_SCHEMA`, `RETRY_LIMIT` — не обходи блокировку; для двух статусов
+   `waiting_*` завершай прогон и сообщай решение/связанную задачу.
 10. **Бюджеты LOD.** В `W/validate/vN.json` финальной версии: нет ошибок, в
     `lod.lods` / `lod.budgets` все уровни в норме, у всех `lod.lot_props`
     есть `far`. Просмотреть `W/renders/vN/lod1.png`, `lod2.png`, `far.png`:

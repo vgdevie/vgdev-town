@@ -534,6 +534,29 @@ export function shapeTopPng({ width, depth, heights }) {
 }
 
 /** Exact shape fields generated from OBJ are immutable in shape mode. */
+export const shapeLockedMassFields = [
+  "id",
+  "rect_px",
+  "floors",
+  "floor_height_px",
+  "ground_floor_height_px",
+  "shape",
+  "setback_px",
+];
+
+export function shapeLockedPaths(shape) {
+  return [
+    "/footprint_tiles",
+    "/masses",
+    ...shape.masses.flatMap((mass, index) => [
+      ...shapeLockedMassFields.map((field) => `/masses/${index}/${field}`),
+      ...Object.keys(mass.roof ?? {}).map(
+        (field) => `/masses/${index}/roof/${field}`,
+      ),
+    ]),
+  ];
+}
+
 export function shapeLockIssues(description, shape) {
   const issues = [];
   const locked = (path, expected, actual) => {
@@ -559,15 +582,7 @@ export function shapeLockIssues(description, shape) {
   for (const [index, expected] of shape.masses.entries()) {
     const actual = description.masses[index];
     if (!actual) continue;
-    for (const field of [
-      "id",
-      "rect_px",
-      "floors",
-      "floor_height_px",
-      "ground_floor_height_px",
-      "shape",
-      "setback_px",
-    ]) {
+    for (const field of shapeLockedMassFields) {
       locked(`/masses/${index}/${field}`, expected[field], actual[field]);
     }
     for (const [field, value] of Object.entries(expected.roof ?? {})) {

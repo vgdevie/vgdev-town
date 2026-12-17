@@ -177,13 +177,15 @@ export async function runCli(args, io = process) {
   if (
     args[0] === "reconstruct" ||
     args[0] === "gap" ||
+    args[0] === "gap-decide" ||
     args[0] === "camera-sheet" ||
     args[0] === "camera-select" ||
     args[0] === "critic-input" ||
     args[0] === "critic-save" ||
     args[0] === "gallery" ||
     args[0] === "accept" ||
-    args[0] === "reject"
+    args[0] === "reject" ||
+    args[0] === "eval"
   ) {
     const { runReconstructionCli } = await import("./reconstruct.mjs");
     return runReconstructionCli(args, io);
