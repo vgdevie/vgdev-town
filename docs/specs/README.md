@@ -69,6 +69,7 @@
 | `40-asset-pipeline/46-building-generator.md`   | Процедурная сборка геометрии и текстур                                                       |
 | `40-asset-pipeline/47-facade-modules.md`       | Библиотека модулей фасадов                                                                   |
 | `40-asset-pipeline/48-reconstruction-flow.md`  | Агентный флоу «картинка → здание»                                                            |
+| `40-asset-pipeline/49-blender-tooling.md` | Blender в пайплайне: CLI, маршрут «модель», запечённые фасады |
 | `50-quality/50-perf-budgets.md`                | Бюджеты, бенчмарки                                                                           |
 | `50-quality/51-testing.md`                     | Тесты и метрики пайплайнов                                                                   |
 | `50-quality/52-open-questions.md`              | Открытые вопросы и решения                                                                   |
