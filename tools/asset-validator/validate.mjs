@@ -127,6 +127,7 @@ export async function validateAsset(assetPath) {
       {
         assetDirectory: absolute,
         evidence: evidence.value,
+        requireVisualModel: false,
       },
     );
     errors.push(...descriptionValidation.errors);

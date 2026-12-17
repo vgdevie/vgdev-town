@@ -247,5 +247,64 @@ test(
         code: "ENOENT",
       });
     });
+    await t.test(
+      "bake-facades writes four stylized images at the description pixel scale",
+      async () => {
+        const masses = join(root, "shape.json");
+        await writeFile(
+          masses,
+          JSON.stringify({
+            bounds_px: [0, 0, 16, 24],
+            masses: [
+              {
+                id: "main",
+                rect_px: [0, 0, 16, 24],
+                floors: 1,
+                floor_height_px: 10,
+                ground_floor_height_px: 10,
+              },
+            ],
+          }),
+        );
+        const out = join(root, "baked-facades");
+        const { exit, report } = await run([
+          "bake-facades",
+          valid,
+          "--masses",
+          masses,
+          "--out",
+          out,
+        ]);
+        assert.equal(exit, 0, JSON.stringify(report));
+        assert.deepEqual(
+          report.facades.map(({ mass, side, width_px, height_px }) => [
+            mass,
+            side,
+            width_px,
+            height_px,
+          ]),
+          [
+            ["main", "n", 16, 10],
+            ["main", "e", 24, 10],
+            ["main", "s", 16, 10],
+            ["main", "w", 24, 10],
+          ],
+        );
+        const manifest = JSON.parse(
+          await readFile(join(out, "facades.json"), "utf8"),
+        );
+        assert.equal(manifest.schema, "baked-facades/1");
+        for (const facade of manifest.facades) {
+          const image = await decodeImage(
+            facade.file,
+            await readFile(join(out, facade.file)),
+          );
+          assert.deepEqual(
+            [image.width, image.height],
+            [facade.width_px, facade.height_px],
+          );
+        }
+      },
+    );
   },
 );

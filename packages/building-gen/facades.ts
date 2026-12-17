@@ -47,6 +47,13 @@ export interface FacadeAtlas {
   readonly regions: readonly FacadeRegion[];
 }
 
+export interface BakedFacadeImage {
+  readonly width: number;
+  readonly height: number;
+  readonly pixels: Uint8Array;
+  readonly emissive: Uint8Array;
+}
+
 export function downsampleFacadeAtlas(
   atlas: FacadeAtlas,
   factor: number,
@@ -291,10 +298,28 @@ function buildFacadeImage(
   modules: Readonly<Record<string, FacadeModule>>,
   palette: Uint8Array,
   evidence?: FacadeEvidence,
+  bakedFacades?: Readonly<Record<string, BakedFacadeImage>>,
 ): { pixels: Uint8Array; emissive: Uint8Array } {
   const mass = description.masses.find(({ id }) => id === massId);
   if (!mass) throw new Error(`Unknown building mass: ${massId}`);
   const { facade, mirrored } = resolveMassFacade(description, mass, side);
+  if (facade.source === "baked") {
+    const baked = bakedFacades?.[`${massId}:${side}`];
+    if (!baked) {
+      throw new Error(`Baked facade image is missing for ${massId}:${side}`);
+    }
+    if (
+      baked.width !== width ||
+      baked.height !== height ||
+      baked.pixels.length !== width * height ||
+      baked.emissive.length !== width * height
+    ) {
+      throw new Error(
+        `Baked facade image dimensions do not match ${massId}:${side} (${width}×${height})`,
+      );
+    }
+    return baked;
+  }
   const materialIndex = resolveMaterial(facade, description, palette, evidence);
   const bayWidth =
     facade.bay_width_px ?? GAME_CONSTANTS.building.defaultFacadeBayPixels;
@@ -489,6 +514,7 @@ export function buildFacadeAtlas(
   modules: Readonly<Record<string, FacadeModule>>,
   palette: Uint8Array,
   evidence?: FacadeEvidence,
+  bakedFacades?: Readonly<Record<string, BakedFacadeImage>>,
 ): FacadeAtlas {
   if (palette.length === 0 || palette.length % 4 !== 0) {
     throw new RangeError("Palette must contain RGBA entries");
@@ -549,6 +575,7 @@ export function buildFacadeAtlas(
       modules,
       palette,
       evidence,
+      bakedFacades,
     );
     for (let y = -atlasPadding; y < entry.height + atlasPadding; y += 1) {
       for (let x = -atlasPadding; x < entry.width + atlasPadding; x += 1) {

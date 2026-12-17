@@ -134,3 +134,57 @@ test("tiles whole-bay modules over sized tokens on a mass facade override", () =
   assert.ok(!northPixels.includes(curtain.pixels[1 * curtain.width + 2]));
   assert.ok(pixelAt(6, 1) === curtain.pixels[1 * curtain.width + 2]);
 });
+
+test("packs one baked mass facade beside the three modular facades at native scale", () => {
+  const mixed = structuredClone(description);
+  mixed.details = [];
+  mixed.masses[0].facades = { s: { source: "baked" } };
+  const height =
+    mixed.masses[0].ground_floor_height_px +
+    (mixed.masses[0].floors - 1) * mixed.masses[0].floor_height_px;
+  const pixels = new Uint8Array(32 * height).fill(42);
+  const atlas = buildFacadeAtlas(
+    mixed,
+    moduleLibrary.modules,
+    palette,
+    undefined,
+    {
+      "main:s": {
+        width: 32,
+        height,
+        pixels,
+        emissive: new Uint8Array(pixels.length),
+      },
+    },
+  );
+  const south = atlas.regions.find(({ facade }) => facade === "s");
+  assert.deepEqual(
+    [south.width, south.height],
+    [32, height],
+    "baked pixels retain the same one-pixel-per-description-pixel scale",
+  );
+  assert.equal(
+    atlas.pixels[south.y * atlas.width + south.x],
+    42,
+  );
+  assert.equal(
+    atlas.pixels[(south.y + height - 1) * atlas.width + south.x + 31],
+    42,
+  );
+  assert.deepEqual(
+    atlas.regions.map(({ facade }) => facade),
+    ["n", "e", "s", "w"],
+  );
+  assert.throws(
+    () =>
+      buildFacadeAtlas(mixed, moduleLibrary.modules, palette, undefined, {
+        "main:s": {
+          width: 31,
+          height,
+          pixels: new Uint8Array(31 * height),
+          emissive: new Uint8Array(31 * height),
+        },
+      }),
+    /dimensions do not match/,
+  );
+});

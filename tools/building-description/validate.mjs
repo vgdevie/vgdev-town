@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -529,14 +530,26 @@ function semanticIssues(description, evidence, evidenceIsValid) {
       const referenceSide = facade.copy_of ?? facade.mirror_of;
       if (referenceSide) {
         facade = scope.lookup(referenceSide);
-        if (facade.copy_of || facade.mirror_of) {
+        if (facade.source === "baked" || facade.copy_of || facade.mirror_of) {
           error(
             "INVALID_FACADE_REFERENCE",
             path,
-            "copy_of and mirror_of must reference a directly defined facade",
+            "copy_of and mirror_of must reference a directly defined modular facade",
           );
           continue;
         }
+      }
+      if (facade.source === "baked" && !scope.key) {
+        error(
+          "INVALID_FACADE_REFERENCE",
+          path,
+          "baked facades must be defined on an individual mass",
+        );
+        continue;
+      }
+      if (facade.source === "baked") {
+        facadeCounts.set(`${scope.key}:${side}`, 0);
+        continue;
       }
       const bayWidth = facade.bay_width_px ?? building.defaultFacadeBayPixels;
       const wallLength = scope.wallLength(side);
@@ -962,6 +975,41 @@ export async function validateBuildingDescription(description, options = {}) {
         );
   errors.push(...semantic.errors);
   warnings.push(...semantic.warnings);
+  const bakedFacade = description.masses?.some((mass) =>
+    Object.values(mass.facades ?? {}).some(
+      (facade) => facade?.source === "baked",
+    ),
+  );
+  if (bakedFacade) {
+    const sourcePath = description.geometry?.source;
+    if (sourcePath && sourcePath !== "description") {
+      errors.push(
+        makeCliIssue(
+          "INVALID_FACADE_REFERENCE",
+          "/geometry/source",
+          "baked facades are only available with description geometry",
+        ),
+      );
+    }
+    if (options.requireVisualModel !== false) {
+      const assetDirectory = options.assetDirectory;
+      const visualCandidates = assetDirectory
+        ? [
+            resolve(assetDirectory, "input", "visual.glb"),
+            resolve(assetDirectory, "input", "bundle", "visual.glb"),
+          ]
+        : [];
+      if (!visualCandidates.some((path) => existsSync(path))) {
+        errors.push(
+          makeCliIssue(
+            "INVALID_FACADE_REFERENCE",
+            "/masses",
+            "baked facades require visual.glb in the checked reference bundle",
+          ),
+        );
+      }
+    }
+  }
   if (evidenceIsValid && options.assetDirectory) {
     const imageIssues = await validateImageSamples(
       evidence,

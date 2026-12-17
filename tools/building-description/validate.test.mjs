@@ -7,7 +7,11 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { runCli } from "./cli.mjs";
-import { decodeGrayscalePng, decodeIndexedPng } from "./indexed-png.mjs";
+import {
+  decodeGrayscalePng,
+  decodeIndexedPng,
+  encodeIndexedPng,
+} from "./indexed-png.mjs";
 import {
   validateBuildingDescription,
   validateLod1MaterialBudget,
@@ -694,6 +698,7 @@ test("validates sized pattern tokens, mass facades and roof units", async () => 
     errors: [],
     warnings: [],
   });
+
   const cases = [
     ["/masses/0/facades/s/pattern", "B@4 X*3 B@4", "INVALID_PATTERN"],
     ["/masses/0/facades/s/pattern", "B@4 C*2 B@4", "FACADE_LENGTH_MISMATCH"],
@@ -719,5 +724,108 @@ test("validates sized pattern tokens, mass facades and roof units", async () => 
       (issue) =>
         issue.code === "INVALID_DETAIL" && issue.path === "/details/0/mass",
     ),
+  );
+});
+
+test("validates a baked mass facade alongside modular building facades", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "baked-facade-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  await mkdir(resolve(assetDirectory, "input"), { recursive: true });
+  await writeFile(resolve(assetDirectory, "input", "visual.glb"), "checked model");
+
+  const mixed = structuredClone(validDescription);
+  mixed.details = [];
+  mixed.masses[0].facades = { s: { source: "baked" } };
+  assert.deepEqual(
+    await validateBuildingDescription(mixed, { assetDirectory }),
+    { errors: [], warnings: [] },
+  );
+
+  const withoutVisual = await validateBuildingDescription(mixed);
+  assert.ok(
+    withoutVisual.errors.some(
+      ({ code }) => code === "INVALID_FACADE_REFERENCE",
+    ),
+  );
+  const withPattern = structuredClone(mixed);
+  withPattern.masses[0].facades.s.pattern = "W*3";
+  assert.ok(
+    (await validateBuildingDescription(withPattern, { assetDirectory }))
+      .errors.length > 0,
+  );
+  const copied = structuredClone(mixed);
+  copied.masses[0].facades.n = { copy_of: "s" };
+  assert.ok(
+    (await validateBuildingDescription(copied, { assetDirectory })).errors.some(
+      ({ code }) => code === "INVALID_FACADE_REFERENCE",
+    ),
+  );
+});
+
+test("building CLI loads baked facade pixels into the shared atlas", async (t) => {
+  const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-baked-"));
+  t.after(() => rm(assetDirectory, { recursive: true, force: true }));
+  const inputDirectory = resolve(assetDirectory, "input");
+  const bakedDirectory = resolve(inputDirectory, "baked-facades");
+  await mkdir(resolve(bakedDirectory, "facades"), { recursive: true });
+  await writeFile(resolve(inputDirectory, "visual.glb"), "checked model");
+
+  const mixed = structuredClone(validDescription);
+  mixed.details = [];
+  mixed.masses[0].facades = { s: { source: "baked" } };
+  const height =
+    mixed.masses[0].ground_floor_height_px +
+    (mixed.masses[0].floors - 1) * mixed.masses[0].floor_height_px;
+  const sourceIndex = 42;
+  const palette = PNG.sync.read(
+    await readFile(resolve(root, "assets", "palette", "core.png")),
+  );
+  await writeFile(
+    resolve(bakedDirectory, "facades", "main_s.png"),
+    encodeIndexedPng(
+      32,
+      height,
+      new Uint8Array(32 * height).fill(sourceIndex),
+      new Uint8Array(palette.data),
+    ),
+  );
+  await writeFile(
+    resolve(bakedDirectory, "facades.json"),
+    JSON.stringify({
+      schema: "baked-facades/1",
+      facades: [
+        {
+          mass: "main",
+          side: "s",
+          file: "facades/main_s.png",
+          width_px: 32,
+          height_px: height,
+        },
+      ],
+    }),
+  );
+  const descriptionPath = resolve(assetDirectory, "description.json");
+  await writeFile(descriptionPath, JSON.stringify(mixed));
+
+  let stderr = "";
+  const outputDirectory = resolve(assetDirectory, "build");
+  assert.equal(
+    await runCli(["build", descriptionPath, outputDirectory], {
+      stdout: { write() {} },
+      stderr: { write: (text) => (stderr += text) },
+    }),
+    0,
+    stderr,
+  );
+  const atlas = decodeIndexedPng(
+    await readFile(resolve(outputDirectory, "albedo.png")),
+  );
+  const metadata = JSON.parse(
+    await readFile(resolve(outputDirectory, "facade_atlas.json"), "utf8"),
+  );
+  const south = metadata.regions.find(({ facade }) => facade === "s");
+  assert.equal(
+    atlas.pixels[south.y * atlas.width + south.x],
+    sourceIndex,
   );
 });

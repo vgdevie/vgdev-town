@@ -13,9 +13,13 @@ import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
+import { nearestPaletteIndex } from "../../packages/shared/color.ts";
 import { parseReferenceNotes } from "../building-description/reference-notes.mjs";
+import { decodeImage } from "../building-description/validate.mjs";
+import { encodeIndexedPng } from "../building-description/indexed-png.mjs";
 import { getCameraPreset } from "../render-headless/camera-presets.mjs";
 import { readReferenceModel } from "../render-headless/reference-model.mjs";
+import { stylizePixel } from "./stylize.mjs";
 
 const exec = promisify(execFile);
 const { building, grid } = GAME_CONSTANTS;
@@ -310,6 +314,150 @@ export async function adaptGeometry(directory, description, palette) {
   }
 }
 
+export async function bakeFacades(directory, massesFile, destination) {
+  const root = resolve(directory);
+  const checked = await checkBundle(root, { exportsOnly: true });
+  if (!checked.ok) return checked;
+  const shape = JSON.parse(await readFile(massesFile, "utf8"));
+  if (
+    !Array.isArray(shape.bounds_px) ||
+    shape.bounds_px.length !== 4 ||
+    !Array.isArray(shape.masses) ||
+    shape.masses.length === 0
+  ) {
+    throw new BlenderError(
+      "MODEL_INPUT",
+      "Provide a shape.json containing bounds_px and masses.",
+    );
+  }
+  const temporary = await mkdtemp(join(tmpdir(), "vgdev-bake-facades-"));
+  try {
+    const extracted = await invoke("bake_facades", {
+      input: join(root, "visual.glb"),
+      masses: resolve(massesFile),
+      out: temporary,
+      step: grid.metersPerPixel,
+      background: building.blenderBackground,
+    });
+    if (!extracted.ok) return extracted;
+
+    const paletteImage = await decodeImage(
+      "core.png",
+      await readFile(
+        resolve(import.meta.dirname, "../../assets/palette/core.png"),
+      ),
+    );
+    const palette = new Uint8Array(paletteImage.data);
+    const quantize = (rgb) => nearestPaletteIndex(palette, rgb).index;
+    const output = resolve(destination);
+    const facadeDirectory = join(output, "facades");
+    await mkdir(facadeDirectory, { recursive: true });
+    let totalPixels = 0;
+    const facades = [];
+    for (const entry of extracted.facades) {
+      const mass = shape.masses.find(({ id }) => id === entry.mass);
+      if (!mass) {
+        throw new BlenderError(
+          "MODEL_INPUT",
+          `Blender returned an unknown mass "${entry.mass}".`,
+        );
+      }
+      const [, , width, depth] = mass.rect_px;
+      const expectedWidth =
+        entry.side === "n" || entry.side === "s" ? width : depth;
+      const expectedHeight =
+        (mass.ground_floor_height_px ?? mass.floor_height_px) +
+        (mass.floors - 1) * mass.floor_height_px;
+      if (
+        entry.width_px !== expectedWidth ||
+        entry.height_px !== expectedHeight
+      ) {
+        throw new BlenderError(
+          "MODEL_FACADE_DIMENSIONS",
+          `Baked ${entry.mass}:${entry.side} is ${entry.width_px}×${entry.height_px}; expected ${expectedWidth}×${expectedHeight}.`,
+        );
+      }
+      const image = await decodeImage(
+        entry.file,
+        await readFile(entry.file),
+      );
+      if (!image) {
+        throw new BlenderError(
+          "MODEL_FACADE_IMAGE",
+          `Blender returned an unsupported image for ${entry.mass}:${entry.side}.`,
+        );
+      }
+      if (image.width !== expectedWidth || image.height !== expectedHeight) {
+        throw new BlenderError(
+          "MODEL_FACADE_DIMENSIONS",
+          `Rendered ${entry.mass}:${entry.side} has an unexpected PNG size.`,
+        );
+      }
+      totalPixels += image.width * image.height;
+      if (totalPixels * 4 > building.bundleMaxBytes) {
+        throw new BlenderError(
+          "MODEL_ATLAS_BUDGET",
+          "Baked facade textures exceed the image budget.",
+        );
+      }
+      const counts = new Uint32Array(palette.length / 4);
+      const sourceIndices = new Uint8Array(image.width * image.height);
+      for (let index = 0; index < sourceIndices.length; index += 1) {
+        const offset = index * 4;
+        if (image.data[offset + 3] < 128) continue;
+        const color = quantize([
+          image.data[offset],
+          image.data[offset + 1],
+          image.data[offset + 2],
+        ]);
+        sourceIndices[index] = color;
+        counts[color] += 1;
+      }
+      let background = 0;
+      for (let index = 1; index < counts.length; index += 1) {
+        if (counts[index] > counts[background]) background = index;
+      }
+      if (counts[background] === 0) {
+        throw new BlenderError(
+          "MODEL_FACADE_EMPTY",
+          `Baked ${entry.mass}:${entry.side} has no visible pixels.`,
+        );
+      }
+      const pixels = new Uint8Array(image.width * image.height);
+      for (let y = 0; y < image.height; y += 1) {
+        for (let x = 0; x < image.width; x += 1) {
+          const index = y * image.width + x;
+          const sourceOffset = index * 4;
+          const color =
+            image.data[sourceOffset + 3] < 128
+              ? background
+              : sourceIndices[index];
+          pixels[index] = stylizePixel(color, x, y);
+        }
+      }
+      const relativePath = `facades/${entry.mass}_${entry.side}.png`;
+      await writeFile(
+        join(output, relativePath),
+        encodeIndexedPng(image.width, image.height, pixels, palette),
+      );
+      facades.push({
+        mass: entry.mass,
+        side: entry.side,
+        file: relativePath,
+        width_px: image.width,
+        height_px: image.height,
+      });
+    }
+    await writeFile(
+      join(output, "facades.json"),
+      `${JSON.stringify({ schema: "baked-facades/1", facades }, null, 2)}\n`,
+    );
+    return { ok: true, output, facades, issues: [] };
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+}
+
 async function adaptAsset(directory, destination) {
   const checked = await checkBundle(directory);
   if (!checked.ok) return checked;
@@ -377,7 +525,7 @@ async function adaptAsset(directory, destination) {
 async function main(args) {
   const [command, ...tail] = args;
   const usage =
-    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | views <glb|blend> --out <dir> [--preset <n>]";
+    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | bake-facades <bundle-dir> --masses <shape.json> --out <dir> | views <glb|blend> --out <dir> [--preset <n>]";
   if (command === "doctor" && tail.length === 0) {
     return invoke(command, {
       pixels: building.blenderDoctorPixels,
@@ -397,6 +545,28 @@ async function main(args) {
     if (positionals.length !== 1 || !values.out?.trim())
       throw new BlenderError("ARGUMENT_ERROR", usage);
     return adaptAsset(resolve(positionals[0]), resolve(values.out));
+  }
+  if (command === "bake-facades") {
+    const { values, positionals } = parseArgs({
+      args: tail,
+      options: {
+        masses: { type: "string" },
+        out: { type: "string" },
+      },
+      allowPositionals: true,
+    });
+    if (
+      positionals.length !== 1 ||
+      !values.masses?.trim() ||
+      !values.out?.trim()
+    ) {
+      throw new BlenderError("ARGUMENT_ERROR", usage);
+    }
+    return bakeFacades(
+      resolve(positionals[0]),
+      resolve(values.masses),
+      resolve(values.out),
+    );
   }
   if (command === "views") {
     const { values, positionals } = parseArgs({

@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import {
@@ -14,7 +14,11 @@ import {
   downsampleFacadeAtlas,
 } from "../../packages/building-gen/facades.ts";
 import { assetLotProps } from "../../packages/building-gen/lot.ts";
-import { encodeGrayscalePng, encodeIndexedPng } from "./indexed-png.mjs";
+import {
+  decodeIndexedPng,
+  encodeGrayscalePng,
+  encodeIndexedPng,
+} from "./indexed-png.mjs";
 import { loadFacadeLibrary } from "./facade-library.mjs";
 import {
   BUILDING_VALIDATION_CODES,
@@ -73,6 +77,64 @@ function printHuman(results) {
       );
     }
   }
+}
+
+async function loadBakedFacades(description, assetDirectory, palette) {
+  const expected = new Set(
+    (description.masses ?? []).flatMap((mass) =>
+      Object.entries(mass.facades ?? {})
+        .filter(([, facade]) => facade.source === "baked")
+        .map(([side]) => `${mass.id}:${side}`),
+    ),
+  );
+  if (expected.size === 0) return undefined;
+
+  const bakedDirectory = resolve(assetDirectory, "input", "baked-facades");
+  const manifest = JSON.parse(
+    await readFile(resolve(bakedDirectory, "facades.json"), "utf8"),
+  );
+  if (
+    manifest.schema !== "baked-facades/1" ||
+    !Array.isArray(manifest.facades)
+  ) {
+    throw new Error("Baked facade manifest has an unsupported schema.");
+  }
+  const images = {};
+  for (const entry of manifest.facades) {
+    const key = `${entry.mass}:${entry.side}`;
+    if (!expected.has(key)) continue;
+    if (Object.hasOwn(images, key)) {
+      throw new Error(`Baked facade manifest repeats ${key}.`);
+    }
+    const imagePath = resolve(bakedDirectory, entry.file);
+    if (!imagePath.startsWith(`${bakedDirectory}${sep}`)) {
+      throw new Error(`Baked facade path escapes its output directory: ${key}.`);
+    }
+    const image = decodeIndexedPng(await readFile(imagePath));
+    if (
+      image.width !== entry.width_px ||
+      image.height !== entry.height_px ||
+      image.palette.length !== (palette.length / 4) * 3
+    ) {
+      throw new Error(`Baked facade PNG dimensions disagree with its manifest: ${key}.`);
+    }
+    if (image.pixels.some((index) => index >= palette.length / 4)) {
+      throw new Error(`Baked facade PNG uses an invalid palette index: ${key}.`);
+    }
+    images[key] = {
+      width: image.width,
+      height: image.height,
+      pixels: image.pixels,
+      emissive: new Uint8Array(image.pixels.length),
+    };
+  }
+  const missing = [...expected].filter((key) => !Object.hasOwn(images, key));
+  if (missing.length) {
+    throw new Error(
+      `Baked facade texture(s) missing: ${missing.join(", ")}. Run pnpm blender bake-facades for this bundle.`,
+    );
+  }
+  return images;
 }
 
 export async function runCli(args, io = process) {
@@ -277,6 +339,11 @@ export async function runCli(args, io = process) {
       throw new Error("Core palette dimensions do not match shared constants");
     }
     const palette = new Uint8Array(paletteImage.data);
+    const bakedFacades = await loadBakedFacades(
+      input,
+      assetDirectory,
+      palette,
+    );
     const moduleLibrary = await loadFacadeLibrary(
       resolve(assetsRoot, "facade-modules"),
       palette,
@@ -310,7 +377,13 @@ export async function runCli(args, io = process) {
     }
     const facadeAtlas =
       adapted?.atlas ??
-      buildFacadeAtlas(input, moduleLibrary.modules, palette, evidence);
+      buildFacadeAtlas(
+        input,
+        moduleLibrary.modules,
+        palette,
+        evidence,
+        bakedFacades,
+      );
     const lod1FacadeAtlas = downsampleFacadeAtlas(
       facadeAtlas,
       BUILDING_LOD_BUDGETS.lod1TextureDivisor,

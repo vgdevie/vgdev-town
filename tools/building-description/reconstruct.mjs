@@ -26,7 +26,11 @@ import {
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
-import { blenderFailure, checkBundle } from "../blender/cli.mjs";
+import {
+  bakeFacades as bakeFacadeBundle,
+  blenderFailure,
+  checkBundle,
+} from "../blender/cli.mjs";
 import { galleryHtml } from "./gallery.mjs";
 import {
   bundleFiles,
@@ -1029,7 +1033,14 @@ async function resumeWaitingSchema(folder, result, taskRoot) {
   );
 }
 
-async function step(folder, values, result, render, taskRoot) {
+async function step(
+  folder,
+  values,
+  result,
+  render,
+  taskRoot,
+  bakeFacadesImpl,
+) {
   if (!values.desc) throw argumentError("Provide --desc <description.json>.");
   result.models ??= { builder: null, critic: null };
   if (values.model) result.models.builder = values.model.trim();
@@ -1197,17 +1208,37 @@ async function step(folder, values, result, render, taskRoot) {
     );
   try {
     const asset = join(folder, "build", name);
+    const hasBakedFacades = description.masses?.some((mass) =>
+      Object.values(mass.facades ?? {}).some(
+        (facade) => facade.source === "baked",
+      ),
+    );
     const { buildMs, renderMs, silhouetteAspect, farViewHeights } =
-      await renderWithVisual(folder, version, (visual) =>
-        render(
+      await renderWithVisual(folder, version, async (visual) => {
+        if (hasBakedFacades) {
+          if (!visual) {
+            throw new Error("Baked facades require visual.glb in the bundle.");
+          }
+          const baked = await bakeFacadesImpl(
+            dirname(visual.file),
+            join(folder, "shape.json"),
+            join(folder, "input", "baked-facades"),
+          );
+          if (!baked.ok) {
+            throw new Error(
+              baked.issues.map(({ code, message }) => `[${code}] ${message}`).join("; "),
+            );
+          }
+        }
+        return render(
           descPath,
           join(folder, "renders", name),
           asset,
           Boolean(box),
           selectedCamera?.preset,
           visual,
-        ),
-      );
+        );
+      });
     if (selectedCamera) {
       await writeJson(
         join(folder, "renders", name, "camera.json"),
@@ -2143,6 +2174,7 @@ export async function runReconstructionCli(
       "building-from-reference",
       "examples",
     ),
+    bakeFacades: bakeFacadesImpl = bakeFacadeBundle,
   } = {},
 ) {
   try {
@@ -2186,7 +2218,14 @@ export async function runReconstructionCli(
           );
         }
         if (action === "step") {
-          response = await step(folder, values, result, render, taskRoot);
+          response = await step(
+            folder,
+            values,
+            result,
+            render,
+            taskRoot,
+            bakeFacadesImpl,
+          );
         } else if (action === "shape") {
           response = await attachShape(folder, values);
         } else if (action === "bundle") {

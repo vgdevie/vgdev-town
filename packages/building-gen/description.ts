@@ -58,6 +58,7 @@ export interface BuildingMass extends MassDimensions {
 }
 
 export interface Facade {
+  readonly source?: "baked";
   readonly material?: string;
   readonly pattern?: string;
   /** Extra pattern letters mapped to facade module ids. */

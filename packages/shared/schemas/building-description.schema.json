@@ -152,10 +152,10 @@
           "additionalProperties": false,
           "patternProperties": { "^x_": {} },
           "properties": {
-            "n": { "$ref": "#/$defs/facade" },
-            "e": { "$ref": "#/$defs/facade" },
-            "s": { "$ref": "#/$defs/facade" },
-            "w": { "$ref": "#/$defs/facade" }
+            "n": { "$ref": "#/$defs/massFacade" },
+            "e": { "$ref": "#/$defs/massFacade" },
+            "s": { "$ref": "#/$defs/massFacade" },
+            "w": { "$ref": "#/$defs/massFacade" }
           }
         }
       }
@@ -237,6 +237,22 @@
         { "$ref": "#/$defs/copiedFacade" },
         { "$ref": "#/$defs/mirroredFacade" }
       ]
+    },
+    "massFacade": {
+      "oneOf": [
+        { "$ref": "#/$defs/facade" },
+        { "$ref": "#/$defs/bakedFacade" }
+      ]
+    },
+    "bakedFacade": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["source"],
+      "properties": {
+        "source": { "const": "baked" },
+        "inferred": { "type": "boolean" }
+      }
     },
     "directFacade": {
       "type": "object",

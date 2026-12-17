@@ -37,6 +37,9 @@ def main(command, options):
     if command == "adapt":
         from adapt import extract_model
         return extract_model(options, load_model)
+    if command == "bake_facades":
+        from bake_facades import bake_facades
+        return bake_facades(options, load_model)
     from views import doctor, render_views
     if command == "doctor":
         return doctor(options)

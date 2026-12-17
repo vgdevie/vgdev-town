@@ -22,11 +22,13 @@ import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 import { runReconstructionCli } from "./reconstruct.mjs";
 import { runCli as runBuildingCli } from "./cli.mjs";
 import { shapeLockIssues } from "./shape-sketch.mjs";
+import { encodeIndexedPng } from "./indexed-png.mjs";
+import { validateBuildingDescription } from "./validate.mjs";
 
 const description = new URL("./fixtures/valid.json", import.meta.url);
 const views = ["e.png", "n.png", "ref.png", "s.png", "top.png", "w.png"];
 
-async function setup(t, aspects = []) {
+async function setup(t, aspects = [], { bakeFacades } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "building-reconstruction-"));
   t.after(() => rm(dir, { recursive: true }));
   const reference = join(dir, "front.png");
@@ -129,6 +131,7 @@ async function setup(t, aspects = []) {
         render,
         renderSheet,
         renderPreset,
+        bakeFacades,
         assets,
         examples,
       },
@@ -764,6 +767,88 @@ test("records references, versions, skipped steps and proportion decisions", asy
   for (const version of ["v1", "v2"]) {
     assert.deepEqual(await readdir(join(folder, "renders", version)), views);
   }
+});
+
+test("step bakes facades before building a baked mass override", async (t) => {
+  const bakeCalls = [];
+  const bakeFacades = async (bundle, masses, output) => {
+    bakeCalls.push({ bundle, masses, output });
+    const directory = join(output, "facades");
+    await mkdir(directory, { recursive: true });
+    const palette = PNG.sync.read(
+      await readFile(new URL("../../assets/palette/core.png", import.meta.url)),
+    );
+    await writeFile(
+      join(directory, "main_s.png"),
+      encodeIndexedPng(
+        32,
+        52,
+        new Uint8Array(32 * 52).fill(42),
+        new Uint8Array(palette.data),
+      ),
+    );
+    await writeFile(
+      join(output, "facades.json"),
+      JSON.stringify({
+        schema: "baked-facades/1",
+        facades: [
+          {
+            mass: "main",
+            side: "s",
+            file: "facades/main_s.png",
+            width_px: 32,
+            height_px: 52,
+          },
+        ],
+      }),
+    );
+    return { ok: true, issues: [] };
+  };
+  const { calls, draft, folder, initialize, step } = await setup(
+    t,
+    [],
+    { bakeFacades },
+  );
+  assert.equal((await initialize()).code, 0);
+  const descriptionDraft = JSON.parse(await readFile(draft, "utf8"));
+  descriptionDraft.details = [];
+  descriptionDraft.masses[0].facades = { s: { source: "baked" } };
+  await writeFile(draft, JSON.stringify(descriptionDraft));
+
+  const bundle = join(folder, "input", "bundle");
+  await mkdir(bundle, { recursive: true });
+  await writeFile(join(bundle, "visual.glb"), "test visual");
+  await writeFile(
+    join(folder, "input", "bundle.json"),
+    JSON.stringify({
+      files: [{ file: "visual.glb", sha256: "test-hash" }],
+    }),
+  );
+  await writeFile(
+    join(folder, "shape.json"),
+    JSON.stringify({
+      bounds_px: [0, 0, 32, 32],
+      masses: descriptionDraft.masses,
+    }),
+  );
+  assert.deepEqual(
+    await validateBuildingDescription(descriptionDraft, {
+      assetDirectory: folder,
+    }),
+    { errors: [], warnings: [] },
+  );
+
+  const response = await step();
+  assert.equal(bakeCalls.length, 1, JSON.stringify(response.errors));
+  assert.equal(response.code, 0, JSON.stringify(response.errors));
+  assert.deepEqual(bakeCalls, [
+    {
+      bundle,
+      masses: join(folder, "shape.json"),
+      output: join(folder, "input", "baked-facades"),
+    },
+  ]);
+  assert.equal(calls.length, 1);
 });
 
 test("a shape sketch is checked before the build and can be replaced later", async (t) => {
