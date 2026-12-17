@@ -849,6 +849,7 @@ pub mod building {
     pub const REFERENCE_MODEL_MAX_TRIANGLES: i32 = 100000;
     pub const BLENDER_TIMEOUT_MS: i32 = 180000;
     pub const BLENDER_EPSILON_METERS: f64 = 0.0001;
+    pub const BLENDER_SNAP_TOLERANCE_METERS: f64 = 0.15;
     pub const BLENDER_DOCTOR_PIXELS: i32 = 32;
     pub const BLENDER_VIEW_PIXELS: i32 = 1600;
     pub const BLENDER_DEFAULT_PRESET: i32 = 5;
@@ -884,6 +885,7 @@ pub mod building_textures {
     pub const ATLAS_PADDING_PIXELS: i32 = 4;
     pub const DIRT_BAND_PIXELS: i32 = 2;
     pub const NOISE_DENOMINATOR: i32 = 29;
+    pub const SOLID_PATCH_PIXELS: i32 = 4;
     pub const DRIP_LENGTH_MIN_PIXELS: i32 = 1;
     pub const DRIP_LENGTH_MAX_PIXELS: i32 = 3;
     pub const PALETTE_SHADE_STEP: i32 = 1;

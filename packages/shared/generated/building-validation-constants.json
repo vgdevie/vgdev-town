@@ -45,6 +45,7 @@
     "referenceModelMaxTriangles": 100000,
     "blenderTimeoutMs": 180000,
     "blenderEpsilonMeters": 0.0001,
+    "blenderSnapToleranceMeters": 0.15,
     "blenderDoctorPixels": 32,
     "blenderViewPixels": 1600,
     "blenderDefaultPreset": 5,

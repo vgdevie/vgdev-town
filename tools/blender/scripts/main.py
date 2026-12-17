@@ -34,6 +34,9 @@ def main(command, options):
     if command == "check":
         from check import check_bundle
         return check_bundle(options, load_model)
+    if command == "adapt":
+        from adapt import extract_model
+        return extract_model(options, load_model)
     from views import doctor, render_views
     if command == "doctor":
         return doctor(options)

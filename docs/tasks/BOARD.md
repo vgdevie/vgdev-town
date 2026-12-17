@@ -167,7 +167,7 @@
 | [C-41](C-buildings/C-41.md) | Пакет референса ZIP: безопасная распаковка, раскладка по входам, подсказки из notes.json | C | agent | C-39, C-40 | heavy | review |
 | [C-42](C-buildings/C-42.md) | Рендер `visual.glb` пакета для критика и галереи | C | agent | C-41, C-23 | standard | review |
 | [C-43](C-buildings/C-43.md) | Blender CLI: обёртка для Windows, doctor, check, views | C | agent+human | C-41 | heavy | review |
-| [C-44](C-buildings/C-44.md) | Маршрут «модель»: адаптация пакета в игровой ассет и стилизация текстур | C | agent | C-43, C-26 | heavy | todo |
+| [C-44](C-buildings/C-44.md) | Маршрут «модель»: адаптация пакета в игровой ассет и стилизация текстур | C | agent | C-43, C-26 | heavy | review |
 | [C-45](C-buildings/C-45.md) | Запечённые фасады в маршруте «описание» | C | agent | C-44, C-39 | standard | todo |
 | [C-46](C-buildings/C-46.md) | Маршрут «по картинкам»: строитель сам делает пакет в Blender | C | agent | C-43, C-44 | heavy | todo |
 

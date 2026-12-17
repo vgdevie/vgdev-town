@@ -208,13 +208,19 @@ function parseCommand(args) {
     init: {
       image: { type: "string", multiple: true },
       bundle: stringOption,
+      route: stringOption,
       source: stringOption,
       hint: stringOption,
       ...shapeOptions,
     },
-    bundle: { bundle: stringOption },
+    bundle: { bundle: stringOption, route: stringOption },
     shape: shapeOptions,
-    step: { desc: stringOption, bbox: stringOption, model: stringOption },
+    step: {
+      desc: stringOption,
+      bbox: stringOption,
+      model: stringOption,
+      route: stringOption,
+    },
     gap: {
       field: stringOption,
       observed: stringOption,
@@ -250,6 +256,11 @@ function parseCommand(args) {
     tokens: true,
   });
   const expectedPositionals = action === "camera-select" ? 2 : 1;
+  if (
+    values.route !== undefined &&
+    !["model", "description"].includes(values.route)
+  )
+    throw argumentError("--route must be model or description.");
   const [id, presetNumber] = positionals;
   if (positionals.length !== expectedPositionals || !isWorkspaceId(id))
     throw argumentError(
@@ -308,6 +319,8 @@ async function objectOption(value, option) {
 
 async function init(folder, values) {
   const paths = values.image ?? [];
+  if (!values.bundle && values.route === "model")
+    throw argumentError("--route model requires a bundle.");
   if ((!values.bundle && paths.length < 1) || paths.length > 3)
     throw argumentError("Provide 1 to 3 --image arguments.");
   const hints = values.hint ? await objectOption(values.hint, "--hint") : {};
@@ -387,7 +400,7 @@ async function init(folder, values) {
   }
   if (bundle) {
     await writeBundle(folder, bundle);
-    await logBlenderCheck(folder);
+    await configureBundleRoute(folder, values.route, bundle, result, 1);
   } else if (shape) await writeShape(folder, shape, hints);
   return {
     ok: true,
@@ -396,6 +409,30 @@ async function init(folder, values) {
     ...(shape && { shape: shape.summary }),
     ...(bundle && { bundle: bundle.metadata }),
   };
+}
+
+async function configureBundleRoute(folder, route, bundle, result, version) {
+  const checked = await logBlenderCheck(folder);
+  result.route = route ?? (checked.ok ? "model" : "description");
+  await writeJson(join(folder, "result.json"), result);
+  if (result.route !== "model") return;
+  if (!checked.ok)
+    throw new CliError(
+      checked.issues[0].code,
+      "Blender model check failed.",
+      checked.issues,
+    );
+  const { id, schema, class: classification } = bundle.description;
+  await writeJson(join(folder, `desc_v${version}.json`), {
+    id: id.replaceAll("-", "_"),
+    schema,
+    class: classification,
+    colors: {},
+    footprint_tiles: bundle.notes.footprint_tiles,
+    sockets: [],
+    confidence: {},
+    geometry: { source: "model", model: "input/visual.glb" },
+  });
 }
 
 async function logBlenderCheck(folder) {
@@ -410,12 +447,13 @@ async function logBlenderCheck(folder) {
       folder,
       "Blender check skipped: Blender is not on PATH and BLENDER_PATH is unset.",
     );
-    return;
+    return report;
   }
   await workspaceLog(
     folder,
     `Blender check (exports only): ${JSON.stringify(report)}`,
   );
+  return report;
 }
 
 async function loadShape(values, hints) {
@@ -656,7 +694,7 @@ async function prepareBundle(folder, values, manifest, previous) {
   else delete manifest.shape;
   const description = shapeDescription(basename(folder), hints, shape?.summary);
   const outputs = await makeNotesOutputs(notes, description, warnings);
-  return { metadata, payload, oldImage, shape, description, ...outputs };
+  return { metadata, payload, oldImage, shape, description, notes, ...outputs };
 }
 
 async function writeBundle(folder, bundle, version = 1) {
@@ -723,7 +761,7 @@ async function attachBundle(folder, values, result) {
   result.shape_gaps = bundle.shape?.summary.shape_gaps ?? [];
   result.critic_last = null;
   if (result.status === "ready_for_review") result.status = "stopped";
-  await writeJson(join(folder, "result.json"), result);
+  await configureBundleRoute(folder, values.route, bundle, result, version);
   return {
     ok: true,
     source: manifest,
@@ -1063,6 +1101,24 @@ async function step(folder, values, result, render, taskRoot) {
     };
   }
   if (!validation) {
+    const route =
+      values.route ??
+      result.route ??
+      description?.geometry?.source ??
+      "description";
+    if (
+      description &&
+      route !== (description.geometry?.source ?? "description")
+    ) {
+      throw argumentError(
+        `--route ${route} does not match the description geometry source.`,
+      );
+    }
+    if (route === "model" && !(await visualModel(folder)))
+      throw argumentError(
+        "--route model requires a checked bundle with visual.glb.",
+      );
+    result.route = route;
     try {
       evidence = await readJson(join(folder, `evidence_${name}.json`));
       await writeJson(join(folder, "evidence.json"), evidence);
@@ -1078,7 +1134,7 @@ async function step(folder, values, result, render, taskRoot) {
       evidence,
       assetDirectory: folder,
     });
-    if (validation.errors.length === 0 && manifest.shape) {
+    if (validation.errors.length === 0 && manifest.shape && route !== "model") {
       validation.errors.push(
         ...(await sketchIssues(folder, manifest.shape, description)),
       );

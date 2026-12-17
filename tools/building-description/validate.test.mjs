@@ -72,6 +72,30 @@ function allIssues(validation) {
   return [...validation.errors, ...validation.warnings];
 }
 
+test("model geometry replaces procedural masses, facades and details", async () => {
+  const { masses, facades, details, ...manifest } = validDescription;
+  const model = {
+    ...manifest,
+    colors: {},
+    geometry: { source: "model", model: "input/visual.glb" },
+  };
+  assert.deepEqual((await validateBuildingDescription(model)).errors, []);
+  const { errors } = await validateBuildingDescription({
+    ...model,
+    masses,
+    facades,
+    details,
+  });
+  assert.deepEqual(
+    errors.map(({ path, code }) => [path, code]),
+    [
+      ["/masses", "GEOMETRY_SOURCE_CONFLICT"],
+      ["/facades", "GEOMETRY_SOURCE_CONFLICT"],
+      ["/details", "GEOMETRY_SOURCE_CONFLICT"],
+    ],
+  );
+});
+
 test("validates LOD1 mesh groups against the two-material budget", () => {
   assert.deepEqual(
     validateLod1MaterialBudget([

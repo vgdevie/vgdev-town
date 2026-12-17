@@ -122,6 +122,16 @@ test(
             JSON.stringify(report),
           );
         }
+        const adapted = await run([
+          "adapt",
+          join(root, "off grid"),
+          "--out",
+          join(root, "rejected"),
+        ]);
+        assert.equal(adapted.exit, 1);
+        assert.ok(
+          adapted.report.issues.some(({ code }) => code === "MODEL_OFF_GRID"),
+        );
         await writeFile(
           join(valid, "notes.json"),
           JSON.stringify({
@@ -135,6 +145,70 @@ test(
           report.issues.some(({ code }) => code === "MODEL_EAVES"),
           JSON.stringify(report),
         );
+      },
+    );
+    await t.test(
+      "adapt emits palette pixels and one texel per projected pixel",
+      async () => {
+        await writeFile(join(valid, "notes.json"), JSON.stringify(notes));
+        const out = join(root, "adapted");
+        const { exit, report } = await run(["adapt", valid, "--out", out]);
+        assert.equal(exit, 0, JSON.stringify(report));
+        assert.deepEqual(
+          report.lods.map(({ tris }) => tris),
+          [12, 12, 12],
+        );
+        const texture = await decodeImage(
+          "albedo.png",
+          await readFile(join(out, "albedo.png")),
+        );
+        const palette = await decodeImage(
+          "core.png",
+          await readFile(
+            new URL("../../assets/palette/core.png", import.meta.url),
+          ),
+        );
+        const rgba = (data) =>
+          new Set(
+            Array.from({ length: data.length / 4 }, (_, i) =>
+              data.subarray(i * 4, i * 4 + 4).join(","),
+            ),
+          );
+        const colors = rgba(texture.data);
+        const core = rgba(palette.data);
+        assert.ok([...colors].every((color) => core.has(color)));
+        assert.ok(
+          colors.size > 2,
+          "flat red is quantized and textured, plus atlas background",
+        );
+        const glb = await readFile(join(out, "model.glb"));
+        const jsonEnd = 20 + glb.readUInt32LE(12);
+        const doc = JSON.parse(glb.toString("utf8", 20, jsonEnd));
+        const primitive = doc.meshes[0].primitives[0];
+        const read = (accessor, stride) => {
+          const { bufferView, count } = doc.accessors[accessor];
+          const start = jsonEnd + 8 + doc.bufferViews[bufferView].byteOffset;
+          return Array.from({ length: count }, (_, vertex) =>
+            Array.from({ length: stride }, (_, axis) =>
+              glb.readFloatLE(start + 4 * (vertex * stride + axis)),
+            ),
+          );
+        };
+        const positions = read(primitive.attributes.POSITION, 3);
+        const uv = read(primitive.attributes.TEXCOORD_0, 2);
+        for (let i = 0; i < positions.length; i += 3) {
+          const spans = positions[i].map(
+            (_, axis) =>
+              Math.abs(positions[i + 1][axis] - positions[i][axis]) /
+              GAME_CONSTANTS.grid.metersPerPixel,
+          );
+          const expected = Math.hypot(...spans);
+          const actual = Math.hypot(
+            (uv[i + 1][0] - uv[i][0]) * texture.width,
+            (uv[i + 1][1] - uv[i][1]) * texture.height,
+          );
+          assert.ok(Math.abs(expected - actual) < 0.0001);
+        }
       },
     );
     await t.test("views write six ortho frames with unlit albedo", async () => {

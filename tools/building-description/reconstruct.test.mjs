@@ -741,6 +741,7 @@ test("records references, versions, skipped steps and proportion decisions", asy
     "mode",
     "model_calls",
     "models",
+    "route",
     "schema_gaps",
     "shape_gaps",
     "skipped",

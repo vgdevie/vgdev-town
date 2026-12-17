@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -280,12 +281,36 @@ export async function runCli(args, io = process) {
       resolve(assetsRoot, "facade-modules"),
       palette,
     );
-    const facadeAtlas = buildFacadeAtlas(
-      input,
-      moduleLibrary.modules,
-      palette,
-      evidence,
-    );
+    let adapted;
+    if (input.geometry?.source === "model") {
+      const { adaptGeometry, blenderFailure } =
+        await import("../blender/cli.mjs");
+      const bundle = existsSync(resolve(assetDirectory, input.geometry.model))
+        ? resolve(assetDirectory, "input")
+        : resolve(assetDirectory, "input", "bundle");
+      try {
+        adapted = await adaptGeometry(bundle, input, palette);
+      } catch (error) {
+        for (const { code, message } of blenderFailure(error).issues)
+          io.stderr.write(`[${code}] ${message}\n`);
+        return 1;
+      }
+      const modelValidation = await validateBuildingDescription(input, {
+        evidence,
+        assetDirectory,
+        modelMasses: adapted.description.masses,
+      });
+      if (modelValidation.errors.length) {
+        for (const { code, path, message } of modelValidation.errors)
+          io.stderr.write(
+            `${descriptionFile}${path}: error [${code}] ${message}\n`,
+          );
+        return 1;
+      }
+    }
+    const facadeAtlas =
+      adapted?.atlas ??
+      buildFacadeAtlas(input, moduleLibrary.modules, palette, evidence);
     const lod1FacadeAtlas = downsampleFacadeAtlas(
       facadeAtlas,
       BUILDING_LOD_BUDGETS.lod1TextureDivisor,
@@ -294,10 +319,11 @@ export async function runCli(args, io = process) {
       outputDirectory ?? resolve(dirname(resolve(descriptionFile)), "build");
     const outputPath = resolve(destination, "model.glb");
     const geometry = buildBuildingGeometry(
-      input,
-      facadeAtlas,
+      adapted?.description ?? input,
+      adapted ? undefined : facadeAtlas,
       palette,
       evidence,
+      adapted?.meshes,
     );
     const lod1Issues = validateLod1MaterialBudget(
       geometry.lods.find(({ name }) => name === "LOD1")?.meshes,
@@ -311,6 +337,12 @@ export async function runCli(args, io = process) {
       return 1;
     }
     await mkdir(destination, { recursive: true });
+    if (adapted) {
+      await writeFile(
+        resolve(destination, "model-notes.json"),
+        `${JSON.stringify(adapted.notes)}\n`,
+      );
+    }
     const glb = encodeGlb(geometry);
     await writeFile(outputPath, glb);
     if (input.lot) {
@@ -389,6 +421,7 @@ export async function runCli(args, io = process) {
         .update(await readFile(descriptionPath))
         .digest("hex"),
       generator_version: packageMetadata.version,
+      geometry_source: adapted ? "model" : "description",
       modules_version: moduleLibrary.modulesVersion,
       facades: ["n", "e", "s", "w", "roof"],
       slope_shape: null,

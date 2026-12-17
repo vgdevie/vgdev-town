@@ -1,6 +1,15 @@
 import { execFile } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
@@ -216,10 +225,159 @@ export function blenderFailure(error) {
   };
 }
 
+export async function adaptGeometry(directory, description, palette) {
+  const checked = await checkBundle(directory);
+  if (!checked.ok) {
+    const first = checked.issues[0];
+    throw new BlenderError(
+      first.code,
+      checked.issues.map(({ message }) => message).join("; "),
+    );
+  }
+  const notes = parseReferenceNotes(
+    await readFile(join(directory, "notes.json")),
+  );
+  if (
+    notes.footprint_tiles.some(
+      (size, axis) => size !== description.footprint_tiles[axis],
+    )
+  ) {
+    throw new BlenderError(
+      "MODEL_FOOTPRINT",
+      "Description footprint must match the model bundle.",
+    );
+  }
+  const meters = grid.metersPerPixel;
+  const origin = checked.files["visual.glb"].shapeBoundsMeters[0]
+    .slice(0, 2)
+    .map((low, axis) =>
+      Math.round(
+        (low - Math.min(...notes.masses.map(({ bbox_m }) => bbox_m[axis]))) /
+          meters,
+      ),
+    );
+  const directoryForBake = await mkdtemp(join(tmpdir(), "vgdev-adapt-"));
+  try {
+    const extracted = await invoke("adapt", {
+      input: join(directory, "visual.glb"),
+      out: directoryForBake,
+      step: meters,
+      snapTolerance: building.blenderSnapToleranceMeters,
+    });
+    if (!extracted.ok) {
+      const { code, message } = extracted.issues[0];
+      throw new BlenderError(code, message);
+    }
+    const { bakeModel } = await import("./adapt.mjs");
+    const baked = await bakeModel(directoryForBake, origin, palette);
+    const roofMaterial = "x_model_roof";
+    const wallMaterial = "x_model_wall";
+    const masses = notes.masses.map(({ name, bbox_m, floors, roof }) => ({
+      id: name,
+      rect_px: bbox_m.map((size) => Math.round(size / meters)),
+      floors,
+      floor_height_px: building.defaultFloorHeightPixels,
+      roof: {
+        type: roof.type,
+        material: roofMaterial,
+        pitch: { "1:4": "low", "1:2": "medium", "1:1": "steep" }[roof.pitch],
+        ridge_axis: { x: "x", y: "z" }[roof.ridge],
+        slope_dir: roof.slope_down,
+      },
+    }));
+    return {
+      ...baked,
+      notes,
+      description: {
+        ...description,
+        masses,
+        details: [],
+        facades: Object.fromEntries(
+          ["n", "e", "s", "w"].map((side) => [
+            side,
+            { material: wallMaterial },
+          ]),
+        ),
+        colors: {
+          ...description.colors,
+          [roofMaterial]: { palette: baked.colors.roof },
+          [wallMaterial]: { palette: baked.colors.wall },
+        },
+      },
+    };
+  } finally {
+    await rm(directoryForBake, { recursive: true, force: true });
+  }
+}
+
+async function adaptAsset(directory, destination) {
+  const checked = await checkBundle(directory);
+  if (!checked.ok) return checked;
+  const notes = parseReferenceNotes(
+    await readFile(join(directory, "notes.json")),
+  );
+  const input = join(destination, "input");
+  await mkdir(input, { recursive: true });
+  for (const file of ["notes.json", "shape.obj", "visual.glb"])
+    await copyFile(join(directory, file), join(input, file));
+  const description = join(destination, "description.json");
+  const id = basename(directory)
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "_");
+  await writeFile(
+    description,
+    `${JSON.stringify(
+      {
+        schema: "building-description/1",
+        id: `local:building/${id}`,
+        class: {
+          type: "building",
+          subtype: "other",
+          era: "unknown",
+          region_style: "unknown",
+        },
+        footprint_tiles: notes.footprint_tiles,
+        geometry: { source: "model", model: "input/visual.glb" },
+        colors: {},
+        sockets: [],
+        confidence: {},
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  try {
+    await exec(
+      process.execPath,
+      [
+        join(import.meta.dirname, "..", "building-description", "cli.mjs"),
+        "build",
+        description,
+        destination,
+      ],
+      { windowsHide: true },
+    );
+  } catch (error) {
+    throw new BlenderError(
+      "MODEL_BUILD",
+      error.stderr?.trim() || error.message,
+      error,
+    );
+  }
+  const { validateAsset } = await import("../asset-validator/validate.mjs");
+  const validation = await validateAsset(destination);
+  return {
+    ok: validation.ok,
+    asset: destination,
+    issues: validation.errors,
+    lods: validation.lods,
+  };
+}
+
 async function main(args) {
   const [command, ...tail] = args;
   const usage =
-    "Usage: pnpm blender doctor | check <bundle-dir> | views <glb|blend> --out <dir> [--preset <n>]";
+    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | views <glb|blend> --out <dir> [--preset <n>]";
   if (command === "doctor" && tail.length === 0) {
     return invoke(command, {
       pixels: building.blenderDoctorPixels,
@@ -229,6 +387,16 @@ async function main(args) {
   }
   if (command === "check" && tail.length === 1 && !tail[0].startsWith("--")) {
     return checkBundle(tail[0]);
+  }
+  if (command === "adapt") {
+    const { values, positionals } = parseArgs({
+      args: tail,
+      options: { out: { type: "string" } },
+      allowPositionals: true,
+    });
+    if (positionals.length !== 1 || !values.out?.trim())
+      throw new BlenderError("ARGUMENT_ERROR", usage);
+    return adaptAsset(resolve(positionals[0]), resolve(values.out));
   }
   if (command === "views") {
     const { values, positionals } = parseArgs({

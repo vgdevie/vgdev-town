@@ -903,6 +903,23 @@ export function validateBuildingSource(source) {
 }
 
 export async function validateBuildingDescription(description, options = {}) {
+  if (description?.geometry?.source === "model") {
+    const conflicts = ["masses", "facades", "details"].filter((field) =>
+      Object.hasOwn(description, field),
+    );
+    if (conflicts.length) {
+      return {
+        errors: conflicts.map((field) =>
+          makeCliIssue(
+            "GEOMETRY_SOURCE_CONFLICT",
+            `/${field}`,
+            `${field} is not allowed with model geometry`,
+          ),
+        ),
+        warnings: [],
+      };
+    }
+  }
   const errors = schemaIssues(validateDescriptionSchema, description);
   const warnings = [];
   if (errors.length > 0) {
@@ -928,7 +945,21 @@ export async function validateBuildingDescription(description, options = {}) {
       evidenceIsValid = true;
     }
   }
-  const semantic = semanticIssues(description, evidence, evidenceIsValid);
+  const semantic =
+    description.geometry?.source === "model" && !options.modelMasses
+      ? { errors: [], warnings: [] }
+      : semanticIssues(
+          options.modelMasses
+            ? {
+                ...description,
+                masses: options.modelMasses,
+                facades: {},
+                details: [],
+              }
+            : description,
+          evidence,
+          evidenceIsValid,
+        );
   errors.push(...semantic.errors);
   warnings.push(...semantic.warnings);
   if (evidenceIsValid && options.assetDirectory) {

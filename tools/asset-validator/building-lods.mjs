@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { inspectGlbLods } from "../../packages/building-gen/glb.ts";
 import { assetLotProps } from "../../packages/building-gen/lot.ts";
 import { BUILDING_LOD_BUDGETS as limits } from "../../packages/shared/constants.ts";
+import { parseReferenceNotes } from "../building-description/reference-notes.mjs";
 import {
   decodeImage,
   makeCliIssue,
@@ -100,8 +101,36 @@ export async function validateBuildingLods(build, description, asset, errors) {
   const lod1TextureMax = lod0.textures.albedo?.map((size) =>
     Math.floor(size / limits.lod1TextureDivisor),
   );
+  let massCount = description.masses?.length;
+  if (description.geometry?.source === "model") {
+    const warnings = [];
+    try {
+      const notes = parseReferenceNotes(
+        await readFile(join(build, "model-notes.json")),
+        warnings,
+      );
+      massCount = notes?.masses?.length;
+    } catch (error) {
+      add("INVALID_LOD_DATA", "/build/model-notes.json", error.message);
+      return;
+    }
+    if (!massCount) {
+      add(
+        "INVALID_LOD_DATA",
+        "/build/model-notes.json",
+        warnings[0] ?? "Expected model mass metadata",
+      );
+      return;
+    }
+    if (asset?.geometry_source !== "model")
+      add(
+        "GEOMETRY_SOURCE_CONFLICT",
+        "/geometry_source",
+        "Expected model geometry in asset.json",
+      );
+  }
   const lod2Triangles =
-    limits.lod2TrianglesPerMass * description.masses.length +
+    limits.lod2TrianglesPerMass * massCount +
     (description.lot ? limits.lod2LotTriangles : 0);
   const budgets = [
     { tris: limits.lod0Triangles },

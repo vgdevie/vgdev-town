@@ -136,8 +136,8 @@ function card({
   <section><h3>Модели</h3><p>Строитель: ${escape(models.builder ?? "не указана")} · Критик: ${escape(models.critic ?? "не указана")}</p></section>
   <div class="comparison${visualRenders ? " triptych" : ""}">
     ${figure("Оригинал", original)}
-    ${visualRenders ? figure("Модель-референс · visual.glb", visualRenders.ref) : ""}
-    ${figure(camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
+    ${visualRenders ? figure(result.route === "model" ? "До стилизации · visual.glb" : "Модель-референс · visual.glb", visualRenders.ref) : ""}
+    ${figure(result.route === "model" ? "После стилизации" : camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
   </div>
   ${
     bundle

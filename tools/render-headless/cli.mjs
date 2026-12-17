@@ -266,7 +266,7 @@ export async function createPreviewMetadata(
       palette.subarray(offset, offset + 3),
     );
   }
-  for (const mass of description.value.masses) {
+  for (const mass of description.value.masses ?? []) {
     const color = materialColors[mass.roof.material];
     if (!color) {
       throw new Error(

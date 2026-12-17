@@ -789,13 +789,18 @@ export function buildBuildingGeometry(
   facadeAtlas: FacadeAtlas | undefined,
   palette: Uint8Array,
   evidence?: FacadeEvidence,
+  model?: { close: MeshData; walls: MeshData; roof: MeshData },
 ): BuildingGeometry {
   if (palette.length === 0 || palette.length % 4 !== 0) {
     throw new RangeError("Building geometry requires an RGBA palette");
   }
-  const lod0: MeshData[] = [];
-  const lod1FacadeParts: MeshData[] = [];
-  const lod1SurfaceParts: MeshData[] = [];
+  const lod0: MeshData[] = model ? [model.close] : [];
+  const lod1FacadeParts: MeshData[] = model?.walls.indices.length
+    ? [model.walls]
+    : [];
+  const lod1SurfaceParts: MeshData[] = model?.roof.indices.length
+    ? [model.roof]
+    : [];
   const lod2Parts: MeshData[] = [];
   let highestPoint = 0;
   for (const mass of description.masses) {
@@ -811,22 +816,24 @@ export function buildBuildingGeometry(
           Math.max(...zs) - Math.min(...zs),
         ),
     );
-    lod0.push(...buildMassMeshes(description, mass, true, facadeAtlas));
-    lod0.push(...addFacadeDetails(description, mass, palette, evidence));
-    lod1FacadeParts.push(
-      ...buildMassMeshes(description, mass, false, facadeAtlas),
-    );
-    const roof = buildRoofMesh(
-      `mass_${mass.id}_roof`,
-      shell.topOutline,
-      shell.eaveHeightPx,
-      mass.roof,
-    );
-    lod1SurfaceParts.push(
-      colorMesh(roof, () =>
-        materialColor(description, mass.roof.material, palette, evidence),
-      ),
-    );
+    if (!model) {
+      lod0.push(...buildMassMeshes(description, mass, true, facadeAtlas));
+      lod0.push(...addFacadeDetails(description, mass, palette, evidence));
+      lod1FacadeParts.push(
+        ...buildMassMeshes(description, mass, false, facadeAtlas),
+      );
+      const roof = buildRoofMesh(
+        `mass_${mass.id}_roof`,
+        shell.topOutline,
+        shell.eaveHeightPx,
+        mass.roof,
+      );
+      lod1SurfaceParts.push(
+        colorMesh(roof, () =>
+          materialColor(description, mass.roof.material, palette, evidence),
+        ),
+      );
+    }
 
     const [minX, minZ, width, depth] = mass.rect_px;
     const box = new MeshBuilder(`lod2_mass_${mass.id}`);

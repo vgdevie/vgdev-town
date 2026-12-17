@@ -12,15 +12,38 @@
     "id",
     "class",
     "footprint_tiles",
-    "masses",
-    "facades",
-    "details",
     "colors",
     "sockets",
     "confidence"
   ],
+  "if": {
+    "required": ["geometry"],
+    "properties": {
+      "geometry": {
+        "type": "object",
+        "properties": { "source": { "const": "model" } }
+      }
+    }
+  },
+  "then": {},
+  "else": {
+    "required": ["masses", "facades", "details"],
+    "properties": { "colors": { "type": "object", "minProperties": 1 } }
+  },
   "properties": {
     "schema": { "const": "building-description/1" },
+    "geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "enum": ["description", "model"] },
+        "model": { "const": "input/visual.glb" }
+      },
+      "if": { "properties": { "source": { "const": "model" } } },
+      "then": { "required": ["model"] },
+      "else": { "not": { "required": ["model"] } }
+    },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9_]+(?:\\.[a-z0-9_]+)?:[a-z0-9_]+/[a-z0-9_]+$"
@@ -69,7 +92,6 @@
     },
     "colors": {
       "type": "object",
-      "minProperties": 1,
       "additionalProperties": false,
       "patternProperties": {
         "^[a-z0-9_]+$": { "$ref": "#/$defs/color" },
