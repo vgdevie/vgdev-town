@@ -165,7 +165,7 @@
 | [C-39](C-buildings/C-39.md) | Режим по форме: массы и крыши из OBJ, строгая проверка, пробелы формы | C | agent | C-38 | heavy | review |
 | [C-40](C-buildings/C-40.md) | Решения по пробелам схемы, критик по режиму, учёт моделей | C | agent | C-39 | standard | review |
 | [C-41](C-buildings/C-41.md) | Пакет референса ZIP: безопасная распаковка, раскладка по входам, подсказки из notes.json | C | agent | C-39, C-40 | heavy | review |
-| [C-42](C-buildings/C-42.md) | Рендер `visual.glb` пакета для критика и галереи | C | agent | C-41, C-23 | standard | todo |
+| [C-42](C-buildings/C-42.md) | Рендер `visual.glb` пакета для критика и галереи | C | agent | C-41, C-23 | standard | review |
 
 ### Поток E
 

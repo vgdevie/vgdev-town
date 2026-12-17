@@ -796,6 +796,44 @@ async function renderBuilding(...args) {
   return renderReconstruction(...args);
 }
 
+const visualViews = ["ref", "n", "e", "s", "w"];
+
+async function visualModel(folder) {
+  const bundle = await loadReport(join(folder, "input", "bundle.json"));
+  const entry = bundle?.files.find(({ file }) => file === "visual.glb");
+  if (!entry) return undefined;
+  return {
+    file: join(folder, "input", "bundle", "visual.glb"),
+    directory: join(folder, "renders", "visual"),
+    sha256: entry.sha256,
+  };
+}
+
+async function renderWithVisual(folder, version, render) {
+  const visual = await visualModel(folder);
+  if (!visual) return render();
+  const marker = join(visual.directory, "frames.json");
+  await rm(marker, { force: true });
+  const rendered = await render(visual);
+  for (const view of visualViews)
+    await stat(join(visual.directory, `${view}.png`));
+  await writeJson(marker, {
+    version,
+    sha256: visual.sha256,
+    cameras: rendered.visualCameras,
+  });
+  return rendered;
+}
+
+async function currentVisual(folder, version) {
+  const visual = await visualModel(folder);
+  if (!visual || !version) return undefined;
+  const marker = await loadReport(join(visual.directory, "frames.json"));
+  if (marker?.version === version && marker.sha256 === visual.sha256)
+    return { ...visual, cameras: marker.cameras };
+  return undefined;
+}
+
 async function logColorSamples(folder, name, result, description, evidence) {
   if (!evidence) return [];
   const palette = PNG.sync.read(
@@ -1081,12 +1119,15 @@ async function step(folder, values, result, render, taskRoot) {
   try {
     const asset = join(folder, "build", name);
     const { buildMs, renderMs, silhouetteAspect, farViewHeights } =
-      await render(
-        descPath,
-        join(folder, "renders", name),
-        asset,
-        Boolean(box),
-        selectedCamera?.preset,
+      await renderWithVisual(folder, version, (visual) =>
+        render(
+          descPath,
+          join(folder, "renders", name),
+          asset,
+          Boolean(box),
+          selectedCamera?.preset,
+          visual,
+        ),
       );
     if (selectedCamera) {
       await writeJson(
@@ -1225,12 +1266,15 @@ async function selectCamera(folder, presetNumber, result, renderPreset) {
     reference && Object.hasOwn(manifest.bbox, reference)
       ? manifest.bbox[reference]
       : undefined;
-  const rendered = await renderPreset(
-    description,
-    join(versionFolder, "ref.png"),
-    preset,
-    join(folder, "build", `v${version}`),
-    Boolean(box),
+  const rendered = await renderWithVisual(folder, version, (visual) =>
+    renderPreset(
+      description,
+      join(versionFolder, "ref.png"),
+      preset,
+      join(folder, "build", `v${version}`),
+      Boolean(box),
+      visual,
+    ),
   );
   const reportPath = join(folder, "validate", `v${version}.json`);
   const report = await readJson(reportPath);
@@ -1372,6 +1416,7 @@ async function criticInput(folder, result) {
       if (error.code !== "ENOENT") throw error;
     }
   }
+  const visual = await currentVisual(folder, version);
   return {
     ok: true,
     critic_schema: "building-critic/1",
@@ -1380,6 +1425,16 @@ async function criticInput(folder, result) {
     references: manifest.images.map(({ file, sha256 }) => ({ file, sha256 })),
     bbox: manifest.bbox,
     renders,
+    ...(visual && {
+      model_reference: {
+        kind: "visual.glb",
+        camera: await loadReport(join(folder, "renders", name, "camera.json")),
+        cameras: visual.cameras,
+        renders: Object.fromEntries(
+          visualViews.map((view) => [view, `renders/visual/${view}.png`]),
+        ),
+      },
+    }),
     fields: availableFields.sort(),
     field_paths: fieldPaths.sort(),
   };
@@ -1679,6 +1734,20 @@ async function gallery(workspace, ids) {
       }
       const name = `v${version}`;
       const rendersFolder = join(folder, "renders", name);
+      const visual = await currentVisual(folder, version);
+      const visualRenders =
+        visual &&
+        Object.fromEntries(
+          await Promise.all(
+            visualViews.map(async (view) => [
+              view,
+              await localImage(
+                directory,
+                join(visual.directory, `${view}.png`),
+              ),
+            ]),
+          ),
+        );
       const [description, camera, currentCritic, validator, renders] =
         await Promise.all([
           readJson(join(folder, `desc_${name}.json`)),
@@ -1704,6 +1773,7 @@ async function gallery(workspace, ids) {
         rejection,
         bundle,
         notesHints,
+        visualRenders,
         critic: currentCritic
           ? { ...currentCritic, version }
           : result.critic_last,

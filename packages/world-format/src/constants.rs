@@ -846,6 +846,7 @@ pub mod building {
     pub const BUNDLE_MAX_BYTES: i32 = 104857600;
     pub const BUNDLE_MAX_COMPRESSION_RATIO: i32 = 100;
     pub const BUNDLE_VISUAL_ARCHIVE_MAX_BYTES: i32 = 10485760;
+    pub const REFERENCE_MODEL_MAX_TRIANGLES: i32 = 100000;
     pub const BUNDLE_COLOR_WARN_DELTA_E: i32 = 10;
     pub const MAX_TEXTURE_REQUEST_CHARACTERS: i32 = 200;
     pub const MAX_SOCKET_TAGS: i32 = 8;

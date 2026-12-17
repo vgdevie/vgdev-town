@@ -1,11 +1,74 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { composeCameraSheet, parseRenderArguments } from "./cli.mjs";
+import { readReferenceModel } from "./reference-model.mjs";
+import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 
 const { PNG } = createRequire(
   new URL("../building-description/cli.mjs", import.meta.url),
 )("pngjs");
+
+test("parses standalone flat model rendering without changing building defaults", () => {
+  const parsed = parseRenderArguments([
+    "model",
+    "reference.glb",
+    "--flat",
+    "--camera",
+    "45,30",
+  ]);
+  assert.equal(parsed.model, true);
+  assert.equal(parsed.flat, true);
+  assert.deepEqual(parsed.customCamera, { alpha: 45, beta: 30 });
+  assert.throws(
+    () => parseRenderArguments(["model", "reference.glb", "--lod", "1"]),
+    /Unknown/,
+  );
+});
+
+test("checks reference bytes, embedded resources and scene triangle instances before loading", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "reference-model-test-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "fixture.glb");
+  const { bundleVisualArchiveMaxBytes, referenceModelMaxTriangles } =
+    GAME_CONSTANTS.building;
+  const model = {
+    asset: { version: "2.0" },
+    accessors: [{ count: referenceModelMaxTriangles * 3 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }, { mesh: 0 }],
+  };
+  async function writeManifest(manifest) {
+    const json = Buffer.from(JSON.stringify(manifest));
+    const paddedLength = Math.ceil(json.length / 4) * 4;
+    const bytes = Buffer.alloc(20 + paddedLength, " ");
+    bytes.write("glTF", 0);
+    bytes.writeUInt32LE(2, 4);
+    bytes.writeUInt32LE(bytes.length, 8);
+    bytes.writeUInt32LE(paddedLength, 12);
+    bytes.write("JSON", 16);
+    json.copy(bytes, 20);
+    await writeFile(file, bytes);
+    return bytes;
+  }
+  const bytes = await writeManifest(model);
+  assert.deepEqual(await readReferenceModel(file), bytes);
+  await writeManifest({ ...model, scenes: [{ nodes: [0, 1] }] });
+  await assert.rejects(readReferenceModel(file), /exceeds .* triangles/);
+  await writeManifest({ ...model, images: [{ uri: "image.png" }] });
+  await assert.rejects(readReferenceModel(file), /must embed/);
+  const handle = await open(file, "r+");
+  try {
+    await handle.truncate(bundleVisualArchiveMaxBytes + 1);
+  } finally {
+    await handle.close();
+  }
+  await assert.rejects(readReferenceModel(file), /must fit within/);
+});
 
 test("renders all standard building views by default", () => {
   const parsed = parseRenderArguments(["views", "building.json"]);

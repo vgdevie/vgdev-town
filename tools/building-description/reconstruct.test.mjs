@@ -45,7 +45,27 @@ async function setup(t, aspects = []) {
   const examples = join(dir, "examples");
   const calls = [];
   const cameraCalls = [];
-  const render = async (desc, renders, asset, measure, camera) => {
+  async function renderVisual(visual, alpha = 45) {
+    if (!visual) return {};
+    await mkdir(visual.directory, { recursive: true });
+    const cameras = {};
+    for (const [view, angle] of Object.entries({
+      ref: alpha,
+      n: 90,
+      e: 0,
+      s: -90,
+      w: 180,
+    })) {
+      await writeFile(join(visual.directory, `${view}.png`), bytes);
+      cameras[view] = {
+        alpha: (angle * Math.PI) / 180,
+        beta: Math.PI / 3,
+        viewHeight: 10,
+      };
+    }
+    return { visualCameras: cameras };
+  }
+  const render = async (desc, renders, asset, measure, camera, visual) => {
     calls.push({
       description: basename(desc),
       measure,
@@ -67,6 +87,7 @@ async function setup(t, aspects = []) {
       renderMs: 2,
       silhouetteAspect: aspects.shift(),
       farViewHeights: [240, 640],
+      ...(await renderVisual(visual, camera?.alphaDegrees)),
     };
   };
   const renderSheet = async (_desc, output, presets) => {
@@ -74,13 +95,21 @@ async function setup(t, aspects = []) {
     await mkdir(dirname(output), { recursive: true });
     await writeFile(output, bytes);
   };
-  const renderPreset = async (_desc, output, preset, _asset, measure) => {
+  const renderPreset = async (
+    _desc,
+    output,
+    preset,
+    _asset,
+    measure,
+    visual,
+  ) => {
     cameraCalls.push({ preset: preset.number, measure });
     await writeFile(output, bytes);
     return {
       buildMs: 3,
       renderMs: 4,
       silhouetteAspect: 1,
+      ...(await renderVisual(visual, preset.alphaDegrees)),
     };
   };
   async function run(...args) {
@@ -476,6 +505,52 @@ test("gallery writes local comparisons and distinguishes missing and empty criti
   assert.equal((await run("critic-save", "sample", response)).code, 0);
   await run("gallery", "sample");
   assert.match(await readFile(gallery.path, "utf8"), /Замечаний нет/);
+});
+
+test("bundle model frames are separate from photos and follow camera selection", async (t) => {
+  const { dir, folder, bytes, init, run, step } = await setup(t);
+  const bundle = await writeZip(join(dir, "bundle.zip"), [
+    ["iso.png", bytes],
+    [
+      "visual.glb",
+      Buffer.from("reference GLB fixture for the injected renderer"),
+    ],
+  ]);
+  assert.equal((await init("--bundle", bundle)).code, 0);
+  assert.equal((await step()).code, 0);
+  const before = await run("critic-input", "sample");
+  assert.deepEqual(
+    before.references.map(({ file }) => file),
+    ["front.png", "iso.png"],
+  );
+  assert.equal(before.model_reference.kind, "visual.glb");
+  assert.deepEqual(Object.keys(before.model_reference.renders), [
+    "ref",
+    "n",
+    "e",
+    "s",
+    "w",
+  ]);
+  assert.equal((await run("camera-sheet", "sample")).code, 0);
+  assert.equal((await run("camera-select", "sample", "7")).code, 0);
+  const after = await run("critic-input", "sample");
+  assert.equal(after.model_reference.camera.preset, 7);
+  assert.notEqual(
+    after.model_reference.cameras.ref.alpha,
+    before.model_reference.cameras.ref.alpha,
+  );
+  assert.deepEqual(
+    after.model_reference.cameras.n,
+    before.model_reference.cameras.n,
+  );
+  const gallery = await run("gallery", "sample");
+  assert.equal(gallery.code, 0);
+  const html = await readFile(
+    join(folder, "..", "..", "gallery", "index.html"),
+    "utf8",
+  );
+  assert.match(html, /class="comparison triptych"/);
+  assert.match(html, /class="facade-pair"/);
 });
 
 test("gallery shows versioned LOD images, measured budgets, and exceeded cells", async (t) => {

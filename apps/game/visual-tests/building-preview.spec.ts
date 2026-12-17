@@ -42,6 +42,98 @@ test.afterAll(async () => {
   await rm(assetDirectory, { recursive: true, force: true });
 });
 
+function referenceFixture() {
+  const positions = [-1, 1].map((z) => [-4, -4, z, 4, -4, z, 0, 4, z]);
+  const binary = Buffer.alloc(positions.flat().length * 4);
+  positions
+    .flat()
+    .forEach((value, index) => binary.writeFloatLE(value, index * 4));
+  const model = {
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [
+      {
+        primitives: positions.map((_, index) => ({
+          attributes: { POSITION: index },
+          material: index,
+        })),
+      },
+    ],
+    materials: [
+      [1, 0, 0, 1],
+      [0, 1, 0, 1],
+    ].map((baseColorFactor) => ({
+      doubleSided: true,
+      pbrMetallicRoughness: { baseColorFactor },
+    })),
+    buffers: [{ byteLength: binary.length }],
+    bufferViews: positions.map((values, index) => ({
+      buffer: 0,
+      byteOffset: index * values.length * 4,
+      byteLength: values.length * 4,
+    })),
+    accessors: positions.map((values, index) => ({
+      bufferView: index,
+      componentType: 5126,
+      count: 3,
+      type: "VEC3",
+      min: [-4, -4, values[2]],
+      max: [4, 4, values[2]],
+    })),
+  };
+  const json = Buffer.from(JSON.stringify(model));
+  const jsonLength = Math.ceil(json.length / 4) * 4;
+  const glb = Buffer.alloc(20 + jsonLength + 8 + binary.length, " ");
+  glb.write("glTF", 0);
+  glb.writeUInt32LE(2, 4);
+  glb.writeUInt32LE(glb.length, 8);
+  glb.writeUInt32LE(jsonLength, 12);
+  glb.write("JSON", 16);
+  json.copy(glb, 20);
+  glb.writeUInt32LE(binary.length, 20 + jsonLength);
+  glb.writeUInt32LE(0x004e4942, 24 + jsonLength);
+  binary.copy(glb, 28 + jsonLength);
+  return glb;
+}
+
+test("standalone GLB preview maps package north to game north with the same camera @buildings", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await writeFile(
+    path.join(assetDirectory, "reference.glb"),
+    referenceFixture(),
+  );
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const app = page.locator("#app");
+  const query = `/?test=building_preview&asset=${encodeURIComponent(assetUrl)}&view=custom&alpha=90&beta=0&viewHeight=20`;
+  await page.goto(query);
+  await expect(app).toHaveAttribute("data-preview-camera", /^\{/, {
+    timeout: 90_000,
+  });
+  const camera = await app.getAttribute("data-preview-camera");
+  await page.goto(`${query}&model=1&flat=1`);
+  await expect(app).toHaveAttribute("data-test-ready", "true", {
+    timeout: 90_000,
+  });
+  await expect(app).toHaveAttribute("data-render-frame", /^[1-9]\d*$/);
+  expect(await app.getAttribute("data-preview-camera")).toBe(camera);
+  const screenshot = PNG.sync.read(
+    await page.locator(".game-canvas").screenshot(),
+  );
+  const center =
+    (Math.floor(screenshot.height / 2) * screenshot.width +
+      Math.floor(screenshot.width / 2)) *
+    4;
+  const [red, green, blue] = screenshot.data.subarray(center, center + 3);
+  expect(red).toBeGreaterThan(128);
+  expect(Math.max(green, blue)).toBeLessThan(32);
+  expect(errors).toEqual([]);
+});
+
 test("generated building uses the game preview renderer @buildings", async ({
   page,
 }) => {

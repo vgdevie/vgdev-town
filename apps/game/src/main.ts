@@ -36,7 +36,10 @@ import {
   createRoadCatalogPreview,
   createRoadPathPreview,
 } from "./render/road-catalog-preview";
-import { createBuildingPreview } from "./render/building-preview";
+import {
+  createBuildingPreview,
+  createReferenceModelPreview,
+} from "./render/building-preview";
 import { roadPathExamples } from "./test-scenes/road-previews";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
@@ -2577,7 +2580,13 @@ async function startBuildingPreview(): Promise<void> {
   ) {
     throw new Error("Building preview viewHeight must be positive and finite.");
   }
-  const layout = await createBuildingPreview(scene, assetDirectory, lod);
+  const layout = parameters.has("model")
+    ? await createReferenceModelPreview(
+        scene,
+        assetDirectory,
+        parameters.has("flat"),
+      )
+    : await createBuildingPreview(scene, assetDirectory, lod);
   const camera = createCamera("building-preview-camera", scene, canvas);
   camera.target.copyFrom(layout.center);
   const view = parameters.get("view") ?? "iso";
@@ -2630,12 +2639,12 @@ async function startBuildingPreview(): Promise<void> {
   applyTestRotation(camera);
   scene.activeCamera = camera;
 
+  const viewHeight =
+    fixedViewHeight ??
+    maxDimension * GAME_CONSTANTS.debug.buildingPreviewCameraViewScale;
   const resize = () => {
     renderer.engine.resize();
     const aspectRatio = canvas.clientWidth / canvas.clientHeight;
-    const viewHeight =
-      fixedViewHeight ??
-      maxDimension * GAME_CONSTANTS.debug.buildingPreviewCameraViewScale;
     const viewWidth = viewHeight * aspectRatio;
     camera.orthoLeft = -viewWidth / 2;
     camera.orthoRight = viewWidth / 2;
@@ -2649,14 +2658,20 @@ async function startBuildingPreview(): Promise<void> {
   let renderedFrame = 0;
   renderer.engine.runRenderLoop(() => {
     scene.render();
+    if (renderedFrame === 0) {
+      applicationRoot.dataset.previewCamera = JSON.stringify({
+        alpha: camera.alpha,
+        beta: camera.beta,
+        viewHeight,
+      });
+    }
     applicationRoot.dataset.renderFrame = String(++renderedFrame);
   });
   scene.executeWhenReady(() => {
-    if (parameters.has("measure")) {
+    const measure = layout.silhouetteAspect;
+    if (parameters.has("measure") && measure) {
       scene.onAfterRenderObservable.addOnce(() => {
-        applicationRoot.dataset.silhouetteAspect = String(
-          layout.silhouetteAspect(),
-        );
+        applicationRoot.dataset.silhouetteAspect = String(measure());
       });
     }
     applicationRoot.dataset.testReady = "true";

@@ -114,6 +114,7 @@ function card({
   rejection,
   bundle,
   notesHints,
+  visualRenders,
 }) {
   const { final_version: version, status, schema_gaps: gaps } = result;
   const models = result.models ?? {};
@@ -133,8 +134,9 @@ function card({
   <h2>${escape(id)}</h2>
   <p>Статус: <code>${escape(status)}</code>${version ? ` · v${escape(version)}` : ""}</p>
   <section><h3>Модели</h3><p>Строитель: ${escape(models.builder ?? "не указана")} · Критик: ${escape(models.critic ?? "не указана")}</p></section>
-  <div class="comparison">
+  <div class="comparison${visualRenders ? " triptych" : ""}">
     ${figure("Оригинал", original)}
+    ${visualRenders ? figure("Модель-референс · visual.glb", visualRenders.ref) : ""}
     ${figure(camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
   </div>
   ${
@@ -146,14 +148,18 @@ function card({
   </section>`
       : ""
   }
-  <section><h3>Четыре стороны</h3><div class="sides">
+  <section><h3>Четыре стороны</h3><div class="sides${visualRenders ? " paired" : ""}">
     ${[
       ["n", "Север"],
       ["e", "Восток"],
       ["s", "Юг"],
       ["w", "Запад"],
     ]
-      .map(([side, label]) => figure(label, renders[side]))
+      .map(([side, label]) =>
+        visualRenders
+          ? `<div class="facade-pair">${figure(`${label} · visual`, visualRenders[side])}${figure(`${label} · наша версия`, renders[side])}</div>`
+          : figure(label, renders[side]),
+      )
       .join("\n")}
   </div></section>
   ${lodSection(renders, validator)}
@@ -220,8 +226,11 @@ export function galleryHtml(cards) {
   figcaption { font-weight: 600; margin-bottom: .35rem; }
   .comparison, .sides, .lod-views { display: grid; gap: 1rem; }
   .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .triptych { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .comparison figure { display: flex; flex-direction: column; }
   .sides { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sides.paired { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facade-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .lod-views { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   img { display: block; width: 100%; object-fit: contain; background: #80808022; border-radius: .4rem; }
   .far-view { margin-block: 1rem; }
@@ -239,6 +248,7 @@ export function galleryHtml(cards) {
   .empty { font-style: italic; }
   .remark { white-space: pre-wrap; overflow-wrap: anywhere; }
   @media (max-width: 40rem) { .sides, .lod-views { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 40rem) { .sides.paired, .triptych { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>

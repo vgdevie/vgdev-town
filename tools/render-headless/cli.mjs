@@ -10,6 +10,7 @@ import { testPort } from "../testing/test-ports.mjs";
 import { nearestPaletteIndex as nearestPaletteIndexLab } from "../../packages/shared/color.ts";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 import { CAMERA_PRESETS } from "./camera-presets.mjs";
+import { readReferenceModel } from "./reference-model.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const gameRoot = path.join(root, "apps", "game");
@@ -36,14 +37,21 @@ const DIGITS = {
 };
 
 export function parseRenderArguments(args) {
-  if (args[0] !== "views") {
+  const model = args[0] === "model";
+  if (!model && args[0] !== "views") {
     throw new Error(
-      "Usage: render views <description.json> [--output-dir <directory> | --png <file>] [--views <list> | --camera <alpha,beta>] [--lod 0|1|2] [--rotate 0|90|180|270] [--seed <uint32>]",
+      "Usage: render views <description.json> [--lod 0|1|2] [--seed <uint32>]\n" +
+        "       render model <model.glb> [--flat]\n" +
+        "Both commands accept [--output-dir <directory> | --png <file>] [--views <list> | --camera <alpha,beta>] [--rotate 0|90|180|270].",
     );
   }
   const descriptionFile = args[1];
   if (!descriptionFile || descriptionFile.startsWith("--")) {
-    throw new Error("A building description file is required.");
+    throw new Error(
+      model
+        ? "A GLB file is required."
+        : "A building description file is required.",
+    );
   }
   let outputDirectory;
   let outputFile;
@@ -52,8 +60,13 @@ export function parseRenderArguments(args) {
   let rotation;
   let seed;
   let lod;
+  let flat = false;
   for (let index = 2; index < args.length; index += 1) {
     const option = args[index];
+    if (model && option === "--flat" && !flat) {
+      flat = true;
+      continue;
+    }
     const value = args[index + 1];
     if (option === "--rotate" && !value) {
       throw new Error("Expected a value after --rotate.");
@@ -93,12 +106,12 @@ export function parseRenderArguments(args) {
         throw new Error("--rotate must be 0, 90, 180, or 270.");
       }
       rotation = value;
-    } else if (option === "--seed" && seed === undefined) {
+    } else if (!model && option === "--seed" && seed === undefined) {
       if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) {
         throw new Error("--seed must be an unsigned 32-bit integer.");
       }
       seed = Number(value);
-    } else if (option === "--lod" && lod === undefined) {
+    } else if (!model && option === "--lod" && lod === undefined) {
       if (!/^[012]$/.test(value)) throw new Error("--lod must be 0, 1, or 2.");
       lod = Number(value);
     } else {
@@ -129,6 +142,8 @@ export function parseRenderArguments(args) {
     rotation: rotation ?? "0",
     seed: seed ?? DEFAULT_SEED,
     lod: lod ?? 0,
+    model,
+    flat,
   };
 }
 
@@ -360,18 +375,26 @@ const reconstructionNames = {
 
 async function renderViews(args, reconstruction, cameraSheet) {
   const options = parseRenderArguments(args);
-  const descriptionText = await readFile(options.descriptionFile, "utf8");
-  const descriptionValue = JSON.parse(descriptionText);
+  const visual = reconstruction?.visual;
+  const model =
+    options.model || visual
+      ? await readReferenceModel(
+          visual?.file ?? options.descriptionFile,
+          visual?.sha256,
+        )
+      : undefined;
+  const descriptionValue = options.model
+    ? undefined
+    : JSON.parse(await readFile(options.descriptionFile, "utf8"));
   const temporaryDirectory = path.join(
     publicRoot,
     `render-headless-${randomUUID()}`,
   );
   await mkdir(temporaryDirectory);
   const assetDirectory = `/${path.basename(temporaryDirectory)}`;
-  const assetId = String(descriptionValue.id ?? "building").replace(
-    /[^a-zA-Z0-9_-]/g,
-    "_",
-  );
+  const assetId = String(
+    descriptionValue?.id ?? path.parse(options.descriptionFile).name,
+  ).replace(/[^a-zA-Z0-9_-]/g, "_");
   const outputDirectory =
     options.outputDirectory ??
     (options.outputFile ? path.dirname(options.outputFile) : undefined) ??
@@ -388,36 +411,52 @@ async function renderViews(args, reconstruction, cameraSheet) {
   let browser;
   try {
     const buildStart = performance.now();
-    execFileSync(
-      process.execPath,
-      [
-        "--experimental-strip-types",
-        "tools/building-description/cli.mjs",
-        "build",
-        options.descriptionFile,
+    if (model)
+      await writeFile(path.join(temporaryDirectory, "reference.glb"), model);
+    if (descriptionValue) {
+      execFileSync(
+        process.execPath,
+        [
+          "--experimental-strip-types",
+          "tools/building-description/cli.mjs",
+          "build",
+          options.descriptionFile,
+          temporaryDirectory,
+        ],
+        { cwd: root, stdio: reconstruction ? "pipe" : "inherit" },
+      );
+      await createPreviewMetadata(
+        { path: options.descriptionFile, value: descriptionValue },
         temporaryDirectory,
-      ],
-      { cwd: root, stdio: reconstruction ? "pipe" : "inherit" },
-    );
-    await createPreviewMetadata(
-      { path: options.descriptionFile, value: descriptionValue },
-      temporaryDirectory,
-      options.seed,
-    );
+        options.seed,
+      );
+    }
     const buildMs = performance.now() - buildStart;
     const renderStart = performance.now();
     if (!cameraSheet) await mkdir(outputDirectory, { recursive: true });
-    server = await startVite(Boolean(reconstruction) || options.lod !== 0);
+    server = await startVite(
+      Boolean(reconstruction) || options.model || options.lod !== 0,
+    );
     const url = server?.resolvedUrls?.local[0] ?? "http://127.0.0.1:5173/";
     const { chromium } = requireFromGame("@playwright/test");
     browser = await chromium.launch({
       headless: true,
+      chromiumSandbox: Boolean(model),
       args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
     });
     const page = await browser.newPage({
       viewport: { width: 1200, height: 900 },
       deviceScaleFactor: 1,
+      ...(model && { serviceWorkers: "block" }),
     });
+    if (model) {
+      const origin = new URL(url).origin;
+      await page.route("**/*", (route) =>
+        new URL(route.request().url()).origin === origin
+          ? route.continue()
+          : route.abort(),
+      );
+    }
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -444,12 +483,33 @@ async function renderViews(args, reconstruction, cameraSheet) {
     }
     const sheetImages = [];
     const farImages = [];
+    const pairedViews = new Map();
+    const visualCameras = {};
+    if (visual) {
+      const sides = ["north", "east", "south", "west"];
+      if (options.customCamera) {
+        views.push(
+          ...sides.map((view) => ({
+            view,
+            filename: `${reconstructionNames[view]}.png`,
+          })),
+        );
+      }
+      views.push(
+        ...["iso", ...sides].map((view) => ({
+          view: view === "iso" && options.customCamera ? "custom" : view,
+          referenceModel: true,
+          filename: `${reconstructionNames[view]}.png`,
+        })),
+      );
+    }
     for (const {
       view,
       preset,
       lod = options.lod,
       filename,
       viewHeight,
+      referenceModel = false,
     } of views) {
       const query = new URLSearchParams({
         test: "building_preview",
@@ -459,11 +519,20 @@ async function renderViews(args, reconstruction, cameraSheet) {
         lod: String(lod),
       });
       const measure =
+        !referenceModel &&
         reconstruction?.measure &&
         lod === 0 &&
         (view === "iso" || view === "custom");
       if (measure) query.set("measure", "1");
       if (viewHeight !== undefined) query.set("viewHeight", String(viewHeight));
+      if (options.model || referenceModel) {
+        query.set("model", "1");
+        if (referenceModel || options.flat) query.set("flat", "1");
+      }
+      const pairedFrame = referenceModel ? pairedViews.get(view) : undefined;
+      if (referenceModel && !pairedFrame)
+        throw new Error(`Missing generated ${view} camera.`);
+      if (pairedFrame) query.set("viewHeight", String(pairedFrame.viewHeight));
       const camera =
         preset ??
         (reconstruction?.camera && view === "iso"
@@ -472,7 +541,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
               tiltDegrees: reconstruction.camera.tiltDegrees,
             }
           : undefined) ??
-        options.customCamera;
+        (view === "custom" ? options.customCamera : undefined);
       if (camera) {
         if (reconstruction?.camera && view === "iso")
           query.set("view", "custom");
@@ -491,8 +560,13 @@ async function renderViews(args, reconstruction, cameraSheet) {
       });
       await page.locator("#app").waitFor({ state: "visible", timeout: 30000 });
       await page
-        .locator('#app[data-test-ready="true"]')
+        .locator(
+          '#app[data-test-ready="true"], #app[data-world-status="error"]',
+        )
         .waitFor({ timeout: 90000 });
+      if (await page.locator('#app[data-world-status="error"]').count()) {
+        throw new Error(`Building preview failed:\n${errors.join("\n")}`);
+      }
       await page.waitForFunction(
         () =>
           Number(
@@ -501,6 +575,22 @@ async function renderViews(args, reconstruction, cameraSheet) {
         undefined,
         { timeout: 10000 },
       );
+      if (
+        visual &&
+        (referenceModel || (lod === 0 && viewHeight === undefined))
+      ) {
+        const frame = JSON.parse(
+          await page.locator("#app").getAttribute("data-preview-camera"),
+        );
+        if (!referenceModel) pairedViews.set(view, frame);
+        else {
+          if (JSON.stringify(pairedFrame) !== JSON.stringify(frame))
+            throw new Error(
+              `Reference model camera differs from generated ${view} camera.`,
+            );
+          visualCameras[path.parse(filename).name] = frame;
+        }
+      }
       if (measure) {
         await page.locator("#app[data-silhouette-aspect]").waitFor();
         silhouetteAspect = Number(
@@ -523,9 +613,11 @@ async function renderViews(args, reconstruction, cameraSheet) {
         );
       } else {
         outputPath = path.join(
-          (filename
-            ? path.join(outputDirectory, filename)
-            : options.outputFile) ??
+          (referenceModel
+            ? path.join(visual.directory, filename)
+            : filename
+              ? path.join(outputDirectory, filename)
+              : options.outputFile) ??
             path.join(
               outputDirectory,
               reconstruction
@@ -572,6 +664,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
     if (reconstruction?.assetDirectory) {
       await cp(temporaryDirectory, reconstruction.assetDirectory, {
         recursive: true,
+        filter: (file) => path.basename(file) !== "reference.glb",
       });
     }
     return {
@@ -579,6 +672,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
       renderMs: performance.now() - renderStart,
       silhouetteAspect,
       farViewHeights,
+      ...(visual && { visualCameras }),
     };
   } finally {
     await browser?.close();
@@ -593,11 +687,13 @@ export function renderReconstruction(
   assetDirectory,
   measure,
   camera,
+  visual,
 ) {
   return renderViews(["views", description, "--output-dir", renders], {
     assetDirectory,
     measure,
     camera,
+    visual,
     lodRenders: true,
   });
 }
@@ -623,6 +719,7 @@ export function renderCameraPreset(
   preset,
   assetDirectory,
   measure,
+  visual,
 ) {
   return renderViews(
     [
@@ -637,6 +734,7 @@ export function renderCameraPreset(
       assetDirectory,
       measure,
       camera: preset,
+      visual,
       lodRenders: true,
     },
   );

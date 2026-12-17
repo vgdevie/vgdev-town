@@ -19,7 +19,54 @@ export interface BuildingPreviewLayout {
   width: number;
   height: number;
   depth: number;
-  silhouetteAspect: () => number;
+  silhouetteAspect?: () => number;
+}
+
+export async function createReferenceModelPreview(
+  scene: Scene,
+  assetDirectory: string,
+  flat: boolean,
+): Promise<BuildingPreviewLayout> {
+  await import("@babylonjs/loaders/glTF/index.js");
+  const container = await LoadAssetContainerAsync(
+    `${assetDirectory}/reference.glb`,
+    scene,
+  );
+  const conversion = container.meshes[0]?.rotationQuaternion;
+  if (!conversion) throw new Error("Reference GLB is missing the loader root.");
+  // Keep the loader's Z reflection but remove its Y half-turn: the package's -Z is north.
+  conversion.set(0, 0, 0, 1);
+  if (flat) {
+    const { PBRMaterial } =
+      await import("@babylonjs/core/Materials/PBR/pbrMaterial.js");
+    for (const material of container.materials) {
+      if (material instanceof PBRMaterial) material.unlit = true;
+    }
+  }
+  container.addAllToScene();
+  const meshes = container.meshes.filter((mesh) => mesh.getTotalVertices() > 0);
+  if (!meshes.length)
+    throw new Error("Reference GLB contains no renderable meshes.");
+  const { minimum, maximum } = previewBounds(meshes);
+  addPreviewLights(scene);
+  return {
+    center: minimum.add(maximum).scale(0.5),
+    width: maximum.x - minimum.x,
+    height: maximum.y - minimum.y,
+    depth: maximum.z - minimum.z,
+  };
+}
+
+function previewBounds(meshes: AbstractMesh[]) {
+  let minimum = new Vector3(Infinity, Infinity, Infinity);
+  let maximum = new Vector3(-Infinity, -Infinity, -Infinity);
+  for (const mesh of meshes) {
+    mesh.computeWorldMatrix(true);
+    const bounds = mesh.getBoundingInfo().boundingBox;
+    minimum = Vector3.Minimize(minimum, bounds.minimumWorld);
+    maximum = Vector3.Maximize(maximum, bounds.maximumWorld);
+  }
+  return { minimum, maximum };
 }
 
 export async function createBuildingPreview(
@@ -77,13 +124,8 @@ export async function createBuildingPreview(
   if (meshes.length === 0) {
     throw new Error("Building GLB contains no renderable meshes.");
   }
-  let minimum = new Vector3(Infinity, Infinity, Infinity);
-  let maximum = new Vector3(-Infinity, -Infinity, -Infinity);
+  const { minimum, maximum } = previewBounds(meshes);
   for (const mesh of meshes) {
-    mesh.computeWorldMatrix(true);
-    const bounds = mesh.getBoundingInfo().boundingBox;
-    minimum = Vector3.Minimize(minimum, bounds.minimumWorld);
-    maximum = Vector3.Maximize(maximum, bounds.maximumWorld);
     mesh.isPickable = false;
     materials?.assign(mesh);
   }
@@ -129,20 +171,7 @@ export async function createBuildingPreview(
     throw new Error(`Building GLB has no renderable meshes in ${selectedLod}.`);
   }
   const center = minimum.add(maximum).scale(0.5);
-  const hemispheric = new HemisphericLight(
-    "building-preview-hemispheric",
-    new Vector3(0, 1, 0),
-    scene,
-  );
-  hemispheric.intensity =
-    GAME_CONSTANTS.debug.buildingPreviewHemisphericLightIntensity;
-  const directional = new DirectionalLight(
-    "building-preview-directional",
-    new Vector3(-1, -2, 1),
-    scene,
-  );
-  directional.intensity =
-    GAME_CONSTANTS.debug.buildingPreviewDirectionalLightIntensity;
+  addPreviewLights(scene);
   return {
     center,
     width: maximum.x - minimum.x,
@@ -195,4 +224,21 @@ export async function createBuildingPreview(
       return (right - left) / (bottom - top);
     },
   };
+}
+
+function addPreviewLights(scene: Scene) {
+  const hemispheric = new HemisphericLight(
+    "building-preview-hemispheric",
+    new Vector3(0, 1, 0),
+    scene,
+  );
+  hemispheric.intensity =
+    GAME_CONSTANTS.debug.buildingPreviewHemisphericLightIntensity;
+  const directional = new DirectionalLight(
+    "building-preview-directional",
+    new Vector3(-1, -2, 1),
+    scene,
+  );
+  directional.intensity =
+    GAME_CONSTANTS.debug.buildingPreviewDirectionalLightIntensity;
 }
