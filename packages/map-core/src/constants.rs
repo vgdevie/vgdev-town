@@ -847,6 +847,13 @@ pub mod building {
     pub const BUNDLE_MAX_COMPRESSION_RATIO: i32 = 100;
     pub const BUNDLE_VISUAL_ARCHIVE_MAX_BYTES: i32 = 10485760;
     pub const REFERENCE_MODEL_MAX_TRIANGLES: i32 = 100000;
+    pub const BLENDER_TIMEOUT_MS: i32 = 180000;
+    pub const BLENDER_EPSILON_METERS: f64 = 0.0001;
+    pub const BLENDER_DOCTOR_PIXELS: i32 = 32;
+    pub const BLENDER_VIEW_PIXELS: i32 = 1600;
+    pub const BLENDER_DEFAULT_PRESET: i32 = 5;
+    pub const BLENDER_BACKGROUND: f64 = 0.18;
+    pub const BLENDER_VIEW_PADDING: f64 = 1.1;
     pub const BUNDLE_COLOR_WARN_DELTA_E: i32 = 10;
     pub const MAX_TEXTURE_REQUEST_CHARACTERS: i32 = 200;
     pub const MAX_SOCKET_TAGS: i32 = 8;

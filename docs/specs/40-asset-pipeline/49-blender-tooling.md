@@ -3,10 +3,10 @@
 ADR 0029. Blender — инструмент машины агентов (сейчас Windows), не зависимость игры.
 
 ## Установка и запуск
-- Путь к Blender — переменная окружения `BLENDER_PATH` (например `C:\Program Files\Blender Foundation\Blender 4.x\blender.exe`); если её нет — поиск `blender` в `PATH`. Поддерживаемая версия — 4.x, проверка `pnpm blender doctor`.
+- Путь к Blender — переменная окружения `BLENDER_PATH` (например `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe`); если её нет — поиск `blender` в `PATH`. Поддерживаются 4.x и 5.x, проверка `pnpm blender doctor`.
 - Все вызовы — `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python <скрипт> -- <аргументы>`. Аддоны и пользовательские настройки не загружаются, скрипты внутри `.blend` не исполняются.
 - Скрипты — `tools/blender/scripts/*.py`, обёртка — `tools/blender/cli.mjs` (Node, `child_process` без shell, пути с пробелами). Результат каждого скрипта — JSON в stdout и файлы в указанной папке; таймаут `building.blenderTimeoutMs`.
-- Чужие `.blend` открываются только скриптами этой обёртки.
+- Чужие `.blend` открываются только скриптами этой обёртки. Отключение автозапуска не заменяет изоляцию процесса.
 - CI Blender не требует: тесты обёртки, которым нужен Blender, пропускаются без `BLENDER_PATH` с явной пометкой.
 
 ## Команды
@@ -18,6 +18,9 @@ ADR 0029. Blender — инструмент машины агентов (сейч
 | `pnpm blender adapt <bundle-dir> --out <asset-dir>` | маршрут «модель» (ниже) |
 | `pnpm blender bake-facades <bundle-dir> --masses <shape.json> --out <dir>` | запечённые фасады для маршрута «описание» |
 | `pnpm blender run <script.py> -- …` | произвольный скрипт агента — только в маршруте «по картинкам», в рабочей папке |
+
+- Для машинного чтения используйте `pnpm --silent blender …`: один JSON-отчёт, ненулевой код завершения при ошибке. `check` проверяет `shape.obj`, `visual.glb`, геометрию по `notes.json` и `building_ref.blend`, если сцена есть в папке. `sourceScene` показывает, проверялась ли сцена. Сходство с референсом, достоверность цветов и семантику деталей проверяет человек.
+- `views` пишет `n.png`, `e.png`, `s.png`, `w.png`, `top.png` и `ref.png`; без `--preset` используется SW 30° (№ 5). Материалы Principled и unlit рендерятся по альбедо, включая связанные текстуры.
 
 ## Маршрут «модель»
 Вход — пакет референса (`48`), прошедший `blender check`. Шаги `adapt`, все детерминированные:

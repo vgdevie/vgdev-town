@@ -26,6 +26,7 @@ import {
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
+import { blenderFailure, checkBundle } from "../blender/cli.mjs";
 import { galleryHtml } from "./gallery.mjs";
 import {
   bundleFiles,
@@ -384,8 +385,10 @@ async function init(folder, values) {
   for (const { step, reason } of result.skipped) {
     await workspaceLog(folder, `Skipped ${step}: ${reason}.`);
   }
-  if (bundle) await writeBundle(folder, bundle);
-  else if (shape) await writeShape(folder, shape, hints);
+  if (bundle) {
+    await writeBundle(folder, bundle);
+    await logBlenderCheck(folder);
+  } else if (shape) await writeShape(folder, shape, hints);
   return {
     ok: true,
     source: manifest,
@@ -393,6 +396,26 @@ async function init(folder, values) {
     ...(shape && { shape: shape.summary }),
     ...(bundle && { bundle: bundle.metadata }),
   };
+}
+
+async function logBlenderCheck(folder) {
+  const report = await checkBundle(join(folder, "input", "bundle"), {
+    exportsOnly: true,
+  }).catch(blenderFailure);
+  if (
+    !process.env.BLENDER_PATH &&
+    report.issues.some(({ code }) => code === "BLENDER_NOT_FOUND")
+  ) {
+    await workspaceLog(
+      folder,
+      "Blender check skipped: Blender is not on PATH and BLENDER_PATH is unset.",
+    );
+    return;
+  }
+  await workspaceLog(
+    folder,
+    `Blender check (exports only): ${JSON.stringify(report)}`,
+  );
 }
 
 async function loadShape(values, hints) {

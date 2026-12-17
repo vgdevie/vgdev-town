@@ -84,3 +84,18 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
 - Навигация: `pnpm codemap`, `pnpm spec where <слово>`, `pnpm adr:index`
 - Дорожные golden-хэши: `pnpm test:road-goldens`; обновление: `pnpm road-goldens:update`
 - Сборка Capacitor: `pnpm build:capacitor` (для Android требуется настроенный SDK)
+
+## Blender для пайплайна зданий
+
+Установите Blender 4.x или 5.x. В Windows PowerShell задайте путь к
+установленному `blender.exe` для текущего терминала:
+
+```powershell
+$env:BLENDER_PATH = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
+pnpm blender doctor
+pnpm blender check 'C:\path\to\building_ref'
+```
+
+Без `BLENDER_PATH` CLI ищет `blender` в `PATH`. Открывайте чужие `.blend`
+только через `pnpm blender`: CLI отключает автозапуск скриптов.
+Тесты с реальным Blender включаются через `BLENDER_PATH` (`pnpm test:blender`).
