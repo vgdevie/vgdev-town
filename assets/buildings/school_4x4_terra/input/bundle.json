@@ -1,0 +1,87 @@
+{
+  "files": [
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref/building_ref.blend",
+      "sha256": "ec9179ab064efea36ccfd11526d2d003b81da9ee5761cdbf475281f7ac1685ec",
+      "size": 749916,
+      "used": "metadata"
+    },
+    {
+      "file": "elev_e.png",
+      "entry": "building_ref/elev_e.png",
+      "sha256": "2d829aff6974cf102acbe9ab7b4dc2a8d6f2395e60ae55351ed42d78c6f5f571",
+      "size": 13866,
+      "used": "ignored"
+    },
+    {
+      "file": "elev_n.png",
+      "entry": "building_ref/elev_n.png",
+      "sha256": "6f3754299f50b3c607867ae6ef658e498142fe1e27944e4e21702c81238c2f99",
+      "size": 15708,
+      "used": "ignored"
+    },
+    {
+      "file": "elev_s.png",
+      "entry": "building_ref/elev_s.png",
+      "sha256": "e43d4a5bd1827b76b5e56966cd27aaff1449090d99d6aff6072e3177fbf463c6",
+      "size": 19539,
+      "used": "ignored"
+    },
+    {
+      "file": "elev_w.png",
+      "entry": "building_ref/elev_w.png",
+      "sha256": "c3be567b034a3708f11b0f3fbc0de6c68fbf8a5dace2dfb3c73945f0d374df39",
+      "size": 13905,
+      "used": "ignored"
+    },
+    {
+      "file": "iso.png",
+      "entry": "building_ref/iso.png",
+      "sha256": "561ccd6cf615bd3b69bfd0ddf3a25be663e4374b3f177c6a17d6eb8f35cf3a40",
+      "size": 75848,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "notes.json",
+      "entry": "building_ref/notes.json",
+      "sha256": "7a14a48eff4a423dd9a685333462c646b10bcfa7428cde196d2e26f45959b440",
+      "size": 26789,
+      "used": "stored",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "shape.obj",
+      "entry": "building_ref/shape.obj",
+      "sha256": "c93ee6bc90af3ac74540cc466e164f005ded678cf196bb5d6001f1ec61e4a248",
+      "size": 894,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "top.png",
+      "entry": "building_ref/top.png",
+      "sha256": "1096cf1d782db55e50454ff8c081344e1abcc652731c905cbea803eda5dc8589",
+      "size": 7434,
+      "used": "ignored"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "building_ref/visual.glb",
+      "sha256": "17214c4e3a5878832b00924664894d30f38afaec5fd487845ed88450cdee7488",
+      "size": 97044,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: building_ref/elev_e.png.",
+    "Ignored unknown file: building_ref/elev_n.png.",
+    "Ignored unknown file: building_ref/elev_s.png.",
+    "Ignored unknown file: building_ref/elev_w.png.",
+    "Ignored unknown file: building_ref/top.png.",
+    "Ignored invalid notes.json: / must have required property 'schema'."
+  ],
+  "input_image": "iso.png"
+}

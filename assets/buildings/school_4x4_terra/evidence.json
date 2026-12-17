@@ -1,0 +1,63 @@
+{
+  "schema": "building-evidence/1",
+  "images": {
+    "ref1": {
+      "path": "input/iso.png",
+      "sha256": "561ccd6cf615bd3b69bfd0ddf3a25be663e4374b3f177c6a17d6eb8f35cf3a40"
+    }
+  },
+  "samples": {
+    "brick_modern": {
+      "image": "ref1",
+      "px": [
+        97,
+        682
+      ],
+      "radius": 0,
+      "rgb": [
+        171,
+        109,
+        91
+      ]
+    },
+    "roof": {
+      "image": "ref1",
+      "px": [
+        1012,
+        302
+      ],
+      "radius": 0,
+      "rgb": [
+        124,
+        135,
+        136
+      ]
+    },
+    "white_panel": {
+      "image": "ref1",
+      "px": [
+        906,
+        612
+      ],
+      "radius": 0,
+      "rgb": [
+        249,
+        253,
+        255
+      ]
+    },
+    "glass": {
+      "image": "ref1",
+      "px": [
+        528,
+        902
+      ],
+      "radius": 0,
+      "rgb": [
+        16,
+        30,
+        39
+      ]
+    }
+  }
+}

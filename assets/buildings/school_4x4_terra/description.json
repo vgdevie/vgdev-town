@@ -1,0 +1,236 @@
+{
+  "schema": "building-description/1",
+  "id": "core:building/school_4x4_terra",
+  "class": {
+    "type": "education",
+    "subtype": "school",
+    "era": "modern",
+    "region_style": "unknown"
+  },
+  "footprint_tiles": [4, 4],
+  "masses": [
+    {
+      "id": "sketch_1",
+      "rect_px": [4, 52, 120, 32],
+      "floors": 5,
+      "floor_height_px": 10,
+      "ground_floor_height_px": 16,
+      "shape": "box",
+      "setback_px": 0,
+      "roof": { "type": "flat", "material": "roof", "parapet_px": 1 }
+    },
+    {
+      "id": "sketch_2",
+      "rect_px": [52, 44, 24, 8],
+      "floors": 5,
+      "floor_height_px": 10,
+      "ground_floor_height_px": 16,
+      "shape": "box",
+      "setback_px": 0,
+      "roof": { "type": "flat", "material": "roof", "parapet_px": 1 },
+      "facades": {
+        "s": {
+          "material": "white_panel",
+          "bay_width_px": 12,
+          "pattern": "B@4 W@16 B@4",
+          "window_module": "win_ribbon_core",
+          "ground_floor": { "kind": "entrance", "pattern": "D*2" },
+          "door_module": "door_glass_double",
+          "inferred": false
+        },
+        "e": {
+          "material": "white_panel",
+          "bay_width_px": 8,
+          "pattern": "B",
+          "window_module": "win_tall_single",
+          "inferred": true
+        },
+        "w": { "copy_of": "e", "inferred": false }
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "material": "brick_modern",
+      "bay_width_px": 10,
+      "pattern": "W*12",
+      "window_module": "win_curtain_glass",
+      "ground_floor": {
+        "kind": "plain",
+        "pattern": "W*12",
+        "recess_px": 2,
+        "belt_height_px": 2,
+        "pilasters": {
+          "material": "white_panel",
+          "width_px": 2,
+          "projection_px": 2,
+          "spacing_px": 10
+        }
+      },
+      "inferred": false
+    },
+    "n": {
+      "material": "brick_modern",
+      "bay_width_px": 10,
+      "pattern": "W*12",
+      "window_module": "win_curtain_glass",
+      "ground_floor": {
+        "kind": "plain",
+        "pattern": "W*12",
+        "recess_px": 2,
+        "belt_height_px": 2,
+        "pilasters": {
+          "material": "white_panel",
+          "width_px": 2,
+          "projection_px": 2,
+          "spacing_px": 10
+        }
+      },
+      "inferred": false
+    },
+    "e": {
+      "material": "brick_modern",
+      "bay_width_px": 10,
+      "pattern": "W@8*4",
+      "window_module": "win_curtain_glass",
+      "inferred": false
+    },
+    "w": { "copy_of": "e", "inferred": false }
+  },
+  "details": [
+    {
+      "kind": "roof_unit",
+      "mass": "sketch_1",
+      "rect_px": [12, 59, 7, 7],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "sketch_1",
+      "rect_px": [24, 70, 5, 5],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "sketch_1",
+      "rect_px": [39, 61, 5, 5],
+      "height_px": 2
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "sketch_1",
+      "rect_px": [88, 59, 7, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "sketch_1",
+      "rect_px": [99, 69, 7, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "sketch_1",
+      "rect_px": [110, 59, 7, 6],
+      "height_px": 3
+    },
+    {
+      "kind": "awning",
+      "mass": "sketch_2",
+      "facade": "s",
+      "bays": [1, 2],
+      "floor": 1,
+      "material": "roof"
+    }
+  ],
+  "colors": {
+    "white_panel": { "sample": "white_panel" },
+    "brick_modern": { "sample": "brick_modern" },
+    "roof": { "sample": "roof" },
+    "glass": { "sample": "glass" },
+    "grass": { "palette": 11 },
+    "asphalt": { "palette": 100 },
+    "paving": { "palette": 90 }
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      { "material": "asphalt", "rect_px": [0, 0, 128, 24] },
+      { "material": "paving", "rect_px": [0, 32, 128, 12] },
+      { "material": "paving", "rect_px": [0, 84, 128, 8] }
+    ],
+    "props": [
+      {
+        "id": "parking_front",
+        "kind": "parking",
+        "cells": [0, 0, 5, 2],
+        "vehicle_class": "car",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "id": "parking_east",
+        "kind": "parking",
+        "cells": [11, 0, 5, 2],
+        "vehicle_class": "car",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "id": "oak_1",
+        "kind": "prop",
+        "asset": "core:prop/tree_oak",
+        "cell": [0, 13]
+      },
+      {
+        "id": "oak_2",
+        "kind": "prop",
+        "asset": "core:prop/tree_oak",
+        "cell": [4, 13]
+      },
+      {
+        "id": "oak_3",
+        "kind": "prop",
+        "asset": "core:prop/tree_oak",
+        "cell": [12, 13]
+      },
+      {
+        "id": "slide",
+        "kind": "prop",
+        "asset": "core:prop/playground_slide",
+        "cell": [7, 12]
+      },
+      {
+        "id": "swings",
+        "kind": "prop",
+        "asset": "core:prop/playground_swings",
+        "cell": [9, 14]
+      },
+      {
+        "id": "sandbox",
+        "kind": "prop",
+        "asset": "core:prop/playground_sandbox",
+        "cell": [7, 14]
+      },
+      {
+        "id": "dumpster",
+        "kind": "prop",
+        "asset": "core:prop/bin_dumpster",
+        "cell": [15, 11]
+      },
+      {
+        "id": "bench",
+        "kind": "prop",
+        "asset": "core:prop/bench_wood",
+        "cell": [6, 12],
+        "heading": "n"
+      }
+    ]
+  },
+  "sockets": [],
+  "confidence": {
+    "masses.sketch_1.floors": 0.9,
+    "facades.n": 0.7,
+    "facades.e": 0.7
+  }
+}

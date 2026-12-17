@@ -1,1 +1,4 @@
 /.githooks/* text eol=lf
+/assets/buildings/school_4x4_terra/description.json text eol=lf
+/assets/buildings/school_4x4_terra/input/shape.obj text eol=lf
+/assets/buildings/school_4x4_terra/input/notes.json text eol=lf

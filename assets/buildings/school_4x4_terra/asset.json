@@ -1,0 +1,104 @@
+{
+  "id": "core:building/school_4x4_terra",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "size_px": [
+    128,
+    59,
+    128
+  ],
+  "description_hash": "698e214af4de94f3d47876edf62b7dd383afd818fcfb20535d3e51f4ecaf0c1e",
+  "generator_version": "0.0.0",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "education",
+    "school",
+    "modern",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 582,
+      "meshes": 15,
+      "materials": 3,
+      "textures": {
+        "albedo": [
+          404,
+          64
+        ],
+        "emissive": [
+          404,
+          64
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 130,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          101,
+          16
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 26,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/tree_oak",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_slide",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_swings",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_sandbox",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_dumpster",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_wood",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}
