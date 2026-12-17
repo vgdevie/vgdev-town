@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   parseObj,
   rasterizeShape,
-  shapeIssues,
+  shapeLockIssues,
   summarizeShape,
 } from "./shape-sketch.mjs";
 
@@ -77,47 +78,181 @@ test("rasterizes an L-shaped sketch into floor-quantized box masses", () => {
   );
 });
 
-test("reports footprint, occupancy and height mismatches against the sketch", () => {
+test("locks the footprint, mass geometry and roofs to the shape summary", () => {
   const sketch = rasterizeShape(lShape, { anchor: "origin" });
-  const mass = (id, rect_px, floors) => ({
+  const shape = summarizeShape(sketch);
+  const mass = ({ id, rect_px, floors, roof }) => ({
     id,
     rect_px,
     floors,
     floor_height_px: 10,
-    roof: { type: "flat", material: "roof" },
+    ground_floor_height_px: 10,
+    shape: "box",
+    setback_px: 0,
+    roof: { ...roof, material: "roof" },
   });
   const description = {
     footprint_tiles: [2, 3],
-    masses: [
-      mass("tower", [0, 64, 64, 32], 8),
-      mass("wing", [0, 0, 32, 64], 3),
-    ],
+    masses: shape.masses.map(mass),
   };
-  assert.deepEqual(shapeIssues(description, sketch), []);
+  assert.deepEqual(shapeLockIssues(description, shape), []);
   assert.deepEqual(
-    shapeIssues({ ...description, footprint_tiles: [3, 3] }, sketch).map(
+    shapeLockIssues({ ...description, footprint_tiles: [3, 3] }, shape).map(
       ({ path }) => path,
     ),
     ["/footprint_tiles"],
   );
   assert.deepEqual(
-    shapeIssues(
+    shapeLockIssues(
       {
         ...description,
-        masses: [mass("tower", [0, 0, 64, 96], 5)],
+        masses: [{ ...description.masses[0], floors: 2 }],
       },
-      sketch,
+      shape,
     ).map(({ code, path }) => `${code} ${path}`),
-    ["SHAPE_MISMATCH /masses", "SHAPE_MISMATCH /masses/0/floors"],
+    ["SHAPE_LOCKED /masses", "SHAPE_LOCKED /masses/0/floors"],
   );
   assert.deepEqual(
-    shapeIssues(
+    shapeLockIssues(
       {
         ...description,
-        masses: [description.masses[0], mass("wing", [0, 0, 32, 64], 6)],
+        masses: [
+          {
+            ...description.masses[0],
+            roof: { ...description.masses[0].roof, type: "gable" },
+          },
+          description.masses[1],
+        ],
       },
-      sketch,
+      shape,
     ).map(({ path }) => path),
-    ["/masses/1/floors"],
+    ["/masses/0/roof/type"],
+  );
+});
+
+test("recognizes roof planes and reports non-box geometry from OBJ fixtures", async () => {
+  const fixture = async (name) =>
+    summarizeShape(
+      rasterizeShape(
+        await readFile(new URL(`./fixtures/${name}`, import.meta.url), "utf8"),
+        { anchor: "origin" },
+      ),
+    );
+  const flat = await fixture("shape-l-flat.obj");
+  assert.equal(flat.masses.length, 2);
+  assert.deepEqual(
+    flat.masses.map(({ roof }) => roof.type),
+    ["flat", "flat"],
+  );
+  assert.deepEqual(flat.shape_gaps, []);
+
+  const gable = await fixture("shape-gable.obj");
+  assert.deepEqual(gable.masses[0].roof, {
+    type: "gable",
+    ridge_axis: "x",
+    pitch: "medium",
+  });
+  assert.deepEqual(gable.shape_gaps, []);
+
+  const extension = await fixture("shape-shed-extension.obj");
+  assert.equal(extension.masses.length, 2);
+  assert.deepEqual(
+    extension.masses.map(({ roof }) => roof.type),
+    ["flat", "shed"],
+  );
+  assert.equal(extension.masses[1].roof.slope_dir, "w");
+  assert.deepEqual(extension.shape_gaps, []);
+
+  const hip = await fixture("shape-hip.obj");
+  assert.deepEqual(hip.masses[0].roof, {
+    type: "hip",
+    pitch: "steep",
+  });
+  assert.deepEqual(hip.shape_gaps, []);
+
+  const pyramid = summarizeShape(
+    rasterizeShape(
+      [
+        "v 0 0 0",
+        "v 10 0 0",
+        "v 10 0 -10",
+        "v 0 0 -10",
+        "v 0 9.375 0",
+        "v 10 9.375 0",
+        "v 10 9.375 -10",
+        "v 0 9.375 -10",
+        "v 5 12.5 -5",
+        "f 1 4 3 2",
+        "f 1 2 6 5",
+        "f 4 8 7 3",
+        "f 1 5 8 4",
+        "f 2 3 7 6",
+        "f 5 6 9",
+        "f 6 7 9",
+        "f 7 8 9",
+        "f 8 5 9",
+      ].join("\n"),
+      { anchor: "origin" },
+    ),
+  );
+  assert.equal(pyramid.masses[0].roof.type, "pyramid");
+
+  const diagonal = await fixture("shape-diagonal-wall.obj");
+  assert.ok(diagonal.shape_gaps.some(({ kind }) => kind === "coverage"));
+  assert.ok(
+    diagonal.shape_gaps.some(({ kind }) => kind === "non_orthogonal_walls"),
+  );
+});
+
+test("records curved volumes and unsupported roof planes as shape gaps", () => {
+  const sides = 8;
+  const cylinder = [];
+  for (const y of [0, 9.375]) {
+    for (let side = 0; side < sides; side++) {
+      const angle = (2 * Math.PI * side) / sides;
+      cylinder.push(
+        `v ${5 + 5 * Math.cos(angle)} ${y} ${-(5 + 5 * Math.sin(angle))}`,
+      );
+    }
+  }
+  cylinder.push(`f ${Array.from({ length: sides }, (_, i) => i + 1).join(" ")}`);
+  cylinder.push(
+    `f ${Array.from({ length: sides }, (_, i) => sides + i + 1).join(" ")}`,
+  );
+  for (let side = 0; side < sides; side++) {
+    const next = (side + 1) % sides;
+    cylinder.push(
+      `f ${side + 1} ${next + 1} ${sides + next + 1} ${sides + side + 1}`,
+    );
+  }
+  const curved = summarizeShape(
+    rasterizeShape(cylinder.join("\n"), { anchor: "origin" }),
+  );
+  assert.ok(curved.shape_gaps.some(({ kind }) => kind === "curved_volume"));
+
+  const unsupportedRoof = summarizeShape(
+    rasterizeShape(
+      [
+        "v 0 0 0",
+        "v 10 0 0",
+        "v 10 0 -10",
+        "v 0 0 -10",
+        "v 0 9.375 0",
+        "v 10 12.5 0",
+        "v 10 15.625 -10",
+        "v 0 12.5 -10",
+        "f 1 4 3 2",
+        "f 1 2 6 5",
+        "f 2 3 7 6",
+        "f 3 4 8 7",
+        "f 4 1 5 8",
+        "f 5 6 7 8",
+      ].join("\n"),
+      { anchor: "origin" },
+    ),
+  );
+  assert.equal(unsupportedRoof.masses[0].roof.type, "flat");
+  assert.ok(
+    unsupportedRoof.shape_gaps.some(({ kind }) => kind === "roof"),
   );
 });

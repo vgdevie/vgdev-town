@@ -29,7 +29,7 @@ import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
 import { galleryHtml } from "./gallery.mjs";
 import {
   rasterizeShape,
-  shapeIssues,
+  shapeLockIssues,
   shapeTopPng,
   ShapeSketchError,
   summarizeShape,
@@ -277,6 +277,7 @@ async function init(folder, values) {
   await writeJson(join(input, "source.json"), manifest);
   const result = {
     status: "stopped",
+    mode: shape ? "shape" : "image",
     iterations: 0,
     final_version: null,
     skipped: [
@@ -287,6 +288,7 @@ async function init(folder, values) {
       },
     ],
     schema_gaps: [],
+    shape_gaps: shape?.summary.shape_gaps ?? [],
     critic_last: null,
     validator: null,
     timings: [],
@@ -301,7 +303,7 @@ async function init(folder, values) {
   for (const { step, reason } of result.skipped) {
     await workspaceLog(folder, `Skipped ${step}: ${reason}.`);
   }
-  if (shape) await writeShape(folder, shape);
+  if (shape) await writeShape(folder, shape, hints);
   return {
     ok: true,
     source: manifest,
@@ -352,13 +354,66 @@ async function loadShape(values, hints) {
   }
 }
 
-async function writeShape(folder, shape) {
+function shapeDescription(id, hints, summary) {
+  const roofMaterial = "roof";
+  return {
+    schema: "building-description/1",
+    id: `core:building/${id}`,
+    class: {
+      type: hints.class ?? "unknown",
+      subtype: "unknown",
+      era: hints.era ?? "unknown",
+      region_style: "unknown",
+    },
+    footprint_tiles: summary.footprint_tiles,
+    masses: summary.masses.map(
+      ({
+        id: massId,
+        rect_px,
+        floors,
+        floor_height_px,
+        ground_floor_height_px,
+        shape,
+        setback_px,
+        roof,
+      }) => ({
+        id: massId,
+        rect_px,
+        floors,
+        floor_height_px,
+        ground_floor_height_px,
+        shape,
+        setback_px,
+        roof: { ...roof, material: roofMaterial },
+      }),
+    ),
+    facades: Object.fromEntries(["n", "e", "s", "w"].map((side) => [side, {}])),
+    colors: {},
+  };
+}
+
+async function writeShape(folder, shape, hints = {}) {
   await writeFile(join(folder, "input", shape.manifest.file), shape.bytes);
   await writeJson(join(folder, "shape.json"), {
     ...shape.manifest,
     ...shape.summary,
   });
   await writeFile(join(folder, "shape-top.png"), shapeTopPng(shape.sketch));
+  const descriptionPath = join(folder, "desc_v1.json");
+  const scaffold = shapeDescription(basename(folder), hints, shape.summary);
+  if (existsSync(descriptionPath)) {
+    const description = await readJson(descriptionPath);
+    description.footprint_tiles = scaffold.footprint_tiles;
+    description.masses = scaffold.masses;
+    await writeJson(descriptionPath, description);
+  } else {
+    await writeJson(descriptionPath, scaffold);
+  }
+  const resultPath = join(folder, "result.json");
+  const result = await readJson(resultPath);
+  result.mode = "shape";
+  result.shape_gaps = shape.summary.shape_gaps;
+  await writeJson(resultPath, result);
   await workspaceLog(
     folder,
     `Shape sketch: ${shape.summary.footprint_tiles.join("×")} tiles, up to ${shape.summary.max_floors} floors, ${shape.summary.masses.length} suggested masses (coverage ${shape.summary.coverage}).`,
@@ -374,7 +429,7 @@ async function attachShape(folder, values) {
   const shape = await loadShape(values, manifest.hints);
   manifest.shape = shape.manifest;
   await writeJson(manifestPath, manifest);
-  await writeShape(folder, shape);
+  await writeShape(folder, shape, manifest.hints);
   return { ok: true, shape: shape.summary };
 }
 
@@ -391,7 +446,10 @@ async function sketchIssues(folder, shape, description) {
     anchor: shape.anchor,
     footprintTiles: shape.footprint_tiles,
   });
-  return shapeIssues(description, sketch);
+  return shapeLockIssues(description, {
+    ...summarizeShape(sketch),
+    footprint_tiles: sketch.footprint_tiles,
+  });
 }
 
 async function updateBboxes(folder, manifest, input) {

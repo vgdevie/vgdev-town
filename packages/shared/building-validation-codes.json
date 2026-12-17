@@ -14,6 +14,7 @@
   "INVALID_BALCONY": true,
   "INVALID_DETAIL": true,
   "INVALID_SOCKET": true,
+  "SHAPE_LOCKED": true,
   "INVALID_LOT": true,
   "LOD1_MATERIAL_BUDGET": true,
   "INVALID_CONFIDENCE": true,

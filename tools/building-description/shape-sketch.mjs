@@ -1,5 +1,4 @@
 import { PNG } from "pngjs";
-import { maximumRoofRise } from "../../packages/building-gen/roof.ts";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 
 const { grid, building } = GAME_CONSTANTS;
@@ -111,12 +110,14 @@ export function rasterizeShape(text, options = {}) {
       `Sketch does not fit the ${footprint.join("×")} tile footprint with anchor "${anchor}"; check --shape-scale and the footprint hint.`,
     );
   }
+  const sketchVertices = points.map(([x, y, z]) => [
+    x + offset[0],
+    y - min[1],
+    z + offset[1],
+  ]);
   const heights = new Float32Array(width * depth);
   for (const triangle of triangles) {
-    const [a, b, c] = triangle.map((corner) => {
-      const [x, y, z] = points[corner];
-      return [x + offset[0], y - min[1], z + offset[1]];
-    });
+    const [a, b, c] = triangle.map((corner) => sketchVertices[corner]);
     const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
     if (Math.abs(area) < epsilon) continue;
     const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]) - 0.5));
@@ -139,7 +140,14 @@ export function rasterizeShape(text, options = {}) {
       }
     }
   }
-  return { footprint_tiles: footprint, width, depth, heights };
+  return {
+    footprint_tiles: footprint,
+    width,
+    depth,
+    heights,
+    vertices: sketchVertices,
+    triangles,
+  };
 }
 
 const occupied = (height) => height >= floorPixels / 2;
@@ -177,7 +185,7 @@ function largestRectangle(mask, width, depth) {
 /** Suggested box masses: greedy largest rectangles of equal floor count. */
 export function suggestMasses({ width, depth, heights }) {
   const levels = Array.from(heights, (height) =>
-    occupied(height) ? Math.max(1, Math.round(height / floorPixels)) : 0,
+    occupied(height) ? Math.max(1, Math.floor(height / floorPixels)) : 0,
   );
   const assigned = new Uint8Array(levels.length);
   const distinct = [...new Set(levels.filter(Boolean))];
@@ -208,6 +216,10 @@ export function suggestMasses({ width, depth, heights }) {
       rect_px: best.rect,
       floors: best.level,
       height_px: best.level * floorPixels,
+      floor_height_px: floorPixels,
+      ground_floor_height_px: floorPixels,
+      shape: "box",
+      setback_px: 0,
     });
   }
   const total = levels.filter(Boolean).length;
@@ -215,6 +227,248 @@ export function suggestMasses({ width, depth, heights }) {
     (level, pixel) => level && assigned[pixel],
   ).length;
   return { masses, coverage: total ? covered / total : 0 };
+}
+
+function triangleGeometry(vertices, triangle) {
+  const [a, b, c] = triangle.map((index) => vertices[index]);
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const normal = [
+    ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2],
+    ab[0] * ac[1] - ab[1] * ac[0],
+  ];
+  const magnitude = Math.hypot(...normal);
+  if (magnitude < epsilon) return undefined;
+  if (normal[1] < 0) normal.forEach((value, index) => (normal[index] = -value));
+  const projectedArea = Math.abs(normal[1]) / 2;
+  const area = magnitude / 2;
+  const points = [a, b, c];
+  return {
+    normal: normal.map((value) => value / magnitude),
+    projectedArea,
+    area,
+    maxY: Math.max(a[1], b[1], c[1]),
+    centroid: points[0].map(
+      (_, axis) => points.reduce((sum, point) => sum + point[axis], 0) / 3,
+    ),
+    points,
+  };
+}
+
+function planeKey(facet) {
+  const [nx, ny, nz] = facet.normal;
+  const distance =
+    nx * facet.points[0][0] + ny * facet.points[0][1] + nz * facet.points[0][2];
+  return [nx, ny, nz, distance]
+    .map((value) => Math.round(value / epsilon))
+    .join(":");
+}
+
+function pitchFor(slope) {
+  const pitches = ["low", "medium", "steep"];
+  const ratios = building.shapeRoofPitchRatios;
+  const nearest = ratios.reduce(
+    (best, ratio, index) =>
+      Math.abs(slope - ratio) < Math.abs(slope - ratios[best]) ? index : best,
+    0,
+  );
+  return pitches[nearest];
+}
+
+function slopeAxis(facet) {
+  const [nx, ny, nz] = facet.normal;
+  const dx = -nx / ny;
+  const dz = -nz / ny;
+  if (Math.abs(dx) > epsilon && Math.abs(dz) <= epsilon) {
+    return {
+      axis: "x",
+      slope: Math.abs(dx),
+      downhill: dx > 0 ? "w" : "e",
+    };
+  }
+  if (Math.abs(dz) > epsilon && Math.abs(dx) <= epsilon) {
+    return {
+      axis: "z",
+      slope: Math.abs(dz),
+      downhill: dz > 0 ? "s" : "n",
+    };
+  }
+  return undefined;
+}
+
+function roofForMass(sketch, mass) {
+  const [left, bottom, width, depth] = mass.rect_px;
+  const inside = (point) =>
+    point[0] >= left - epsilon &&
+    point[0] <= left + width + epsilon &&
+    point[2] >= bottom - epsilon &&
+    point[2] <= bottom + depth + epsilon;
+  const massTriangles = sketch.triangles
+    .map((triangle) => ({
+      triangle,
+      facet: triangleGeometry(sketch.vertices, triangle),
+    }))
+    .filter(
+      ({ facet }) =>
+        facet &&
+        facet.centroid[0] > left + epsilon &&
+        facet.centroid[0] < left + width - epsilon &&
+        facet.centroid[2] > bottom + epsilon &&
+        facet.centroid[2] < bottom + depth - epsilon,
+    );
+  if (massTriangles.length === 0) return undefined;
+  const top = Math.max(
+    ...massTriangles.flatMap(({ triangle }) =>
+      triangle.map((index) => sketch.vertices[index][1]),
+    ),
+  );
+  const planes = new Map();
+  for (const { facet } of massTriangles) {
+    if (
+      !facet ||
+      facet.projectedArea <= epsilon ||
+      facet.normal[1] <= epsilon ||
+      facet.maxY < top - epsilon ||
+      !inside(facet.centroid)
+    ) {
+      continue;
+    }
+    const key = planeKey(facet);
+    const plane = planes.get(key) ?? { ...facet, projectedArea: 0 };
+    plane.projectedArea += facet.projectedArea;
+    planes.set(key, plane);
+  }
+  const facets = [...planes.values()];
+  const totalArea = facets.reduce((sum, facet) => sum + facet.projectedArea, 0);
+  if (totalArea <= epsilon) return undefined;
+  const horizontalArea = facets
+    .filter((facet) => Math.hypot(facet.normal[0], facet.normal[2]) <= epsilon)
+    .reduce((sum, facet) => sum + facet.projectedArea, 0);
+  if (
+    horizontalArea / totalArea >=
+    building.shapeFlatRoofMinHorizontalFraction
+  ) {
+    return { type: "flat" };
+  }
+
+  const sloped = facets.filter(
+    (facet) => Math.hypot(facet.normal[0], facet.normal[2]) > epsilon,
+  );
+  const directions = sloped.map(slopeAxis);
+  const pitch = pitchFor(
+    sloped.reduce(
+      (sum, facet) =>
+        sum +
+        Math.hypot(
+          facet.normal[0] / facet.normal[1],
+          facet.normal[2] / facet.normal[1],
+        ),
+      0,
+    ) / Math.max(1, sloped.length),
+  );
+  if (
+    directions.length === 2 &&
+    directions.every(Boolean) &&
+    directions[0].axis === directions[1].axis &&
+    directions[0].downhill !== directions[1].downhill
+  ) {
+    return {
+      type: "gable",
+      ridge_axis: directions[0].axis === "x" ? "z" : "x",
+      pitch,
+    };
+  }
+  if (directions.length === 1 && directions[0]) {
+    return {
+      type: "shed",
+      slope_dir: directions[0].downhill,
+      pitch,
+    };
+  }
+  if (directions.length === 4) {
+    const topPoints = sloped
+      .flatMap(({ points }) => points)
+      .filter((point) => Math.abs(point[1] - top) <= epsilon);
+    const peaks = new Set(
+      topPoints.map((point) =>
+        point.map((value) => Math.round(value / epsilon)).join(":"),
+      ),
+    );
+    return {
+      type: peaks.size === 1 ? "pyramid" : "hip",
+      pitch,
+    };
+  }
+  return undefined;
+}
+
+function gapImpact(fraction) {
+  return fraction > building.shapeGapHighImpactFraction ? "high" : "medium";
+}
+
+function analyzeShapeGaps(sketch, masses, coverage) {
+  const gaps = [];
+  if (coverage < building.shapeMinCoverage) {
+    gaps.push({
+      kind: "coverage",
+      observed: `${Math.round((1 - coverage) * 1000) / 10}% of occupied plan pixels are not represented by box masses`,
+      impact: gapImpact(1 - coverage),
+    });
+  }
+
+  const wallDirections = new Set();
+  let wallArea = 0;
+  let nonOrthogonalArea = 0;
+  for (const triangle of sketch.triangles) {
+    const facet = triangleGeometry(sketch.vertices, triangle);
+    if (!facet || Math.abs(facet.normal[1]) > epsilon) continue;
+    const [nx, , nz] = facet.normal;
+    wallArea += facet.area;
+    if (Math.abs(nx) > epsilon && Math.abs(nz) > epsilon) {
+      nonOrthogonalArea += facet.area;
+    }
+    wallDirections.add(
+      [nx, nz].map((value) => Math.round(value * 1000)).join(":"),
+    );
+  }
+  const nonOrthogonalFraction = wallArea ? nonOrthogonalArea / wallArea : 0;
+  if (nonOrthogonalFraction > building.shapeNonOrthogonalWallMaxFraction) {
+    gaps.push({
+      kind: "non_orthogonal_walls",
+      observed: `${Math.round(nonOrthogonalFraction * 1000) / 10}% of wall area is not aligned to the footprint axes`,
+      impact: gapImpact(nonOrthogonalFraction),
+    });
+  }
+  if (wallDirections.size >= building.shapeCurvedWallMinDirections) {
+    gaps.push({
+      kind: "curved_volume",
+      observed: `OBJ has ${wallDirections.size} distinct vertical wall directions`,
+      impact: gapImpact(nonOrthogonalFraction || 1),
+    });
+  }
+
+  const totalMassArea = masses.reduce(
+    (sum, mass) => sum + mass.rect_px[2] * mass.rect_px[3],
+    0,
+  );
+  for (const mass of masses) {
+    const roof = roofForMass(sketch, mass);
+    mass.roof = roof ?? { type: "flat" };
+    if (!roof) {
+      gaps.push({
+        kind: "roof",
+        mass: mass.id,
+        observed: "Top OBJ facets do not match a supported roof form",
+        impact: gapImpact(
+          totalMassArea
+            ? (mass.rect_px[2] * mass.rect_px[3]) / totalMassArea
+            : 1,
+        ),
+      });
+    }
+  }
+  return gaps;
 }
 
 /** Summary written to `shape.json` for the builder. */
@@ -240,6 +494,7 @@ export function summarizeShape(sketch) {
   if (!bounds)
     throw new ShapeSketchError("Sketch has no surface above ground.");
   const { masses, coverage } = suggestMasses(sketch);
+  const shapeGaps = analyzeShapeGaps(sketch, masses, coverage);
   return {
     footprint_tiles: sketch.footprint_tiles,
     bounds_px: [
@@ -252,6 +507,7 @@ export function summarizeShape(sketch) {
     max_floors: Math.round(maxHeight / floorPixels),
     masses,
     coverage: Math.round(coverage * 1000) / 1000,
+    shape_gaps: shapeGaps,
   };
 }
 
@@ -277,83 +533,45 @@ export function shapeTopPng({ width, depth, heights }) {
   return PNG.sync.write(image);
 }
 
-function inMass(mass, x, z) {
-  const [left, bottom, width, depth] = mass.rect_px;
-  if (x < left || z < bottom || x >= left + width || z >= bottom + depth) {
-    return false;
-  }
-  if ((mass.shape ?? "box") === "box") return true;
-  const u = (x + 0.5 - left - width / 2) / (width / 2);
-  const v = (z + 0.5 - bottom - depth / 2) / (depth / 2);
-  return u * u + v * v <= 1;
-}
-
-/** `SHAPE_MISMATCH` issues of a description against the sketch heightfield. */
-export function shapeIssues(description, sketch) {
-  const { width, depth, heights } = sketch;
-  const [sketchWidth, sketchDepth] = sketch.footprint_tiles;
-  if (
-    description.footprint_tiles[0] !== sketchWidth ||
-    description.footprint_tiles[1] !== sketchDepth
-  ) {
-    return [
-      {
-        code: "SHAPE_MISMATCH",
-        path: "/footprint_tiles",
-        message: `shape sketch uses a ${sketchWidth}×${sketchDepth} tile footprint`,
-      },
-    ];
-  }
+/** Exact shape fields generated from OBJ are immutable in shape mode. */
+export function shapeLockIssues(description, shape) {
   const issues = [];
-  let intersection = 0;
-  let union = 0;
-  const samples = description.masses.map(() => []);
-  for (let z = 0; z < depth; z++) {
-    for (let x = 0; x < width; x++) {
-      const height = heights[z * width + x];
-      const inSketch = occupied(height);
-      let inDescription = false;
-      for (const [index, mass] of description.masses.entries()) {
-        if (!inMass(mass, x, z)) continue;
-        inDescription = true;
-        if (inSketch) samples[index].push(height);
-      }
-      if (inSketch && inDescription) intersection += 1;
-      if (inSketch || inDescription) union += 1;
-    }
-  }
-  const iou = union ? intersection / union : 1;
-  if (iou < building.shapeSketchMinIou) {
+  const locked = (path, expected, actual) => {
+    if (JSON.stringify(expected) === JSON.stringify(actual)) return;
     issues.push({
-      code: "SHAPE_MISMATCH",
+      code: "SHAPE_LOCKED",
+      path,
+      message: `OBJ-locked field differs from shape.json (expected ${JSON.stringify(expected)})`,
+    });
+  };
+  locked(
+    "/footprint_tiles",
+    shape.footprint_tiles,
+    description.footprint_tiles,
+  );
+  if (description.masses.length !== shape.masses.length) {
+    issues.push({
+      code: "SHAPE_LOCKED",
       path: "/masses",
-      message: `masses cover the shape sketch with IoU ${iou.toFixed(2)} (need ≥ ${building.shapeSketchMinIou}); follow the plan in shape.json`,
+      message: `OBJ defines ${shape.masses.length} masses; description has ${description.masses.length}`,
     });
   }
-  for (const [index, mass] of description.masses.entries()) {
-    const values = samples[index].sort((a, b) => a - b);
-    if (values.length === 0) {
-      issues.push({
-        code: "SHAPE_MISMATCH",
-        path: `/masses/${index}/rect_px`,
-        message: `mass "${mass.id}" lies outside the shape sketch`,
-      });
-      continue;
+  for (const [index, expected] of shape.masses.entries()) {
+    const actual = description.masses[index];
+    if (!actual) continue;
+    for (const field of [
+      "id",
+      "rect_px",
+      "floors",
+      "floor_height_px",
+      "ground_floor_height_px",
+      "shape",
+      "setback_px",
+    ]) {
+      locked(`/masses/${index}/${field}`, expected[field], actual[field]);
     }
-    const median = values[Math.floor(values.length / 2)];
-    const eave =
-      (mass.ground_floor_height_px ?? mass.floor_height_px) +
-      (mass.floors - 1) * mass.floor_height_px;
-    const rise = maximumRoofRise(mass.roof, mass.rect_px[2], mass.rect_px[3]);
-    if (
-      median < eave - mass.floor_height_px ||
-      median > eave + rise + mass.floor_height_px
-    ) {
-      issues.push({
-        code: "SHAPE_MISMATCH",
-        path: `/masses/${index}/floors`,
-        message: `mass "${mass.id}" is ${eave} px to the eave, but the shape sketch is ${Math.round(median)} px (≈ ${Math.round(median / floorPixels)} floors) there`,
-      });
+    for (const [field, value] of Object.entries(expected.roof ?? {})) {
+      locked(`/masses/${index}/roof/${field}`, value, actual.roof?.[field]);
     }
   }
   return issues;

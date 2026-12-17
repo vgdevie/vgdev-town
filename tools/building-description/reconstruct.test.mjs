@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { runReconstructionCli } from "./reconstruct.mjs";
@@ -341,8 +342,10 @@ test("records references, versions, skipped steps and proportion decisions", asy
     "critic_last",
     "final_version",
     "iterations",
+    "mode",
     "model_calls",
     "schema_gaps",
+    "shape_gaps",
     "skipped",
     "status",
     "timings",
@@ -365,7 +368,7 @@ test("records references, versions, skipped steps and proportion decisions", asy
 });
 
 test("a shape sketch is checked before the build and can be replaced later", async (t) => {
-  const { calls, draft, init, read, run, step } = await setup(t);
+  const { calls, draft, folder, init, read, run, step } = await setup(t);
   const sketch = join(dirname(draft), "sketch.obj");
   const box = (height) =>
     [
@@ -380,30 +383,88 @@ test("a shape sketch is checked before the build and can be replaced later", asy
       "f 1 2 3 4",
       "f 5 6 7 8",
     ].join("\n");
-  await writeFile(sketch, box(16.25));
+  await writeFile(
+    sketch,
+    await readFile(
+      fileURLToPath(new URL("./fixtures/shape-gable.obj", import.meta.url)),
+    ),
+  );
   assert.equal(
     (await init("--shape", sketch, "--shape-anchor", "corner")).errors[0].code,
     "INVALID_SHAPE",
   );
   const started = await init("--shape", sketch);
   assert.equal(started.code, 0);
-  assert.deepEqual(started.shape.masses, [
-    { id: "sketch_1", rect_px: [0, 0, 32, 32], floors: 5, height_px: 50 },
+  assert.deepEqual(
+    started.shape.masses.map(({ id, rect_px, floors, roof }) => ({
+      id,
+      rect_px,
+      floors,
+      roof,
+    })),
+    [
+      {
+        id: "sketch_1",
+        rect_px: [0, 0, 32, 32],
+        floors: 3,
+        roof: { type: "gable", ridge_axis: "x", pitch: "medium" },
+      },
+    ],
+  );
+  assert.equal((await read("result.json")).mode, "shape");
+  assert.deepEqual((await read("result.json")).shape_gaps, []);
+  assert.equal((await read("desc_v1.json")).masses[0].floors, 3);
+  assert.deepEqual(Object.keys((await read("desc_v1.json")).facades), [
+    "n",
+    "e",
+    "s",
+    "w",
   ]);
+  assert.equal(
+    (await readFile(join(folder, "shape-top.png")))
+      .subarray(0, 8)
+      .toString("hex"),
+    "89504e470d0a1a0a",
+  );
   assert.equal((await read("input", "source.json")).shape.file, "shape.obj");
   assert.equal((await read("shape.json")).footprint_tiles.join(), "1,1");
 
   const fixture = JSON.parse(await readFile(draft, "utf8"));
+  const generated = await read("desc_v1.json");
+  fixture.footprint_tiles = generated.footprint_tiles;
+  fixture.masses = generated.masses.map((mass) => ({
+    ...mass,
+    roof: { ...mass.roof, material: "roof_tile_red" },
+  }));
+  fixture.sockets = [];
+  await writeFile(draft, JSON.stringify(fixture));
   fixture.masses[0].floors = 2;
   await writeFile(draft, JSON.stringify(fixture));
   const mismatch = await step();
   assert.equal(mismatch.retry, true);
   assert.deepEqual(
     mismatch.errors.map(({ code, path }) => `${code} ${path}`),
-    ["SHAPE_MISMATCH /masses/0/floors"],
+    ["SHAPE_LOCKED /masses/0/floors"],
   );
   assert.deepEqual(calls, []);
-  fixture.masses[0].floors = 5;
+  fixture.masses[0].floors = 3;
+  fixture.masses[0].roof = { type: "flat", material: "roof_tile_red" };
+  await writeFile(draft, JSON.stringify(fixture));
+  const roofMismatch = await step();
+  assert.deepEqual(
+    roofMismatch.errors.map(({ code, path }) => `${code} ${path}`),
+    [
+      "SHAPE_LOCKED /masses/0/roof/type",
+      "SHAPE_LOCKED /masses/0/roof/ridge_axis",
+      "SHAPE_LOCKED /masses/0/roof/pitch",
+    ],
+  );
+  fixture.masses[0].roof = {
+    type: "gable",
+    ridge_axis: "x",
+    pitch: "medium",
+    material: "roof_tile_red",
+  };
   await writeFile(draft, JSON.stringify(fixture));
   assert.equal((await step()).version, 1);
   assert.equal(calls.length, 1);
@@ -416,7 +477,10 @@ test("a shape sketch is checked before the build and can be replaced later", asy
   const taller = await step();
   assert.deepEqual(
     taller.errors.map(({ code, path }) => `${code} ${path}`),
-    ["SHAPE_MISMATCH /masses/0/floors"],
+    [
+      "SHAPE_LOCKED /masses/0/floors",
+      "SHAPE_LOCKED /masses/0/roof/type",
+    ],
   );
   assert.equal(calls.length, 1);
 });

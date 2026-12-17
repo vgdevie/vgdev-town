@@ -162,7 +162,7 @@
 | [C-36](C-buildings/C-36.md) | Трава участка здания как трава рельефа | C | agent | — | standard | review |
 | [C-37](C-buildings/C-37.md) | Подъезд к парковке участка от края footprint | C | agent | — | standard | done |
 | [C-38](C-buildings/C-38.md) | Набросок формы здания OBJ во флоу реконструкции | C | agent | — | heavy | review |
-| [C-39](C-buildings/C-39.md) | Режим по форме: массы и крыши из OBJ, строгая проверка, пробелы формы | C | agent | C-38 | heavy | todo |
+| [C-39](C-buildings/C-39.md) | Режим по форме: массы и крыши из OBJ, строгая проверка, пробелы формы | C | agent | C-38 | heavy | review |
 | [C-40](C-buildings/C-40.md) | Решения по пробелам схемы, критик по режиму, учёт моделей | C | agent | C-39 | standard | todo |
 
 ### Поток E
