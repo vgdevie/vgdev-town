@@ -112,6 +112,8 @@ function card({
   critic,
   validator,
   rejection,
+  bundle,
+  notesHints,
 }) {
   const { final_version: version, status, schema_gaps: gaps } = result;
   const models = result.models ?? {};
@@ -135,6 +137,15 @@ function card({
     ${figure("Оригинал", original)}
     ${figure(camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
   </div>
+  ${
+    bundle
+      ? `<section><h3>Допущения автора модели</h3>
+    ${list([...(notesHints?.assumptions ?? []), ...(notesHints?.approximations ?? [])], escape, noData)}
+    <h4>Предупреждения по пакету</h4>
+    ${list(bundle.warnings, escape, "<p>Нет.</p>")}
+  </section>`
+      : ""
+  }
   <section><h3>Четыре стороны</h3><div class="sides">
     ${[
       ["n", "Север"],

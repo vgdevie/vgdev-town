@@ -28,6 +28,16 @@ import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
 import { galleryHtml } from "./gallery.mjs";
 import {
+  bundleFiles,
+  InvalidBundleError,
+  readReferenceBundle,
+} from "./reference-bundle.mjs";
+import {
+  makeNotesOutputs,
+  parseReferenceNotes,
+  referenceColorWarning,
+} from "./reference-notes.mjs";
+import {
   rasterizeShape,
   shapeLockIssues,
   shapeLockedPaths,
@@ -36,6 +46,7 @@ import {
   summarizeShape,
 } from "./shape-sketch.mjs";
 import { nearestPaletteIndex } from "../../packages/shared/color.ts";
+import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 import {
   CAMERA_PRESETS,
   getCameraPreset,
@@ -92,7 +103,9 @@ function parseCommand(args) {
       tokens: true,
     });
     if (
-      tokens.some((token) => token.kind === "option" && token.name !== "json") ||
+      tokens.some(
+        (token) => token.kind === "option" && token.name !== "json",
+      ) ||
       !positionals.every(isWorkspaceId)
     ) {
       throw argumentError("Expected eval [id…] [--json].");
@@ -193,10 +206,12 @@ function parseCommand(args) {
   const options = {
     init: {
       image: { type: "string", multiple: true },
+      bundle: stringOption,
       source: stringOption,
       hint: stringOption,
       ...shapeOptions,
     },
+    bundle: { bundle: stringOption },
     shape: shapeOptions,
     step: { desc: stringOption, bbox: stringOption, model: stringOption },
     gap: {
@@ -219,14 +234,14 @@ function parseCommand(args) {
     (command === "reconstruct" && action === "gap")
   ) {
     throw argumentError(
-      "Expected reconstruct init, reconstruct shape, reconstruct step, gap, camera-sheet or camera-select.",
+      "Expected reconstruct init, reconstruct shape, reconstruct bundle, reconstruct step, gap, camera-sheet or camera-select.",
     );
   }
   const { values, positionals, tokens } = parseArgs({
     args:
       command === "gap" || command === "gap-decide"
         ? args.slice(1)
-        :         command === "camera-sheet" || command === "camera-select"
+        : command === "camera-sheet" || command === "camera-select"
           ? [subcommand, ...tail]
           : tail,
     options: { ...options[action], json: { type: "boolean" } },
@@ -292,7 +307,7 @@ async function objectOption(value, option) {
 
 async function init(folder, values) {
   const paths = values.image ?? [];
-  if (paths.length < 1 || paths.length > 3)
+  if ((!values.bundle && paths.length < 1) || paths.length > 3)
     throw argumentError("Provide 1 to 3 --image arguments.");
   const hints = values.hint ? await objectOption(values.hint, "--hint") : {};
   for (const [key, value] of Object.entries(hints)) {
@@ -308,7 +323,6 @@ async function init(folder, values) {
   }
   const names = new Set();
   const images = [];
-  const shape = await loadShape(values, hints);
   for (const path of paths) {
     const file = basename(path);
     const key = file.toLowerCase();
@@ -322,6 +336,17 @@ async function init(folder, values) {
       );
     images.push({ file, sha256: digest(bytes), bytes });
   }
+  const manifest = {
+    images: images.map(({ file, sha256 }) => ({ file, sha256 })),
+    hints,
+    bbox: {},
+  };
+  const bundle =
+    values.bundle !== undefined
+      ? await prepareBundle(folder, values, manifest)
+      : undefined;
+  const shape = bundle ? bundle.shape : await loadShape(values, hints);
+  if (shape) manifest.shape = shape.manifest;
 
   await mkdir(dirname(folder), { recursive: true });
   await mkdir(folder);
@@ -329,12 +354,6 @@ async function init(folder, values) {
   await mkdir(input);
   for (const { file, bytes } of images)
     await writeFile(join(input, file), bytes);
-  const manifest = {
-    images: images.map(({ file, sha256 }) => ({ file, sha256 })),
-    hints,
-    bbox: {},
-    ...(shape && { shape: shape.manifest }),
-  };
   await writeJson(join(input, "source.json"), manifest);
   const result = {
     status: "stopped",
@@ -360,17 +379,19 @@ async function init(folder, values) {
   await writeFile(join(folder, "log.md"), "# Reconstruction log\n\n");
   await workspaceLog(
     folder,
-    `Initialized with ${images.length} reference(s); waiting for a description.`,
+    `Initialized with ${manifest.images.length} reference(s); waiting for a description.`,
   );
   for (const { step, reason } of result.skipped) {
     await workspaceLog(folder, `Skipped ${step}: ${reason}.`);
   }
-  if (shape) await writeShape(folder, shape, hints);
+  if (bundle) await writeBundle(folder, bundle);
+  else if (shape) await writeShape(folder, shape, hints);
   return {
     ok: true,
     source: manifest,
     result,
     ...(shape && { shape: shape.summary }),
+    ...(bundle && { bundle: bundle.metadata }),
   };
 }
 
@@ -381,20 +402,23 @@ async function loadShape(values, hints) {
       values["shape-anchor"] !== undefined
     ) {
       throw argumentError(
-        "--shape-scale and --shape-anchor require --shape <sketch.obj>.",
+        "--shape-scale and --shape-anchor require an OBJ sketch.",
       );
     }
     return undefined;
   }
+  return readShape(await readFile(values.shape), values, hints.footprint_tiles);
+}
+
+function readShape(bytes, values, footprintTiles) {
   const scale =
     values["shape-scale"] === undefined ? 1 : Number(values["shape-scale"]);
   const anchor = values["shape-anchor"] ?? "center";
-  const bytes = await readFile(values.shape);
   try {
     const sketch = rasterizeShape(bytes.toString("utf8"), {
       scale,
       anchor,
-      footprintTiles: hints.footprint_tiles,
+      footprintTiles,
     });
     return {
       bytes,
@@ -427,8 +451,8 @@ function shapeDescription(id, hints, summary) {
       era: hints.era ?? "unknown",
       region_style: "unknown",
     },
-    footprint_tiles: summary.footprint_tiles,
-    masses: summary.masses.map(
+    footprint_tiles: summary?.footprint_tiles ?? hints.footprint_tiles,
+    masses: (summary?.masses ?? []).map(
       ({
         id: massId,
         rect_px,
@@ -454,13 +478,23 @@ function shapeDescription(id, hints, summary) {
   };
 }
 
-async function writeShape(folder, shape, hints = {}) {
+async function writeShapeFiles(folder, shape, floorHeightsEditable = false) {
   await writeFile(join(folder, "input", shape.manifest.file), shape.bytes);
   await writeJson(join(folder, "shape.json"), {
     ...shape.manifest,
     ...shape.summary,
+    ...(floorHeightsEditable && { floor_heights_editable: true }),
   });
   await writeFile(join(folder, "shape-top.png"), shapeTopPng(shape.sketch));
+  await workspaceLog(
+    folder,
+    `Shape sketch: ${shape.summary.footprint_tiles.join("×")} tiles, up to ${shape.summary.max_floors} floors, ${shape.summary.masses.length} suggested masses (coverage ${shape.summary.coverage}).`,
+  );
+}
+
+async function writeShape(folder, shape, hints = {}) {
+  const bundle = await loadReport(join(folder, "input", "bundle.json"));
+  await writeShapeFiles(folder, shape, Boolean(bundle));
   const descriptionPath = join(folder, "desc_v1.json");
   const scaffold = shapeDescription(basename(folder), hints, shape.summary);
   if (existsSync(descriptionPath)) {
@@ -476,10 +510,204 @@ async function writeShape(folder, shape, hints = {}) {
   result.mode = "shape";
   result.shape_gaps = shape.summary.shape_gaps;
   await writeJson(resultPath, result);
+}
+
+async function prepareBundle(folder, values, manifest, previous) {
+  if (!values.bundle?.trim())
+    throw argumentError("Provide --bundle <reference.zip>.");
+  const { files, payload, warnings } = await readReferenceBundle(values.bundle);
+  const metadata = { files, warnings };
+  const notes = parseReferenceNotes(payload.get("notes.json"), warnings);
+  if (notes) files.find(({ file }) => file === "notes.json").used = "notes";
+  const { hints } = manifest;
+  if (previous?.footprint_hint) delete hints.footprint_tiles;
+  const explicitFootprint = hints.footprint_tiles;
+  const preferredFootprint = explicitFootprint ?? notes?.footprint_tiles;
+  let shape;
+  const obj = payload.get("shape.obj");
+  if (obj && values.shape) {
+    throw argumentError(
+      "Use either the bundle's shape.obj or --shape, not both.",
+    );
+  }
+  if (obj || values.shape) {
+    const bytes = obj ?? (await readFile(values.shape));
+    try {
+      shape = readShape(bytes, values, explicitFootprint);
+      if (
+        !explicitFootprint &&
+        preferredFootprint &&
+        preferredFootprint.every(
+          (tiles, axis) => tiles >= shape.summary.footprint_tiles[axis],
+        )
+      ) {
+        shape = readShape(bytes, values, preferredFootprint);
+      }
+    } catch (error) {
+      if (obj && error.code === "INVALID_SHAPE") {
+        throw new InvalidBundleError(`shape.obj: ${error.message}`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+    if (obj) {
+      shape.manifest.from_bundle = true;
+      files.find(({ file }) => file === "shape.obj").used = "shape";
+    }
+  } else if (manifest.shape && !manifest.shape.from_bundle) {
+    const existing = manifest.shape;
+    const bytes = await readFile(join(folder, "input", existing.file));
+    if (digest(bytes) !== existing.sha256)
+      throw new CliError(
+        "REFERENCE_CHANGED",
+        `Shape sketch hash changed: ${existing.file}.`,
+      );
+    shape = readShape(
+      bytes,
+      {
+        "shape-scale": existing.scale,
+        "shape-anchor": existing.anchor,
+      },
+      existing.footprint_tiles,
+    );
+  } else {
+    await loadShape(values, hints);
+  }
+  if (notes?.footprint_tiles) {
+    const actual = shape?.summary.footprint_tiles ?? explicitFootprint;
+    if (actual && !isDeepStrictEqual(actual, notes.footprint_tiles)) {
+      warnings.push(
+        `Notes footprint ${notes.footprint_tiles.join("×")} differs from ${shape ? "shape" : "explicit hint"} ${actual.join("×")}.`,
+      );
+    }
+    if (!explicitFootprint) {
+      hints.footprint_tiles = actual ?? notes.footprint_tiles;
+      metadata.footprint_hint = true;
+    }
+  }
+
+  const oldImage = previous?.input_image;
+  if (oldImage) {
+    if (!/^(iso|bundle-iso-[1-9]\d*)\.png$/.test(oldImage)) {
+      throw new InvalidBundleError(
+        "Unexpected image filename in the previous bundle manifest.",
+      );
+    }
+    manifest.images = manifest.images.filter(({ file }) => file !== oldImage);
+    delete manifest.bbox[oldImage];
+  }
+  const iso = payload.get("iso.png");
+  if (iso && manifest.images.length < 3) {
+    try {
+      // Bound decoded PNG memory as well as the ZIP member's byte count.
+      if (
+        iso.length < 33 ||
+        iso.readUInt32BE(16) * iso.readUInt32BE(20) * 8 >
+          GAME_CONSTANTS.building.bundleMaxBytes
+      ) {
+        throw new Error("Image dimensions exceed the reference bundle budget.");
+      }
+      await decodeImage("iso.png", iso);
+    } catch (error) {
+      throw new InvalidBundleError(`iso.png: ${error.message}`, {
+        cause: error,
+      });
+    }
+    const names = new Set(
+      manifest.images.map(({ file }) => file.toLowerCase()),
+    );
+    let file = "iso.png";
+    for (let suffix = 1; names.has(file); suffix++)
+      file = `bundle-iso-${suffix}.png`;
+    const image = files.find(({ file: name }) => name === "iso.png");
+    image.used = "image";
+    metadata.input_image = file;
+    manifest.images.splice(1, 0, { file, sha256: image.sha256 });
+  } else if (iso) {
+    warnings.push(
+      "iso.png was not added to the reference list: all 3 image slots are occupied.",
+    );
+  }
+  if (shape) manifest.shape = shape.manifest;
+  else delete manifest.shape;
+  const description = shapeDescription(basename(folder), hints, shape?.summary);
+  const outputs = await makeNotesOutputs(notes, description, warnings);
+  return { metadata, payload, oldImage, shape, description, ...outputs };
+}
+
+async function writeBundle(folder, bundle, version = 1) {
+  const input = join(folder, "input");
+  const directory = join(input, "bundle");
+  await mkdir(directory, { recursive: true });
+  for (const file of bundleFiles) {
+    const bytes = bundle.payload.get(file);
+    const path = join(directory, file);
+    if (bytes) await writeFile(path, bytes);
+    else await rm(path, { force: true });
+  }
+  if (bundle.oldImage && bundle.oldImage !== bundle.metadata.input_image) {
+    await rm(join(input, bundle.oldImage), { force: true });
+  }
+  if (bundle.metadata.input_image) {
+    await writeFile(
+      join(input, bundle.metadata.input_image),
+      bundle.payload.get("iso.png"),
+    );
+  }
+  if (bundle.shape) {
+    await writeShapeFiles(folder, bundle.shape, true);
+  } else {
+    for (const path of [
+      join(input, "shape.obj"),
+      join(folder, "shape.json"),
+      join(folder, "shape-top.png"),
+    ]) {
+      await rm(path, { force: true });
+    }
+  }
+  for (const [file, value] of [
+    ["notes-hints.json", bundle.notesHints],
+    ["notes-colors.json", bundle.notesColors],
+  ]) {
+    const path = join(folder, file);
+    if (value) await writeJson(path, value);
+    else await rm(path, { force: true });
+  }
+  await writeJson(join(folder, `desc_v${version}.json`), bundle.description);
+  await writeJson(join(input, "bundle.json"), bundle.metadata);
   await workspaceLog(
     folder,
-    `Shape sketch: ${shape.summary.footprint_tiles.join("×")} tiles, up to ${shape.summary.max_floors} floors, ${shape.summary.masses.length} suggested masses (coverage ${shape.summary.coverage}).`,
+    `Reference bundle: ${bundle.metadata.files.map(({ file, used }) => `${file} (${used})`).join(", ")}.`,
   );
+  for (const warning of bundle.metadata.warnings)
+    await workspaceLog(folder, `Bundle warning: ${warning}`);
+  for (const field of ["approximations", "assumptions"])
+    for (const line of bundle.notesHints?.[field] ?? [])
+      await workspaceLog(folder, `Bundle ${field}: ${JSON.stringify(line)}.`);
+}
+
+async function attachBundle(folder, values, result) {
+  const path = join(folder, "input", "source.json");
+  const manifest = await readJson(path);
+  const previous = await loadReport(join(folder, "input", "bundle.json"));
+  const bundle = await prepareBundle(folder, values, manifest, previous);
+  const version = result.iterations + 1;
+  await writeBundle(folder, bundle, version);
+  await writeJson(path, manifest);
+  await rm(join(folder, "validate", `v${version}.json`), { force: true });
+  result.mode = bundle.shape ? "shape" : "image";
+  result.shape_gaps = bundle.shape?.summary.shape_gaps ?? [];
+  result.critic_last = null;
+  if (result.status === "ready_for_review") result.status = "stopped";
+  await writeJson(join(folder, "result.json"), result);
+  return {
+    ok: true,
+    source: manifest,
+    result,
+    version,
+    bundle: bundle.metadata,
+  };
 }
 
 async function attachShape(folder, values) {
@@ -511,6 +739,8 @@ async function sketchIssues(folder, shape, description) {
   return shapeLockIssues(description, {
     ...summarizeShape(sketch),
     footprint_tiles: sketch.footprint_tiles,
+    floor_heights_editable: (await readJson(join(folder, "shape.json")))
+      .floor_heights_editable,
   });
 }
 
@@ -566,23 +796,26 @@ async function renderBuilding(...args) {
   return renderReconstruction(...args);
 }
 
-async function logColorSamples(folder, name, result) {
-  let evidence;
-  try {
-    evidence = await readJson(join(folder, `evidence_${name}.json`));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    try {
-      evidence = await readJson(join(folder, "evidence.json"));
-    } catch (fallbackError) {
-      if (fallbackError.code !== "ENOENT") throw fallbackError;
-      return;
-    }
-  }
+async function logColorSamples(folder, name, result, description, evidence) {
+  if (!evidence) return [];
   const palette = PNG.sync.read(
     await readFile(join(root, "assets", "palette", "core.png")),
   ).data;
   const paletteGapThreshold = 10;
+  const notesColors = await loadReport(join(folder, "notes-colors.json"));
+  const warnings = [];
+  for (const [role, color] of Object.entries(description.colors ?? {})) {
+    if (!color.sample) continue;
+    const sample = evidence.samples?.[color.sample];
+    if (!sample) continue;
+    const warning = referenceColorWarning(role, sample.rgb, notesColors);
+    if (warning) {
+      warnings.push(
+        makeCliIssue("BUNDLE_COLOR_MISMATCH", `/colors/${role}`, warning),
+      );
+      await workspaceLog(folder, `${name}: bundle warning: ${warning}`);
+    }
+  }
   for (const [sampleName, sample] of Object.entries(evidence.samples ?? {})) {
     const match = nearestPaletteIndex(palette, sample.rgb);
     await workspaceLog(
@@ -611,6 +844,7 @@ async function logColorSamples(folder, name, result) {
   result.skipped = result.skipped.filter(
     ({ step }) => step !== "sample_colors",
   );
+  return warnings;
 }
 
 async function renderCameraSheetBuilding(...args) {
@@ -633,7 +867,9 @@ function skippedSteps(cameraPreset, box, reference) {
         ...skipped,
         {
           step: "proportions",
-          reason: `No bbox for primary reference (${reference})`,
+          reason: reference
+            ? `No bbox for primary reference (${reference})`
+            : "No reference image",
         },
       ];
 }
@@ -669,8 +905,7 @@ function unresolvedHighGaps(result) {
 async function resumeWaitingSchema(folder, result, taskRoot) {
   if (result.status !== "waiting_schema") return;
   const waiting = result.schema_gaps.filter(
-    ({ decision, resolved }) =>
-      decision?.kind === "wait_for" && !resolved,
+    ({ decision, resolved }) => decision?.kind === "wait_for" && !resolved,
   );
   const tasks = tasksById(taskRoot);
   const open = waiting.filter(
@@ -706,7 +941,10 @@ async function step(folder, values, result, render, taskRoot) {
       "Reconstruction is waiting for a schema task to close.",
     );
   }
-  if (result.status === "waiting_decision" || unresolvedHighGaps(result).length) {
+  if (
+    result.status === "waiting_decision" ||
+    unresolvedHighGaps(result).length
+  ) {
     throw new CliError(
       "WAITING_DECISION",
       "Reconstruction is waiting for a human schema-gap decision.",
@@ -820,16 +1058,21 @@ async function step(folder, values, result, render, taskRoot) {
     folder,
     `${name}: description validated${validation.warnings.length ? ` (${validation.warnings.length} warnings)` : ""}.`,
   );
-  const reference = manifest.images[0].file;
-  const box = Object.hasOwn(manifest.bbox, reference)
-    ? manifest.bbox[reference]
-    : undefined;
+  const reference = manifest.images[0]?.file;
+  const box =
+    reference && Object.hasOwn(manifest.bbox, reference)
+      ? manifest.bbox[reference]
+      : undefined;
   const proportionsSkipped = {
     step: "proportions",
-    reason: `No bbox for primary reference (${reference})`,
+    reason: reference
+      ? `No bbox for primary reference (${reference})`
+      : "No reference image",
   };
   result.skipped = skippedSteps(selectedCamera, box, reference);
-  await logColorSamples(folder, name, result);
+  report.warnings.push(
+    ...(await logColorSamples(folder, name, result, description, evidence)),
+  );
   if (!box)
     await workspaceLog(
       folder,
@@ -977,10 +1220,11 @@ async function selectCamera(folder, presetNumber, result, renderPreset) {
   const preset = getCameraPreset(Number(presetNumber));
   const selection = serializeCameraPreset(preset);
   const manifest = await readJson(join(folder, "input", "source.json"));
-  const reference = manifest.images[0].file;
-  const box = Object.hasOwn(manifest.bbox, reference)
-    ? manifest.bbox[reference]
-    : undefined;
+  const reference = manifest.images[0]?.file;
+  const box =
+    reference && Object.hasOwn(manifest.bbox, reference)
+      ? manifest.bbox[reference]
+      : undefined;
   const rendered = await renderPreset(
     description,
     join(versionFolder, "ref.png"),
@@ -1079,10 +1323,7 @@ function isShapeLockedPath(path, lockedPaths) {
   return lockedPaths.some((lockedPath) => {
     const locked = normalizedShapePath(lockedPath);
     if (locked === "/masses") return normalized === locked;
-    return (
-      locked === normalized ||
-      locked.startsWith(`${normalized}/`)
-    );
+    return locked === normalized || locked.startsWith(`${normalized}/`);
   });
 }
 
@@ -1285,10 +1526,7 @@ async function gap(folder, values, result, taskRoot) {
 async function gapDecide(folder, values, result, taskRoot) {
   const pending = result.schema_gaps.filter(
     ({ field, impact, decision, resolved }) =>
-      field === values.field &&
-      impact === "high" &&
-      !decision &&
-      !resolved,
+      field === values.field && impact === "high" && !decision && !resolved,
   );
   if (!values.field?.trim() || pending.length === 0) {
     throw new CliError(
@@ -1332,8 +1570,7 @@ async function gapDecide(folder, values, result, taskRoot) {
   }
 
   const waitingForTask = result.schema_gaps.some(
-    ({ decision, resolved }) =>
-      decision?.kind === "wait_for" && !resolved,
+    ({ decision, resolved }) => decision?.kind === "wait_for" && !resolved,
   );
   result.status = waitingForTask
     ? "waiting_schema"
@@ -1402,24 +1639,38 @@ async function gallery(workspace, ids) {
       const folder = join(workspace, id);
       const result = await readJson(join(folder, "result.json"));
       const manifest = await readJson(join(folder, "input", "source.json"));
+      const bundle = await loadReport(join(folder, "input", "bundle.json"));
+      const notesHints =
+        bundle && (await loadReport(join(folder, "notes-hints.json")));
       const file = manifest.images?.[0]?.file;
       if (
-        typeof file !== "string" ||
-        !file ||
-        file === "." ||
-        file === ".." ||
-        /[/\\:]/.test(file)
+        !(file === undefined && bundle) &&
+        (typeof file !== "string" ||
+          !file ||
+          file === "." ||
+          file === ".." ||
+          /[/\\:]/.test(file))
       ) {
         throw new CliError(
           "INVALID_REFERENCE",
           `Invalid primary reference filename for ${id}.`,
         );
       }
-      const original = await localImage(directory, join(folder, "input", file));
+      const original = file
+        ? await localImage(directory, join(folder, "input", file))
+        : null;
       const rejection = (await readRejection(folder))?.remark;
       const version = result.final_version;
       if (version === null)
-        return { id, result, original, renders: {}, rejection };
+        return {
+          id,
+          result,
+          original,
+          renders: {},
+          rejection,
+          bundle,
+          notesHints,
+        };
       if (!Number.isSafeInteger(version) || version < 1) {
         throw new CliError(
           "INVALID_VERSION",
@@ -1451,6 +1702,8 @@ async function gallery(workspace, ids) {
         camera,
         validator,
         rejection,
+        bundle,
+        notesHints,
         critic: currentCritic
           ? { ...currentCritic, version }
           : result.critic_last,
@@ -1491,6 +1744,43 @@ function descriptionDiff(before, after, path = "") {
     ...(before === undefined ? [] : [`    - ${JSON.stringify(before)}`]),
     ...(after === undefined ? [] : [`    + ${JSON.stringify(after)}`]),
   ];
+}
+
+async function archiveReferenceBundle(input, archivedInput) {
+  const bundle = await loadReport(join(input, "bundle.json"));
+  if (!bundle) return;
+  for (const record of bundle.files) {
+    const { file, size, sha256 } = record;
+    if (
+      !bundleFiles.includes(file) ||
+      (file === "visual.glb" &&
+        size > GAME_CONSTANTS.building.bundleVisualArchiveMaxBytes)
+    ) {
+      continue;
+    }
+    const bytes = await readFile(join(input, "bundle", file));
+    if (bytes.length !== size || digest(bytes) !== sha256) {
+      throw new CliError("REFERENCE_CHANGED", `Bundle file changed: ${file}.`);
+    }
+    const existing = (await readdir(archivedInput)).find(
+      (name) => name.toLowerCase() === file,
+    );
+    if (
+      existing &&
+      digest(await readFile(join(archivedInput, existing))) === sha256
+    ) {
+      record.archived_file = existing;
+    } else if (existing) {
+      const subfolder = join(archivedInput, "bundle");
+      await mkdir(subfolder, { recursive: true });
+      await writeFile(join(subfolder, file), bytes);
+      record.archived_file = `bundle/${file}`;
+    } else {
+      await writeFile(join(archivedInput, file), bytes);
+      record.archived_file = file;
+    }
+  }
+  await writeJson(join(archivedInput, "bundle.json"), bundle);
 }
 
 async function accept(folder, id, result, assets, examples) {
@@ -1579,6 +1869,7 @@ async function accept(folder, id, result, assets, examples) {
       await writeFile(join(archivedInput, manifest.shape.file), bytes);
     }
     await writeJson(join(archivedInput, "source.json"), manifest);
+    await archiveReferenceBundle(input, archivedInput);
     const builtEvidence = await loadReport(join(build, "evidence.json"));
     const evidence =
       (await loadReport(join(folder, `evidence_${name}.json`))) ??
@@ -1733,6 +2024,7 @@ export async function runReconstructionCli(
           [
             "step",
             "shape",
+            "bundle",
             "gap",
             "gap-decide",
             "camera-select",
@@ -1748,6 +2040,8 @@ export async function runReconstructionCli(
           response = await step(folder, values, result, render, taskRoot);
         } else if (action === "shape") {
           response = await attachShape(folder, values);
+        } else if (action === "bundle") {
+          response = await attachBundle(folder, values, result);
         } else if (action === "gap") {
           response = await gap(folder, values, result, taskRoot);
         } else if (action === "gap-decide") {

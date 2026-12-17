@@ -842,6 +842,11 @@ pub mod building {
     pub const SHAPE_GAP_HIGH_IMPACT_FRACTION: f64 = 0.2;
     pub const SHAPE_ROOF_PITCH_RATIOS: [f64; 3] = [0.25, 0.5, 1.0];
     pub const SHAPE_CURVED_WALL_MIN_DIRECTIONS: i32 = 5;
+    pub const BUNDLE_MAX_ENTRIES: i32 = 20;
+    pub const BUNDLE_MAX_BYTES: i32 = 104857600;
+    pub const BUNDLE_MAX_COMPRESSION_RATIO: i32 = 100;
+    pub const BUNDLE_VISUAL_ARCHIVE_MAX_BYTES: i32 = 10485760;
+    pub const BUNDLE_COLOR_WARN_DELTA_E: i32 = 10;
     pub const MAX_TEXTURE_REQUEST_CHARACTERS: i32 = 200;
     pub const MAX_SOCKET_TAGS: i32 = 8;
     pub const MAX_ROOF_OVERHANG_PIXELS: i32 = 4;

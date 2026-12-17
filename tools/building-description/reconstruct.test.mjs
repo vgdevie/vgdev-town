@@ -13,8 +13,15 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { PNG } from "pngjs";
+import {
+  Uint8ArrayReader,
+  Uint8ArrayWriter,
+  ZipWriter,
+} from "@zip.js/zip.js/index-native.js";
+import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 import { runReconstructionCli } from "./reconstruct.mjs";
 import { runCli as runBuildingCli } from "./cli.mjs";
+import { shapeLockIssues } from "./shape-sketch.mjs";
 
 const description = new URL("./fixtures/valid.json", import.meta.url);
 const views = ["e.png", "n.png", "ref.png", "s.png", "top.png", "w.png"];
@@ -33,10 +40,7 @@ async function setup(t, aspects = []) {
   const taskDirectory = join(taskRoot, "docs", "tasks", "C-buildings");
   const taskFile = join(taskDirectory, "C-29.md");
   await mkdir(taskDirectory, { recursive: true });
-  await writeFile(
-    taskFile,
-    '---\nid: "C-29"\nstatus: "todo"\n---\n\n# C-29\n',
-  );
+  await writeFile(taskFile, '---\nid: "C-29"\nstatus: "todo"\n---\n\n# C-29\n');
   const assets = join(dir, "assets", "buildings");
   const examples = join(dir, "examples");
   const calls = [];
@@ -115,6 +119,7 @@ async function setup(t, aspects = []) {
     calls,
     cameraCalls,
     draft,
+    dir,
     examples,
     folder,
     init,
@@ -126,6 +131,304 @@ async function setup(t, aspects = []) {
     step,
   };
 }
+
+async function writeZip(path, entries) {
+  const zip = new ZipWriter(new Uint8ArrayWriter(), {
+    useWebWorkers: false,
+    useCompressionStream: false,
+    level: 0,
+  });
+  for (const [file, bytes, options] of entries)
+    await zip.add(file, bytes && new Uint8ArrayReader(bytes), options);
+  await writeFile(path, await zip.close());
+  return path;
+}
+
+const zipNotes = (notes) =>
+  Buffer.from(JSON.stringify({ schema: "building-ref-notes/1", ...notes }));
+
+test("bundle init applies notes without letting them override shape and preserves the primary image", async (t) => {
+  const { dir, folder, bytes, init, read, run } = await setup(t);
+  const blend = Buffer.from("opaque scene");
+  const packagePath = await writeZip(join(dir, "bundle.zip"), [
+    ["School/", undefined, { directory: true }],
+    [
+      "School/SHAPE.OBJ",
+      await readFile(new URL("./fixtures/shape-l-flat.obj", import.meta.url)),
+    ],
+    ["School/ISO.PNG", bytes],
+    ["School/building_ref.blend", blend],
+    ["School/extra.png", bytes],
+    [
+      "School/notes.json",
+      zipNotes({
+        footprint_tiles: [1, 1],
+        main_facade: "s",
+        masses: [
+          {
+            name: "west",
+            bbox_m: [0, 0, 10, 20],
+            floors: 2,
+            roof: { type: "gable" },
+            real_floor_height_m: 3.75,
+            ground_floor_height_m: 5.2,
+          },
+        ],
+        facades: { s: { bays: [5, 6], notes: "windows", unused: 123 } },
+        details: [{ kind: "canopy", side: "s" }, { kind: "ornament" }],
+        assumptions: ["The north facade copies the south facade <tag>."],
+        approximations: ["The west wing is simplified."],
+        materials: [{ role: "wall", hex: "#000000", where: "Entrances" }],
+      }),
+    ],
+  ]);
+  const response = await init("--bundle", packagePath);
+  assert.equal(response.code, 0, JSON.stringify(response.errors));
+  assert.deepEqual(
+    response.source.images.map(({ file }) => file),
+    ["front.png", "iso.png"],
+  );
+  assert.deepEqual(response.source.hints.footprint_tiles, [2, 2]);
+  assert.equal(response.result.mode, "shape");
+  assert.equal(response.result.iterations, 0);
+  const shape = await read("shape.json");
+  const draft = await read("desc_v1.json");
+  assert.deepEqual(draft.masses[0].rect_px, shape.masses[0].rect_px);
+  assert.equal(draft.masses[0].floors, 3);
+  assert.equal(draft.masses[0].roof.type, "flat");
+  assert.equal(draft.masses[0].floor_height_px, 12);
+  assert.equal(draft.masses[0].ground_floor_height_px, 16);
+  assert.deepEqual(shapeLockIssues(draft, shape), []);
+  const changed = structuredClone(draft);
+  changed.masses[0].roof.type = "gable";
+  assert.deepEqual(
+    shapeLockIssues(changed, shape).map(({ path }) => path),
+    ["/masses/0/roof/type"],
+  );
+  assert.deepEqual(draft.facades, {
+    n: { inferred: true },
+    e: {},
+    s: {},
+    w: {},
+  });
+  const hints = await read("notes-hints.json");
+  assert.equal(hints.main_facade, "s");
+  assert.deepEqual(hints.facades.s, { bays: [5, 6], notes: "windows" });
+  assert.deepEqual(hints.details, [
+    { kind: "canopy", side: "s", description_field: "details.awning" },
+    { kind: "ornament" },
+  ]);
+  const { wall } = await read("notes-colors.json");
+  assert.deepEqual(wall, {
+    hex: "#000000",
+    where: "Entrances",
+    palette: 96,
+    deltaE2000: 13.007074,
+  });
+  assert.deepEqual(await readdir(join(folder, "input", "bundle")), [
+    "iso.png",
+    "notes.json",
+    "shape.obj",
+  ]);
+  assert.deepEqual(
+    response.bundle.files.find(({ file }) => file.endsWith(".blend")),
+    {
+      file: "building_ref.blend",
+      entry: "School/building_ref.blend",
+      size: blend.length,
+      sha256: createHash("sha256").update(blend).digest("hex"),
+      used: "metadata",
+    },
+  );
+  const log = await readFile(join(folder, "log.md"), "utf8");
+  assert.match(log, /Ignored unknown file: School\/extra.png/);
+  assert.match(log, /Notes footprint 1×1 differs from shape 2×2/);
+  assert.match(log, /notes 2 floor\(s\), gable; shape 3 floor\(s\), flat/);
+  const gallery = await run("gallery", "sample");
+  const html = await readFile(gallery.path, "utf8");
+  assert.match(
+    html,
+    /Допущения автора модели[\s\S]*&lt;tag&gt;[\s\S]*The west wing is simplified/,
+  );
+  assert.match(
+    html,
+    /Предупреждения по пакету[\s\S]*notes 2 floor\(s\), gable/,
+  );
+});
+
+test("unsafe bundles leave no output and a rejected replacement preserves the previous package", async (t) => {
+  const { dir, folder, bytes, run } = await setup(t);
+  const opts = GAME_CONSTANTS.building;
+  const cases = [
+    ["traversal", [["../escape.txt", Buffer.from("not written")]]],
+    ["absolute", [["C:/outside.txt", Buffer.from("not written")]]],
+    ["link", [["link.txt", Buffer.from("iso.png"), { unixMode: 0o120777 }]]],
+    ["nested", [["another.zip", Buffer.from("not extracted")]]],
+    ["disguised", [["extra.txt", Buffer.from("504b0304", "hex")]]],
+    ["duplicate", [["ISO.PNG", bytes]]],
+    [
+      "too_many",
+      Array.from({ length: opts.bundleMaxEntries }, (_, i) => [
+        `file${i}.txt`,
+        Buffer.from("a"),
+      ]),
+    ],
+    ["ratio", [["extra.txt", Buffer.alloc(64 * 1024), { level: 6 }]]],
+    [
+      "size",
+      [["extra.txt", Buffer.alloc(opts.bundleMaxBytes + 1), { level: 6 }]],
+    ],
+  ];
+  const good = await writeZip(join(dir, "good.zip"), [["iso.png", bytes]]);
+  const start = () => run("reconstruct", "init", "sample", "--bundle", good);
+  assert.equal((await start()).code, 0);
+  const saved = await readFile(join(folder, "input", "bundle.json"));
+  for (const [id, entries] of cases) {
+    const path = await writeZip(join(dir, `${id}.zip`), [
+      ["iso.png", bytes],
+      ...entries,
+    ]);
+    const response = await run("reconstruct", "init", id, "--bundle", path);
+    assert.equal(
+      response.errors?.[0]?.code,
+      "INVALID_BUNDLE",
+      JSON.stringify({ id, response }),
+    );
+    if (id === "size")
+      assert.match(response.errors[0].message, /uncompressed size/);
+    if (id === "ratio")
+      assert.match(response.errors[0].message, /compression ratio/);
+    if (id === "too_many")
+      assert.match(response.errors[0].message, /file count/);
+    assert.deepEqual(await readdir(dirname(folder)), ["sample"]);
+    assert.equal(
+      (await run("reconstruct", "bundle", "sample", "--bundle", path))
+        .errors?.[0]?.code,
+      "INVALID_BUNDLE",
+    );
+    assert.deepEqual(
+      await readFile(join(folder, "input", "bundle.json")),
+      saved,
+    );
+  }
+});
+
+test("bundle replacement starts a new draft and accepts absent or invalid notes without stale hints", async (t) => {
+  const { dir, folder, bytes, read, run, step } = await setup(t);
+  const first = await writeZip(join(dir, "first.zip"), [
+    ["iso.png", bytes],
+    ["notes.json", zipNotes({ footprint_tiles: [2, 2] })],
+  ]);
+  assert.equal(
+    (await run("reconstruct", "init", "sample", "--bundle", first)).code,
+    0,
+  );
+  assert.equal((await step()).code, 0);
+  const prior = await read("desc_v1.json");
+  const replacement = await writeZip(join(dir, "replacement.zip"), [
+    ["notes.json", Buffer.from('{"footprint_tiles":[4,2]}')],
+    ["visual.glb", Buffer.from("opaque visual")],
+  ]);
+  const updated = await run(
+    "reconstruct",
+    "bundle",
+    "sample",
+    "--bundle",
+    replacement,
+  );
+  assert.equal(updated.code, 0, JSON.stringify(updated.errors));
+  assert.equal(updated.version, 2);
+  assert.equal(updated.result.status, "stopped");
+  assert.deepEqual(updated.source.images, []);
+  assert.deepEqual(updated.source.hints, {});
+  assert.match(updated.bundle.warnings[0], /schema/);
+  assert.deepEqual(await read("desc_v1.json"), prior);
+  assert.deepEqual((await read("desc_v2.json")).masses, []);
+  for (const file of [
+    "notes-hints.json",
+    "notes-colors.json",
+    join("input", "iso.png"),
+  ])
+    await assert.rejects(readFile(join(folder, file)), { code: "ENOENT" });
+  assert.equal((await run("gallery", "sample")).code, 0);
+  const without = await writeZip(join(dir, "without.zip"), [
+    ["iso.png", bytes],
+  ]);
+  assert.deepEqual(
+    (await run("reconstruct", "bundle", "sample", "--bundle", without)).bundle
+      .warnings,
+    [],
+  );
+});
+
+test("a sampled role warns on notes color drift and approval archives safe files but not the scene", async (t) => {
+  const { dir, folder, assets, bytes, draft, init, read, run, step } =
+    await setup(t);
+  const packagePath = await writeZip(join(dir, "bundle.zip"), [
+    ["iso.png", bytes],
+    [
+      "notes.json",
+      zipNotes({ materials: [{ role: "brick_red", hex: "#ffffff" }] }),
+    ],
+    ["visual.glb", Buffer.from("opaque visual")],
+    ["building_ref.blend", Buffer.from("opaque scene")],
+  ]);
+  const initialized = await init("--bundle", packagePath);
+  assert.equal(initialized.code, 0, JSON.stringify(initialized.errors));
+  const building = JSON.parse(await readFile(draft, "utf8"));
+  building.colors.brick_red = { sample: "brick" };
+  await writeFile(draft, JSON.stringify(building));
+  await writeFile(
+    join(folder, "evidence_v1.json"),
+    JSON.stringify({
+      schema: "building-evidence/1",
+      images: {
+        front: {
+          path: "input/front.png",
+          sha256: initialized.source.images[0].sha256,
+        },
+      },
+      samples: {
+        brick: { image: "front", px: [0, 0], radius: 0, rgb: [0, 0, 0] },
+      },
+    }),
+  );
+  const stepped = await step();
+  assert.equal(stepped.code, 0, JSON.stringify(stepped.errors));
+  const report = await read("validate", "v1.json");
+  assert.ok(
+    report.warnings.some(
+      ({ code, path }) =>
+        code === "BUNDLE_COLOR_MISMATCH" && path === "/colors/brick_red",
+    ),
+  );
+  assert.match(
+    await readFile(join(folder, "log.md"), "utf8"),
+    /brick_red: reference RGB \[0,0,0\] differs from notes #ffffff/,
+  );
+  const accepted = await run("accept", "sample");
+  assert.equal(accepted.code, 0, JSON.stringify(accepted.errors));
+  const archived = join(assets, "sample", "input");
+  assert.deepEqual(await readdir(archived), [
+    "bundle.json",
+    "front.png",
+    "iso.png",
+    "notes.json",
+    "source.json",
+    "visual.glb",
+  ]);
+  const manifest = JSON.parse(
+    await readFile(join(archived, "bundle.json"), "utf8"),
+  );
+  assert.equal(
+    manifest.files.find(({ file }) => file === "visual.glb").archived_file,
+    "visual.glb",
+  );
+  assert.equal(
+    manifest.files.find(({ file }) => file === "building_ref.blend").used,
+    "metadata",
+  );
+});
 
 test("gallery writes local comparisons and distinguishes missing and empty critic reports", async (t) => {
   const { draft, folder, initialize, run, step } = await setup(t);
@@ -497,10 +800,7 @@ test("a shape sketch is checked before the build and can be replaced later", asy
   const taller = await step();
   assert.deepEqual(
     taller.errors.map(({ code, path }) => `${code} ${path}`),
-    [
-      "SHAPE_LOCKED /masses/0/floors",
-      "SHAPE_LOCKED /masses/0/roof/type",
-    ],
+    ["SHAPE_LOCKED /masses/0/floors", "SHAPE_LOCKED /masses/0/roof/type"],
   );
   assert.equal(calls.length, 1);
 });

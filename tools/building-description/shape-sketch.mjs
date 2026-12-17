@@ -544,12 +544,18 @@ export const shapeLockedMassFields = [
   "setback_px",
 ];
 
+function lockedMassFields(shape) {
+  return shape.floor_heights_editable
+    ? shapeLockedMassFields.filter((field) => !field.endsWith("_height_px"))
+    : shapeLockedMassFields;
+}
+
 export function shapeLockedPaths(shape) {
   return [
     "/footprint_tiles",
     "/masses",
     ...shape.masses.flatMap((mass, index) => [
-      ...shapeLockedMassFields.map((field) => `/masses/${index}/${field}`),
+      ...lockedMassFields(shape).map((field) => `/masses/${index}/${field}`),
       ...Object.keys(mass.roof ?? {}).map(
         (field) => `/masses/${index}/roof/${field}`,
       ),
@@ -582,7 +588,7 @@ export function shapeLockIssues(description, shape) {
   for (const [index, expected] of shape.masses.entries()) {
     const actual = description.masses[index];
     if (!actual) continue;
-    for (const field of shapeLockedMassFields) {
+    for (const field of lockedMassFields(shape)) {
       locked(`/masses/${index}/${field}`, expected[field], actual[field]);
     }
     for (const [field, value] of Object.entries(expected.roof ?? {})) {

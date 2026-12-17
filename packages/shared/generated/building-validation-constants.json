@@ -38,6 +38,11 @@
       1
     ],
     "shapeCurvedWallMinDirections": 5,
+    "bundleMaxEntries": 20,
+    "bundleMaxBytes": 104857600,
+    "bundleMaxCompressionRatio": 100,
+    "bundleVisualArchiveMaxBytes": 10485760,
+    "bundleColorWarnDeltaE": 10,
     "maxTextureRequestCharacters": 200,
     "maxSocketTags": 8,
     "maxRoofOverhangPixels": 4,
