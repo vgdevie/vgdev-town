@@ -267,11 +267,30 @@
       "additionalProperties": false,
       "patternProperties": { "^x_": {} },
       "required": ["kind"],
+      "dependentRequired": {
+        "belt_height_px": ["recess_px"],
+        "pilasters": ["recess_px", "belt_height_px"]
+      },
       "properties": {
         "kind": {
           "enum": ["plain", "entrance", "shopfront", "garage", "arcade"]
         },
-        "pattern": { "type": "string", "minLength": 1 }
+        "pattern": { "type": "string", "minLength": 1 },
+        "recess_px": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "belt_height_px": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "pilasters": { "$ref": "#/$defs/pilasters" }
+      }
+    },
+    "pilasters": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "required": ["material", "width_px", "projection_px", "spacing_px"],
+      "properties": {
+        "material": { "$ref": "#/$defs/moduleId" },
+        "width_px": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "projection_px": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "spacing_px": { "type": "integer", "minimum": 1 }
       }
     },
     "balconies": {

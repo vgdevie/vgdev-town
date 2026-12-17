@@ -176,6 +176,25 @@
     "code": "INVALID_PATTERN"
   },
   {
+    "name": "ground floor belt needs a recess",
+    "op": "set",
+    "path": "/facades/s/ground_floor/belt_height_px",
+    "value": 2,
+    "code": "INVALID_PATTERN"
+  },
+  {
+    "name": "pilasters need a recess and belt",
+    "op": "set",
+    "path": "/facades/s/ground_floor/pilasters",
+    "value": {
+      "material": "white_panel",
+      "width_px": 2,
+      "projection_px": 2,
+      "spacing_px": 8
+    },
+    "code": "INVALID_PATTERN"
+  },
+  {
     "name": "facade pattern repeat over limit",
     "op": "set",
     "path": "/facades/s/pattern",

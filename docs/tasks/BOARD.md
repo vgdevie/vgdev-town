@@ -152,7 +152,7 @@
 | [C-26](C-buildings/C-26.md) | Три уровня детализации в генераторе и метаданные `asset.json` | C | agent | C-02, C-03 | heavy | review |
 | [C-27](C-buildings/C-27.md) | Бюджеты LOD в валидаторе и оркестраторе | C | agent | C-26, C-25, C-20 | standard | done |
 | [C-28](C-buildings/C-28.md) | Рендер уровней и раздел «Уровни детализации» в галерее | C | agent | C-26, C-27, C-24 | standard | review |
-| [C-29](C-buildings/C-29.md) | Утопленный первый этаж и отдельные пилоны фасада | C | agent | — | standard | todo |
+| [C-29](C-buildings/C-29.md) | Утопленный первый этаж и отдельные пилоны фасада | C | agent | — | standard | review |
 | [C-30](C-buildings/C-30.md) | Разновысотные фасадные ярусы и межъярусные пояса | C | agent | — | standard | todo |
 | [C-31](C-buildings/C-31.md) | Витраж с непрерывными стойками и спокойными бликами | C | agent | — | standard | todo |
 | [C-32](C-buildings/C-32.md) | Независимый светлый парапет плоской кровли | C | agent | — | standard | todo |

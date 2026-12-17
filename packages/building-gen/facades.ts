@@ -335,7 +335,10 @@ function buildFacadeImage(
       mirrored ? parsed.reverse() : parsed,
       width,
     );
-    const floorHeight = floor === 1 ? groundHeight : mass.floor_height_px;
+    const floorHeight =
+      floor === 1
+        ? groundHeight - (facade.ground_floor?.belt_height_px ?? 0)
+        : mass.floor_height_px;
     const floorBase =
       floor === 1 ? 0 : groundHeight + (floor - 2) * mass.floor_height_px;
     const topY = height - floorBase - floorHeight;

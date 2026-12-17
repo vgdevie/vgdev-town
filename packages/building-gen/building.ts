@@ -8,16 +8,12 @@ import type {
   BuildingSocket,
   Facade,
 } from "./description.ts";
-import type {
-  FacadeAtlas,
-  FacadeEvidence,
-  FacadeRegion,
-} from "./facades.ts";
+import type { FacadeAtlas, FacadeEvidence, FacadeRegion } from "./facades.ts";
 import { buildMassShell } from "./mass.ts";
 import type { PointXZ, PointXYZ } from "./mass.ts";
 import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
 import { buildLotMeshes, buildLotProps } from "./lot.ts";
-import { massFacade } from "./pattern.ts";
+import { massFacade, resolveMassFacade } from "./pattern.ts";
 import type { LotProps } from "./lot.ts";
 
 export interface BuildingLod {
@@ -84,6 +80,7 @@ function facadeSideForNormal(facing: readonly number[]): FacadeSide {
 }
 
 function buildMassMeshes(
+  description: BuildingDescription,
   mass: BuildingMass,
   includeRoof: boolean,
   facadeAtlas?: FacadeAtlas,
@@ -112,7 +109,137 @@ function buildMassMeshes(
     const [tx1, tz1] = shell.topOutline[next];
     const facing = wallFacing([x0, z0], [x1, z1]);
     const side = facadeSideForNormal(facing);
+    const facade = resolveMassFacade(description, mass, side).facade;
     const region = regions.get(side);
+    const groundFloor = facade.ground_floor;
+    const recess = groundFloor?.recess_px ?? 0;
+    if (recess > 0) {
+      const normal = normalize([facing[0], facing[2]]);
+      const groundHeight = mass.ground_floor_height_px ?? mass.floor_height_px;
+      const splitHeight = groundHeight - (groundFloor?.belt_height_px ?? 0);
+      const split = lerpOutline(
+        shell.outline,
+        shell.topOutline,
+        splitHeight / shell.eaveHeightPx,
+      );
+      const inset = (point: PointXZ): PointXZ => [
+        point[0] - normal[0] * recess,
+        point[1] - normal[1] * recess,
+      ];
+      const insetBase0 = inset(shell.outline[index]);
+      const insetBase1 = inset(shell.outline[next]);
+      const insetSplit0 = inset(split[index]);
+      const insetSplit1 = inset(split[next]);
+      const outerSplit0 = split[index];
+      const outerSplit1 = split[next];
+      const lowerPlinthHeight = Math.min(plinthHeight, splitHeight);
+      const insetPlinth = lerpOutline(
+        shell.outline,
+        shell.topOutline,
+        lowerPlinthHeight / shell.eaveHeightPx,
+      );
+      const insetPlinth0 = inset(insetPlinth[index]);
+      const insetPlinth1 = inset(insetPlinth[next]);
+      const uv = (point: PointXYZ) =>
+        region && facadeAtlas
+          ? facadeUv(point, side, mass, region, facadeAtlas)
+          : undefined;
+      const quadUv = (
+        points: readonly [PointXYZ, PointXYZ, PointXYZ, PointXYZ],
+      ):
+        | readonly [
+            readonly [number, number],
+            readonly [number, number],
+            readonly [number, number],
+            readonly [number, number],
+          ]
+        | undefined =>
+        region && facadeAtlas
+          ? [uv(points[0])!, uv(points[1])!, uv(points[2])!, uv(points[3])!]
+          : undefined;
+      plinth.addQuad(
+        [insetBase0[0], 0, insetBase0[1]],
+        [insetBase1[0], 0, insetBase1[1]],
+        [insetPlinth1[0], lowerPlinthHeight, insetPlinth1[1]],
+        [insetPlinth0[0], lowerPlinthHeight, insetPlinth0[1]],
+        facing,
+        quadUv([
+          [insetBase0[0], 0, insetBase0[1]],
+          [insetBase1[0], 0, insetBase1[1]],
+          [insetPlinth1[0], lowerPlinthHeight, insetPlinth1[1]],
+          [insetPlinth0[0], lowerPlinthHeight, insetPlinth0[1]],
+        ]),
+      );
+      if (splitHeight > lowerPlinthHeight) {
+        walls.addQuad(
+          [insetPlinth0[0], lowerPlinthHeight, insetPlinth0[1]],
+          [insetPlinth1[0], lowerPlinthHeight, insetPlinth1[1]],
+          [insetSplit1[0], splitHeight, insetSplit1[1]],
+          [insetSplit0[0], splitHeight, insetSplit0[1]],
+          facing,
+          quadUv([
+            [insetPlinth0[0], lowerPlinthHeight, insetPlinth0[1]],
+            [insetPlinth1[0], lowerPlinthHeight, insetPlinth1[1]],
+            [insetSplit1[0], splitHeight, insetSplit1[1]],
+            [insetSplit0[0], splitHeight, insetSplit0[1]],
+          ]),
+        );
+      }
+      walls.addQuad(
+        [outerSplit0[0], splitHeight, outerSplit0[1]],
+        [outerSplit1[0], splitHeight, outerSplit1[1]],
+        [tx1, shell.eaveHeightPx, tz1],
+        [tx0, shell.eaveHeightPx, tz0],
+        facing,
+        quadUv([
+          [outerSplit0[0], splitHeight, outerSplit0[1]],
+          [outerSplit1[0], splitHeight, outerSplit1[1]],
+          [tx1, shell.eaveHeightPx, tz1],
+          [tx0, shell.eaveHeightPx, tz0],
+        ]),
+      );
+      walls.addQuad(
+        [insetSplit0[0], splitHeight, insetSplit0[1]],
+        [insetSplit1[0], splitHeight, insetSplit1[1]],
+        [outerSplit1[0], splitHeight, outerSplit1[1]],
+        [outerSplit0[0], splitHeight, outerSplit0[1]],
+        [0, 1, 0],
+        quadUv([
+          [insetSplit0[0], splitHeight, insetSplit0[1]],
+          [insetSplit1[0], splitHeight, insetSplit1[1]],
+          [outerSplit1[0], splitHeight, outerSplit1[1]],
+          [outerSplit0[0], splitHeight, outerSplit0[1]],
+        ]),
+      );
+      const tangent = normalize([x1 - x0, z1 - z0]);
+      walls.addQuad(
+        [x0, 0, z0],
+        [insetBase0[0], 0, insetBase0[1]],
+        [insetSplit0[0], splitHeight, insetSplit0[1]],
+        [outerSplit0[0], splitHeight, outerSplit0[1]],
+        [-tangent[0], 0, -tangent[1]],
+        quadUv([
+          [x0, 0, z0],
+          [insetBase0[0], 0, insetBase0[1]],
+          [insetSplit0[0], splitHeight, insetSplit0[1]],
+          [outerSplit0[0], splitHeight, outerSplit0[1]],
+        ]),
+      );
+      walls.addQuad(
+        [x1, 0, z1],
+        [outerSplit1[0], splitHeight, outerSplit1[1]],
+        [insetSplit1[0], splitHeight, insetSplit1[1]],
+        [insetBase1[0], 0, insetBase1[1]],
+        [tangent[0], 0, tangent[1]],
+        quadUv([
+          [x1, 0, z1],
+          [outerSplit1[0], splitHeight, outerSplit1[1]],
+          [insetSplit1[0], splitHeight, insetSplit1[1]],
+          [insetBase1[0], 0, insetBase1[1]],
+        ]),
+      );
+      continue;
+    }
     plinth.addQuad(
       [x0, 0, z0],
       [x1, 0, z1],
@@ -300,14 +427,67 @@ function floorHeight(mass: BuildingMass, floor: number): number {
 function addFacadeDetails(
   description: BuildingDescription,
   mass: BuildingMass,
+  palette: Uint8Array,
+  evidence?: FacadeEvidence,
 ): MeshData[] {
   const mesh = new MeshBuilder(`mass_${mass.id}_details`);
+  const pilasterMeshes: MeshData[] = [];
   const shell = buildMassShell(mass);
   for (const side of facadeSides) {
     const facade: Facade = massFacade(description, mass, side);
+    const groundFloor = resolveMassFacade(description, mass, side).facade
+      .ground_floor;
     const { a, b, normal, length } = facingEdge(shell.topOutline, side);
     const tangent = normalize([b[0] - a[0], b[1] - a[1]]);
     const bayWidth = facade.bay_width_px ?? 10;
+    const pilasters = groundFloor?.pilasters;
+    if (pilasters) {
+      const shellGround = facingEdge(shell.outline, side);
+      const groundTangent = normalize([
+        shellGround.b[0] - shellGround.a[0],
+        shellGround.b[1] - shellGround.a[1],
+      ]);
+      const groundNormal = shellGround.normal;
+      const recess = groundFloor.recess_px ?? 0;
+      const beltHeight = groundFloor.belt_height_px ?? 0;
+      const groundHeight = mass.ground_floor_height_px ?? mass.floor_height_px;
+      const topHeight = groundHeight - beltHeight;
+      const columns = new MeshBuilder(
+        `mass_${mass.id}_${side}_pilasters_details`,
+      );
+      for (
+        let distance = 0;
+        distance + pilasters.width_px <= shellGround.length;
+        distance += pilasters.spacing_px
+      ) {
+        const start: PointXZ = [
+          shellGround.a[0] +
+            groundTangent[0] * distance -
+            groundNormal[0] * recess,
+          shellGround.a[1] +
+            groundTangent[1] * distance -
+            groundNormal[1] * recess,
+        ];
+        addOrientedBox(
+          columns,
+          start,
+          groundTangent,
+          groundNormal,
+          pilasters.width_px,
+          recess + pilasters.projection_px,
+          0,
+          topHeight,
+        );
+      }
+      const columnMesh = columns.finish();
+      if (columnMesh.indices.length > 0) {
+        pilasterMeshes.push(
+          colorMesh(columnMesh, () =>
+            materialColor(description, pilasters.material, palette, evidence),
+          ),
+        );
+      }
+    }
     if (facade.cornice) {
       addOrientedBox(
         mesh,
@@ -402,7 +582,7 @@ function addFacadeDetails(
     ]);
   }
   const details = mesh.finish();
-  return details.indices.length ? [details] : [];
+  return [...(details.indices.length ? [details] : []), ...pilasterMeshes];
 }
 
 function socketPosition(socket: BuildingSocket, mass: BuildingMass): PointXYZ {
@@ -517,7 +697,12 @@ function averageMassFacadeColor(
     if (!facade.material) continue;
     const sideWidth = side === "n" || side === "s" ? width : depth;
     const weight = Math.max(1, sideWidth * height);
-    const color = materialColor(description, facade.material, palette, evidence);
+    const color = materialColor(
+      description,
+      facade.material,
+      palette,
+      evidence,
+    );
     totalWeight += weight;
     weighted[0] += color[0] * weight;
     weighted[1] += color[1] * weight;
@@ -626,53 +811,55 @@ export function buildBuildingGeometry(
           Math.max(...zs) - Math.min(...zs),
         ),
     );
-    lod0.push(...buildMassMeshes(mass, true, facadeAtlas));
-    lod0.push(...addFacadeDetails(description, mass));
-    lod1FacadeParts.push(...buildMassMeshes(mass, false, facadeAtlas));
+    lod0.push(...buildMassMeshes(description, mass, true, facadeAtlas));
+    lod0.push(...addFacadeDetails(description, mass, palette, evidence));
+    lod1FacadeParts.push(
+      ...buildMassMeshes(description, mass, false, facadeAtlas),
+    );
     const roof = buildRoofMesh(
-        `mass_${mass.id}_roof`,
-        shell.topOutline,
-        shell.eaveHeightPx,
-        mass.roof,
+      `mass_${mass.id}_roof`,
+      shell.topOutline,
+      shell.eaveHeightPx,
+      mass.roof,
     );
     lod1SurfaceParts.push(
-        colorMesh(roof, () =>
-          materialColor(description, mass.roof.material, palette, evidence),
-        ),
+      colorMesh(roof, () =>
+        materialColor(description, mass.roof.material, palette, evidence),
+      ),
     );
 
     const [minX, minZ, width, depth] = mass.rect_px;
     const box = new MeshBuilder(`lod2_mass_${mass.id}`);
     addBox(box, [
-        minX,
-        0,
-        minZ,
-        minX + width,
-        shell.eaveHeightPx +
-          maximumRoofRise(
-            mass.roof,
-            Math.max(...xs) - Math.min(...xs),
-            Math.max(...zs) - Math.min(...zs),
-          ),
-        minZ + depth,
+      minX,
+      0,
+      minZ,
+      minX + width,
+      shell.eaveHeightPx +
+        maximumRoofRise(
+          mass.roof,
+          Math.max(...xs) - Math.min(...xs),
+          Math.max(...zs) - Math.min(...zs),
+        ),
+      minZ + depth,
     ]);
     const roofColor = materialColor(
-        description,
-        mass.roof.material,
-        palette,
-        evidence,
+      description,
+      mass.roof.material,
+      palette,
+      evidence,
     );
     const facadeColor = averageMassFacadeColor(
-        description,
-        mass,
-        facadeAtlas,
-        palette,
-        evidence,
+      description,
+      mass,
+      facadeAtlas,
+      palette,
+      evidence,
     );
     lod2Parts.push(
-        colorMesh(box.finish(), (normal) =>
-          normal[1] > 0.5 ? roofColor : facadeColor,
-        ),
+      colorMesh(box.finish(), (normal) =>
+        normal[1] > 0.5 ? roofColor : facadeColor,
+      ),
     );
   }
 
@@ -713,12 +900,7 @@ export function buildBuildingGeometry(
           return colorMesh(mesh, () => color);
         }),
     );
-    const lotColor = averageLotColor(
-      description,
-      lotMeshes,
-      palette,
-      evidence,
-    );
+    const lotColor = averageLotColor(description, lotMeshes, palette, evidence);
     const pad = new MeshBuilder("lod2_lot");
     const height = GAME_CONSTANTS.building.lotPadHeightPixels;
     pad.addQuad(

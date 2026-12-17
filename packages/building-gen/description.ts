@@ -66,6 +66,14 @@ export interface Facade {
   readonly ground_floor?: {
     readonly kind: "plain" | "entrance" | "shopfront" | "garage" | "arcade";
     readonly pattern?: string;
+    readonly recess_px?: number;
+    readonly belt_height_px?: number;
+    readonly pilasters?: {
+      readonly material: string;
+      readonly width_px: number;
+      readonly projection_px: number;
+      readonly spacing_px: number;
+    };
   };
   readonly window_module?: string;
   readonly door_module?: string;

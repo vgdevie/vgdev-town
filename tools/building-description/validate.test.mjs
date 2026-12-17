@@ -80,17 +80,13 @@ test("validates LOD1 mesh groups against the two-material budget", () => {
     ]),
     [],
   );
-  assert.deepEqual(
-    validateLod1MaterialBudget([{ name: "mass_main_walls" }]),
-    [
-      {
-        code: "LOD1_MATERIAL_BUDGET",
-        path: "/lods/LOD1/meshes/0",
-        message:
-          'mesh "mass_main_walls" has no supported LOD1 material group',
-      },
-    ],
-  );
+  assert.deepEqual(validateLod1MaterialBudget([{ name: "mass_main_walls" }]), [
+    {
+      code: "LOD1_MATERIAL_BUDGET",
+      path: "/lods/LOD1/meshes/0",
+      message: 'mesh "mass_main_walls" has no supported LOD1 material group',
+    },
+  ]);
   assert.deepEqual(
     validateLod1MaterialBudget([
       { name: "LOD1-facade" },
@@ -160,8 +156,49 @@ test("accepts the valid description fixture with no warnings", async () => {
   assert.deepEqual(result, { errors: [], warnings: [] });
 });
 
+test("validates recessed ground-floor pilaster dimensions and color references", async () => {
+  const description = structuredClone(validDescription);
+  description.colors.pilaster_white = { palette: 127 };
+  description.facades.s.ground_floor = {
+    ...description.facades.s.ground_floor,
+    recess_px: 2,
+    belt_height_px: 2,
+    pilasters: {
+      material: "pilaster_white",
+      width_px: 2,
+      projection_px: 2,
+      spacing_px: 8,
+    },
+  };
+  assert.deepEqual(await validateBuildingDescription(description), {
+    errors: [],
+    warnings: [],
+  });
+
+  description.facades.s.ground_floor.pilasters.width_px = 8;
+  assert.ok(
+    (await validateBuildingDescription(description)).errors.some(
+      ({ path }) => path === "/facades/s/ground_floor/pilasters/width_px",
+    ),
+  );
+
+  description.facades.s.ground_floor.pilasters.width_px = 2;
+  description.facades.s.ground_floor.pilasters.material = "missing_white";
+  assert.ok(
+    (await validateBuildingDescription(description)).errors.some(
+      ({ code, path }) =>
+        code === "INVALID_COLOR_REFERENCE" &&
+        path === "/facades/s/ground_floor/pilasters/material",
+    ),
+  );
+});
+
 test("accepts descriptions with missing or arbitrary source metadata", async () => {
-  for (const source of [undefined, { type: "unknown", rights: "unknown" }, "not-source-data"]) {
+  for (const source of [
+    undefined,
+    { type: "unknown", rights: "unknown" },
+    "not-source-data",
+  ]) {
     const withoutSource = structuredClone(validDescription);
     delete withoutSource.source;
     const result = await validateBuildingDescription({
@@ -392,7 +429,6 @@ test("checks evidence schema, sample references, and image hashes", async (t) =>
     missingImage.errors.some((issue) => issue.code === "INVALID_EVIDENCE"),
   );
 });
-
 
 test("validates sampled colors against the available image", async (t) => {
   const assetDirectory = await mkdtemp(resolve(tmpdir(), "building-evidence-"));

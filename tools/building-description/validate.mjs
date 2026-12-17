@@ -567,6 +567,23 @@ function semanticIssues(description, evidence, evidenceIsValid) {
       if (count !== undefined) facadeCounts.set(`${scope.key}:${side}`, count);
       const groundPattern = facade.ground_floor?.pattern ?? facade.pattern;
       checkPattern(groundPattern, `${path}/ground_floor/pattern`);
+      const pilasters = facade.ground_floor?.pilasters;
+      if (pilasters) {
+        if (pilasters.width_px >= pilasters.spacing_px) {
+          error(
+            "INVALID_PATTERN",
+            `${path}/ground_floor/pilasters/width_px`,
+            "pilaster width must be less than its spacing",
+          );
+        }
+        if (!Object.hasOwn(description.colors, pilasters.material)) {
+          error(
+            "INVALID_COLOR_REFERENCE",
+            `${path}/ground_floor/pilasters/material`,
+            `material "${pilasters.material}" has no colors entry`,
+          );
+        }
+      }
       if (facade.balconies) {
         for (const floor of facade.balconies.floors) {
           if (floor > scope.maxFloors) {
