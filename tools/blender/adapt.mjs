@@ -21,12 +21,8 @@ const cross = ([x, y, z], [a, b, c]) => [
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 const cross2 = ([x, y], [a, b]) => x * b - y * a;
 
-function project(face, origin) {
-  const points = face.points.map(([x, y, z]) => [
-    x - origin[0],
-    z,
-    y - origin[1],
-  ]);
+function project(face) {
+  const points = face.points.map(([x, y, z]) => [x, z, y]);
   const normal = cross(
     minus(points[2], points[0]),
     minus(points[1], points[0]),
@@ -152,7 +148,7 @@ function windowMask(materials, glass) {
   };
 }
 
-export async function bakeModel(directory, origin, palette, glass) {
+export async function bakeModel(directory, palette, glass) {
   const { faces, materials } = JSON.parse(
     await readFile(join(directory, "faces.json"), "utf8"),
   );
@@ -173,7 +169,7 @@ export async function bakeModel(directory, origin, palette, glass) {
     material.texture = images.get(material.image);
   }
   const mask = windowMask(materials, glass);
-  const sourceCharts = faces.map((face) => project(face, origin));
+  const sourceCharts = faces.map(project);
   const details = facadeDetails(sourceCharts);
   const charts = sourceCharts.filter((chart) => !details.isBaked(chart));
   if (charts.length > BUILDING_LOD_BUDGETS.lod0Triangles)

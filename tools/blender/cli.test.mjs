@@ -16,6 +16,8 @@ import {
   BUILDING_LOD_BUDGETS,
   GAME_CONSTANTS,
 } from "../../packages/shared/constants.ts";
+import { runCli as runBuildingCli } from "../building-description/cli.mjs";
+import { runReconstructionCli } from "../building-description/reconstruct.mjs";
 import { decodeImage } from "../building-description/validate.mjs";
 import { checkBundle, runScript } from "./cli.mjs";
 
@@ -385,6 +387,110 @@ test(
             (uv[i + 1][1] - uv[i][1]) * texture.height,
           );
           assert.ok(Math.abs(expected - actual) < 0.0001);
+        }
+      },
+    );
+    await t.test(
+      "model reconstruction preserves the declared lot and offset through every LOD",
+      async () => {
+        const directory = join(root, "offset parcel");
+        const footprint = [3, 2];
+        const notesPath = join(directory, "notes.json");
+        const parcelNotes = JSON.parse(await readFile(notesPath, "utf8"));
+        const checked = await checkBundle(directory);
+        assert.equal(checked.ok, true, JSON.stringify(checked));
+        for (const file of ["shape.obj", "visual.glb", "building_ref.blend"])
+          assert.deepEqual(checked.files[file].footprintTiles, footprint);
+
+        const bundle = join(root, "parcel.zip");
+        const workspace = join(root, "workspace");
+        const diagnostics = [];
+        let response = "";
+        const io = {
+          stdout: {
+            write: (text) => {
+              response += text;
+            },
+          },
+          stderr: { write: (text) => diagnostics.push(text) },
+        };
+        const init = (...args) =>
+          runReconstructionCli(
+            [
+              "reconstruct",
+              "init",
+              "parcel",
+              "--bundle",
+              bundle,
+              "--json",
+              ...args,
+            ],
+            io,
+            { workspace },
+          );
+        assert.equal(await init("--hint", '{"footprint_tiles":[1,1]}'), 1);
+        assert.equal(JSON.parse(response).errors[0].code, "MODEL_FOOTPRINT");
+        response = "";
+        assert.equal(await init(), 0, response);
+        const { source, shape } = JSON.parse(response);
+        assert.deepEqual(source.hints.footprint_tiles, footprint);
+        assert.deepEqual(source.shape.footprint_tiles, footprint);
+        assert.deepEqual(shape.bounds_px, [20, 28, 16, 24]);
+
+        const folder = join(workspace, "parcel");
+        const description = join(folder, "desc_v1.json");
+        const draft = JSON.parse(await readFile(description, "utf8"));
+        assert.deepEqual(draft.footprint_tiles, footprint);
+        const out = join(folder, "build");
+        assert.equal(
+          await runBuildingCli(["build", description, out], io),
+          0,
+          diagnostics.join(""),
+        );
+        const asset = JSON.parse(
+          await readFile(join(out, "asset.json"), "utf8"),
+        );
+        assert.deepEqual(asset.footprint_tiles, footprint);
+        const { doc, read } = readGeometry(
+          await readFile(join(out, "model.glb")),
+        );
+        for (const name of ["LOD0", "LOD1", "LOD2"]) {
+          const positions = doc.nodes
+            .find((node) => node.name === name)
+            .children.flatMap((id) =>
+              doc.meshes[doc.nodes[id].mesh].primitives.flatMap(
+                ({ attributes }) => read(attributes.POSITION, 3),
+              ),
+            );
+          const x = positions.map(([value]) => -value);
+          const z = positions.map(([, , value]) => value);
+          assert.deepEqual(
+            [Math.min(...x), Math.min(...z), Math.max(...x), Math.max(...z)],
+            [6.25, 8.75, 11.25, 16.25],
+            name,
+          );
+        }
+
+        for (const [invalidNotes, expectedMessage] of [
+          [{ ...parcelNotes, footprint_tiles: [3, 1] }, /16\.25.*3×1/],
+          [
+            {
+              ...parcelNotes,
+              masses: [{ ...parcelNotes.masses[0], bbox_m: [5, 8.75, 5, 7.5] }],
+            },
+            /6\.25.*bbox_m bounds \[5, 8\.75\]/,
+          ],
+        ]) {
+          await writeFile(notesPath, JSON.stringify(invalidNotes));
+          const invalid = await checkBundle(directory, { exportsOnly: true });
+          assert.equal(invalid.ok, false);
+          assert.match(
+            invalid.issues.find(
+              ({ code, file }) =>
+                code === "MODEL_FOOTPRINT" && file === "shape.obj",
+            )?.message ?? "",
+            expectedMessage,
+          );
         }
       },
     );

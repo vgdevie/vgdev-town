@@ -9,6 +9,7 @@ const epsilon = 1e-6;
 export const SHAPE_ANCHORS = ["center", "origin"];
 
 export class ShapeSketchError extends Error {}
+export class ShapeFootprintError extends ShapeSketchError {}
 
 /** Vertices and fan-triangulated faces of a Wavefront OBJ; other records are ignored. */
 export function parseObj(text) {
@@ -106,8 +107,13 @@ export function rasterizeShape(text, options = {}) {
     max[0] + offset[0] > width + epsilon ||
     max[2] + offset[1] > depth + epsilon
   ) {
-    throw new ShapeSketchError(
-      `Sketch does not fit the ${footprint.join("×")} tile footprint with anchor "${anchor}"; check --shape-scale and the footprint hint.`,
+    const plan = [0, 2].map((axis, i) =>
+      [min[axis], max[axis]].map((value) =>
+        Number(((value + offset[i]) * grid.metersPerPixel).toFixed(6)),
+      ),
+    );
+    throw new ShapeFootprintError(
+      `Sketch does not fit the ${footprint.join("×")} tile footprint with anchor "${anchor}": x=${plan[0].join(" to ")} m, z=${plan[1].join(" to ")} m from the southwest corner.`,
     );
   }
   const sketchVertices = points.map(([x, y, z]) => [

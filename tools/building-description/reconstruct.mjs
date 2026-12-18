@@ -55,6 +55,7 @@ import {
   shapeLockIssues,
   shapeLockedPaths,
   shapeTopPng,
+  ShapeFootprintError,
   ShapeSketchError,
   summarizeShape,
 } from "./shape-sketch.mjs";
@@ -449,10 +450,7 @@ async function init(folder, values) {
 
 async function configureBundleRoute(folder, values, bundle, result, version) {
   const checked = await logBlenderCheck(folder);
-  const hasVisual = bundle.metadata.files.some(
-    ({ file }) => file === "visual.glb",
-  );
-  result.route = values.route ?? (hasVisual ? "model" : "description");
+  result.route = bundle.route;
   if (result.route === "images") {
     const path = resolve(values.bundle);
     const local = relative(root, path);
@@ -534,10 +532,12 @@ async function loadShape(values, hints) {
   return readShape(await readFile(values.shape), values, hints.footprint_tiles);
 }
 
-function readShape(bytes, values, footprintTiles) {
+function readShape(bytes, values, footprintTiles, model = false) {
   const scale =
-    values["shape-scale"] === undefined ? 1 : Number(values["shape-scale"]);
-  const anchor = values["shape-anchor"] ?? "center";
+    model || values["shape-scale"] === undefined
+      ? 1
+      : Number(values["shape-scale"]);
+  const anchor = model ? "origin" : (values["shape-anchor"] ?? "center");
   try {
     const sketch = rasterizeShape(bytes.toString("utf8"), {
       scale,
@@ -557,6 +557,9 @@ function readShape(bytes, values, footprintTiles) {
       },
     };
   } catch (error) {
+    if (model && error instanceof ShapeFootprintError) {
+      throw new CliError("MODEL_FOOTPRINT", error.message);
+    }
     if (error instanceof ShapeSketchError) {
       throw new CliError("INVALID_SHAPE", error.message);
     }
@@ -643,9 +646,35 @@ async function prepareBundle(folder, values, manifest, previous) {
   const metadata = { files, warnings };
   const notes = parseReferenceNotes(payload.get("notes.json"), warnings);
   if (notes) files.find(({ file }) => file === "notes.json").used = "notes";
+  const route =
+    values.route ?? (payload.has("visual.glb") ? "model" : "description");
+  const model = route !== "description";
   const { hints } = manifest;
   if (previous?.footprint_hint) delete hints.footprint_tiles;
   const explicitFootprint = hints.footprint_tiles;
+  const modelFootprint = model ? notes?.footprint_tiles : undefined;
+  if (
+    modelFootprint &&
+    explicitFootprint &&
+    !isDeepStrictEqual(explicitFootprint, modelFootprint)
+  ) {
+    throw new CliError(
+      "MODEL_FOOTPRINT",
+      `Footprint hint ${explicitFootprint.join("×")} does not match the declared model footprint ${modelFootprint.join("×")}.`,
+    );
+  }
+  if (
+    model &&
+    (values.shape !== undefined ||
+      (values["shape-anchor"] !== undefined &&
+        values["shape-anchor"] !== "origin") ||
+      (values["shape-scale"] !== undefined &&
+        Number(values["shape-scale"]) !== 1))
+  ) {
+    throw argumentError(
+      "The model route uses the bundle's shape.obj in metres with its origin at the southwest corner.",
+    );
+  }
   const preferredFootprint = explicitFootprint ?? notes?.footprint_tiles;
   let shape;
   const obj = payload.get("shape.obj");
@@ -654,7 +683,15 @@ async function prepareBundle(folder, values, manifest, previous) {
       "Use either the bundle's shape.obj or --shape, not both.",
     );
   }
-  if (obj || values.shape) {
+  if (model) {
+    if (obj && modelFootprint) {
+      shape = readShape(obj, values, modelFootprint, true);
+    }
+    if (obj) {
+      if (shape) shape.manifest.from_bundle = true;
+      files.find(({ file }) => file === "shape.obj").used = "shape";
+    }
+  } else if (obj || values.shape) {
     const bytes = obj ?? (await readFile(values.shape));
     try {
       shape = readShape(bytes, values, explicitFootprint);
@@ -699,7 +736,8 @@ async function prepareBundle(folder, values, manifest, previous) {
     await loadShape(values, hints);
   }
   if (notes?.footprint_tiles) {
-    const actual = shape?.summary.footprint_tiles ?? explicitFootprint;
+    const actual =
+      modelFootprint ?? shape?.summary.footprint_tiles ?? explicitFootprint;
     if (actual && !isDeepStrictEqual(actual, notes.footprint_tiles)) {
       warnings.push(
         `Notes footprint ${notes.footprint_tiles.join("×")} differs from ${shape ? "shape" : "explicit hint"} ${actual.join("×")}.`,
@@ -757,7 +795,16 @@ async function prepareBundle(folder, values, manifest, previous) {
   else delete manifest.shape;
   const description = shapeDescription(basename(folder), hints, shape?.summary);
   const outputs = await makeNotesOutputs(notes, description, warnings);
-  return { metadata, payload, oldImage, shape, description, notes, ...outputs };
+  return {
+    metadata,
+    payload,
+    oldImage,
+    shape,
+    description,
+    notes,
+    route,
+    ...outputs,
+  };
 }
 
 async function writeBundle(folder, bundle, version = 1) {

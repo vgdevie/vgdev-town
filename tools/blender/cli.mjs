@@ -366,18 +366,10 @@ export async function adaptGeometry(directory, description, palette) {
   ) {
     throw new BlenderError(
       "MODEL_FOOTPRINT",
-      "Description footprint must match the model bundle.",
+      `Description footprint ${description.footprint_tiles.join("×")} does not match the declared model footprint ${notes.footprint_tiles.join("×")}.`,
     );
   }
   const meters = grid.metersPerPixel;
-  const origin = checked.files["visual.glb"].shapeBoundsMeters[0]
-    .slice(0, 2)
-    .map((low, axis) =>
-      Math.round(
-        (low - Math.min(...notes.masses.map(({ bbox_m }) => bbox_m[axis]))) /
-          meters,
-      ),
-    );
   const directoryForBake = await mkdtemp(join(tmpdir(), "vgdev-adapt-"));
   try {
     const extracted = await invoke("adapt", {
@@ -392,7 +384,7 @@ export async function adaptGeometry(directory, description, palette) {
     }
     const { bakeModel } = await import("./adapt.mjs");
     const glass = notes.materials?.find(({ role }) => role === "glass")?.hex;
-    const baked = await bakeModel(directoryForBake, origin, palette, glass);
+    const baked = await bakeModel(directoryForBake, palette, glass);
     const roofMaterial = "x_model_roof";
     const wallMaterial = "x_model_wall";
     const masses = notes.masses.map(({ name, bbox_m, floors, roof }) => ({

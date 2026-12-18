@@ -62,6 +62,19 @@ def validate_topology(mesh, report):
         topology.free()
 
 
+def mass_plan(mass):
+    x, y, width, depth = mass["bbox_m"]
+    return (x, y), (x + width, y + depth)
+
+
+def exceeds_footprint(low, high, footprint, rules):
+    eps = rules["epsilon"]
+    return any(
+        low[axis] < -eps or high[axis] > footprint[axis] * rules["tile"] + eps
+        for axis in (0, 1)
+    )
+
+
 def validate_masses(masses, footprint, rules, report):
     eps = rules["epsilon"]
     for mass in masses:
@@ -70,18 +83,19 @@ def validate_masses(masses, footprint, rules, report):
             report("MODEL_OFF_GRID", "A declared mass bounding box is off the pixel grid.")
         if min(width, depth) < rules["minSide"] - eps:
             report("MODEL_MASS_SIZE", "A mass is narrower than the minimum side.")
-        if footprint and (
-            min(x, y) < -eps or x + width > footprint[0] * rules["tile"] + eps
-            or y + depth > footprint[1] * rules["tile"] + eps
-        ):
-            report("MODEL_FOOTPRINT", "A declared mass overflows the tile footprint.")
+        low, high = mass_plan(mass)
+        if footprint and exceeds_footprint(low, high, footprint, rules):
+            report(
+                "MODEL_FOOTPRINT",
+                f"Declared bbox_m {mass['bbox_m']} exceeds the {footprint[0]}×{footprint[1]} tile footprint.",
+            )
         if roof_height(mass, x, y, rules["floor"], rules["pitches"]) is None or (
             mass["roof"]["type"] == "pyramid" and abs(width - depth) > eps
         ):
             report("MODEL_ROOF", "The declared roof is missing a supported pitch, ridge or direction, or has no single apex.")
 
 
-def validate_shape(shape, points, masses, footprint, rules, topology, report):
+def validate_shape(shape, points, masses, rules, topology, report):
     eps = rules["epsilon"]
     mesh = shape.data
     if topology:
@@ -110,16 +124,23 @@ def validate_shape(shape, points, masses, footprint, rules, topology, report):
             for face, normal in zip(mesh.polygons, normals)
         ):
             report("MODEL_EAVES", "A flat roof is not at a whole floor height.")
-        return None
+        return
 
-    left = min(mass["bbox_m"][0] for mass in masses)
-    bottom = min(mass["bbox_m"][1] for mass in masses)
-    origin = (low[0] - left, low[1] - bottom)
-    if footprint and any(high[axis] - origin[axis] > footprint[axis] * rules["tile"] + eps for axis in (0, 1)):
-        report("MODEL_FOOTPRINT", "SHAPE exceeds the declared footprint from the southwest corner.")
+    declared_low, declared_high = bounds([p for mass in masses for p in mass_plan(mass)])
+    if any(
+        abs(actual - declared) > eps
+        for actual_bound, declared_bound in ((low, declared_low), (high, declared_high))
+        for actual, declared in zip(actual_bound, declared_bound)
+    ):
+        report(
+            "MODEL_FOOTPRINT",
+            f"SHAPE plan bounds {low[:2]} to {high[:2]} m do not match "
+            f"declared bbox_m bounds {declared_low} to {declared_high} m from the southwest corner.",
+        )
+        return
 
     def outer_roof(point):
-        x, y = point.x - origin[0], point.y - origin[1]
+        x, y = point.x, point.y
         heights = []
         for mass in masses:
             mx, my, width, depth = mass["bbox_m"]
@@ -129,18 +150,24 @@ def validate_shape(shape, points, masses, footprint, rules, topology, report):
                     heights.append(height)
         return max(heights, default=None)
 
-    if any((height := outer_roof(p)) is None or p.z > height + eps for p in points):
-        report("MODEL_MASS_BOUNDS", "SHAPE extends beyond the declared masses or above their roofs.")
-
     # Sample inside triangles, not at shared edges where two roof heights may meet.
     mesh.calc_loop_triangles()
-    if any(
-        (height := outer_roof(p)) is None or abs(p.z - height) > eps
+    roof_points = [
+        sum((points[index] for index in triangle.vertices), points[0] * 0) / 3
         for triangle in mesh.loop_triangles if normals[triangle.polygon_index].z > eps
-        for p in [sum((points[index] for index in triangle.vertices), points[0] * 0) / 3]
-    ):
+    ]
+    point_heights = [(p, outer_roof(p)) for p in points]
+    roof_heights = [(p, outer_roof(p)) for p in roof_points]
+    outside = next((p for p, height in point_heights + roof_heights if height is None), None)
+    if outside is not None:
+        report(
+            "MODEL_FOOTPRINT",
+            f"SHAPE point ({outside.x:g}, {outside.y:g}) m is outside the declared mass footprints.",
+        )
+    if any(p.z > height + eps for p, height in point_heights if height is not None):
+        report("MODEL_MASS_BOUNDS", "SHAPE extends above the declared mass roofs.")
+    if any(abs(p.z - height) > eps for p, height in roof_heights if height is not None):
         report("MODEL_EAVES", "A roof does not match the declared eave height (floors × floor step) or profile.")
-    return origin
 
 
 def inspect_model(path, kind, options, report, load_model):
@@ -243,26 +270,27 @@ def inspect_model(path, kind, options, report, load_model):
         report("MODEL_OFF_GRID", f"{off_grid} vertices are not on the {rules['step']} m grid.")
     low, high = bounds(points)
     footprint = options.get("footprint")
-    limits = footprint or [rules["maxTiles"]] * 2
-    if any(high[axis] - low[axis] > limits[axis] * rules["tile"] + eps for axis in (0, 1)):
-        report("MODEL_FOOTPRINT", f"Mesh exceeds the {limits[0]}×{limits[1]} tile footprint.")
+    extent_tiles = [ceil((high[axis] - low[axis] - eps) / rules["tile"]) for axis in (0, 1)]
+    if footprint and exceeds_footprint(low, high, footprint, rules):
+        report(
+            "MODEL_FOOTPRINT",
+            f"Geometry plan bounds {low[:2]} to {high[:2]} m exceed the "
+            f"{footprint[0]}×{footprint[1]} tile footprint from the southwest corner.",
+        )
+    elif not footprint and max(extent_tiles) > rules["maxTiles"]:
+        report("MODEL_FOOTPRINT", f"Mesh spans {extent_tiles[0]}×{extent_tiles[1]} tiles; maximum is {rules['maxTiles']} per side.")
 
     stats = {
         "triangles": triangles,
         **triangle_stats,
-        "footprintTiles": [ceil((high[axis] - low[axis] - eps) / rules["tile"]) for axis in (0, 1)],
+        "footprintTiles": footprint or extent_tiles,
     }
     if shape and shape.data.polygons:
         shape_points = by_object["SHAPE"]
-        origin = validate_shape(
-            shape, shape_points, options.get("masses", []), footprint, rules,
+        validate_shape(
+            shape, shape_points, options.get("masses", []), rules,
             kind != "glb", report,
         )
-        if footprint and origin and any(
-            low[axis] < origin[axis] - eps or high[axis] > origin[axis] + footprint[axis] * rules["tile"] + eps
-            for axis in (0, 1)
-        ):
-            report("MODEL_FOOTPRINT", "Geometry crosses the parcel boundary defined by the declared masses.")
         stats["shapeBoundsMeters"] = bounds(shape_points)
     if roles:
         stats["materialRoles"] = sorted(roles - {""})

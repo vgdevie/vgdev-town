@@ -1,5 +1,7 @@
+import json
 import sys
 from pathlib import Path
+from zipfile import ZipFile
 
 import bpy
 
@@ -84,7 +86,7 @@ def facade_fixture(shape):
 
 
 root = Path(sys.argv[sys.argv.index("--") + 1])
-for name in ("valid", "off grid", "missing role", "over budget", "facade", "color windows", "emissive windows"):
+for name in ("valid", "off grid", "missing role", "over budget", "facade", "color windows", "emissive windows", "offset parcel"):
     folder = root / name
     folder.mkdir()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -97,6 +99,8 @@ for name in ("valid", "off grid", "missing role", "over budget", "facade", "colo
             vertex.co[axis] = (vertex.co[axis] + 1) * extent / 2
             if name == "facade" and axis < 2:
                 vertex.co[axis] += 0.625
+            if name == "offset parcel" and axis < 2:
+                vertex.co[axis] += (6.25, 8.75)[axis]
         if name == "off grid" and vertex.co.x > 0:
             vertex.co.x += 0.125
     if name != "missing role":
@@ -134,3 +138,15 @@ for name in ("valid", "off grid", "missing role", "over budget", "facade", "colo
     text.write(f"with open({str(root / 'autoexec-ran')!r}, 'w') as marker:\n    marker.write('ran')\n")
     text.use_module = True
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / "building_ref.blend"))
+
+    if name == "offset parcel":
+        notes = {
+            "schema": "building-ref-notes/1",
+            "footprint_tiles": [3, 2],
+            "masses": [{"name": "main", "bbox_m": [6.25, 8.75, 5, 7.5], "floors": 1, "roof": {"type": "flat"}}],
+            "materials": [{"role": "wall_main", "hex": "#ff0000"}],
+        }
+        (folder / "notes.json").write_text(json.dumps(notes), encoding="utf-8")
+        with ZipFile(root / "parcel.zip", "w") as archive:
+            for file in ("shape.obj", "visual.glb", "notes.json"):
+                archive.write(folder / file, file)
