@@ -3,24 +3,10 @@ import type { BuildingCatalogEntry } from "./building-catalog";
 
 export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
   {
-    assetId: "core:building/res_tower_3x3",
-    directory: `${import.meta.env.BASE_URL}buildings/res_tower_3x3`,
-    thumbnail: `${import.meta.env.BASE_URL}buildings/res_tower_3x3/thumb.png`,
+    assetId: "core:building/senior_school_c49",
+    directory: `${import.meta.env.BASE_URL}buildings/senior_school_c49`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/senior_school_c49/thumb.png`,
     size: [3, 3],
-    label: "res_tower_3x3",
-  },
-  {
-    assetId: "core:building/school_4x4_terra",
-    directory: `${import.meta.env.BASE_URL}buildings/school_4x4_terra`,
-    thumbnail: `${import.meta.env.BASE_URL}buildings/school_4x4_terra/thumb.png`,
-    size: [4, 4],
-    label: "school_4x4_terra",
-  },
-  {
-    assetId: "core:building/school_5x3_auto",
-    directory: `${import.meta.env.BASE_URL}buildings/school_5x3_auto`,
-    thumbnail: `${import.meta.env.BASE_URL}buildings/school_5x3_auto/thumb.png`,
-    size: [5, 3],
-    label: "school_5x3_auto",
+    label: "senior_school_c49",
   },
 ];

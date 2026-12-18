@@ -940,9 +940,21 @@ test("building tool levels the lot and renders a placed building @ui", async ({
   await toolPanel
     .getByRole("button", { name: "Buildings", exact: true })
     .click();
-  await toolPanel
-    .getByRole("button", { name: "res tower 3x3", exact: true })
-    .click();
+  const school = toolPanel.getByRole("button", {
+    name: "senior school c49",
+    exact: true,
+  });
+  await expect(toolPanel.locator(".build-tools__item--building")).toHaveCount(
+    1,
+  );
+  await expect
+    .poll(() =>
+      school
+        .locator("img")
+        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await school.click();
   const rotationRow = page.locator(
     '.tool-submenu [data-row="building-rotation"]',
   );

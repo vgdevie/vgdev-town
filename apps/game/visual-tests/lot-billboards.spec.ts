@@ -91,6 +91,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
       );
       meshes.setTreeLodViewHeight(height, canvas.height);
       meshes.setBordersVisible(false);
+      const assetId = "core:building/senior_school_c49";
       let placed: () => void;
       let rejectPlacement: (error: Error) => void;
       let expectedCount = 1;
@@ -111,10 +112,10 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           rejectPlacement = reject;
           buildings.setChunk(0, 0, [
             {
-              assetId: "core:building/res_tower_3x3",
+              assetId,
               originX: 6,
               originZ: 5,
-              width: 5,
+              width: 3,
               depth: 3,
               rotation: 1,
               baseHeight: 0,
@@ -150,7 +151,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
             };
           }>
         >;
-        const loaded = await loadedAssets.get("core:building/res_tower_3x3");
+        const loaded = await loadedAssets.get(assetId);
         const templateLod1 = loaded?.container.transformNodes.find(
           (node) => node.name === "LOD1",
         );
@@ -271,10 +272,10 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
             1,
             0,
             [side, side + 6].map((originX) => ({
-              assetId: "core:building/res_tower_3x3",
+              assetId,
               originX,
               originZ: 5,
-              width: 5,
+              width: 3,
               depth: 3,
               rotation: 1,
               baseHeight: 0,

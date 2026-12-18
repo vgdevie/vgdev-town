@@ -1,0 +1,45 @@
+{
+  "id": "core:building/senior_school_c49",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": { "palette": 7 },
+    "paving": { "palette": 58 },
+    "asphalt": { "palette": 100 },
+    "play_surface": { "palette": 38 }
+  },
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      { "material": "paving", "rect_px": [16, 0, 28, 34] },
+      { "material": "paving", "rect_px": [44, 24, 12, 8] },
+      { "material": "asphalt", "rect_px": [64, 0, 32, 16] },
+      { "material": "asphalt", "rect_px": [88, 32, 8, 16] },
+      { "material": "play_surface", "rect_px": [56, 16, 40, 16] }
+    ],
+    "props": [
+      { "id": "tree_west", "kind": "tree", "cell": [0, 2] },
+      { "id": "tree_front", "kind": "tree", "cell": [6, 1] },
+      { "id": "parking", "kind": "parking", "cells": [8, 0, 4, 2], "vehicle_class": "car", "aisle": "s", "occupancy": 0.75 },
+      { "id": "sandbox", "kind": "prop", "asset": "core:prop/playground_sandbox", "cell": [7, 2] },
+      { "id": "swings", "kind": "prop", "asset": "core:prop/playground_swings", "cell": [9, 3], "heading": "s" },
+      { "id": "slide", "kind": "prop", "asset": "core:prop/playground_slide", "cell": [11, 2], "heading": "s" },
+      { "id": "dumpster", "kind": "prop", "asset": "core:prop/bin_dumpster", "cell": [11, 5], "heading": "s" }
+    ]
+  },
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

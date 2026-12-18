@@ -1,0 +1,101 @@
+{
+  "id": "core:building/senior_school_c49",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "size_px": [
+    96,
+    72,
+    96
+  ],
+  "description_hash": "ee63205cca3953ce19552b5c228e437beab5b8ac4fbfad0fd4fa208e4b724c31",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 496,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          472,
+          512
+        ],
+        "emissive": [
+          472,
+          512
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 178,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          118,
+          128
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 62,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "tree",
+      "far": "silhouette"
+    },
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/playground_sandbox",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_swings",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_slide",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_dumpster",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}

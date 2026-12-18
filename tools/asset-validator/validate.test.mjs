@@ -27,10 +27,7 @@ async function mutateGlb(path, edit) {
 test("reports missing build artifacts and unknown modules", async (t) => {
   const description = JSON.parse(
     await readFile(
-      new URL(
-        "../../assets/buildings/res_tower_3x3/description.json",
-        import.meta.url,
-      ),
+      new URL("../building-description/fixtures/valid.json", import.meta.url),
       "utf8",
     ),
   );

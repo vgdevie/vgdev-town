@@ -1,0 +1,104 @@
+{
+  "schema": "lot-props/1",
+  "trees": [
+    {
+      "id": "tree_west",
+      "pos_px": [
+        4,
+        1,
+        20
+      ]
+    },
+    {
+      "id": "tree_front",
+      "pos_px": [
+        52,
+        1,
+        12
+      ]
+    }
+  ],
+  "parking": [
+    {
+      "id": "parking",
+      "vehicle_class": "car",
+      "occupancy": 0.75,
+      "stalls": [
+        {
+          "pos_px": [
+            68,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            76,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            84,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            92,
+            1,
+            8
+          ],
+          "heading": "n"
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "sandbox",
+      "asset": "core:prop/playground_sandbox",
+      "heading": "n",
+      "pos_px": [
+        64,
+        1,
+        24
+      ]
+    },
+    {
+      "id": "swings",
+      "asset": "core:prop/playground_swings",
+      "heading": "s",
+      "pos_px": [
+        80,
+        1,
+        28
+      ]
+    },
+    {
+      "id": "slide",
+      "asset": "core:prop/playground_slide",
+      "heading": "s",
+      "pos_px": [
+        92,
+        1,
+        24
+      ]
+    },
+    {
+      "id": "dumpster",
+      "asset": "core:prop/bin_dumpster",
+      "heading": "s",
+      "pos_px": [
+        92,
+        1,
+        44
+      ]
+    }
+  ]
+}

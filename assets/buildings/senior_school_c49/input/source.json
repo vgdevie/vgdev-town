@@ -1,0 +1,30 @@
+{
+  "images": [
+    {
+      "file": "senior-school-reference.png",
+      "sha256": "63b1ddc3841bea9271424b8805461403d52b4ca3148d0dd729f2ffa26fdef2cc"
+    },
+    {
+      "file": "iso.png",
+      "sha256": "f2894293228b9ef852e1b9d7707047592f628d9ca617871a63113c3c1b2835ca"
+    }
+  ],
+  "hints": {
+    "footprint_tiles": [
+      3,
+      3
+    ]
+  },
+  "bbox": {},
+  "shape": {
+    "file": "shape.obj",
+    "sha256": "382832b787258adc213365cd79dfa5bc19d7fcfef127686f88671cb569c6e0fd",
+    "scale": 1,
+    "anchor": "center",
+    "footprint_tiles": [
+      3,
+      3
+    ],
+    "from_bundle": true
+  }
+}
