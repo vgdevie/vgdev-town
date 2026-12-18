@@ -158,9 +158,40 @@ def inspect_model(path, kind, options, report, load_model):
     for obj in objects.values():
         obj.data.calc_loop_triangles()
     triangles = sum(len(obj.data.loop_triangles) for obj in objects.values())
+    triangles_by_object = {
+        obj.name: len(obj.data.loop_triangles)
+        for obj in objects.values()
+    }
+    triangles_by_material = {}
+    for obj in objects.values():
+        slots = obj.material_slots
+        for triangle in obj.data.loop_triangles:
+            polygon = obj.data.polygons[triangle.polygon_index]
+            material = (
+                slots[polygon.material_index].material
+                if polygon.material_index < len(slots)
+                else None
+            )
+            name = material.name if material else "<unassigned>"
+            triangles_by_material[name] = triangles_by_material.get(name, 0) + 1
+    triangle_stats = {
+        "trianglesByObject": dict(sorted(triangles_by_object.items())),
+        "trianglesByMaterial": dict(sorted(triangles_by_material.items())),
+    }
     if not triangles or triangles > rules["maxTriangles"]:
-        report("MODEL_TRIANGLES", f"{triangles} triangles; expected 1–{rules['maxTriangles']}.")
-        return {"triangles": triangles}
+        by_object = ", ".join(
+            f"{name}={count}" for name, count in triangle_stats["trianglesByObject"].items()
+        ) or "none"
+        by_material = ", ".join(
+            f"{name}={count}" for name, count in triangle_stats["trianglesByMaterial"].items()
+        ) or "none"
+        report(
+            "MODEL_TRIANGLES",
+            f"{triangles} triangles; expected 1–{rules['maxTriangles']}. "
+            f"By object: {by_object}. By material: {by_material}.",
+        )
+    if not triangles:
+        return {"triangles": triangles, **triangle_stats}
 
     shape = objects.get("SHAPE")
     details = objects.get("DETAILS")
@@ -217,6 +248,7 @@ def inspect_model(path, kind, options, report, load_model):
 
     stats = {
         "triangles": triangles,
+        **triangle_stats,
         "footprintTiles": [ceil((high[axis] - low[axis] - eps) / rules["tile"]) for axis in (0, 1)],
     }
     if shape and shape.data.polygons:

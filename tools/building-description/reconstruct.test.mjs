@@ -288,6 +288,114 @@ test("bundle init applies notes without letting them override shape and preserve
   );
 });
 
+test("bundle notes discard null heights and unknown detail sides with warnings", async (t) => {
+  const { dir, folder, bytes, init, read } = await setup(t);
+  const packagePath = await writeZip(join(dir, "bundle.zip"), [
+    ["iso.png", bytes],
+    ["visual.glb", Buffer.from("invalid glb")],
+    [
+      "notes.json",
+      zipNotes({
+        footprint_tiles: [1, 1],
+        masses: [
+          {
+            name: "main",
+            bbox_m: [0, 0, 5, 7.5],
+            floors: 1,
+            roof: { type: "flat" },
+            real_floor_height_m: null,
+            ground_floor_height_m: null,
+          },
+        ],
+        details: [
+          {
+            kind: "roof_unit",
+            side: "top",
+            position_m: [1, 1, 3.125],
+            size_m: [1, 1, 1],
+          },
+        ],
+      }),
+    ],
+  ]);
+  const response = await init("--bundle", packagePath);
+  assert.notEqual(response.code, 0);
+  const result = await read("result.json");
+  assert.equal(result.status, "stopped");
+  assert.equal(result.route, "model");
+  const warnings = (await read("input", "bundle.json")).warnings;
+  assert.equal(warnings.length, 3);
+  assert.ok(
+    warnings.some((warning) =>
+      warning.includes("/masses/0/real_floor_height_m"),
+    ),
+  );
+  assert.ok(
+    warnings.some((warning) =>
+      warning.includes("/masses/0/ground_floor_height_m"),
+    ),
+  );
+  assert.ok(
+    warnings.some((warning) =>
+      warning.includes('/details/0/side: "top"'),
+    ),
+  );
+  const hints = await read("notes-hints.json");
+  assert.equal(Object.hasOwn(hints.details[0], "side"), false);
+  await assert.rejects(readFile(join(folder, "desc_v1.json")), {
+    code: "ENOENT",
+  });
+  assert.equal(
+    JSON.parse(
+      await readFile(join(folder, "input", "bundle", "notes.json"), "utf8"),
+    ).masses[0].real_floor_height_m,
+    null,
+  );
+});
+
+test("a failing check for visual.glb stops instead of silently selecting description", async (t) => {
+  const { dir, init, read, run } = await setup(t);
+  const packagePath = await writeZip(join(dir, "bundle.zip"), [
+    [
+      "notes.json",
+      zipNotes({
+        footprint_tiles: [1, 1],
+        masses: [
+          {
+            name: "main",
+            bbox_m: [0, 0, 5, 7.5],
+            floors: 1,
+            roof: { type: "flat" },
+          },
+        ],
+      }),
+    ],
+    ["visual.glb", Buffer.from("invalid glb")],
+  ]);
+  const stopped = await init("--bundle", packagePath);
+  assert.notEqual(stopped.code, 0);
+  assert.match(stopped.errors[0].message, /--route description/);
+  const result = await read("result.json");
+  assert.equal(result.status, "stopped");
+  assert.equal(result.route, "model");
+  assert.deepEqual(
+    result.route_check.codes,
+    [...new Set(stopped.issues.map(({ code }) => code))],
+  );
+  const described = await run(
+    "reconstruct",
+    "bundle",
+    "sample",
+    "--bundle",
+    packagePath,
+    "--route",
+    "description",
+  );
+  assert.equal(described.code, 0, JSON.stringify(described.errors));
+  assert.equal(described.result.route, "description");
+  assert.equal(Object.hasOwn(described.result, "route_check"), false);
+});
+
 test("images route requires a bundle and records the built package and modeling iterations", async (t) => {
   const { dir, bytes, init, read, run } = await setup(t);
   const max = GAME_CONSTANTS.building.imagesModelingMaxIterations;
@@ -409,6 +517,8 @@ test("bundle replacement starts a new draft and accepts absent or invalid notes 
     "sample",
     "--bundle",
     replacement,
+    "--route",
+    "description",
   );
   assert.equal(updated.code, 0, JSON.stringify(updated.errors));
   assert.equal(updated.version, 2);
@@ -447,7 +557,12 @@ test("a sampled role warns on notes color drift and approval archives safe files
     ["visual.glb", Buffer.from("opaque visual")],
     ["building_ref.blend", Buffer.from("opaque scene")],
   ]);
-  const initialized = await init("--bundle", packagePath);
+  const initialized = await init(
+    "--bundle",
+    packagePath,
+    "--route",
+    "description",
+  );
   assert.equal(initialized.code, 0, JSON.stringify(initialized.errors));
   const building = JSON.parse(await readFile(draft, "utf8"));
   building.colors.brick_red = { sample: "brick" };
@@ -561,7 +676,10 @@ test("bundle model frames are separate from photos and follow camera selection",
       Buffer.from("reference GLB fixture for the injected renderer"),
     ],
   ]);
-  assert.equal((await init("--bundle", bundle)).code, 0);
+  assert.equal(
+    (await init("--bundle", bundle, "--route", "description")).code,
+    0,
+  );
   assert.equal((await step()).code, 0);
   const before = await run("critic-input", "sample");
   assert.deepEqual(

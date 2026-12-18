@@ -146,8 +146,15 @@ test(
       ],
       materials: [{ role: "wall_main", hex: "#ff0000" }],
     };
-    for (const name of ["valid", "off grid", "missing role"]) {
-      await writeFile(join(root, name, "notes.json"), JSON.stringify(notes));
+    for (const name of ["valid", "off grid", "missing role", "over budget"]) {
+      await writeFile(
+        join(root, name, "notes.json"),
+        JSON.stringify(
+          name === "over budget"
+            ? { ...notes, details: [{ kind: "roof_unit" }] }
+            : notes,
+        ),
+      );
     }
     const valid = join(root, "valid");
 
@@ -174,6 +181,31 @@ test(
         assert.equal(exports.ok, true, JSON.stringify(exports));
         assert.equal(exports.sourceScene, "not-checked");
         assert.equal(Object.hasOwn(exports.files, "building_ref.blend"), false);
+      },
+    );
+    await t.test(
+      "triangle-budget failures report counts by object and material",
+      async () => {
+        const { exit, report } = await run([
+          "check",
+          join(root, "over budget"),
+        ]);
+        assert.equal(exit, 1, JSON.stringify(report));
+        const issue = report.issues.find(
+          ({ code, file }) =>
+            code === "MODEL_TRIANGLES" && file === "visual.glb",
+        );
+        assert.ok(issue, JSON.stringify(report));
+        assert.match(issue.message, /SHAPE=12/);
+        assert.match(issue.message, /DETAILS=2488/);
+        assert.match(issue.message, /wall_main=2500/);
+        assert.deepEqual(report.files["visual.glb"].trianglesByObject, {
+          DETAILS: 2488,
+          SHAPE: 12,
+        });
+        assert.deepEqual(report.files["visual.glb"].trianglesByMaterial, {
+          wall_main: 2500,
+        });
       },
     );
     await t.test(

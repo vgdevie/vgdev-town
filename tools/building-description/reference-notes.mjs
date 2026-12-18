@@ -53,6 +53,40 @@ export function parseReferenceNotes(bytes, warnings) {
     warnings.push(`Ignored invalid notes.json: ${error.message}`);
     return undefined;
   }
+  if (notes && typeof notes === "object" && !Array.isArray(notes)) {
+    for (const [index, mass] of (Array.isArray(notes.masses)
+      ? notes.masses
+      : []
+    ).entries()) {
+      if (!mass || typeof mass !== "object" || Array.isArray(mass)) continue;
+      for (const field of ["real_floor_height_m", "ground_floor_height_m"]) {
+        if (mass[field] !== null) continue;
+        delete mass[field];
+        warnings.push(
+          `Ignored null optional numeric note at /masses/${index}/${field}.`,
+        );
+      }
+    }
+    for (const [index, detail] of (Array.isArray(notes.details)
+      ? notes.details
+      : []
+    ).entries()) {
+      if (
+        !detail ||
+        typeof detail !== "object" ||
+        Array.isArray(detail) ||
+        !Object.hasOwn(detail, "side") ||
+        sides.includes(detail.side)
+      ) {
+        continue;
+      }
+      const side = detail.side;
+      delete detail.side;
+      warnings.push(
+        `Ignored unknown note side at /details/${index}/side: ${JSON.stringify(side)}.`,
+      );
+    }
+  }
   if (!validateNotes(notes)) {
     const { instancePath, message } = validateNotes.errors[0];
     warnings.push(

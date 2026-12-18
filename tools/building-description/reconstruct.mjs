@@ -449,7 +449,10 @@ async function init(folder, values) {
 
 async function configureBundleRoute(folder, values, bundle, result, version) {
   const checked = await logBlenderCheck(folder);
-  result.route = values.route ?? (checked.ok ? "model" : "description");
+  const hasVisual = bundle.metadata.files.some(
+    ({ file }) => file === "visual.glb",
+  );
+  result.route = values.route ?? (hasVisual ? "model" : "description");
   if (result.route === "images") {
     const path = resolve(values.bundle);
     const local = relative(root, path);
@@ -462,14 +465,23 @@ async function configureBundleRoute(folder, values, bundle, result, version) {
     delete result.bundle_path;
     delete result.modeling_iterations;
   }
-  await writeJson(join(folder, "result.json"), result);
-  if (result.route === "description") return;
-  if (!checked.ok)
+  if (result.route !== "description" && !checked.ok) {
+    const codes = [...new Set(checked.issues.map(({ code }) => code))];
+    const hint =
+      "Fix the model package using docs/agents/blender-reference.md and rerun `pnpm blender check`; use `--route description` only when deliberately choosing that route.";
+    result.status = "stopped";
+    result.route_check = { status: "stopped", codes, hint };
+    await rm(join(folder, `desc_v${version}.json`), { force: true });
+    await writeJson(join(folder, "result.json"), result);
     throw new CliError(
-      checked.issues[0].code,
-      "Blender model check failed.",
+      codes[0] ?? "MODEL_CHECK_FAILED",
+      `Blender model check failed (${codes.join(", ")}). ${hint}`,
       checked.issues,
     );
+  }
+  delete result.route_check;
+  await writeJson(join(folder, "result.json"), result);
+  if (result.route === "description") return;
   const { id, schema, class: classification } = bundle.description;
   await writeJson(join(folder, `desc_v${version}.json`), {
     id: id.replaceAll("-", "_"),

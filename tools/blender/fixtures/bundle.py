@@ -5,7 +5,7 @@ import bpy
 
 
 root = Path(sys.argv[sys.argv.index("--") + 1])
-for name in ("valid", "off grid", "missing role"):
+for name in ("valid", "off grid", "missing role", "over budget"):
     folder = root / name
     folder.mkdir()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -29,6 +29,20 @@ for name in ("valid", "off grid", "missing role"):
         filepath=str(folder / "shape.obj"), forward_axis="NEGATIVE_Z", up_axis="Y",
         export_uv=False, export_normals=False, export_materials=False,
     )
+    if name == "over budget":
+        vertices = []
+        faces = []
+        for _ in range(1244):
+            start = len(vertices)
+            vertices.extend(
+                [(0, 0, 0), (0.3125, 0, 0), (0.3125, 0.3125, 0), (0, 0.3125, 0)]
+            )
+            faces.append(tuple(range(start, start + 4)))
+        mesh = bpy.data.meshes.new("DETAILS")
+        mesh.from_pydata(vertices, [], faces)
+        details = bpy.data.objects.new("DETAILS", mesh)
+        bpy.context.collection.objects.link(details)
+        details.data.materials.append(material)
     bpy.ops.export_scene.gltf(filepath=str(folder / "visual.glb"))
 
     text = bpy.data.texts.new("autoexec_marker.py")
