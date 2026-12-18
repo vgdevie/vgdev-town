@@ -1,4 +1,13 @@
 import type { BuildingGeometry } from "./building.ts";
+import type { PointXYZ } from "./mass.ts";
+import { BUILDING_LOD_BUDGETS, GAME_CONSTANTS } from "../shared/constants.ts";
+import {
+  matchesModelUv,
+  modelCross,
+  modelDot,
+  modelMinus,
+  modelUvFrame,
+} from "./model-uv.ts";
 
 const JSON_CHUNK_TYPE = 0x4e4f534a;
 const BIN_CHUNK_TYPE = 0x004e4942;
@@ -38,6 +47,7 @@ interface GlbDocument {
       readonly attributes: {
         readonly POSITION: number;
         readonly COLOR_0?: number;
+        readonly TEXCOORD_0?: number;
       };
       readonly material?: number;
       readonly mode?: number;
@@ -54,7 +64,19 @@ interface GlbDocument {
   }[];
   readonly textures?: readonly { readonly source: number }[];
   readonly images?: readonly { readonly uri?: string }[];
-  readonly accessors: readonly { readonly count: number }[];
+  readonly accessors: readonly {
+    readonly count: number;
+    readonly componentType: number;
+    readonly type: string;
+    readonly bufferView?: number;
+    readonly byteOffset?: number;
+  }[];
+  readonly bufferViews?: readonly {
+    readonly buffer: number;
+    readonly byteOffset?: number;
+    readonly byteLength: number;
+    readonly byteStride?: number;
+  }[];
 }
 
 interface TextureInfo {
@@ -363,6 +385,139 @@ function readGlbDocument(buffer: Uint8Array): GlbDocument {
   ) as GlbDocument;
 }
 
+function glbReader(buffer: Uint8Array, json: GlbDocument) {
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
+  const header = 20 + view.getUint32(12, true);
+  const binary = header + 8;
+  if (
+    binary > view.byteLength ||
+    view.getUint32(header + 4, true) !== BIN_CHUNK_TYPE
+  )
+    throw new Error("GLB is missing the binary chunk");
+  const end = binary + view.getUint32(header, true);
+  if (end > view.byteLength) throw new Error("Invalid GLB binary chunk size");
+  return (index: number | undefined, type: string, components: number) => {
+    const accessor = index === undefined ? undefined : json.accessors[index];
+    const range =
+      accessor?.bufferView === undefined
+        ? undefined
+        : json.bufferViews?.[accessor.bufferView];
+    const size =
+      accessor?.componentType === 5121
+        ? 1
+        : accessor?.componentType === 5123
+          ? 2
+          : 4;
+    const read =
+      accessor?.componentType === 5126 && type !== "SCALAR"
+        ? view.getFloat32.bind(view)
+        : type !== "SCALAR"
+          ? undefined
+          : accessor?.componentType === 5125
+            ? view.getUint32.bind(view)
+            : accessor?.componentType === 5123
+              ? view.getUint16.bind(view)
+              : accessor?.componentType === 5121
+                ? view.getUint8.bind(view)
+                : undefined;
+    if (!accessor || accessor.type !== type || range?.buffer !== 0 || !read)
+      throw new Error(`Invalid GLB ${type} accessor`);
+    const packed = components * size;
+    const start = binary + (range.byteOffset ?? 0);
+    const offset = start + (accessor.byteOffset ?? 0);
+    const stride = range.byteStride ?? packed;
+    if (
+      !Number.isSafeInteger(accessor.count) ||
+      accessor.count <= 0 ||
+      stride < packed ||
+      start < binary ||
+      offset < start ||
+      offset + (accessor.count - 1) * stride + packed >
+        Math.min(end, start + range.byteLength)
+    )
+      throw new Error(`GLB ${type} accessor exceeds its buffer view`);
+    return (i: number, axis = 0) => {
+      if (i >= accessor.count)
+        throw new Error(`GLB index exceeds its ${type} accessor`);
+      return read(offset + i * stride + axis * size, true);
+    };
+  };
+}
+
+type UvSurface = {
+  readonly triangleCount: number;
+  readonly positions: (index: number, axis?: number) => number;
+  readonly uvs: (index: number, axis?: number) => number;
+  readonly index: (index: number) => number;
+};
+
+function modelUvsMatch(
+  surfaces: readonly UvSurface[],
+  [width, height]: readonly [number, number],
+  density: number,
+) {
+  const scale = GAME_CONSTANTS.grid.metersPerPixel;
+  const tolerance = BUILDING_LOD_BUDGETS.modelUvTolerance;
+  const planes = new Map<
+    string,
+    { low: number[]; charts: { local: number[][]; texels: number[][] }[] }
+  >();
+  for (const { triangleCount, positions, uvs, index } of surfaces) {
+    for (let i = 0; i < triangleCount * 3; i += 3) {
+      const ids = [index(i), index(i + 1), index(i + 2)];
+      const points = ids.map((id): PointXYZ => [
+        -positions(id, 0) / scale,
+        positions(id, 1) / scale,
+        positions(id, 2) / scale,
+      ]);
+      const [a, b, c] = points;
+      const normal = modelCross(modelMinus(b, a), modelMinus(c, a));
+      const frame = modelUvFrame(normal);
+      const local = points.map((point) =>
+        frame.map((axis) => modelDot(axis, point)),
+      );
+      const texels = ids.map((id) => [
+        (uvs(id, 0) * width) / density,
+        (uvs(id, 1) * height) / density,
+      ]);
+      if (!matchesModelUv(local, texels, tolerance)) return false;
+      if (density !== 1) continue;
+      const unit = normal.map((n) => n / Math.hypot(...normal));
+      const key = [...unit, modelDot(normal, a) / Math.hypot(...normal)]
+        .map((v) => v.toFixed(8))
+        .join();
+      const plane = planes.get(key) ?? {
+        low: [Infinity, Infinity],
+        charts: [],
+      };
+      local.forEach((point) =>
+        point.forEach((value, axis) => {
+          plane.low[axis] = Math.min(value, plane.low[axis]);
+        }),
+      );
+      plane.charts.push({ local, texels });
+      planes.set(key, plane);
+    }
+  }
+  return (
+    surfaces.length > 0 &&
+    [...planes.values()].every(({ low, charts }) =>
+      charts.every(({ local, texels }) =>
+        local.every((p, i) =>
+          p.every((value, axis) => {
+            const phase = texels[i][axis] - value + low[axis];
+            return Math.abs(phase - Math.round(phase)) <= tolerance;
+          }),
+        ),
+      ),
+    )
+  );
+}
+
 export function glbLodMetrics(
   buffer: Uint8Array,
   textureSizes: LodTextureSizes = {},
@@ -373,8 +528,9 @@ export function glbLodMetrics(
   }));
 }
 
-export function inspectGlbLods(buffer: Uint8Array) {
+export function inspectGlbLods(buffer: Uint8Array, inspectModelUvs = false) {
   const json = readGlbDocument(buffer);
+  const read = inspectModelUvs ? glbReader(buffer, json) : undefined;
   const rootIndex = json.scenes[json.scene].nodes[0];
   const [lod2, lod1] = json.nodes[rootIndex].extensions?.MSFT_lod?.ids ?? [];
   return (["LOD0", "LOD1", "LOD2"] as const).map((name, level) => {
@@ -397,6 +553,7 @@ export function inspectGlbLods(buffer: Uint8Array) {
     const textureUris = new Set<string>();
     let texturedSurfaces = false;
     let hasVertexColors = true;
+    const uvSurfaces: UvSurface[] = [];
     for (const meshIndex of meshIndices) {
       const mesh = json.meshes[meshIndex];
       if (!mesh) throw new Error(`${name} references a missing mesh`);
@@ -413,6 +570,21 @@ export function inspectGlbLods(buffer: Uint8Array) {
           throw new Error(`${name} contains a non-triangle primitive`);
         }
         tris += indexCount / 3;
+        if (
+          read &&
+          ((level === 0 && mesh.name === "model_walls") ||
+            (level === 1 && mesh.name === "LOD1-facade"))
+        ) {
+          uvSurfaces.push({
+            triangleCount: indexCount / 3,
+            positions: read(primitive.attributes.POSITION, "VEC3", 3),
+            uvs: read(primitive.attributes.TEXCOORD_0, "VEC2", 2),
+            index:
+              primitive.indices === undefined
+                ? (i) => i
+                : read(primitive.indices, "SCALAR", 1),
+          });
+        }
         const color = primitive.attributes.COLOR_0;
         hasVertexColors &&=
           color !== undefined &&
@@ -450,6 +622,12 @@ export function inspectGlbLods(buffer: Uint8Array) {
       textureUris: [...textureUris],
       texturedSurfaces,
       hasVertexColors,
+      modelUvsMatch: (size: readonly [number, number]) =>
+        modelUvsMatch(
+          uvSurfaces,
+          size,
+          level === 0 ? 1 : 1 / BUILDING_LOD_BUDGETS.lod1TextureDivisor,
+        ),
     };
   });
 }

@@ -1,3 +1,5 @@
+import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
+
 const confidenceThreshold = 0.6;
 const noData = '<p class="empty">нет данных</p>';
 const escape = (value) =>
@@ -24,6 +26,57 @@ function figure(label, url) {
   return `<figure><figcaption>${escape(label)}</figcaption>${
     url ? `<img src="${escape(url)}" alt="${escape(label)}">` : noData
   }</figure>`;
+}
+
+function massPlan(shape, id) {
+  if (!shape?.masses?.some(({ polygon_px }) => polygon_px)) return "";
+  const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const [width, depth] = shape.footprint_tiles.map((tiles) => tiles * tile);
+  const grid = `plan-grid-${escape(id)}`;
+  const masses = shape.masses
+    .map(({ polygon_px, rect_px }) => {
+      const points =
+        polygon_px ??
+        (() => {
+          const [x, z, w, d] = rect_px;
+          return [
+            [x, z],
+            [x + w, z],
+            [x + w, z + d],
+            [x, z + d],
+          ];
+        })();
+      const winding = Math.sign(
+        points.reduce((area, [x, z], i) => {
+          const [nx, nz] = points[(i + 1) % points.length];
+          return area + x * nz - z * nx;
+        }, 0),
+      );
+      const outline = points.map(([x, z]) => `${x},${depth - z}`).join(" ");
+      const labels = points
+        .map(([x, z], i) => {
+          const [ax, az] = points.at(i - 1);
+          const [bx, bz] = points[(i + 1) % points.length];
+          const u = [ax - x, az - z],
+            v = [bx - x, bz - z];
+          const cross = u[0] * v[1] - u[1] * v[0];
+          const dot = u[0] * v[0] + u[1] * v[1];
+          const angle = (Math.atan2(-winding * cross, dot) * 180) / Math.PI;
+          const degrees = Math.round(angle < 0 ? angle + 360 : angle);
+          return `<text x="${x}" y="${depth - z}" dy="-.25em">${degrees}°</text>`;
+        })
+        .join("");
+      return `<polygon points="${outline}"/>${labels}`;
+    })
+    .join("");
+  return `<section><h3>План масс на участке · север сверху</h3>
+    <svg class="mass-plan" role="img" aria-label="Вид сверху с углами масс" viewBox="-4 -4 ${width + 8} ${depth + 8}">
+      <defs><pattern id="${grid}" width="${tile}" height="${tile}" patternUnits="userSpaceOnUse">
+        <path d="M${tile} 0H0V${tile}"/>
+      </pattern></defs>
+      <rect width="${width}" height="${depth}" fill="url(#${grid})"/>
+      ${masses}
+    </svg></section>`;
 }
 
 function inferredPaths(description, path = "") {
@@ -115,6 +168,7 @@ function card({
   bundle,
   notesHints,
   visualRenders,
+  shape,
 }) {
   const { final_version: version, status, schema_gaps: gaps } = result;
   const models = result.models ?? {};
@@ -171,6 +225,7 @@ function card({
       )
       .join("\n")}
   </div></section>
+  ${massPlan(shape, id)}
   ${lodSection(renders, validator)}
   <section><h3>Находки критика</h3>${findings}</section>
   <section><h3>Пробелы схемы (schema_gaps)</h3>${list(
@@ -245,6 +300,11 @@ export function galleryHtml(cards) {
   img { display: block; width: 100%; object-fit: contain; background: #80808022; border-radius: .4rem; }
   .far-view { margin-block: 1rem; }
   .far-view img { width: auto; max-width: 100%; }
+  .mass-plan { display: block; width: min(100%, 28rem); }
+  .mass-plan path, .mass-plan rect, .mass-plan polygon { stroke: currentColor; stroke-width: .25; }
+  .mass-plan path { fill: none; opacity: .4; }
+  .mass-plan polygon { fill: #5088c055; }
+  .mass-plan text { fill: currentColor; stroke: Canvas; stroke-width: .35; paint-order: stroke; font-size: 2px; text-anchor: middle; }
   .budget-table { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
   caption { text-align: left; font-weight: 600; }

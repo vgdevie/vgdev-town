@@ -17,6 +17,7 @@ import {
   GAME_CONSTANTS,
 } from "../../packages/shared/constants.ts";
 import { runCli as runBuildingCli } from "../building-description/cli.mjs";
+import { validateAsset } from "../asset-validator/validate.mjs";
 import { runReconstructionCli } from "../building-description/reconstruct.mjs";
 import { decodeImage } from "../building-description/validate.mjs";
 import { checkBundle, runScript } from "./cli.mjs";
@@ -41,7 +42,7 @@ function readGeometry(glb) {
   return { doc, read };
 }
 
-function wallPixel(geometry, lod, image, point, axis) {
+function wallPixel(geometry, lod, image, point, wall) {
   const { doc, read } = geometry;
   const parent = doc.nodes.find(({ name }) => name === `LOD${lod}`);
   const primitive = parent.children
@@ -50,16 +51,27 @@ function wallPixel(geometry, lod, image, point, axis) {
   const positions = read(primitive.attributes.POSITION, 3);
   const uvs = read(primitive.attributes.TEXCOORD_0, 2);
   const cross = ([x, y], [u, v]) => x * v - y * u;
+  const project =
+    typeof wall === "number"
+      ? (p) => p.filter((_, i) => i !== wall)
+      : ([x, y, z]) => [wall[0] * x + wall[1] * z, y];
+  const depth =
+    typeof wall === "number"
+      ? (p) => p[wall]
+      : ([x, , z]) => wall[1] * x - wall[0] * z;
   for (let i = 0; i < positions.length; i += 3) {
     const vertices = positions
       .slice(i, i + 3)
       .map((p) =>
-        p.map((v, axis) => (axis === 0 ? -v : v) / GAME_CONSTANTS.grid.metersPerPixel),
+        p.map(
+          (v, axis) =>
+            (axis === 0 ? -v : v) / GAME_CONSTANTS.grid.metersPerPixel,
+        ),
       );
-    if (!vertices.every((p) => p[axis] === point[axis])) continue;
+    if (!vertices.every((p) => Math.abs(depth(p) - depth(point)) < 1e-8))
+      continue;
     const [a, b, c] = vertices;
-    const offset = (p) =>
-      p.map((v, j) => v - a[j]).filter((_, j) => j !== axis);
+    const offset = (p) => project(p.map((v, j) => v - a[j]));
     const ab = offset(b);
     const ac = offset(c);
     const ap = offset(point);
@@ -67,7 +79,7 @@ function wallPixel(geometry, lod, image, point, axis) {
     const wb = cross(ap, ac) / area;
     const wc = cross(ab, ap) / area;
     const weights = [1 - wb - wc, wb, wc];
-    if (!weights.every((w) => w >= 0)) continue;
+    if (!weights.every((w) => w >= -1e-8)) continue;
     const [u, v] = uvs[i].map((_, j) =>
       weights.reduce((sum, w, k) => sum + w * uvs[i + k][j], 0),
     );
@@ -265,6 +277,9 @@ test(
         join(root, name, "notes.json"),
         JSON.stringify({
           ...notes,
+          materials: ["octagonal pyramid", "rotated 30"].includes(name)
+            ? [...notes.materials, { role: "roof", hex: "#ff0000" }]
+            : notes.materials,
           masses: [
             {
               name: "main",
@@ -326,16 +341,89 @@ test(
     await t.test(
       "polygon masses accept triangles, pyramids, rotated walls, and L wings",
       async () => {
-        for (const name of [
-          "triangle",
-          "octagonal pyramid",
-          "free roof",
-          "rotated 30",
-          "L wing",
-        ]) {
+        for (const [name, lod2] of Object.entries({
+          triangle: 8,
+          "octagonal pyramid": 28,
+          "free roof": 28,
+          "rotated 30": 12,
+          "L wing": 24,
+        })) {
           const { exit, report } = await run(["check", join(root, name)]);
           assert.equal(exit, 0, `${name}: ${JSON.stringify(report)}`);
           assert.deepEqual(report.issues, [], name);
+          const out = join(root, `adapted ${name}`);
+          const adapted = await run(["adapt", join(root, name), "--out", out]);
+          assert.equal(
+            adapted.exit,
+            0,
+            `${name}: ${JSON.stringify(adapted.report)}`,
+          );
+          assert.equal(adapted.report.lods[2].tris, lod2, name);
+          assert.equal(
+            adapted.report.lods[1].tris,
+            report.files["visual.glb"].triangles,
+            name,
+          );
+          assert.ok(
+            !adapted.report.warnings.some(({ code }) => code === "MODEL_UV_REPROJECTED"),
+            name,
+          );
+          const path = join(out, "model.glb");
+          const glb = await readFile(path);
+          const { doc, read } = readGeometry(glb);
+          const { attributes } = doc.meshes.at(-1).primitives[0];
+          const points = read(attributes.POSITION, 3);
+          const outline = new Set(points.map(([x, , z]) => `${-x},${z}`));
+          const polygon = polygonFixtures[name].polygon_m;
+          assert.deepEqual(outline, new Set(polygon.map(([x, z]) => `${x},${z}`)), name);
+          if (name === "octagonal pyramid")
+            assert.equal(
+              Math.max(...points.map(([, y]) => y)),
+              4.6875,
+              "mean roof height snapped to the grid",
+            );
+          if (name === "octagonal pyramid" || name === "rotated 30") {
+            const image = await decodeImage(
+              "albedo.png",
+              await readFile(join(out, "albedo.png")),
+            );
+            const toPixels = (v) => v / GAME_CONSTANTS.grid.metersPerPixel;
+            for (const edge of [0, 1]) {
+              const [x0, z0] = polygon[edge].map(toPixels);
+              const [x1, z1] = polygon[edge + 1].map(toPixels);
+              const length = Math.hypot(x1 - x0, z1 - z0);
+              const wall = [(x1 - x0) / length, (z1 - z0) / length];
+              for (let y = 2; y < 8; y++) {
+                for (let x = 1; x < 7; x++) {
+                  const position = [
+                    x0 + wall[0] * (x + 0.5),
+                    y + 0.5,
+                    z0 + wall[1] * (x + 0.5),
+                  ];
+                  const [red, , blue] = wallPixel(
+                    { doc, read }, 0, image, position, wall,
+                  );
+                  assert.equal(
+                    blue > red,
+                    x >= 2 && x < 6 && y >= 3 && y < 7,
+                    `${name}, wall ${edge}, texel ${x},${y}`,
+                  );
+                }
+              }
+            }
+          }
+          if (name === "rotated 30") {
+            const { TEXCOORD_0: accessor } = doc.meshes[0].primitives[0].attributes;
+            const { bufferView } = doc.accessors[accessor];
+            const offset = 28 + glb.readUInt32LE(12) + doc.bufferViews[bufferView].byteOffset;
+            glb.writeFloatLE(glb.readFloatLE(offset) + 0.01, offset);
+            await writeFile(path, glb);
+            const invalid = await validateAsset(out);
+            assert.ok(
+              invalid.errors.some(({ code }) => code === "MODEL_UV_GRID"),
+              JSON.stringify(invalid.errors),
+            );
+          }
         }
       },
     );
@@ -638,7 +726,7 @@ test(
             out,
           ]);
           assert.equal(exit, 0, JSON.stringify(report));
-          assert.deepEqual(report.warnings, []);
+          assert.deepEqual(report.warnings.map(({ code }) => code), ["MODEL_UV_REPROJECTED"]);
           const geometry = readGeometry(await readFile(join(out, "model.glb")));
           const mask = await decodeImage(
             "emissive.png",

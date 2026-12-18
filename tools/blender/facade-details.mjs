@@ -1,4 +1,5 @@
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
+import { modelDot as dot } from "../../packages/building-gen/model-uv.ts";
 
 const { blenderEpsilonMeters, flatDetailMaxDepthMeters } =
   GAME_CONSTANTS.building;
@@ -6,19 +7,19 @@ const pixelMeters = GAME_CONSTANTS.grid.metersPerPixel;
 const epsilon = blenderEpsilonMeters / pixelMeters;
 const cross = ([x, y], [u, v]) => x * v - y * u;
 const minus = ([x, y], [u, v]) => [x - u, y - v];
-const axes = [0, 2];
-const planar = (point, axis) => point.filter((_, i) => i !== axis);
 const overlaps = (a, b) =>
   a.low.every((low, i) => low <= b.high[i] && a.high[i] >= b.low[i]);
 
-function projection(chart, axis) {
-  const points = chart.points.map((point) => planar(point, axis));
+function projection(chart, frame, normal) {
+  const points = chart.points.map((point) =>
+    frame.map((axis) => dot(point, axis)),
+  );
   const [a, b, c] = points;
   const ab = minus(b, a);
   const ac = minus(c, a);
   const area = cross(ab, ac);
-  if (!area) return null;
-  const depths = chart.points.map((point) => point[axis]);
+  if (Math.abs(area) < epsilon) return null;
+  const depths = chart.points.map((point) => dot(point, normal));
   return {
     chart,
     points,
@@ -101,38 +102,32 @@ function components(details) {
 export function facadeDetails(charts) {
   const shape = charts.filter(({ shape }) => shape);
   const details = charts.filter(({ shape }) => !shape);
-  const index = new Map(
-    axes.map((axis) => [
-      axis,
-      {
-        shape: shape.map((chart) => projection(chart, axis)).filter(Boolean),
-        details: details
-          .map((chart) => projection(chart, axis))
-          .filter(Boolean),
-      },
-    ]),
-  );
+  if (!details.length)
+    return { isBaked: () => false, sampler: () => undefined };
   const walls = new Map();
-  for (const [axis, faces] of index) {
-    for (const face of faces.shape) {
-      if (!face.chart.normal.every((n, i) => i === axis || n === 0)) continue;
-      const side = Math.sign(face.chart.normal[axis]);
-      const depth = face.depths[0];
-      const key = `${axis},${side},${depth}`;
-      if (!walls.has(key)) walls.set(key, { axis, side, depth, faces: [] });
-      walls.get(key).faces.push(face);
-    }
+  const receivers = new Map();
+  for (const chart of shape) {
+    if (chart.normal[1] !== 0) continue;
+    const length = Math.hypot(...chart.normal);
+    const normal = chart.normal.map((n) => n / length);
+    const depth = dot(chart.points[0], normal);
+    const key = [...normal, depth].map((v) => v.toFixed(8)).join();
+    if (!walls.has(key))
+      walls.set(key, { normal, depth, frame: chart.frame, faces: [] });
+    const wall = walls.get(key);
+    wall.faces.push(projection(chart, wall.frame, wall.normal));
+    receivers.set(chart, wall);
   }
 
   const attachments = new Map();
   for (const part of components(details)) {
     for (const wall of walls.values()) {
-      const { axis, side, depth, faces } = wall;
+      const { normal, frame, depth, faces } = wall;
       let low = Infinity;
       let high = -Infinity;
       for (const chart of part) {
         for (const point of chart.points) {
-          const offset = side * (point[axis] - depth);
+          const offset = dot(point, normal) - depth;
           low = Math.min(low, offset);
           high = Math.max(high, offset);
         }
@@ -143,10 +138,10 @@ export function facadeDetails(charts) {
       )
         continue;
       const projected = part
-        .map((chart) => projection(chart, axis))
+        .map((chart) => projection(chart, frame, normal))
         .filter(Boolean);
       if (
-        !projected.some(({ chart }) => chart.normal[axis] * side > 0) ||
+        !projected.some(({ chart }) => dot(chart.normal, normal) > epsilon) ||
         !projected.every(
           (face) =>
             faces.reduce(
@@ -169,52 +164,45 @@ export function facadeDetails(charts) {
   return {
     isBaked: (chart) => attachments.has(chart),
     sampler(chart, bounds) {
-      if (!details.length) return;
-      if (!chart.shape || chart.normal[1] !== 0) return;
-      const axis = axes.find((i) => chart.normal[i] !== 0);
-      if (
-        axis === undefined ||
-        chart.normal.some((n, i) => i !== axis && n !== 0)
-      )
-        return;
-      const side = Math.sign(chart.normal[axis]);
-      const depth = chart.points[0][axis];
-      const wall = walls.get(`${axis},${side},${depth}`);
-      const faces = index.get(axis);
-      const candidates = faces.details.filter((face) => {
-        const attachment = attachments.get(face.chart);
-        return (
-          (!attachment || attachment === wall) &&
-          face.chart.normal[axis] * side > 0 &&
-          overlaps(bounds, face) &&
-          face.depths.some((d) => (d - depth) * side >= 0)
-        );
-      });
+      const wall = receivers.get(chart);
+      if (!wall) return;
+      const { depth, frame, normal } = wall;
+      const candidates = details
+        .map((face) => projection(face, frame, normal))
+        .filter((face) => {
+          if (!face) return false;
+          const attachment = attachments.get(face.chart);
+          return (
+            (!attachment || attachment === wall) &&
+            dot(face.chart.normal, normal) > epsilon &&
+            overlaps(bounds, face) &&
+            face.depths.some((d) => d >= depth - epsilon)
+          );
+        });
       if (!candidates.length) return;
-      const blockers = faces.shape.filter(
-        (face) =>
-          overlaps(bounds, face) &&
-          face.depths.some((d) => (d - depth) * side > 0),
-      );
+      const blockers = shape
+        .map((face) => projection(face, frame, normal))
+        .filter(
+          (face) =>
+            face &&
+            overlaps(bounds, face) &&
+            face.depths.some((d) => d - depth > epsilon),
+        );
       return (p) => {
         // A wall in front of this receiver terminates the projection, even
         // when the decoration is between the two walls.
-        if (
-          blockers.some(
-            (face) => (face.sample(p)?.depth - depth) * side > epsilon,
-          )
-        )
+        if (blockers.some((face) => face.sample(p)?.depth - depth > epsilon))
           return;
         let close;
         let distant;
         for (const face of candidates) {
           const sample = face.sample(p);
-          if (!sample || (sample.depth - depth) * side < -epsilon) continue;
-          if (!distant || (sample.depth - distant.depth) * side > epsilon)
+          if (!sample || sample.depth - depth < -epsilon) continue;
+          if (!distant || sample.depth - distant.depth > epsilon)
             distant = sample;
           if (
             attachments.has(sample.chart) &&
-            (!close || (sample.depth - close.depth) * side > epsilon)
+            (!close || sample.depth - close.depth > epsilon)
           )
             close = sample;
         }

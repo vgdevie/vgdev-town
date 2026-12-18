@@ -6,6 +6,41 @@ from zipfile import ZipFile
 import bpy
 
 
+def polygon_windows(shape):
+    step = 0.3125
+    size = 16
+    mesh = shape.data
+    mesh.update()
+    wall = mesh.materials[0]
+    roof = wall.copy()
+    roof.name = "roof"
+    mesh.materials.append(roof)
+    nodes = wall.node_tree.nodes
+    shader = nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (1, 1, 1, 1)
+    image = bpy.data.images.new("rectangular-windows", width=size, height=size)
+    image.pixels[:] = [
+        channel
+        for y in range(size)
+        for x in range(size)
+        for channel in ((0, 0, 1, 1) if 2 <= x < 6 and 3 <= y < 7 else (1, 0, 0, 1))
+    ]
+    image.pack()
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    wall.node_tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
+    uv = mesh.uv_layers.new()
+    for face in mesh.polygons:
+        if face.normal.z != 0:
+            face.material_index = 1
+            continue
+        start, end = (mesh.vertices[i].co for i in face.vertices[:2])
+        horizontal = (end - start).normalized()
+        for loop in face.loop_indices:
+            p = mesh.vertices[mesh.loops[loop].vertex_index].co
+            uv.data[loop].uv = ((p - start).dot(horizontal) / (step * size), p.z / (step * size))
+
+
 def textured_windows(shape, emissive):
     material = shape.data.materials[0]
     nodes = material.node_tree.nodes
@@ -164,6 +199,8 @@ for name in (
     }
     if name in polygon_fixtures:
         shape = polygon_mass(*polygon_fixtures[name])
+        if name in ("octagonal pyramid", "rotated 30"):
+            polygon_windows(shape)
     else:
         bpy.ops.mesh.primitive_cube_add()
         shape = bpy.context.object

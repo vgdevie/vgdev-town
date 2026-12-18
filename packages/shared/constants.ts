@@ -960,5 +960,9 @@ export const BUILDING_LOD_BUDGETS = {
   lod1Materials: 2,
   lod1TextureDivisor: 4,
   lod2TrianglesPerMass: 12,
+  lod2MaxPolygonVertices: 8,
+  lod2PolygonAreaTolerance: 0.1,
   lod2LotTriangles: 2,
+  modelUvTolerance: 0.02,
+  modelSourceUvTolerance: 0.05,
 } as const;

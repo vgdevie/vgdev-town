@@ -217,7 +217,7 @@ test(
     timeout: 3 * GAME_CONSTANTS.building.blenderTimeoutMs,
   },
   async (t) => {
-    const { dir, init, read } = await setup(t);
+    const { dir, folder, init, read, run } = await setup(t);
     const fixtureRoot = join(dir, "blender fixtures");
     await mkdir(fixtureRoot);
     await exec(
@@ -272,8 +272,32 @@ test(
       JSON.stringify(response.result.shape_gaps),
     );
     const shape = await read("shape.json");
-    assert.deepEqual(shape.masses[0].polygon_px, [[0, 0], [32, 0], [16, 24]]);
+    assert.deepEqual(shape.masses[0].polygon_px, [
+      [0, 0],
+      [32, 0],
+      [16, 24],
+    ]);
     assert.equal(Object.hasOwn(shape.masses[0], "rect_px"), false);
+
+    const built = await run(
+      "reconstruct",
+      "step",
+      "sample",
+      "--desc",
+      join(folder, "desc_v1.json"),
+    );
+    assert.equal(built.code, 0, JSON.stringify(built));
+    const report = await read("validate", "v1.json");
+    assert.deepEqual(report.errors, []);
+    assert.deepEqual(
+      report.lod.lods.map(({ tris }) => tris),
+      [8, 8, 8],
+    );
+    const gallery = await run("gallery", "sample");
+    assert.equal(gallery.code, 0, JSON.stringify(gallery));
+    const html = await readFile(gallery.path, "utf8");
+    assert.match(html, /<polygon points="0,32 32,32 16,8"/);
+    assert.match(html, />56°<\/text>/);
   },
 );
 

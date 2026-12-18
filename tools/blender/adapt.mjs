@@ -1,6 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MeshBuilder } from "../../packages/building-gen/mesh.ts";
+import { meanModelRoofHeight } from "../../packages/building-gen/model-prism.ts";
+import {
+  matchesModelUv,
+  modelCross as cross,
+  modelDot as dot,
+  modelUvFrame,
+} from "../../packages/building-gen/model-uv.ts";
 import { ciede2000, srgbToLab } from "../../packages/shared/color.ts";
 import {
   BUILDING_LOD_BUDGETS,
@@ -13,41 +20,48 @@ import { paletteQuantizer, stylizePixel } from "./stylize.mjs";
 const { atlasPaddingPixels: pad } = GAME_CONSTANTS.buildingTextures;
 const divisor = BUILDING_LOD_BUDGETS.lod1TextureDivisor;
 const roundAtlas = (size) => Math.ceil(size / divisor) * divisor;
-const cross = ([x, y, z], [a, b, c]) => [
-  y * c - z * b,
-  z * a - x * c,
-  x * b - y * a,
-];
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 const cross2 = ([x, y], [a, b]) => x * b - y * a;
 
-function project(face) {
-  const points = face.points.map(([x, y, z]) => [x, z, y]);
-  const normal = cross(
-    minus(points[2], points[0]),
-    minus(points[1], points[0]),
-  );
-  const axis = normal.reduce(
-    (best, value, i) => (Math.abs(value) > Math.abs(normal[best]) ? i : best),
-    0,
-  );
-  if (!normal[axis])
-    throw new Error("Grid snapping collapsed a model triangle.");
-  const projected = points.map((point) => point.filter((_, i) => i !== axis));
-  const corner = [0, 1].map(
-    (i) =>
-      Math.floor(Math.min(...projected.map((uv) => uv[i])) / divisor) * divisor,
-  );
-  const uv = projected.map((point) => minus(point, corner));
-  return {
-    ...face,
-    points,
-    normal,
-    corner,
-    projected: uv,
-    width: roundAtlas(Math.max(...uv.map(([u]) => u)) + 2 * pad),
-    height: roundAtlas(Math.max(...uv.map(([, v]) => v)) + 2 * pad),
-  };
+function project(faces) {
+  const origins = new Map();
+  const charts = faces.map((face) => {
+    const points = face.points.map(([x, y, z]) => [x, z, y]);
+    const normal = cross(
+      minus(points[2], points[0]),
+      minus(points[1], points[0]),
+    );
+    const area = Math.hypot(...normal);
+    if (!area) throw new Error("Grid snapping collapsed a model triangle.");
+    const unit = normal.map((value) => value / area);
+    const frame = modelUvFrame(normal);
+    const plane = [...unit, dot(unit, points[0])]
+      .map((value) => value.toFixed(8))
+      .join();
+    const planar = points.map((point) => frame.map((axis) => dot(axis, point)));
+    const low = frame.map((_, i) => Math.min(...planar.map((uv) => uv[i])));
+    origins.set(
+      plane,
+      low.map((value, i) => Math.min(value, origins.get(plane)?.[i] ?? value)),
+    );
+    return { ...face, points, normal, frame, plane, planar, low };
+  });
+  return charts.map(({ planar, low, plane, ...chart }) => {
+    const corner = origins
+      .get(plane)
+      .map(
+        (origin, i) =>
+          origin + Math.floor((low[i] - origin) / divisor) * divisor,
+      );
+    const projected = planar.map((point) => minus(point, corner));
+    return {
+      ...chart,
+      corner,
+      projected,
+      width: roundAtlas(Math.max(...projected.map(([u]) => u)) + 2 * pad),
+      height: roundAtlas(Math.max(...projected.map(([, v]) => v)) + 2 * pad),
+    };
+  });
 }
 
 function pack(charts) {
@@ -148,7 +162,7 @@ function windowMask(materials, glass) {
   };
 }
 
-export async function bakeModel(directory, palette, glass) {
+export async function bakeModel(directory, palette, glass, outlines) {
   const { faces, materials } = JSON.parse(
     await readFile(join(directory, "faces.json"), "utf8"),
   );
@@ -169,7 +183,32 @@ export async function bakeModel(directory, palette, glass) {
     material.texture = images.get(material.image);
   }
   const mask = windowMask(materials, glass);
-  const sourceCharts = faces.map(project);
+  const sourceCharts = project(faces);
+  const reprojected = sourceCharts.some((chart) => {
+    const material = materials[chart.material];
+    return [
+      [material, chart.uv],
+      [material.emissive, chart.emissiveUv],
+    ].some(
+      ([input, uv]) =>
+        input?.texture &&
+        !matchesModelUv(
+          chart.projected,
+          uv.map(([u, v]) => [
+            u * input.texture.width,
+            v * input.texture.height,
+          ]),
+          BUILDING_LOD_BUDGETS.modelSourceUvTolerance,
+          true,
+        ),
+    );
+  });
+  const roofFaces = sourceCharts
+    .filter(({ shape, normal }) => shape && normal[1] > 0)
+    .map(({ points }) => points);
+  const roofHeights = outlines.map((outline) =>
+    meanModelRoofHeight(outline, roofFaces),
+  );
   const details = facadeDetails(sourceCharts);
   const charts = sourceCharts.filter((chart) => !details.isBaked(chart));
   if (charts.length > BUILDING_LOD_BUDGETS.lod0Triangles)
@@ -281,6 +320,8 @@ export async function bakeModel(directory, palette, glass) {
   }
   if (!hasVisibleEmissive) emissive.fill(0);
   return {
+    reprojected,
+    roofHeights,
     atlas: { width, height, pixels, emissive, regions: [] },
     distantPixels,
     colors: Object.fromEntries(

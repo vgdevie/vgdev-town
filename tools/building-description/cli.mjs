@@ -415,6 +415,14 @@ export async function runCli(args, io = process) {
         resolve(destination, "model-notes.json"),
         `${JSON.stringify(adapted.notes)}\n`,
       );
+      await writeFile(
+        resolve(destination, "model-adaptation.json"),
+        `${JSON.stringify({ uv_reprojected: adapted.reprojected })}\n`,
+      );
+      if (adapted.reprojected)
+        io.stderr.write(
+          "[MODEL_UV_REPROJECTED] Source textures were resampled onto the local face grid.\n",
+        );
     }
     const glb = encodeGlb(geometry);
     await writeFile(outputPath, glb);

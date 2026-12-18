@@ -24,6 +24,10 @@ import {
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
+import {
+  modelMassOutline,
+  simplifyModelOutline,
+} from "../../packages/building-gen/model-prism.ts";
 import { nearestPaletteIndex } from "../../packages/shared/color.ts";
 import { parseReferenceNotes } from "../building-description/reference-notes.mjs";
 import { decodeImage } from "../building-description/validate.mjs";
@@ -390,7 +394,19 @@ export async function adaptGeometry(directory, description, palette) {
     }
     const { bakeModel } = await import("./adapt.mjs");
     const glass = notes.materials?.find(({ role }) => role === "glass")?.hex;
-    const baked = await bakeModel(directoryForBake, palette, glass);
+    const outlines = notes.masses.map(modelMassOutline);
+    const prisms = outlines.map((outline, index) => {
+      try {
+        return simplifyModelOutline(outline);
+      } catch (error) {
+        throw new BlenderError(
+          "MODEL_LOD2_OUTLINE",
+          `${notes.masses[index].name}: ${error.message}`,
+          error,
+        );
+      }
+    });
+    const baked = await bakeModel(directoryForBake, palette, glass, outlines);
     const roofMaterial = "x_model_roof";
     const wallMaterial = "x_model_wall";
     const masses = notes.masses.map(({ name, bbox_m, floors, roof }) => ({
@@ -408,6 +424,13 @@ export async function adaptGeometry(directory, description, palette) {
     }));
     return {
       ...baked,
+      meshes: {
+        ...baked.meshes,
+        prisms: prisms.map((outline, index) => ({
+          outline,
+          height: baked.roofHeights[index],
+        })),
+      },
       notes,
       description: {
         ...description,

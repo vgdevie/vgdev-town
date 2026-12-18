@@ -1,6 +1,8 @@
 import { GAME_CONSTANTS } from "../shared/constants.ts";
 import { nearestPaletteIndex } from "../shared/color.ts";
 import { addBox, MeshBuilder, mergeMeshData, wallFacing } from "./mesh.ts";
+import { addModelPrism } from "./model-prism.ts";
+import type { ModelPrism } from "./model-prism.ts";
 import type { MeshData } from "./mesh.ts";
 import type {
   BuildingDescription,
@@ -789,7 +791,12 @@ export function buildBuildingGeometry(
   facadeAtlas: FacadeAtlas | undefined,
   palette: Uint8Array,
   evidence?: FacadeEvidence,
-  model?: { close: MeshData; walls: MeshData; roof: MeshData },
+  model?: {
+    close: MeshData;
+    walls: MeshData;
+    roof: MeshData;
+    prisms: readonly ModelPrism[];
+  },
 ): BuildingGeometry {
   if (palette.length === 0 || palette.length % 4 !== 0) {
     throw new RangeError("Building geometry requires an RGBA palette");
@@ -803,19 +810,18 @@ export function buildBuildingGeometry(
     : [];
   const lod2Parts: MeshData[] = [];
   let highestPoint = 0;
-  for (const mass of description.masses) {
+  for (const [index, mass] of description.masses.entries()) {
     const shell = buildMassShell(mass);
     const xs = shell.topOutline.map(([x]) => x);
     const zs = shell.topOutline.map(([, z]) => z);
-    highestPoint = Math.max(
-      highestPoint,
+    const top =
       shell.eaveHeightPx +
-        maximumRoofRise(
-          mass.roof,
-          Math.max(...xs) - Math.min(...xs),
-          Math.max(...zs) - Math.min(...zs),
-        ),
-    );
+      maximumRoofRise(
+        mass.roof,
+        Math.max(...xs) - Math.min(...xs),
+        Math.max(...zs) - Math.min(...zs),
+      );
+    if (!model) highestPoint = Math.max(highestPoint, top);
     if (!model) {
       lod0.push(...buildMassMeshes(description, mass, true, facadeAtlas));
       lod0.push(...addFacadeDetails(description, mass, palette, evidence));
@@ -837,19 +843,14 @@ export function buildBuildingGeometry(
 
     const [minX, minZ, width, depth] = mass.rect_px;
     const box = new MeshBuilder(`lod2_mass_${mass.id}`);
-    addBox(box, [
-      minX,
-      0,
-      minZ,
-      minX + width,
-      shell.eaveHeightPx +
-        maximumRoofRise(
-          mass.roof,
-          Math.max(...xs) - Math.min(...xs),
-          Math.max(...zs) - Math.min(...zs),
-        ),
-      minZ + depth,
-    ]);
+    if (model) {
+      const prism = model.prisms[index];
+      if (!prism)
+        throw new Error(`Missing LOD2 prism for model mass ${mass.id}`);
+      addModelPrism(box, prism);
+    } else {
+      addBox(box, [minX, 0, minZ, minX + width, top, minZ + depth]);
+    }
     const roofColor = materialColor(
       description,
       mass.roof.material,

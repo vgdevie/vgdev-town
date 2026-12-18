@@ -3,6 +3,10 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { inspectGlbLods } from "../../packages/building-gen/glb.ts";
 import { assetLotProps } from "../../packages/building-gen/lot.ts";
+import {
+  modelMassOutline,
+  simplifyModelOutline,
+} from "../../packages/building-gen/model-prism.ts";
 import { BUILDING_LOD_BUDGETS as limits } from "../../packages/shared/constants.ts";
 import { parseReferenceNotes } from "../building-description/reference-notes.mjs";
 import {
@@ -68,7 +72,7 @@ export async function validateBuildingLods(
   const model = description.geometry?.source === "model";
   let hasWindowLight;
   try {
-    geometry = inspectGlbLods(await readFile(join(build, "model.glb")));
+    geometry = inspectGlbLods(await readFile(join(build, "model.glb")), model);
     lods = await Promise.all(
       geometry.map(async ({ metrics, textureUris }) => ({
         ...metrics,
@@ -93,6 +97,18 @@ export async function validateBuildingLods(
         ),
       })),
     );
+    if (model) {
+      for (const [index, name] of ["albedo", "facade"].entries()) {
+        const lod = lods[index];
+        const size = lod.textures[name];
+        if (!size || !geometry[index].modelUvsMatch(size))
+          add(
+            "MODEL_UV_GRID",
+            `/lods/${lod.node}/textures`,
+            "Model UVs must follow the local face grid and texel density.",
+          );
+      }
+    }
   } catch (error) {
     add(
       "INVALID_LOD_GLB",
@@ -113,7 +129,8 @@ export async function validateBuildingLods(
   const lod1TextureMax = lod0.textures.albedo?.map((size) =>
     Math.floor(size / limits.lod1TextureDivisor),
   );
-  let massCount = description.masses?.length;
+  let massTriangles =
+    limits.lod2TrianglesPerMass * (description.masses?.length ?? 0);
   if (model) {
     if (hasWindowLight === false)
       warnings.push(
@@ -129,19 +146,36 @@ export async function validateBuildingLods(
         await readFile(join(build, "model-notes.json")),
         notesWarnings,
       );
-      massCount = notes?.masses?.length;
+      if (!notes?.masses?.length)
+        throw new Error(notesWarnings[0] ?? "Expected model mass metadata");
+      massTriangles = notes.masses.reduce(
+        (sum, mass) =>
+          sum + 4 * simplifyModelOutline(modelMassOutline(mass)).length - 4,
+        0,
+      );
     } catch (error) {
       add("INVALID_LOD_DATA", "/build/model-notes.json", error.message);
       return;
     }
-    if (!massCount) {
-      add(
-        "INVALID_LOD_DATA",
-        "/build/model-notes.json",
-        notesWarnings[0] ?? "Expected model mass metadata",
+    let adaptation;
+    try {
+      adaptation = JSON.parse(
+        await readFile(join(build, "model-adaptation.json"), "utf8"),
       );
-      return;
+      if (typeof adaptation?.uv_reprojected !== "boolean")
+        throw new Error("Expected the uv_reprojected flag.");
+    } catch (error) {
+      if (error.code !== "ENOENT")
+        add("INVALID_LOD_DATA", "/build/model-adaptation.json", error.message);
     }
+    if (adaptation?.uv_reprojected === true)
+      warnings.push(
+        makeCliIssue(
+          "MODEL_UV_REPROJECTED",
+          "/build/albedo.png",
+          "Source textures were resampled onto the local face grid.",
+        ),
+      );
     if (asset?.geometry_source !== "model")
       add(
         "GEOMETRY_SOURCE_CONFLICT",
@@ -150,8 +184,7 @@ export async function validateBuildingLods(
       );
   }
   const lod2Triangles =
-    limits.lod2TrianglesPerMass * massCount +
-    (description.lot ? limits.lod2LotTriangles : 0);
+    massTriangles + (description.lot ? limits.lod2LotTriangles : 0);
   const budgets = [
     { tris: limits.lod0Triangles },
     {

@@ -1967,6 +1967,8 @@ async function gallery(workspace, ids) {
       const bundle = await loadReport(join(folder, "input", "bundle.json"));
       const notesHints =
         bundle && (await loadReport(join(folder, "notes-hints.json")));
+      const shape =
+        manifest.shape && (await loadReport(join(folder, "shape.json")));
       const file = manifest.images?.[0]?.file;
       if (
         !(file === undefined && bundle) &&
@@ -1995,6 +1997,7 @@ async function gallery(workspace, ids) {
           rejection,
           bundle,
           notesHints,
+          shape,
         };
       if (!Number.isSafeInteger(version) || version < 1) {
         throw new CliError(
@@ -2043,6 +2046,7 @@ async function gallery(workspace, ids) {
         rejection,
         bundle,
         notesHints,
+        shape,
         visualRenders,
         critic: currentCritic
           ? { ...currentCritic, version }
