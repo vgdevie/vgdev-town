@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdtemp,
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { promisify } from "node:util";
 import { PNG } from "pngjs";
 import {
   Uint8ArrayReader,
@@ -19,7 +21,10 @@ import {
   ZipWriter,
 } from "@zip.js/zip.js/index-native.js";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
-import { runReconstructionCli } from "./reconstruct.mjs";
+import {
+  modelMassSummary,
+  runReconstructionCli,
+} from "./reconstruct.mjs";
 import { runCli as runBuildingCli } from "./cli.mjs";
 import { shapeLockIssues } from "./shape-sketch.mjs";
 import { encodeIndexedPng } from "./indexed-png.mjs";
@@ -27,6 +32,7 @@ import { validateBuildingDescription } from "./validate.mjs";
 
 const description = new URL("./fixtures/valid.json", import.meta.url);
 const views = ["e.png", "n.png", "ref.png", "s.png", "top.png", "w.png"];
+const exec = promisify(execFile);
 
 async function setup(t, aspects = [], { bakeFacades } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "building-reconstruction-"));
@@ -178,6 +184,98 @@ async function writeZip(path, entries) {
 
 const zipNotes = (notes) =>
   Buffer.from(JSON.stringify({ schema: "building-ref-notes/1", ...notes }));
+
+test("model mass summaries retain polygon outlines and rectangular bounds", () => {
+  const [triangle, rectangle] = modelMassSummary({
+    masses: [
+      {
+        name: "triangle",
+        bbox_m: [0, 0, 10, 7.5],
+        polygon_m: [[0, 0], [10, 0], [5, 7.5]],
+        floors: 1,
+        roof: { type: "flat" },
+      },
+      {
+        name: "rectangle",
+        bbox_m: [0.625, 0.625, 5, 7.5],
+        polygon_m: [[0.625, 0.625], [5.625, 0.625], [5.625, 8.125], [0.625, 8.125]],
+        floors: 2,
+        roof: { type: "flat" },
+      },
+    ],
+  });
+  assert.deepEqual(triangle.polygon_px, [[0, 0], [32, 0], [16, 24]]);
+  assert.equal(Object.hasOwn(triangle, "rect_px"), false);
+  assert.deepEqual(rectangle.rect_px, [2, 2, 16, 24]);
+  assert.equal(Object.hasOwn(rectangle, "polygon_px"), false);
+});
+
+test(
+  "model reconstruction keeps polygon masses on the model route",
+  {
+    skip: process.env.BLENDER_PATH ? false : "BLENDER_PATH is not set",
+    timeout: 3 * GAME_CONSTANTS.building.blenderTimeoutMs,
+  },
+  async (t) => {
+    const { dir, init, read } = await setup(t);
+    const fixtureRoot = join(dir, "blender fixtures");
+    await mkdir(fixtureRoot);
+    await exec(
+      process.env.BLENDER_PATH,
+      [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1",
+        "--python",
+        fileURLToPath(
+          new URL("../blender/fixtures/bundle.py", import.meta.url),
+        ),
+        "--",
+        fixtureRoot,
+      ],
+      { timeout: GAME_CONSTANTS.building.blenderTimeoutMs, windowsHide: true },
+    );
+    const fixture = join(fixtureRoot, "triangle");
+    const notes = {
+      schema: "building-ref-notes/1",
+      footprint_tiles: [1, 1],
+      masses: [
+        {
+          name: "main",
+          bbox_m: [0, 0, 10, 7.5],
+          polygon_m: [[0, 0], [10, 0], [5, 7.5]],
+          floors: 1,
+          roof: { type: "flat" },
+        },
+      ],
+      materials: [{ role: "wall_main", hex: "#ff0000" }],
+    };
+    const notesPath = join(fixture, "notes.json");
+    await writeFile(notesPath, JSON.stringify(notes));
+    const bundle = join(dir, "triangle.zip");
+    await writeZip(bundle, [
+      ["shape.obj", await readFile(join(fixture, "shape.obj"))],
+      ["visual.glb", await readFile(join(fixture, "visual.glb"))],
+      ["notes.json", await readFile(notesPath)],
+    ]);
+
+    const response = await init("--bundle", bundle);
+    assert.equal(response.code, 0, JSON.stringify(response.errors));
+    assert.equal(response.result.route, "model");
+    assert.ok(
+      response.result.shape_gaps.some(
+        ({ kind, impact }) =>
+          kind === "non_orthogonal_walls" && impact === "high",
+      ),
+      JSON.stringify(response.result.shape_gaps),
+    );
+    const shape = await read("shape.json");
+    assert.deepEqual(shape.masses[0].polygon_px, [[0, 0], [32, 0], [16, 24]]);
+    assert.equal(Object.hasOwn(shape.masses[0], "rect_px"), false);
+  },
+);
 
 test("bundle init applies notes without letting them override shape and preserves the primary image", async (t) => {
   const { dir, folder, bytes, init, read, run } = await setup(t);

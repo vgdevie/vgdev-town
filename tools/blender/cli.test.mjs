@@ -222,6 +222,66 @@ test(
         ),
       );
     }
+    const polygonFixtures = {
+      triangle: {
+        polygon_m: [[0, 0], [10, 0], [5, 7.5]],
+      },
+      "octagonal pyramid": {
+        polygon_m: [
+          [2.8125, 0], [7.1875, 0], [10, 2.8125], [10, 7.1875],
+          [7.1875, 10], [2.8125, 10], [0, 7.1875], [0, 2.8125],
+        ],
+        roof: { type: "pyramid", pitch: "1:1" },
+      },
+      "free roof": {
+        polygon_m: [
+          [2.8125, 0], [7.1875, 0], [10, 2.8125], [10, 7.1875],
+          [7.1875, 10], [2.8125, 10], [0, 7.1875], [0, 2.8125],
+        ],
+        roof: { type: "free", pitch: "1:1" },
+      },
+      "tilted wall": {
+        polygon_m: [[1.25, 1.25], [6.25, 1.25], [6.25, 6.25], [1.25, 6.25]],
+      },
+      "rotated 30": {
+        polygon_m: [[2.5, 1.25], [6.875, 3.75], [5.625, 5.9375], [1.25, 3.4375]],
+      },
+      "L wing": {
+        polygon_m: [[0, 0], [5, 0], [5, 2.5], [7.5, 5], [5.625, 6.875], [3.125, 4.375], [0, 4.375]],
+      },
+      "acute angle": {
+        polygon_m: [[5, 0], [6.25, 10], [3.75, 10]],
+      },
+      "short wall": {
+        polygon_m: [[0, 0], [0.9, 0], [0.9, 5], [0, 5]],
+      },
+    };
+    for (const [name, { polygon_m, roof = { type: "flat" } }] of Object.entries(
+      polygonFixtures,
+    )) {
+      const xs = polygon_m.map(([x]) => x);
+      const ys = polygon_m.map(([, y]) => y);
+      await writeFile(
+        join(root, name, "notes.json"),
+        JSON.stringify({
+          ...notes,
+          masses: [
+            {
+              name: "main",
+              polygon_m,
+              bbox_m: [
+                Math.min(...xs),
+                Math.min(...ys),
+                Math.max(...xs) - Math.min(...xs),
+                Math.max(...ys) - Math.min(...ys),
+              ],
+              floors: 1,
+              roof,
+            },
+          ],
+        }),
+      );
+    }
     const valid = join(root, "valid");
     const facade = join(root, "facade");
     await writeFile(
@@ -261,6 +321,39 @@ test(
         assert.equal(exports.ok, true, JSON.stringify(exports));
         assert.equal(exports.sourceScene, "not-checked");
         assert.equal(Object.hasOwn(exports.files, "building_ref.blend"), false);
+      },
+    );
+    await t.test(
+      "polygon masses accept triangles, pyramids, rotated walls, and L wings",
+      async () => {
+        for (const name of [
+          "triangle",
+          "octagonal pyramid",
+          "free roof",
+          "rotated 30",
+          "L wing",
+        ]) {
+          const { exit, report } = await run(["check", join(root, name)]);
+          assert.equal(exit, 0, `${name}: ${JSON.stringify(report)}`);
+          assert.deepEqual(report.issues, [], name);
+        }
+      },
+    );
+    await t.test(
+      "acute polygons and subminimum walls report their specific codes",
+      async () => {
+        for (const [name, code] of [
+          ["acute angle", "MODEL_SLIVER"],
+          ["short wall", "MODEL_WALL_SHORT"],
+          ["tilted wall", "MODEL_WALL_TILT"],
+        ]) {
+          const { exit, report } = await run(["check", join(root, name)]);
+          assert.equal(exit, 1, `${name}: ${JSON.stringify(report)}`);
+          assert.ok(
+            report.issues.some((issue) => issue.code === code),
+            JSON.stringify(report),
+          );
+        }
       },
     );
     await t.test(

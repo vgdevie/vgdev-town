@@ -37,6 +37,9 @@
       0.5,
       1
     ],
+    "modelMinWallMeters": 1.25,
+    "modelMinWallAngleDeg": 30,
+    "modelMaxPolygonVertices": 16,
     "shapeCurvedWallMinDirections": 5,
     "bundleMaxEntries": 20,
     "bundleMaxBytes": 104857600,

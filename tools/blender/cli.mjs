@@ -206,8 +206,10 @@ export async function checkBundle(directory, { exportsOnly = false } = {}) {
     footprint: notes?.footprint_tiles,
     masses: notes?.masses
       ?.slice(0, building.shapeSketchMaxMasses)
-      .map(({ bbox_m, floors, roof: { type, pitch, ridge, slope_down } }) => ({
+      .map(({ name, bbox_m, polygon_m, floors, roof: { type, pitch, ridge, slope_down } }) => ({
+        name,
         bbox_m,
+        polygon_m,
         floors,
         roof: { type, pitch, ridge, slope_down },
       })),
@@ -221,6 +223,10 @@ export async function checkBundle(directory, { exportsOnly = false } = {}) {
       maxTiles: building.maxFootprintTiles,
       maxTriangles: building.referenceModelMaxTriangles,
       epsilon: building.blenderEpsilonMeters,
+      snapTolerance: building.blenderSnapToleranceMeters,
+      minWall: building.modelMinWallMeters,
+      minWallAngleDeg: building.modelMinWallAngleDeg,
+      maxPolygonVertices: building.modelMaxPolygonVertices,
       materialRoles,
       pitches: building.shapeRoofPitchRatios,
     },

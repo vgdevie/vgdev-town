@@ -851,6 +851,9 @@ pub mod building {
     pub const SHAPE_NON_ORTHOGONAL_WALL_MAX_FRACTION: f64 = 0.1;
     pub const SHAPE_GAP_HIGH_IMPACT_FRACTION: f64 = 0.2;
     pub const SHAPE_ROOF_PITCH_RATIOS: [f64; 3] = [0.25, 0.5, 1.0];
+    pub const MODEL_MIN_WALL_METERS: f64 = 1.25;
+    pub const MODEL_MIN_WALL_ANGLE_DEG: i32 = 30;
+    pub const MODEL_MAX_POLYGON_VERTICES: i32 = 16;
     pub const SHAPE_CURVED_WALL_MIN_DIRECTIONS: i32 = 5;
     pub const BUNDLE_MAX_ENTRIES: i32 = 20;
     pub const BUNDLE_MAX_BYTES: i32 = 104857600;

@@ -181,7 +181,7 @@
 | [C-47](C-buildings/C-47.md) | Сохранить рисунок фасадов DETAILS на LOD1 моделей Blender | C | agent | C-44, C-46 | heavy | review |
 | [C-48](C-buildings/C-48.md) | Устойчивый импорт пакета: бюджет в check, без тихой смены маршрута, терпимые заметки | C | agent | C-44 | standard | review |
 | [C-49](C-buildings/C-49.md) | Текстурные роли материалов и свет окон из текстуры в маршруте «модель» | C | agent | C-48, C-47 | heavy | review |
-| [C-50](C-buildings/C-50.md) | Произвольные формы в плане: проверка пакета, заметки, план масс | C | agent | C-49 | heavy | todo |
+| [C-50](C-buildings/C-50.md) | Произвольные формы в плане: проверка пакета, заметки, план масс | C | agent | C-49 | heavy | done |
 | [C-51](C-buildings/C-51.md) | Произвольные формы в плане: UV вдоль стен, LOD2-призмы, галерея | C | agent | C-50 | heavy | todo |
 
 ### Поток E

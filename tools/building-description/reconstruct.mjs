@@ -639,6 +639,47 @@ async function writeShape(folder, shape, hints = {}) {
   await writeJson(resultPath, result);
 }
 
+function axisAlignedRectangle(polygon) {
+  if (!polygon || polygon.length !== 4) return false;
+  const xs = new Set(polygon.map(([x]) => x));
+  const ys = new Set(polygon.map(([, y]) => y));
+  return (
+    xs.size === 2 &&
+    ys.size === 2 &&
+    polygon.every((point, index) => {
+      const next = polygon[(index + 1) % polygon.length];
+      return point[0] === next[0] || point[1] === next[1];
+    })
+  );
+}
+
+export function modelMassSummary(notes) {
+  const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
+  const floorHeightPx =
+    GAME_CONSTANTS.building.defaultFloorHeightMeters / metersPerPixel;
+  return notes.masses.map((mass, index) => {
+    const [x, y, width, depth] = mass.bbox_m;
+    const rectPx = [x, y, width, depth].map((value) =>
+      Math.round(value / metersPerPixel),
+    );
+    const polygonPx = mass.polygon_m?.map(([px, py]) => [
+      Math.round(px / metersPerPixel),
+      Math.round(py / metersPerPixel),
+    ]);
+    const polygonal = polygonPx && !axisAlignedRectangle(polygonPx);
+    return {
+      id: `model_${index + 1}`,
+      ...(polygonal ? { polygon_px: polygonPx } : { rect_px: rectPx }),
+      floors: mass.floors,
+      height_px: mass.floors * floorHeightPx,
+      floor_height_px: floorHeightPx,
+      ground_floor_height_px: floorHeightPx,
+      shape: "box",
+      roof: { ...mass.roof },
+    };
+  });
+}
+
 async function prepareBundle(folder, values, manifest, previous) {
   if (!values.bundle?.trim())
     throw argumentError("Provide --bundle <reference.zip>.");
@@ -795,6 +836,18 @@ async function prepareBundle(folder, values, manifest, previous) {
   else delete manifest.shape;
   const description = shapeDescription(basename(folder), hints, shape?.summary);
   const outputs = await makeNotesOutputs(notes, description, warnings);
+  if (
+    model &&
+    shape &&
+    notes?.masses.some(
+      ({ polygon_m }) => polygon_m && !axisAlignedRectangle(polygon_m),
+    )
+  ) {
+    shape.summary = {
+      ...shape.summary,
+      masses: modelMassSummary(notes),
+    };
+  }
   return {
     metadata,
     payload,

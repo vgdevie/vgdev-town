@@ -85,24 +85,98 @@ def facade_fixture(shape):
     bpy.context.collection.objects.link(bpy.data.objects.new("DETAILS", mesh))
 
 
+def polygon_mass(polygon, apex=None, top_shift=(0, 0)):
+    eaves = 3.125
+    vertices = (
+        [(x, y, 0) for x, y in polygon]
+        + [(x + top_shift[0], y + top_shift[1], eaves) for x, y in polygon]
+    )
+    count = len(polygon)
+    faces = [tuple(reversed(range(count)))]
+    faces.extend(
+        (index, (index + 1) % count, count + (index + 1) % count, count + index)
+        for index in range(count)
+    )
+    if apex is None:
+        faces.append(tuple(range(count, 2 * count)))
+    else:
+        apex_index = len(vertices)
+        vertices.append((*apex, eaves + 5))
+        faces.extend(
+            (count + index, count + (index + 1) % count, apex_index)
+            for index in range(count)
+        )
+    mesh = bpy.data.meshes.new("SHAPE")
+    mesh.from_pydata(vertices, [], faces)
+    material = bpy.data.materials.new("wall_main")
+    material.use_nodes = True
+    material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (1, 0, 0, 1)
+    mesh.materials.append(material)
+    shape = bpy.data.objects.new("SHAPE", mesh)
+    bpy.context.collection.objects.link(shape)
+    bpy.context.view_layer.objects.active = shape
+    shape.select_set(True)
+    return shape
+
+
 root = Path(sys.argv[sys.argv.index("--") + 1])
-for name in ("valid", "off grid", "missing role", "over budget", "facade", "color windows", "emissive windows", "offset parcel"):
+for name in (
+    "valid", "off grid", "missing role", "over budget", "facade",
+    "color windows", "emissive windows", "offset parcel", "triangle",
+    "octagonal pyramid", "free roof", "rotated 30", "L wing", "acute angle",
+    "short wall", "tilted wall",
+):
     folder = root / name
     folder.mkdir()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.unit_settings.system = "METRIC"
-    bpy.ops.mesh.primitive_cube_add()
-    shape = bpy.context.object
-    shape.name = "SHAPE"
-    for vertex in shape.data.vertices:
-        for axis, extent in enumerate((5, 7.5, 3.125)):
-            vertex.co[axis] = (vertex.co[axis] + 1) * extent / 2
-            if name == "facade" and axis < 2:
-                vertex.co[axis] += 0.625
-            if name == "offset parcel" and axis < 2:
-                vertex.co[axis] += (6.25, 8.75)[axis]
-        if name == "off grid" and vertex.co.x > 0:
-            vertex.co.x += 0.125
+    polygon_fixtures = {
+        "triangle": ([(0, 0), (10, 0), (5, 7.5)], None),
+        "octagonal pyramid": (
+            [
+                (2.8125, 0), (7.1875, 0), (10, 2.8125), (10, 7.1875),
+                (7.1875, 10), (2.8125, 10), (0, 7.1875), (0, 2.8125),
+            ],
+            (5, 5),
+        ),
+        "free roof": (
+            [
+                (2.8125, 0), (7.1875, 0), (10, 2.8125), (10, 7.1875),
+                (7.1875, 10), (2.8125, 10), (0, 7.1875), (0, 2.8125),
+            ],
+            (5, 5),
+        ),
+        "tilted wall": (
+            [(1.25, 1.25), (6.25, 1.25), (6.25, 6.25), (1.25, 6.25)],
+            None,
+            (0.625, 0),
+        ),
+        "rotated 30": (
+            [(2.5, 1.25), (6.875, 3.75), (5.625, 5.9375), (1.25, 3.4375)],
+            None,
+        ),
+        "L wing": (
+            [(0, 0), (5, 0), (5, 2.5), (7.5, 5), (5.625, 6.875), (3.125, 4.375), (0, 4.375)],
+            None,
+        ),
+        "acute angle": ([(5, 0), (6.25, 10), (3.75, 10)], None),
+        "short wall": ([(0, 0), (0.9, 0), (0.9, 5), (0, 5)], None),
+    }
+    if name in polygon_fixtures:
+        shape = polygon_mass(*polygon_fixtures[name])
+    else:
+        bpy.ops.mesh.primitive_cube_add()
+        shape = bpy.context.object
+        shape.name = "SHAPE"
+        for vertex in shape.data.vertices:
+            for axis, extent in enumerate((5, 7.5, 3.125)):
+                vertex.co[axis] = (vertex.co[axis] + 1) * extent / 2
+                if name == "facade" and axis < 2:
+                    vertex.co[axis] += 0.625
+                if name == "offset parcel" and axis < 2:
+                    vertex.co[axis] += (6.25, 8.75)[axis]
+            if name == "off grid" and vertex.co.x > 0:
+                vertex.co.x += 0.125
     if name != "missing role":
         material = bpy.data.materials.new("wall_main")
         material.use_nodes = True

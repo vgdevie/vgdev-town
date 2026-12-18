@@ -543,6 +543,7 @@ export function shapeTopPng({ width, depth, heights }) {
 export const shapeLockedMassFields = [
   "id",
   "rect_px",
+  "polygon_px",
   "floors",
   "floor_height_px",
   "ground_floor_height_px",
