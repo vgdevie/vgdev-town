@@ -33,11 +33,11 @@ test("checks reference bytes, embedded resources and scene triangle instances be
   const directory = await mkdtemp(join(tmpdir(), "reference-model-test-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "fixture.glb");
-  const { bundleVisualArchiveMaxBytes, referenceModelMaxTriangles } =
+  const { bundleVisualArchiveMaxBytes, referencePreviewMaxTriangles } =
     GAME_CONSTANTS.building;
   const model = {
     asset: { version: "2.0" },
-    accessors: [{ count: referenceModelMaxTriangles * 3 }],
+    accessors: [{ count: referencePreviewMaxTriangles * 3 }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }, { mesh: 0 }],

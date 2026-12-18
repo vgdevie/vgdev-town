@@ -6,6 +6,7 @@ import {
   GAME_CONSTANTS,
 } from "../../packages/shared/constants.ts";
 import { decodeImage } from "../building-description/validate.mjs";
+import { facadeDetails } from "./facade-details.mjs";
 import { paletteQuantizer, stylizePixel } from "./stylize.mjs";
 
 const { atlasPaddingPixels: pad } = GAME_CONSTANTS.buildingTextures;
@@ -45,6 +46,7 @@ function project(face, origin) {
     ...face,
     points,
     normal,
+    corner,
     projected: uv,
     width: roundAtlas(Math.max(...uv.map(([u]) => u)) + 2 * pad),
     height: roundAtlas(Math.max(...uv.map(([, v]) => v)) + 2 * pad),
@@ -132,7 +134,9 @@ export async function bakeModel(directory, origin, palette) {
     if (!material.texture)
       throw new Error(`Unsupported base color image: ${material.image}`);
   }
-  const charts = faces.map((face) => project(face, origin));
+  const sourceCharts = faces.map((face) => project(face, origin));
+  const details = facadeDetails(sourceCharts);
+  const charts = sourceCharts.filter((chart) => !details.isBaked(chart));
   if (charts.length > BUILDING_LOD_BUDGETS.lod0Triangles)
     throw new Error(
       `LOD0 triangle budget exceeded: ${charts.length} triangles.`,
@@ -143,6 +147,7 @@ export async function bakeModel(directory, origin, palette) {
       `Projected model atlas exceeds the bundle image budget: ${width}×${height}.`,
     );
   const pixels = new Uint8Array(width * height);
+  const distantPixels = new Uint8Array(width * height);
   const emissive = new Uint8Array(width * height);
   const quantize = paletteQuantizer(palette);
   const close = new MeshBuilder("model_walls");
@@ -156,6 +161,13 @@ export async function bakeModel(directory, origin, palette) {
     const edgeB = minus(b, a);
     const edgeC = minus(c, a);
     const area = cross2(edgeB, edgeC);
+    const sampleDetails = details.sampler(chart, {
+      low: chart.corner.map((v) => v - pad),
+      high: [
+        chart.corner[0] + chart.width - pad,
+        chart.corner[1] + chart.height - pad,
+      ],
+    });
     const mean = chart.shape
       ? chart.normal[1] > 0
         ? totals.roof
@@ -165,7 +177,8 @@ export async function bakeModel(directory, origin, palette) {
       : null;
     for (let y = 0; y < chart.height; y++) {
       for (let x = 0; x < chart.width; x++) {
-        const p = minus([x - pad + 0.5, y - pad + 0.5], a);
+        const local = [x - pad + 0.5, y - pad + 0.5];
+        const p = minus(local, a);
         const wb = cross2(p, edgeC) / area;
         const wc = cross2(edgeB, p) / area;
         // Extrapolate over the padded triangle so quarter-resolution sampling
@@ -178,8 +191,25 @@ export async function bakeModel(directory, origin, palette) {
           mean[3]++;
         }
         const offset = (chart.y + y) * width + chart.x + x;
-        pixels[offset] = stylizePixel(index, x, y);
-        if (material.role === "glass") emissive[offset] = 255;
+        const overlay = sampleDetails?.(
+          local.map((v, i) => v + chart.corner[i]),
+        );
+        const overlayIndex = ({ chart, weight }) =>
+          quantize(texel(materials[chart.material], chart.uv, weight));
+        pixels[offset] = stylizePixel(
+          overlay?.close ? overlayIndex(overlay.close) : index,
+          x,
+          y,
+        );
+        distantPixels[offset] =
+          overlay?.distant && overlay.distant !== overlay.close
+            ? stylizePixel(overlayIndex(overlay.distant), x, y)
+            : pixels[offset];
+        if (
+          materials[overlay?.close?.chart.material ?? chart.material].role ===
+          "glass"
+        )
+          emissive[offset] = 255;
       }
     }
     const uv = chart.projected.map(([u, v]) => [
@@ -204,6 +234,7 @@ export async function bakeModel(directory, origin, palette) {
   }
   return {
     atlas: { width, height, pixels, emissive, regions: [] },
+    distantPixels,
     colors: Object.fromEntries(
       Object.entries(totals).map(([group, [r, g, b, count]]) => {
         if (!count)

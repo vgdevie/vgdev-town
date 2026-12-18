@@ -42,7 +42,7 @@ const detailFields = new Map([
   ["балкон", "facades.balconies"],
 ]);
 
-export function parseReferenceNotes(bytes, warnings) {
+export function parseReferenceNotes(bytes, warnings = []) {
   if (!bytes) return undefined;
   let notes;
   try {

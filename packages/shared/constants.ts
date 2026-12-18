@@ -850,6 +850,8 @@ export const GAME_CONSTANTS = {
     bundleMaxCompressionRatio: 100,
     bundleVisualArchiveMaxBytes: 10_485_760,
     referenceModelMaxTriangles: 2_400,
+    referencePreviewMaxTriangles: 100_000,
+    flatDetailMaxDepthMeters: 0.3,
     blenderTimeoutMs: 180_000,
     blenderEpsilonMeters: 0.0001,
     blenderSnapToleranceMeters: 0.15,

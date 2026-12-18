@@ -4,8 +4,56 @@ from pathlib import Path
 import bpy
 
 
+def facade_fixture(shape):
+    def paint(name, color):
+        material = bpy.data.materials.new(name)
+        material.use_nodes = True
+        material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (*color, 1)
+        return material
+
+    material = shape.data.materials[0]
+    nodes = material.node_tree.nodes
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = bpy.data.images.new("fixture-wall", width=2, height=1)
+    texture.image.pixels[:] = [1, 0, 0, 1, 1, 1, 0, 1]
+    texture.image.pack()
+    material.node_tree.links.new(texture.outputs["Color"], nodes.get("Principled BSDF").inputs["Base Color"])
+    for polygon in shape.data.polygons:
+        for loop in polygon.loop_indices:
+            vertex = shape.data.vertices[shape.data.loops[loop].vertex_index].co
+            shape.data.uv_layers.active.data[loop].uv = (vertex.x / 5, 0.5)
+
+    vertices, faces, roles = [], [], []
+
+    def quad(points, role):
+        faces.append(tuple(range(len(vertices), len(vertices) + 4)))
+        vertices.extend(tuple(value * 0.3125 for value in point) for point in points)
+        roles.append(role)
+
+    def south(x0, x1, y, z0, z1, role):
+        quad([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], role)
+
+    south(4, 9, 2, 4, 9, 0)
+    south(11, 16, 2, 4, 9, 0)
+    south(3, 17, 2, 0, 3, 1)
+    # Faces behind the south wall, including one facing out from inside.
+    south(2, 7, 4, 4, 9, 0)
+    quad([(9, 4, 4), (9, 4, 9), (14, 4, 9), (14, 4, 4)], 0)
+    # A real projection: the east canopy must stay in LOD0 and appear in LOD1.
+    quad([(20, 8, 4), (20, 16, 4), (20, 16, 9), (20, 8, 9)], 1)
+    quad([(18, 8, 9), (20, 8, 9), (20, 16, 9), (18, 16, 9)], 1)
+
+    mesh = bpy.data.meshes.new("DETAILS")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.materials.append(paint("glass", (0, 0, 0.7)))
+    mesh.materials.append(paint("wall_accent", (0, 1, 0)))
+    for polygon, role in zip(mesh.polygons, roles):
+        polygon.material_index = role
+    bpy.context.collection.objects.link(bpy.data.objects.new("DETAILS", mesh))
+
+
 root = Path(sys.argv[sys.argv.index("--") + 1])
-for name in ("valid", "off grid", "missing role", "over budget"):
+for name in ("valid", "off grid", "missing role", "over budget", "facade"):
     folder = root / name
     folder.mkdir()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -16,6 +64,8 @@ for name in ("valid", "off grid", "missing role", "over budget"):
     for vertex in shape.data.vertices:
         for axis, extent in enumerate((5, 7.5, 3.125)):
             vertex.co[axis] = (vertex.co[axis] + 1) * extent / 2
+            if name == "facade" and axis < 2:
+                vertex.co[axis] += 0.625
         if name == "off grid" and vertex.co.x > 0:
             vertex.co.x += 0.125
     if name != "missing role":
@@ -29,6 +79,8 @@ for name in ("valid", "off grid", "missing role", "over budget"):
         filepath=str(folder / "shape.obj"), forward_axis="NEGATIVE_Z", up_axis="Y",
         export_uv=False, export_normals=False, export_materials=False,
     )
+    if name == "facade":
+        facade_fixture(shape)
     if name == "over budget":
         vertices = []
         faces = []

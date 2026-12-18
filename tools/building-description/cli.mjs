@@ -385,7 +385,7 @@ export async function runCli(args, io = process) {
         bakedFacades,
       );
     const lod1FacadeAtlas = downsampleFacadeAtlas(
-      facadeAtlas,
+      adapted ? { ...facadeAtlas, pixels: adapted.distantPixels } : facadeAtlas,
       BUILDING_LOD_BUDGETS.lod1TextureDivisor,
     );
     const destination =

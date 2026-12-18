@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
 
 const maxBytes = GAME_CONSTANTS.building.bundleVisualArchiveMaxBytes;
-const maxTriangles = GAME_CONSTANTS.building.referenceModelMaxTriangles;
+const maxTriangles = GAME_CONSTANTS.building.referencePreviewMaxTriangles;
 const supportedExtensions = new Set([
   "KHR_materials_unlit",
   "KHR_texture_transform",

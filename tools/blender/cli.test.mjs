@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { GAME_CONSTANTS } from "../../packages/shared/constants.ts";
+import {
+  BUILDING_LOD_BUDGETS,
+  GAME_CONSTANTS,
+} from "../../packages/shared/constants.ts";
 import { decodeImage } from "../building-description/validate.mjs";
 import { checkBundle, runScript } from "./cli.mjs";
 
@@ -13,6 +23,60 @@ const exec = promisify(execFile);
 const cli = join(import.meta.dirname, "cli.mjs");
 const { blenderTimeoutMs: timeout, blenderViewPixels } =
   GAME_CONSTANTS.building;
+
+function readGeometry(glb) {
+  const jsonEnd = 20 + glb.readUInt32LE(12);
+  const doc = JSON.parse(glb.toString("utf8", 20, jsonEnd));
+  const read = (index, stride) => {
+    const { bufferView, count } = doc.accessors[index];
+    const start = jsonEnd + 8 + doc.bufferViews[bufferView].byteOffset;
+    return Array.from({ length: count }, (_, vertex) =>
+      Array.from({ length: stride }, (_, axis) =>
+        glb.readFloatLE(start + 4 * (vertex * stride + axis)),
+      ),
+    );
+  };
+  return { doc, read };
+}
+
+function wallPixel(geometry, lod, image, point, axis) {
+  const { doc, read } = geometry;
+  const parent = doc.nodes.find(({ name }) => name === `LOD${lod}`);
+  const primitive = parent.children
+    .flatMap((i) => doc.meshes[doc.nodes[i].mesh].primitives)
+    .find((item) => item.attributes.TEXCOORD_0 !== undefined);
+  const positions = read(primitive.attributes.POSITION, 3);
+  const uvs = read(primitive.attributes.TEXCOORD_0, 2);
+  const cross = ([x, y], [u, v]) => x * v - y * u;
+  for (let i = 0; i < positions.length; i += 3) {
+    const vertices = positions
+      .slice(i, i + 3)
+      .map((p) =>
+        p.map((v, axis) => (axis === 0 ? -v : v) / GAME_CONSTANTS.grid.metersPerPixel),
+      );
+    if (!vertices.every((p) => p[axis] === point[axis])) continue;
+    const [a, b, c] = vertices;
+    const offset = (p) =>
+      p.map((v, j) => v - a[j]).filter((_, j) => j !== axis);
+    const ab = offset(b);
+    const ac = offset(c);
+    const ap = offset(point);
+    const area = cross(ab, ac);
+    const wb = cross(ap, ac) / area;
+    const wc = cross(ab, ap) / area;
+    const weights = [1 - wb - wc, wb, wc];
+    if (!weights.every((w) => w >= 0)) continue;
+    const [u, v] = uvs[i].map((_, j) =>
+      weights.reduce((sum, w, k) => sum + w * uvs[i + k][j], 0),
+    );
+    const start =
+      4 *
+      (Math.floor(v * image.height) * image.width +
+        Math.floor(u * image.width));
+    return [...image.data.subarray(start, start + 3)];
+  }
+  throw new Error(`No LOD${lod} wall triangle at ${point}.`);
+}
 
 async function run(args, env = process.env) {
   try {
@@ -157,6 +221,20 @@ test(
       );
     }
     const valid = join(root, "valid");
+    const facade = join(root, "facade");
+    await writeFile(
+      join(facade, "notes.json"),
+      JSON.stringify({
+        ...notes,
+        masses: [{ ...notes.masses[0], bbox_m: [0.625, 0.625, 5, 7.5] }],
+        materials: [
+          ...notes.materials,
+          { role: "glass", hex: "#0000da" },
+          { role: "wall_accent", hex: "#00ff00" },
+        ],
+        details: [{ kind: "window" }],
+      }),
+    );
 
     await t.test("doctor renders and reports the executable", async () => {
       const { exit, report } = await run(["doctor"]);
@@ -282,18 +360,8 @@ test(
           "flat red is quantized and textured, plus atlas background",
         );
         const glb = await readFile(join(out, "model.glb"));
-        const jsonEnd = 20 + glb.readUInt32LE(12);
-        const doc = JSON.parse(glb.toString("utf8", 20, jsonEnd));
+        const { doc, read } = readGeometry(glb);
         const primitive = doc.meshes[0].primitives[0];
-        const read = (accessor, stride) => {
-          const { bufferView, count } = doc.accessors[accessor];
-          const start = jsonEnd + 8 + doc.bufferViews[bufferView].byteOffset;
-          return Array.from({ length: count }, (_, vertex) =>
-            Array.from({ length: stride }, (_, axis) =>
-              glb.readFloatLE(start + 4 * (vertex * stride + axis)),
-            ),
-          );
-        };
         const positions = read(primitive.attributes.POSITION, 3);
         const uv = read(primitive.attributes.TEXCOORD_0, 2);
         for (let i = 0; i < positions.length; i += 3) {
@@ -309,6 +377,69 @@ test(
           );
           assert.ok(Math.abs(expected - actual) < 0.0001);
         }
+      },
+    );
+    await t.test(
+      "adapt bakes facade details without bleeding through walls",
+      async () => {
+        const out = join(root, "adapted facade");
+        const checked = await checkBundle(facade);
+        assert.equal(checked.ok, true, JSON.stringify(checked));
+        const { exit, report } = await run(["adapt", facade, "--out", out]);
+        assert.equal(exit, 0, JSON.stringify(report));
+        const geometry = readGeometry(await readFile(join(out, "model.glb")));
+        const load = async (file) =>
+          decodeImage(file, await readFile(join(out, file)));
+        const close = await load("albedo.png");
+        const distant = await load("lod1_facade.png");
+        const mask = await load("emissive.png");
+        const paletteColor = (image, lod, point, axis, expected) => {
+          const rgb = wallPixel(geometry, lod, image, point, axis);
+          assert.equal(expected(rgb), true, `LOD${lod} at ${point}: ${rgb}`);
+        };
+        const blue = ([r, g, b]) => b > Math.max(r, g);
+        const green = ([r, g, b]) => g > Math.max(r, b);
+        const red = ([r, g, b]) => r > Math.max(g, b);
+        const yellow = ([r, g, b]) => Math.min(r, g) > b && g > r / 2;
+        for (const [lod, image] of [
+          [0, close],
+          [1, distant],
+        ]) {
+          paletteColor(image, lod, [5.5, 6.5, 2], 2, blue);
+          paletteColor(image, lod, [13.5, 6.5, 2], 2, blue);
+          paletteColor(image, lod, [5.5, 2.5, 2], 2, green);
+          paletteColor(image, lod, [5.5, 6.5, 26], 2, red);
+          paletteColor(image, lod, [13.5, 6.5, 26], 2, yellow);
+        }
+        paletteColor(mask, 0, [5.5, 6.5, 2], 2, ([r]) => r === 255);
+        paletteColor(mask, 0, [5.5, 6.5, 26], 2, ([r]) => r === 0);
+        paletteColor(close, 0, [18, 6.5, 12.5], 0, yellow);
+        paletteColor(distant, 1, [18, 6.5, 12.5], 0, green);
+        assert.equal(
+          checked.files["visual.glb"].triangles - report.lods[0].tris,
+          6,
+        );
+        assert.deepEqual(
+          report.lods.map(({ tris }) => tris),
+          [20, 12, 12],
+        );
+        const divisor = BUILDING_LOD_BUDGETS.lod1TextureDivisor;
+        assert.deepEqual(
+          [distant.width * divisor, distant.height * divisor],
+          [close.width, close.height],
+        );
+        const again = join(root, "adapted facade again");
+        assert.equal((await run(["adapt", facade, "--out", again])).exit, 0);
+        for (const file of [
+          "model.glb",
+          "albedo.png",
+          "lod1_facade.png",
+          "emissive.png",
+        ])
+          assert.deepEqual(
+            await readFile(join(again, file)),
+            await readFile(join(out, file)),
+          );
       },
     );
     await t.test("views write six ortho frames with unlit albedo", async () => {
