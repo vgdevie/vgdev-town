@@ -53,6 +53,12 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
   await page.locator("#new-map").click();
   await expect(page.locator("#seed-input")).toHaveValue("0");
   await expect(page.locator("#map-size")).toBeVisible();
+  await expect(page.locator("#traffic-bench")).toBeVisible();
+  await expect(page.locator("#traffic-bench-vehicles")).toBeDisabled();
+  await expect(page.locator("#traffic-bench-vehicles option")).toHaveCount(4);
+  await page.locator("#traffic-bench").check();
+  await expect(page.locator("#traffic-bench-vehicles")).toBeEnabled();
+  await page.locator("#traffic-bench-vehicles").selectOption("5000");
   await expect(page.locator('input[name="preset"]')).toHaveCount(3);
   await expect(
     page.locator('input[name="preset"][value="mountains"]'),

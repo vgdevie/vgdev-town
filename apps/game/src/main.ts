@@ -192,7 +192,9 @@ function generatedWorldParameters(options?: WorldStartOptions): {
 
   // Test and preview scenes keep the small plain map so their goldens stay stable.
   const preset =
-    options?.preset ??
+    (options?.trafficBench
+      ? "bench_plateau"
+      : options?.preset) ??
     parameters.get("preset") ??
     (trafficBenchOptions
       ? "bench_plateau"
@@ -622,12 +624,21 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
   }
 
-  const benchTrafficScene = trafficBenchOptions !== undefined;
-  if (benchTrafficScene && trafficBenchOptions) {
+  const benchTrafficConfig =
+    trafficBenchOptions ??
+    (options?.trafficBench
+      ? {
+          size: mapTiles,
+          vehicles: options.trafficBench.vehicles,
+          seed: Number(seed),
+        }
+      : undefined);
+  const benchTrafficScene = benchTrafficConfig !== undefined;
+  if (benchTrafficScene && benchTrafficConfig) {
     const plan = createTrafficBenchPlan(
-      trafficBenchOptions.size,
-      trafficBenchOptions.vehicles,
-      trafficBenchOptions.seed,
+      benchTrafficConfig.size,
+      benchTrafficConfig.vehicles,
+      benchTrafficConfig.seed,
     );
     let setupError: SimulationError | undefined;
     const unsubscribe = client.onError((error) => {

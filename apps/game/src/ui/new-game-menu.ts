@@ -10,6 +10,9 @@ export interface NewWorldOptions {
   seed: string;
   preset: MapPreset;
   mapTiles: number;
+  trafficBench?: {
+    vehicles: number;
+  };
   savedChunks?: readonly import("@vgdev/shared").SavedChunk[];
   tripMarkers?: readonly import("@vgdev/shared").TripMarker[];
   seaLevelSteps?: number;
@@ -189,6 +192,36 @@ export function createNewGameMenu(
   }
   sizeLabel.append(sizeSelect);
 
+  const trafficBenchLabel = document.createElement("label");
+  trafficBenchLabel.className = "new-game-menu__bench";
+  const trafficBenchInput = document.createElement("input");
+  trafficBenchInput.id = "traffic-bench";
+  trafficBenchInput.name = "traffic-bench";
+  trafficBenchInput.type = "checkbox";
+  trafficBenchLabel.append(
+    trafficBenchInput,
+    document.createTextNode(strings.trafficBenchEnable),
+  );
+
+  const trafficBenchVehiclesLabel = document.createElement("label");
+  trafficBenchVehiclesLabel.className = "new-game-menu__bench-vehicles";
+  trafficBenchVehiclesLabel.textContent = strings.trafficBenchVehicles;
+  const trafficBenchVehiclesSelect = document.createElement("select");
+  trafficBenchVehiclesSelect.id = "traffic-bench-vehicles";
+  trafficBenchVehiclesSelect.name = "traffic-bench-vehicles";
+  for (const vehicles of GAME_CONSTANTS.traffic.bench.vehicleTargets) {
+    const option = document.createElement("option");
+    option.value = String(vehicles);
+    option.textContent =
+      vehicles >= 1000 ? `${vehicles / 1000} тыс.` : String(vehicles);
+    trafficBenchVehiclesSelect.append(option);
+  }
+  trafficBenchVehiclesSelect.disabled = true;
+  trafficBenchVehiclesLabel.append(trafficBenchVehiclesSelect);
+  trafficBenchInput.addEventListener("change", () => {
+    trafficBenchVehiclesSelect.disabled = !trafficBenchInput.checked;
+  });
+
   const regionalLockLabel = document.createElement("label");
   const regionalLockInput = document.createElement("input");
   regionalLockInput.id = "regional-highways-locked";
@@ -211,6 +244,8 @@ export function createNewGameMenu(
     seedLabel,
     seedError,
     sizeLabel,
+    trafficBenchLabel,
+    trafficBenchVehiclesLabel,
     regionalLockLabel,
     actions,
   );
@@ -237,6 +272,13 @@ export function createNewGameMenu(
       preset,
       mapTiles: Number(sizeSelect.value),
       regionalLocked: regionalLockInput.checked,
+      ...(trafficBenchInput.checked
+        ? {
+            trafficBench: {
+              vehicles: Number(trafficBenchVehiclesSelect.value),
+            },
+          }
+        : {}),
     };
     if (hasSave) {
       if (!window.confirm(strings.confirmReplaceWorld)) return;

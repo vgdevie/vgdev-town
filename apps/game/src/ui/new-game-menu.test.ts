@@ -34,4 +34,27 @@ describe("new game seed", () => {
     expect(menu.root.querySelector('input[value="islands"]')).toBeNull();
     menu.dispose();
   });
+
+  it("offers the temporary traffic benchmark controls", () => {
+    const menu = createNewGameMenu(
+      document.body,
+      () => {},
+      () => {},
+    );
+    const bench = menu.root.querySelector<HTMLInputElement>("#traffic-bench");
+    const vehicles =
+      menu.root.querySelector<HTMLSelectElement>("#traffic-bench-vehicles");
+    expect(bench).not.toBeNull();
+    expect(vehicles).not.toBeNull();
+    expect(vehicles?.disabled).toBe(true);
+    expect(
+      Array.from(vehicles?.options ?? []).map((option) => option.value),
+    ).toEqual(["2000", "5000", "10000", "20000"]);
+    if (bench) {
+      bench.checked = true;
+      bench.dispatchEvent(new Event("change"));
+    }
+    expect(vehicles?.disabled).toBe(false);
+    menu.dispose();
+  });
 });
