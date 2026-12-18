@@ -49,9 +49,6 @@
 | [M4-12](A-engine/M4-12.md) | Чертежи и встроенные шаблоны развязок | A | agent | M4-11 | standard | review |
 | [M4-13](A-engine/M4-13.md) | UI инструмента дорог | A | agent+human | M4-17, M4-18, M4-06 | standard | review |
 | [M4-14](A-engine/M4-14.md) | Приёмка дорог на устройстве: S4, S4b, замеры | A | agent+human | M4-12, M4-13, M4-21, M3-03, M4-30 | standard | todo |
-| [M4-17](A-engine/M4-17.md) | Диагонали 45°: куски, занятость, планировщик | A | agent | M4-04 | heavy | done |
-| [M4-18](A-engine/M4-18.md) | Склейка параллельных односторонних дорог | A | agent | M4-04, M4-17 | heavy | done |
-| [M4-20](A-engine/M4-20.md) | Перекрёсток диагонали с прямой (T и X под 45°) | A | agent | M4-17, M4-19 | heavy | done |
 | [M4-21](A-engine/M4-21.md) | Отбойник между встречными шоссе | A | agent | M4-18 | standard | review |
 | [M4-22](A-engine/M4-22.md) | Панель инструментов и реестр | A | agent | M4-13 | standard | review |
 | [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | done |
@@ -170,6 +167,7 @@
 | [C-44](C-buildings/C-44.md) | Маршрут «модель»: адаптация пакета в игровой ассет и стилизация текстур | C | agent | C-43, C-26 | heavy | review |
 | [C-45](C-buildings/C-45.md) | Запечённые фасады в маршруте «описание» | C | agent | C-44, C-39 | standard | review |
 | [C-46](C-buildings/C-46.md) | Маршрут «по картинкам»: строитель сам делает пакет в Blender | C | agent | C-43, C-44 | heavy | review |
+| [C-47](C-buildings/C-47.md) | Сохранить рисунок фасадов DETAILS на LOD1 моделей Blender | C | agent | C-44, C-46 | heavy | todo |
 
 ### Поток E
 
