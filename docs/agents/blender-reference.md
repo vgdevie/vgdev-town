@@ -23,10 +23,16 @@
 - Обычно хватает 200–1500. Если больше — объединяй коробки, убирай мелкие детали, переноси их в текстуру.
 
 ## Форма (объект SHAPE)
-- Только прямоугольные коробки, стены строго вдоль осей X и Y. Косые и кривые стены — ступенькой коробок, с записью в заметках.
-- Сторона коробки в плане ≥ 2,5 м; не больше 12 коробок.
+- Каждая масса — **вертикальная призма над многоугольником в плане**: стены вертикальные, **под любым углом** к осям участка. Подходят треугольные, трапециевидные, шести- и восьмигранные, повёрнутые корпуса.
+- Многоугольник массы — до 16 вершин, без дыр (двор — несколько масс вокруг него), может быть невыпуклым.
+- Вершины плана — на сетке 0,3125 м. Длина каждой стены ≥ 1,25 м. Угол между соседними стенами ≥ 30° (без «иголок»).
+- Кривые стены и круглые башни — ломаной из сегментов 1,25–5 м, не больше 16 на полный круг.
+- Масса в плане не уже 2,5 м; не больше 12 масс.
 - Высота карниза = число этажей × 3,125 м ровно, даже если реальный этаж выше (реальную высоту — в заметки).
-- Крыша одна на коробку: плоская, двускатная (конёк вдоль X или Y по центру), односкатная, вальмовая или пирамидальная. Уклон только 1:4, 1:2 или 1:1. Без свесов.
+- **Крыши:**
+  - прямоугольная масса со стенами вдоль осей X и Y: плоская, двускатная (конёк вдоль X или Y по центру), односкатная, вальмовая или пирамидальная;
+  - любая другая масса: плоская; пирамидальная (все скаты к одной вершине); или свободная — несколько плоских скатов, сходящихся по рёбрам, конёк в любом направлении;
+  - уклон любого ската — только 1:4, 1:2 или 1:1; без свесов.
 - В SHAPE НЕ включай: парапеты, козырьки, навесы, балконы, эркеры, карнизы, пилоны, крыльца, ступени, трубы, крышное оборудование, антенны, ограждения, участок, парковки, деревья. Любая поверхность выше 1,5 м в SHAPE считается частью здания.
 - Сетка замкнутая, без самопересечений, нормали наружу.
 
@@ -40,6 +46,7 @@
 - **Окна — одним точным цветом.** Все пиксели стекла в текстуре — ровно цвет роли `glass` из `notes.json` (без шума, без бликов, без градиента): по этому цвету игра находит окна и включает их свет ночью. Рамы — другим цветом (`frame`).
 - По желанию, для точности света окон: маска окон в Emission Color материала стены (белые окна на чёрном, Strength 1) — экспортируется в glTF как emissive-текстура и имеет приоритет над поиском по цвету.
 - Текстура в игровом масштабе: 32 пикселя на 10 м (1 пиксель текстуры = 0,3125 м), фильтрация Closest. Окна, рамы, двери, пояса и полосы — прямоугольниками по этой сетке, ритм этажей и пролётов как на референсе.
+- **Развёртка стен под углом:** каждая стена — прямоугольник в UV, горизонталь UV идёт **вдоль стены**, вертикаль — вверх; масштаб тот же, 1 пиксель = 0,3125 м по длине стены. Так окна на косых стенах остаются прямоугольными. Не используй Smart UV Project; подойдут ручная развёртка или Follow Active Quads с выравниванием масштаба. Скаты крыш — проекцией по нормали ската, горизонталь UV вдоль нижнего ребра.
 - Цвета плоские, сняты пипеткой с референса в местах без бликов; без фотографий, без запечённого света, теней и бликов. Допустим лёгкий пиксельный шум на больших стенах и крышах (не на стекле).
 - Все четыре фасада и крыша текстурированы; невидимые на референсе стороны достраивай правдоподобно и отмечай в заметках.
 
@@ -57,7 +64,9 @@
 Правила, на которых чаще всего ошибаются:
 - **Неизвестное значение — не писать поле вовсе, никогда не `null`.** Исключение — `pitch`, `ridge`, `slope_down` крыши: для неприменимых `null` допустим.
 - `side` — только `n`, `e`, `s`, `w`. Для деталей на крыше поле `side` **не пиши**, укажи `kind` (например `roof_unit`) и `position_m`.
-- `footprint_tiles` — размер участка; `bbox_m` массы — `[x, y, ширина, глубина]` от юго-западного угла участка и совпадает с моделью.
+- `footprint_tiles` — размер участка; `bbox_m` массы — `[x, y, ширина, глубина]` от юго-западного угла участка и совпадает с моделью (для непрямоугольной массы — её габарит).
+- **Непрямоугольная или повёрнутая масса** — обязательно `polygon_m`: вершины плана `[[x, y], …]` от юго-западного угла участка, против часовой стрелки, без повтора первой вершины; `roof.type` — `flat`, `pyramid` или `free` (для `free` поле `pitch` — уклон самого крутого ската).
+- `facades` для косых стен — по ближайшему направлению внешней нормали стены (`n`, `e`, `s`, `w`); особенности конкретных стен — в `notes` фасада.
 - `bays` — число пролётов по этажам снизу вверх.
 - В `assumptions` каждый недостоверный фасад — отдельной строкой.
 - `materials` — все цвета-роли здания, **и материалы-объекты, и цвета, нарисованные в текстуре** (`glass`, `frame`, `door`, `wall_accent` …). Обязательно укажи `glass` с тем точным hex, которым нарисованы окна.
@@ -68,9 +77,15 @@
   "schema": "building-ref-notes/1",
   "footprint_tiles": [5, 3],
   "main_facade": "s",
-  "masses": [{ "name": "main", "bbox_m": [5, 5, 40, 20], "floors": 3,
-               "real_floor_height_m": 3.6,
-               "roof": { "type": "flat", "pitch": null, "ridge": null, "slope_down": null } }],
+  "masses": [
+    { "name": "main", "bbox_m": [5, 5, 40, 20], "floors": 3,
+      "real_floor_height_m": 3.6,
+      "roof": { "type": "flat", "pitch": null, "ridge": null, "slope_down": null } },
+    { "name": "tower", "bbox_m": [30, 15, 12.5, 12.5], "floors": 8,
+      "polygon_m": [[33.75, 15], [38.75, 15], [42.5, 18.75], [42.5, 23.75],
+                    [38.75, 27.5], [33.75, 27.5], [30, 23.75], [30, 18.75]],
+      "roof": { "type": "pyramid", "pitch": "1:2", "ridge": null, "slope_down": null } }
+  ],
   "facades": { "s": { "bays": [5, 9, 9], "ground_floor": "витраж с входом по центру" } },
   "materials": [{ "role": "wall_main", "hex": "#9a5a48", "where": "крылья, все этажи" }],
   "details": [
@@ -84,13 +99,14 @@
 
 Полная JSON-схема (проверь файл ею перед сдачей, если есть возможность):
 ```json
-{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["schema"],"properties":{"schema":{"const":"building-ref-notes/1"},"footprint_tiles":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1,"maximum":8}},"main_facade":{"$ref":"#/$defs/side"},"masses":{"type":"array","items":{"type":"object","required":["name","bbox_m","floors","roof"],"properties":{"name":{"type":"string","minLength":1},"bbox_m":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[{"type":"number"},{"type":"number"},{"type":"number","exclusiveMinimum":0},{"type":"number","exclusiveMinimum":0}]},"floors":{"type":"integer","minimum":1,"maximum":60},"real_floor_height_m":{"$ref":"#/$defs/height"},"ground_floor_height_m":{"$ref":"#/$defs/height"},"roof":{"type":"object","required":["type"],"properties":{"type":{"enum":["flat","gable","shed","hip","pyramid"]},"pitch":{"enum":["1:4","1:2","1:1",null]},"ridge":{"enum":["x","y",null]},"slope_down":{"enum":["n","e","s","w",null]}}}}}},"facades":{"type":"object","properties":{"n":{"$ref":"#/$defs/facade"},"e":{"$ref":"#/$defs/facade"},"s":{"$ref":"#/$defs/facade"},"w":{"$ref":"#/$defs/facade"}}},"materials":{"type":"array","items":{"type":"object","required":["role","hex"],"properties":{"role":{"type":"string","pattern":"^[a-z0-9_]+$"},"hex":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"where":{"type":"string"}}}},"details":{"type":"array","items":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"mass":{"type":"string"},"side":{"$ref":"#/$defs/side"},"position_m":{"$ref":"#/$defs/vector"},"size_m":{"$ref":"#/$defs/vector"},"material":{"type":"string"}}}},"approximations":{"$ref":"#/$defs/statements"},"assumptions":{"$ref":"#/$defs/statements"}},"$defs":{"side":{"enum":["n","e","s","w"]},"height":{"type":"number","exclusiveMinimum":0},"vector":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"facade":{"type":"object","properties":{"bays":{"type":"array","items":{"type":"integer","minimum":0}},"ground_floor":{"type":"string"},"notes":{"type":"string"}}},"statements":{"type":"array","items":{"type":"string"}}}}
+{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["schema"],"properties":{"schema":{"const":"building-ref-notes/1"},"footprint_tiles":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1,"maximum":8}},"main_facade":{"$ref":"#/$defs/side"},"masses":{"type":"array","items":{"type":"object","required":["name","bbox_m","floors","roof"],"properties":{"name":{"type":"string","minLength":1},"bbox_m":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[{"type":"number"},{"type":"number"},{"type":"number","exclusiveMinimum":0},{"type":"number","exclusiveMinimum":0}]},"floors":{"type":"integer","minimum":1,"maximum":60},"real_floor_height_m":{"$ref":"#/$defs/height"},"ground_floor_height_m":{"$ref":"#/$defs/height"},"roof":{"type":"object","required":["type"],"properties":{"type":{"enum":["flat","gable","shed","hip","pyramid","free"]},"pitch":{"enum":["1:4","1:2","1:1",null]},"ridge":{"enum":["x","y",null]},"slope_down":{"enum":["n","e","s","w",null]}}},"polygon_m":{"type":"array","minItems":3,"maxItems":16,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}}},"facades":{"type":"object","properties":{"n":{"$ref":"#/$defs/facade"},"e":{"$ref":"#/$defs/facade"},"s":{"$ref":"#/$defs/facade"},"w":{"$ref":"#/$defs/facade"}}},"materials":{"type":"array","items":{"type":"object","required":["role","hex"],"properties":{"role":{"type":"string","pattern":"^[a-z0-9_]+$"},"hex":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"where":{"type":"string"}}}},"details":{"type":"array","items":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"mass":{"type":"string"},"side":{"$ref":"#/$defs/side"},"position_m":{"$ref":"#/$defs/vector"},"size_m":{"$ref":"#/$defs/vector"},"material":{"type":"string"}}}},"approximations":{"$ref":"#/$defs/statements"},"assumptions":{"$ref":"#/$defs/statements"}},"$defs":{"side":{"enum":["n","e","s","w"]},"height":{"type":"number","exclusiveMinimum":0},"vector":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"facade":{"type":"object","properties":{"bays":{"type":"array","items":{"type":"integer","minimum":0}},"ground_floor":{"type":"string"},"notes":{"type":"string"}}},"statements":{"type":"array","items":{"type":"string"}}}}
 ```
 
 ## Проверка перед сдачей
 - Треугольники SHAPE + DETAILS ≤ 2400 (Statistics, Triangles).
 - Окна, двери и полосы — только в текстуре SHAPE; в DETAILS нет плоских элементов тоньше 0,3 м.
-- Открой `shape.obj` заново: только коробки и крыши, стены вдоль осей, размеры кратны 0,3125 м, карнизы кратны 3,125 м, низ — Z = 0, всё внутри участка; `bbox_m` масс совпадают с моделью.
+- Открой `shape.obj` заново: только призмы масс и их крыши, стены вертикальные, вершины плана на сетке 0,3125 м, стены ≥ 1,25 м, углы между стенами ≥ 30°, карнизы кратны 3,125 м, низ — Z = 0, всё внутри участка; `bbox_m` и `polygon_m` масс совпадают с моделью.
+- На косых стенах окна в текстуре прямоугольные и того же размера, что на прямых (развёртка вдоль стены).
 - `notes.json` проходит схему: нет `null` вне полей крыши, `side` только n/e/s/w.
 - Материалы-объекты в `visual.glb` — только из списка ролей; окна в текстуре — ровно цветом `glass` из заметок.
 - Сравни `iso.png` с референсом: пропорции, этажи, пролёты, объёмы, цвета. Исправь и пересними.
