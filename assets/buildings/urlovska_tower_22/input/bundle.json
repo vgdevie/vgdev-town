@@ -1,0 +1,50 @@
+{
+  "files": [
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "124b997ddab12edc315fcaa178f2849aa3081011db83a98a1caf31132a02ea6b",
+      "size": 115670,
+      "used": "metadata"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "664b86dca4312e6901c0e62ce89b6314fcc3be24029faa7fc98fd7ec906f8b5c",
+      "size": 1736747,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "7f568fbbbcbeb0ba65a3e47770cb406ebcaa85d229bcf9d64f63932ec64017c2",
+      "size": 3727,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "7e917b997d36f1806a6799b841fd04a535b87160ad124924171471c09ced449f",
+      "size": 21673,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "72a17c95128fb6edcb0ce378fbfeadd5db4be8270aff4327398cd7cc3c798ffa",
+      "size": 63720,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    }
+  ],
+  "warnings": [
+    "Notes mass \"west2\" did not match a shape mass.",
+    "Notes mass \"east0\" did not match a shape mass.",
+    "Notes mass \"east2\" did not match a shape mass."
+  ],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}

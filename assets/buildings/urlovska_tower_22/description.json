@@ -1,0 +1,44 @@
+{
+  "id": "core:building/urlovska_tower_22",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": { "palette": 7 },
+    "asphalt": { "palette": 100 },
+    "play_surface": { "palette": 38 },
+    "paving": { "palette": 38 }
+  },
+  "footprint_tiles": [6, 4],
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      { "material": "asphalt", "rect_px": [0, 0, 64, 16] },
+      { "material": "play_surface", "rect_px": [72, 0, 32, 16] },
+      { "material": "paving", "rect_px": [104, 0, 8, 52] },
+      { "material": "paving", "rect_px": [96, 88, 8, 40] },
+      { "material": "paving", "rect_px": [0, 64, 32, 8] },
+      { "material": "paving", "rect_px": [160, 64, 32, 8] }
+    ],
+    "props": [
+      { "id": "parking", "kind": "parking", "cells": [0, 0, 8, 2], "vehicle_class": "car", "aisle": "s", "occupancy": 0.75 },
+      { "id": "sandbox", "kind": "prop", "asset": "core:prop/playground_sandbox", "cell": [9, 0] },
+      { "id": "slide", "kind": "prop", "asset": "core:prop/playground_slide", "cell": [12, 0] },
+      { "id": "dumpster", "kind": "prop", "asset": "core:prop/bin_dumpster", "cell": [14, 0] },
+      { "id": "tree_east", "kind": "tree", "cell": [17, 0] },
+      { "id": "tree_corner", "kind": "tree", "cell": [21, 0] },
+      { "id": "tree_northwest", "kind": "tree", "cell": [0, 15] },
+      { "id": "tree_northeast", "kind": "tree", "cell": [23, 15] }
+    ]
+  },
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

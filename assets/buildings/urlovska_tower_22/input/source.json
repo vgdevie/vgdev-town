@@ -1,0 +1,30 @@
+{
+  "images": [
+    {
+      "file": "Pasted Image.png",
+      "sha256": "55d843da354ced51fdad125054bfa97fd45e3de861279d18b87ad86faecba06c"
+    },
+    {
+      "file": "iso.png",
+      "sha256": "664b86dca4312e6901c0e62ce89b6314fcc3be24029faa7fc98fd7ec906f8b5c"
+    }
+  ],
+  "hints": {
+    "footprint_tiles": [
+      6,
+      4
+    ]
+  },
+  "bbox": {},
+  "shape": {
+    "file": "shape.obj",
+    "sha256": "7f568fbbbcbeb0ba65a3e47770cb406ebcaa85d229bcf9d64f63932ec64017c2",
+    "scale": 1,
+    "anchor": "origin",
+    "footprint_tiles": [
+      6,
+      4
+    ],
+    "from_bundle": true
+  }
+}

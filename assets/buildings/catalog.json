@@ -15,6 +15,21 @@
         "unknown"
       ],
       "version": 1
+    },
+    {
+      "id": "core:building/urlovska_tower_22",
+      "class": "unknown",
+      "footprint": [
+        6,
+        4
+      ],
+      "tags": [
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "version": 1
     }
   ]
 }

@@ -1,0 +1,97 @@
+{
+  "id": "core:building/urlovska_tower_22",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    6,
+    4
+  ],
+  "size_px": [
+    192,
+    238,
+    128
+  ],
+  "description_hash": "f25f125a5a4a04aa25d6fecd402cef16c25aaf589ea3cf1eb894afe573619957",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 1042,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          948,
+          1180
+        ],
+        "emissive": [
+          948,
+          1180
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 264,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          237,
+          295
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 134,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/playground_sandbox",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_slide",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_dumpster",
+      "far": "silhouette"
+    },
+    {
+      "prop": "tree",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}

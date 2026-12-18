@@ -9,4 +9,11 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     size: [3, 3],
     label: "senior_school_c49",
   },
+  {
+    assetId: "core:building/urlovska_tower_22",
+    directory: `${import.meta.env.BASE_URL}buildings/urlovska_tower_22`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/urlovska_tower_22/thumb.png`,
+    size: [6, 4],
+    label: "urlovska_tower_22",
+  },
 ];

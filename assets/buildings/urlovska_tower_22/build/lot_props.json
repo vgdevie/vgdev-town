@@ -1,0 +1,142 @@
+{
+  "schema": "lot-props/1",
+  "trees": [
+    {
+      "id": "tree_east",
+      "pos_px": [
+        140,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "tree_corner",
+      "pos_px": [
+        172,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "tree_northwest",
+      "pos_px": [
+        4,
+        1,
+        124
+      ]
+    },
+    {
+      "id": "tree_northeast",
+      "pos_px": [
+        188,
+        1,
+        124
+      ]
+    }
+  ],
+  "parking": [
+    {
+      "id": "parking",
+      "vehicle_class": "car",
+      "occupancy": 0.75,
+      "stalls": [
+        {
+          "pos_px": [
+            4,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            12,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            20,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            28,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            36,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            44,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            52,
+            1,
+            8
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            60,
+            1,
+            8
+          ],
+          "heading": "n"
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "sandbox",
+      "asset": "core:prop/playground_sandbox",
+      "heading": "n",
+      "pos_px": [
+        80,
+        1,
+        8
+      ]
+    },
+    {
+      "id": "slide",
+      "asset": "core:prop/playground_slide",
+      "heading": "n",
+      "pos_px": [
+        100,
+        1,
+        8
+      ]
+    },
+    {
+      "id": "dumpster",
+      "asset": "core:prop/bin_dumpster",
+      "heading": "n",
+      "pos_px": [
+        116,
+        1,
+        4
+      ]
+    }
+  ]
+}

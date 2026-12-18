@@ -1,0 +1,1270 @@
+{
+  "schema": "building-ref-notes/1",
+  "id": "urlovskaya_high_residential",
+  "footprint_tiles": [
+    6,
+    4
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "core",
+      "bbox_m": [
+        20.0,
+        15.9375,
+        20.0,
+        14.375
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "west0",
+      "bbox_m": [
+        15.625,
+        12.8125,
+        4.375,
+        20.625
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "west1",
+      "bbox_m": [
+        11.25,
+        9.6875,
+        4.375,
+        26.875
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "west2",
+      "bbox_m": [
+        7.5,
+        8.75,
+        3.75,
+        28.75
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "west3",
+      "bbox_m": [
+        4.375,
+        12.1875,
+        3.125,
+        6.5625
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "west4",
+      "bbox_m": [
+        4.375,
+        27.5,
+        3.125,
+        6.5625
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "east0",
+      "bbox_m": [
+        40.0,
+        12.8125,
+        4.375,
+        20.625
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "east1",
+      "bbox_m": [
+        44.375,
+        9.6875,
+        4.375,
+        26.875
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "east2",
+      "bbox_m": [
+        48.75,
+        8.75,
+        3.75,
+        28.75
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "east3",
+      "bbox_m": [
+        52.5,
+        12.1875,
+        3.125,
+        6.5625
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "east4",
+      "bbox_m": [
+        52.5,
+        27.5,
+        3.125,
+        6.5625
+      ],
+      "floors": 23,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        8
+      ],
+      "ground_floor": "Коричневая облицовка, два входа под козырьками",
+      "notes": "Сумма пролётов всех параллельных участков этой ориентации, включая уступы. Последний ряд технический."
+    },
+    "e": {
+      "bays": [
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        5
+      ],
+      "ground_floor": "Коричневая облицовка",
+      "notes": "Сумма пролётов всех параллельных участков этой ориентации, включая уступы. Последний ряд технический."
+    },
+    "n": {
+      "bays": [
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        14,
+        8
+      ],
+      "ground_floor": "Коричневая облицовка",
+      "notes": "Сумма пролётов всех параллельных участков этой ориентации, включая уступы. Последний ряд технический."
+    },
+    "w": {
+      "bays": [
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        9,
+        5
+      ],
+      "ground_floor": "Коричневая облицовка",
+      "notes": "Сумма пролётов всех параллельных участков этой ориентации, включая уступы. Последний ряд технический."
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#d0c8b4",
+      "where": "песочный кирпич"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#c98d62",
+      "where": "охристые полосы"
+    },
+    {
+      "role": "glass",
+      "hex": "#475b6b",
+      "where": "стекло окон"
+    },
+    {
+      "role": "frame",
+      "hex": "#f6f1df",
+      "where": "рамы"
+    },
+    {
+      "role": "plinth",
+      "hex": "#735345",
+      "where": "первый этаж"
+    },
+    {
+      "role": "roof",
+      "hex": "#83848a",
+      "where": "плоская кровля"
+    },
+    {
+      "role": "parapet",
+      "hex": "#c3bdb1",
+      "where": "парапет"
+    },
+    {
+      "role": "canopy",
+      "hex": "#527f79",
+      "where": "козырьки"
+    },
+    {
+      "role": "door",
+      "hex": "#383534",
+      "where": "входы"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#b7b3a9",
+      "where": "шахты и вентиляция"
+    }
+  ],
+  "details": [
+    {
+      "kind": "canopy",
+      "mass": "core",
+      "position_m": [
+        20.0,
+        14.0625,
+        2.8125
+      ],
+      "size_m": [
+        3.4375,
+        1.875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "core",
+      "position_m": [
+        36.5625,
+        14.0625,
+        2.8125
+      ],
+      "size_m": [
+        3.4375,
+        1.875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "parapet",
+      "mass": "core",
+      "position_m": [
+        20.0,
+        15.9375,
+        71.875
+      ],
+      "size_m": [
+        20.0,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east0",
+      "position_m": [
+        40.0,
+        13.125,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east0",
+      "position_m": [
+        40.0,
+        12.8125,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east1",
+      "position_m": [
+        44.375,
+        10.0,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east1",
+      "position_m": [
+        44.375,
+        9.6875,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        48.75,
+        9.0625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        48.75,
+        8.75,
+        71.875
+      ],
+      "size_m": [
+        3.75,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        52.1875,
+        9.0625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        3.125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east3",
+      "position_m": [
+        52.5,
+        12.1875,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east3",
+      "position_m": [
+        55.3125,
+        12.5,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east3",
+      "position_m": [
+        52.5,
+        18.4375,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        52.1875,
+        18.75,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        8.75,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east4",
+      "position_m": [
+        52.5,
+        27.5,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east4",
+      "position_m": [
+        55.3125,
+        27.8125,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east4",
+      "position_m": [
+        52.5,
+        33.75,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        52.1875,
+        34.0625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        3.125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        48.75,
+        37.1875,
+        71.875
+      ],
+      "size_m": [
+        3.75,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east2",
+      "position_m": [
+        48.75,
+        36.5625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east1",
+      "position_m": [
+        44.375,
+        36.25,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east1",
+      "position_m": [
+        44.375,
+        33.4375,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east0",
+      "position_m": [
+        40.0,
+        33.125,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "east0",
+      "position_m": [
+        40.0,
+        30.3125,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "core",
+      "position_m": [
+        20.0,
+        30.0,
+        71.875
+      ],
+      "size_m": [
+        20.0,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west0",
+      "position_m": [
+        19.6875,
+        30.3125,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west0",
+      "position_m": [
+        15.625,
+        33.125,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west1",
+      "position_m": [
+        15.3125,
+        33.4375,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west1",
+      "position_m": [
+        11.25,
+        36.25,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        10.9375,
+        36.5625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        7.5,
+        37.1875,
+        71.875
+      ],
+      "size_m": [
+        3.75,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        7.5,
+        34.0625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        3.125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west4",
+      "position_m": [
+        4.375,
+        33.75,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west4",
+      "position_m": [
+        4.375,
+        27.8125,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west4",
+      "position_m": [
+        4.375,
+        27.5,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        7.5,
+        18.75,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        8.75,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west3",
+      "position_m": [
+        4.375,
+        18.4375,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west3",
+      "position_m": [
+        4.375,
+        12.5,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west3",
+      "position_m": [
+        4.375,
+        12.1875,
+        71.875
+      ],
+      "size_m": [
+        3.125,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        7.5,
+        9.0625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        3.125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        7.5,
+        8.75,
+        71.875
+      ],
+      "size_m": [
+        3.75,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west2",
+      "position_m": [
+        10.9375,
+        9.0625,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west1",
+      "position_m": [
+        11.25,
+        9.6875,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west1",
+      "position_m": [
+        15.3125,
+        10.0,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west0",
+      "position_m": [
+        15.625,
+        12.8125,
+        71.875
+      ],
+      "size_m": [
+        4.375,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "west0",
+      "position_m": [
+        19.6875,
+        13.125,
+        71.875
+      ],
+      "size_m": [
+        0.3125,
+        2.8125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "position_m": [
+        25.0,
+        21.25,
+        71.875
+      ],
+      "size_m": [
+        3.75,
+        4.375,
+        2.5
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west1",
+      "position_m": [
+        11.875,
+        20.3125,
+        71.875
+      ],
+      "size_m": [
+        3.4375,
+        5.625,
+        1.875
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west2",
+      "position_m": [
+        9.375,
+        13.4375,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west2",
+      "position_m": [
+        9.375,
+        31.5625,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west0",
+      "position_m": [
+        16.25,
+        17.1875,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west0",
+      "position_m": [
+        16.25,
+        28.125,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "position_m": [
+        21.875,
+        26.25,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "position_m": [
+        21.875,
+        18.125,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "position_m": [
+        31.25,
+        21.25,
+        71.875
+      ],
+      "size_m": [
+        3.75,
+        4.375,
+        2.5
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "east1",
+      "position_m": [
+        44.6875,
+        20.3125,
+        71.875
+      ],
+      "size_m": [
+        3.4375,
+        5.625,
+        1.875
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west2",
+      "position_m": [
+        49.375,
+        13.4375,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west2",
+      "position_m": [
+        49.375,
+        31.5625,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west0",
+      "position_m": [
+        42.5,
+        17.1875,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "west0",
+      "position_m": [
+        42.5,
+        28.125,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "position_m": [
+        36.875,
+        26.25,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "core",
+      "position_m": [
+        36.875,
+        18.125,
+        71.875
+      ],
+      "size_m": [
+        1.25,
+        1.5625,
+        1.25
+      ],
+      "material": "roof_unit"
+    }
+  ],
+  "approximations": [
+    "Косые грани четырёх крыльев заменены ступенями. 11 смежных масс объединены в одну замкнутую оболочку.",
+    "22 этажа и технический этаж по 3,125 м. Лоджии и кондиционеры показаны текстурой.",
+    "Двор и парковки оставлены для игрового участка."
+  ],
+  "assumptions": [
+    "Южный фасад принят за главный, позиции входов приблизительные.",
+    "Северный фасад восстановлен по симметрии без входов.",
+    "Восточный торец восстановлен по западному.",
+    "Западный торец частично виден, положение простенков оценено.",
+    "Габариты, вентшахты и проёмы технического этажа оценены по фото. Координаты деталей даны от нижнего юго-западного угла каждой детали."
+  ]
+}
