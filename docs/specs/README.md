@@ -59,6 +59,7 @@
 | `30-rendering/33-ui-style.md`                  | Интерфейс                                                                                    |
 | `30-rendering/34-vehicles-render.md`           | Машины                                                                                       |
 | `30-rendering/36-build-tools-ui.md`            | Инструменты строительства: панель, подменю, дороги, рельеф, снос, отладка                    |
+| `30-rendering/37-main-menu-planet.md` | Главное меню: планета с городами, загрузка, пролёт сквозь облака |
 | `30-rendering/35-props-system.md`              | Пропсы                                                                                       |
 | `40-asset-pipeline/40-pipeline-overview.md`    | Обзор пайплайна зданий и правила источников                                                  |
 | `40-asset-pipeline/41-asset-format.md`         | Формат собранного ассета                                                                     |
