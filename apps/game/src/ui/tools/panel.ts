@@ -79,6 +79,10 @@ export function createBuildToolsPanel(
     debugWallQuay: strings.debugWallQuay,
     debugWallTypePrevious: strings.debugWallTypePrevious,
     debugWallTypeNext: strings.debugWallTypeNext,
+    debugTrafficBench: strings.debugTrafficBench,
+    debugTrafficBenchSize: strings.debugTrafficBenchSize,
+    debugTrafficBenchVehicles: strings.debugTrafficBenchVehicles,
+    debugTrafficBenchSeed: strings.debugTrafficBenchSeed,
     buildingsTitle: strings.buildingsTitle,
     buildToolRoadGraph: strings.buildToolRoadGraph,
   };

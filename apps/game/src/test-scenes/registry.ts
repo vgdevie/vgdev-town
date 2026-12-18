@@ -109,6 +109,24 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "traffic_bench",
+    description: "Deterministic traffic benchmark city",
+    area: "traffic",
+    defaultCamera: "0",
+  },
+  {
+    id: "traffic_10k",
+    description: "256-tile traffic benchmark with a 10k vehicle target",
+    area: "traffic",
+    defaultCamera: "0",
+  },
+  {
+    id: "traffic_20k",
+    description: "1024-tile traffic benchmark with a 20k vehicle target",
+    area: "traffic",
+    defaultCamera: "0",
+  },
+  {
     id: "road_median_diagonal",
     description: "Highway median on diagonal roads",
     area: "roads",

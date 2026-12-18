@@ -470,7 +470,14 @@ async function handleMessage(input: unknown): Promise<void> {
         }
       })() &&
       typeof source.preset === "string" &&
-      ["plain", "coast", "islands", "river-valley", "mountains"].includes(
+      [
+        "plain",
+        "coast",
+        "islands",
+        "river-valley",
+        "mountains",
+        "bench_plateau",
+      ].includes(
         source.preset,
       ) &&
       typeof source.seaLevelSteps === "number" &&

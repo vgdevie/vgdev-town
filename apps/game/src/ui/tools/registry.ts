@@ -29,6 +29,10 @@ export type ToolLabelKey =
   | "debugWallQuay"
   | "debugWallTypePrevious"
   | "debugWallTypeNext"
+  | "debugTrafficBench"
+  | "debugTrafficBenchSize"
+  | "debugTrafficBenchVehicles"
+  | "debugTrafficBenchSeed"
   | "buildingsTitle"
   | "buildToolRoadGraph";
 
@@ -203,6 +207,13 @@ export const TOOL_REGISTRY = [
     parent: "debug",
     icon: "wall",
     labelKey: "debugWallType",
+    kind: "tool",
+  },
+  {
+    id: "traffic-bench",
+    parent: "debug",
+    icon: "graph",
+    labelKey: "debugTrafficBench",
     kind: "tool",
   },
   {

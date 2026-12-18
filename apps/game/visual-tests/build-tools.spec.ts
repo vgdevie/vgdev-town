@@ -217,6 +217,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "Warehouse",
     "Remove marker",
     "Wall type",
+    "Traffic bench city",
     "Road graph",
   ]);
   const graph = panel.getByRole("button", { name: "Road graph" });
@@ -945,7 +946,7 @@ test("building tool levels the lot and renders a placed building @ui", async ({
     exact: true,
   });
   await expect(toolPanel.locator(".build-tools__item--building")).toHaveCount(
-    1,
+    2,
   );
   await expect
     .poll(() =>

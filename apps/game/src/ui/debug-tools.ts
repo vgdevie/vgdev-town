@@ -12,6 +12,7 @@ import {
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 import { buildingCatalogEntry } from "../render/building-catalog";
+import { createTrafficBenchPlan } from "../test-scenes/traffic-bench";
 
 type BuildingRotation = Extract<
   SimWorkerCommand,
@@ -21,7 +22,13 @@ type BuildingRotation = Extract<
 type DebugTool =
   | Extract<
       ActiveToolId,
-      "home" | "work" | "shop" | "warehouse" | "remove-marker" | "wall"
+      | "home"
+      | "work"
+      | "shop"
+      | "warehouse"
+      | "remove-marker"
+      | "wall"
+      | "traffic-bench"
     >
   | BuildingToolId;
 
@@ -78,12 +85,22 @@ export function createDebugTools(
   setWallType(type: EdgeOverrideWallType): void;
   getBuildingRotation(): number;
   setBuildingRotation(rotation: number): void;
+  getTrafficBenchSize(): number;
+  setTrafficBenchSize(size: number): void;
+  getTrafficBenchVehicles(): number;
+  setTrafficBenchVehicles(vehicles: number): void;
+  getTrafficBenchSeed(): number;
+  setTrafficBenchSeed(seed: number): void;
   dispose(): void;
 } {
   let tool: DebugTool | undefined;
   let markerSize: number = GAME_CONSTANTS.worldFormat.minTripMarkerSize;
   let wallType: EdgeOverrideWallType = "retaining_wall";
   let buildingRotation: BuildingRotation = 0;
+  let trafficBenchSize = 128;
+  let trafficBenchVehicles = 10000;
+  let trafficBenchSeed = 42;
+  let trafficBenchStart: readonly [number, number] | undefined;
   let activePointer: number | undefined;
   let start: readonly [number, number] | undefined;
 
@@ -159,7 +176,42 @@ export function createDebugTools(
       onUnavailable();
       return;
     }
-    if (buildingAssetId(tool) !== undefined) {
+    if (tool === "traffic-bench") {
+      if (!trafficBenchStart) {
+        trafficBenchStart = selected.tile;
+        onUnavailable();
+        return;
+      }
+      const first = trafficBenchStart;
+      trafficBenchStart = undefined;
+      const min: readonly [number, number] = [
+        Math.min(first[0], selected.tile[0]),
+        Math.min(first[1], selected.tile[1]),
+      ];
+      const max: readonly [number, number] = [
+        Math.max(first[0], selected.tile[0]),
+        Math.max(first[1], selected.tile[1]),
+      ];
+      const width = max[0] - min[0] + 1;
+      const height = max[1] - min[1] + 1;
+      if (width < 64 || height < 64) {
+        onUnavailable();
+        return;
+      }
+      const size = [...GAME_CONSTANTS.traffic.bench.sizeOptions]
+        .reverse()
+        .find((option) => option <= Math.max(width, height));
+      if (!size) {
+        onUnavailable();
+        return;
+      }
+      const plan = createTrafficBenchPlan(
+        size,
+        trafficBenchVehicles,
+        trafficBenchSeed,
+      );
+      for (const command of plan.commands) run(command);
+    } else if (buildingAssetId(tool) !== undefined) {
       const entry = buildingCatalogEntry(buildingAssetId(tool)!);
       if (!entry) return;
       const origin = centredBuildingOrigin(
@@ -219,6 +271,7 @@ export function createDebugTools(
   const cancel = () => {
     activePointer = undefined;
     start = undefined;
+    trafficBenchStart = undefined;
   };
   const setTool = (nextTool: ActiveToolId | null) => {
     tool = isDebugTool(nextTool) ? nextTool : undefined;
@@ -252,6 +305,27 @@ export function createDebugTools(
         throw new RangeError(`Unsupported building rotation: ${rotation}`);
       buildingRotation = (((rotation % 4) + 4) % 4) as BuildingRotation;
     },
+    getTrafficBenchSize: () => trafficBenchSize,
+    setTrafficBenchSize(size) {
+      if (
+        !(GAME_CONSTANTS.traffic.bench.sizeOptions as readonly number[]).includes(size)
+      ) {
+        throw new RangeError(`Unsupported traffic bench size: ${size}`);
+      }
+      trafficBenchSize = size;
+    },
+    getTrafficBenchVehicles: () => trafficBenchVehicles,
+    setTrafficBenchVehicles(vehicles) {
+      if (!Number.isSafeInteger(vehicles) || vehicles < 1)
+        throw new RangeError(`Unsupported traffic bench vehicle target: ${vehicles}`);
+      trafficBenchVehicles = vehicles;
+    },
+    getTrafficBenchSeed: () => trafficBenchSeed,
+    setTrafficBenchSeed(seed) {
+      if (!Number.isSafeInteger(seed) || seed < 0)
+        throw new RangeError(`Unsupported traffic bench seed: ${seed}`);
+      trafficBenchSeed = seed;
+    },
     dispose() {
       cancel();
       canvas.removeEventListener("pointerdown", down);
@@ -269,6 +343,7 @@ function isDebugTool(tool: ActiveToolId | null): tool is DebugTool {
     tool === "warehouse" ||
     tool === "remove-marker" ||
     tool === "wall" ||
+    tool === "traffic-bench" ||
     buildingAssetId(tool) !== undefined
   );
 }

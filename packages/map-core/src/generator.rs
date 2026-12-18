@@ -16,12 +16,13 @@ use crate::normalizer::{
 };
 use crate::relief::ReliefGrid;
 
-const PRESETS: [(&str, &str); 5] = [
+const PRESETS: [(&str, &str); 6] = [
     ("plain", include_str!("../presets/plain.json")),
     ("coast", include_str!("../presets/coast.json")),
     ("islands", include_str!("../presets/islands.json")),
     ("river-valley", include_str!("../presets/river-valley.json")),
     ("mountains", include_str!("../presets/mountains.json")),
+    ("bench_plateau", include_str!("../presets/bench_plateau.json")),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]

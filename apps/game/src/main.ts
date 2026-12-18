@@ -90,6 +90,10 @@ import { EngineInstrumentation } from "@babylonjs/core/Instrumentation/engineIns
 import "@babylonjs/core/Engines/Extensions/engine.query.js";
 import { enableInstalledFullscreen } from "./pwa/fullscreen";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
+import {
+  createTrafficBenchPlan,
+  trafficBenchSceneParameters,
+} from "./test-scenes/traffic-bench";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) {
@@ -108,7 +112,13 @@ app.append(canvas);
 const overlay = createDebugOverlay(app);
 const parameters = new URLSearchParams(location.search);
 const isTestMode = parameters.has("test");
-const mapPresets = [...MAP_PRESETS, "islands", "mountains"] as const;
+const trafficBenchOptions = trafficBenchSceneParameters(parameters);
+const mapPresets = [
+  ...MAP_PRESETS,
+  "islands",
+  "mountains",
+  "bench_plateau",
+] as const;
 
 type WorldStartOptions = Omit<NewWorldOptions, "preset"> & {
   preset: string;
@@ -163,7 +173,9 @@ function generatedWorldParameters(options?: WorldStartOptions): {
 } {
   const transitScene = parameters.get("test") === "traffic_transit";
   const seed =
-    options?.seed ?? parameters.get("seed") ?? (transitScene ? "42" : "0");
+    options?.seed ??
+    parameters.get("seed") ??
+    (trafficBenchOptions ? String(trafficBenchOptions.seed) : transitScene ? "42" : "0");
   if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
     throw new Error(`Invalid seed: ${seed}`);
   }
@@ -182,7 +194,9 @@ function generatedWorldParameters(options?: WorldStartOptions): {
   const preset =
     options?.preset ??
     parameters.get("preset") ??
-    (transitScene
+    (trafficBenchOptions
+      ? "bench_plateau"
+      : transitScene
       ? "river-valley"
       : isTestMode || waterPreview
         ? "plain"
@@ -197,11 +211,13 @@ function generatedWorldParameters(options?: WorldStartOptions): {
   const mapParameter = parameters.get("map");
   const mapTiles =
     options?.mapTiles ??
-    (mapParameter === null
-      ? isTestMode || waterPreview
-        ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
-        : GAME_CONSTANTS.streaming.stressMapTilesPerEdge
-      : Number(mapParameter));
+    (trafficBenchOptions
+      ? trafficBenchOptions.size
+      : mapParameter === null
+        ? isTestMode || waterPreview
+          ? GAME_CONSTANTS.streaming.defaultMapTilesPerEdge
+          : GAME_CONSTANTS.streaming.stressMapTilesPerEdge
+        : Number(mapParameter));
   const mapSizeOptions: readonly number[] =
     GAME_CONSTANTS.streaming.mapSizeOptions;
   if (!mapSizeOptions.includes(mapTiles)) {
@@ -486,6 +502,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     testScene !== "traffic_congestion" &&
     testScene !== "traffic_transit" &&
     testScene !== "traffic_city" &&
+    testScene !== "traffic_bench" &&
+    testScene !== "traffic_10k" &&
+    testScene !== "traffic_20k" &&
     waterScene === undefined
   ) {
     throw new Error(`Unknown test scene: ${testScene}`);
@@ -603,6 +622,41 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
   }
 
+  const benchTrafficScene = trafficBenchOptions !== undefined;
+  if (benchTrafficScene && trafficBenchOptions) {
+    const plan = createTrafficBenchPlan(
+      trafficBenchOptions.size,
+      trafficBenchOptions.vehicles,
+      trafficBenchOptions.seed,
+    );
+    let setupError: SimulationError | undefined;
+    const unsubscribe = client.onError((error) => {
+      setupError = error;
+    });
+    try {
+      client.sendCommand({ t: "sim.speed", value: 1 });
+      client.sendCommand({
+        t: "sim.intensity",
+        value: GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier,
+      });
+      for (const command of plan.commands) {
+        client.sendCommand(command);
+      }
+      await client.ping();
+      if (setupError) throw setupError;
+      applicationRoot.dataset.trafficBenchHash = plan.hash;
+      applicationRoot.dataset.trafficBenchReport = JSON.stringify(plan.report);
+      console.info("Traffic bench generated.", plan.report, {
+        hash: plan.hash,
+        size: plan.options.size,
+        vehicles: plan.options.vehicles,
+        seed: plan.options.seed,
+      });
+    } finally {
+      unsubscribe();
+    }
+  }
+
   if (testScene === null && !waterPreview) {
     const scheduleAutosave = () => {
       if (autosaveTimer !== undefined) window.clearTimeout(autosaveTimer);
@@ -645,9 +699,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       testScene === "chunk_streaming" ||
       testScene === "fog_ring" ||
       testScene === "traffic_transit" ||
+      benchTrafficScene ||
       cityTrafficScene);
   const liveTraffic =
-    testScene === null || testScene === "traffic_transit" || cityTrafficScene;
+    testScene === null ||
+    testScene === "traffic_transit" ||
+    benchTrafficScene ||
+    cityTrafficScene;
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
   if (fatalWorkerError) throw fatalWorkerError;
@@ -727,7 +785,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     try {
       if (vehicleRenderer.update(frame, camera.target)) {
         latestVehicleFrame = frame;
-        if (testScene === "traffic_transit" || cityTrafficScene)
+        if (
+          testScene === "traffic_transit" ||
+          benchTrafficScene ||
+          cityTrafficScene
+        )
           overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
       }
       trafficDebugPanel?.updateFrame(frame.tick, frame.count);
@@ -1410,6 +1472,107 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                 ]);
               };
               updateRotationSubmenu();
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
+            if (tool === "traffic-bench") {
+              const updateBenchSubmenu = () => {
+                const size = debugTools?.getTrafficBenchSize() ?? 128;
+                const vehicles =
+                  debugTools?.getTrafficBenchVehicles() ?? 10000;
+                const seed = debugTools?.getTrafficBenchSeed() ?? 42;
+                const sizeOptions = GAME_CONSTANTS.traffic.bench.sizeOptions;
+                const sizeIndex = (
+                  sizeOptions as readonly number[]
+                ).indexOf(size);
+                buildTools?.setSubmenuRows([
+                  {
+                    id: "traffic-bench-size",
+                    label: uiStrings.debugTrafficBenchSize,
+                    value: size,
+                    buttons: [
+                      {
+                        id: "traffic-bench-size-decrease",
+                        label: uiStrings.debugTrafficBenchSize,
+                        icon: "minus",
+                        unavailableReason:
+                          sizeIndex <= 0 ? "Minimum bench size" : undefined,
+                        onPress: () => {
+                          debugTools?.setTrafficBenchSize(sizeOptions[sizeIndex - 1]!);
+                          updateBenchSubmenu();
+                        },
+                      },
+                      {
+                        id: "traffic-bench-size-increase",
+                        label: uiStrings.debugTrafficBenchSize,
+                        icon: "plus",
+                        unavailableReason:
+                          sizeIndex >= sizeOptions.length - 1
+                            ? "Maximum bench size"
+                            : undefined,
+                        onPress: () => {
+                          debugTools?.setTrafficBenchSize(sizeOptions[sizeIndex + 1]!);
+                          updateBenchSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    id: "traffic-bench-vehicles",
+                    label: uiStrings.debugTrafficBenchVehicles,
+                    value: vehicles,
+                    buttons: [
+                      {
+                        id: "traffic-bench-vehicles-decrease",
+                        label: uiStrings.debugTrafficBenchVehicles,
+                        icon: "minus",
+                        unavailableReason: vehicles <= 2000 ? "Minimum 2000" : undefined,
+                        onPress: () => {
+                          debugTools?.setTrafficBenchVehicles(Math.max(2000, vehicles - 1000));
+                          updateBenchSubmenu();
+                        },
+                      },
+                      {
+                        id: "traffic-bench-vehicles-increase",
+                        label: uiStrings.debugTrafficBenchVehicles,
+                        icon: "plus",
+                        onPress: () => {
+                          debugTools?.setTrafficBenchVehicles(vehicles + 1000);
+                          updateBenchSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    id: "traffic-bench-seed",
+                    label: uiStrings.debugTrafficBenchSeed,
+                    value: seed,
+                    buttons: [
+                      {
+                        id: "traffic-bench-seed-decrease",
+                        label: uiStrings.debugTrafficBenchSeed,
+                        icon: "minus",
+                        unavailableReason: seed <= 0 ? "Minimum seed" : undefined,
+                        onPress: () => {
+                          debugTools?.setTrafficBenchSeed(Math.max(0, seed - 1));
+                          updateBenchSubmenu();
+                        },
+                      },
+                      {
+                        id: "traffic-bench-seed-increase",
+                        label: uiStrings.debugTrafficBenchSeed,
+                        icon: "plus",
+                        onPress: () => {
+                          debugTools?.setTrafficBenchSeed(seed + 1);
+                          updateBenchSubmenu();
+                        },
+                      },
+                    ],
+                  },
+                ]);
+              };
+              updateBenchSubmenu();
               roadTools?.deactivate();
               tools?.setTool("navigate");
               return;
@@ -2263,6 +2426,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         (testScene === "chunk_streaming" ||
           testScene === "fog_ring" ||
           testScene === "traffic_transit" ||
+          benchTrafficScene ||
           (cityTrafficScene && cityTrafficVisible)) &&
         streamer.isReady() &&
         scene.isReady()

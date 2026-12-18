@@ -302,6 +302,16 @@ export const GAME_CONSTANTS = {
       maxMultiplier: 5,
       controlStep: 0.25,
     },
+    bench: {
+      blockTiles: 8,
+      arterialEveryBlocks: 4,
+      highwayMinSizeTiles: 128,
+      durationSeconds: 600,
+      peakHour: 8,
+      sizeOptions: [64, 128, 256, 512, 1024],
+      vehicleTargets: [2000, 5000, 10000, 20000],
+      markerShares: [55, 25, 15, 5],
+    },
     cityTrips: {
       accessRadiusTiles: 2,
       unitsPerMarkerSize: [40, 40, 24, 16],

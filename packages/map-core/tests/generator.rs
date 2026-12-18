@@ -34,7 +34,7 @@ fn generated_chunk_matches_wasm_golden() {
 #[test]
 fn all_presets_and_seeds_are_valid_deterministic_and_seamless() {
     let ids: Vec<_> = preset_ids().collect();
-    assert_eq!(ids.len(), 5);
+    assert_eq!(ids.len(), 6);
     for id in ids {
         let json: serde_json::Value = serde_json::from_str(preset_json(id).unwrap()).unwrap();
         assert_eq!(json["id"], id);
@@ -102,7 +102,13 @@ fn fog_ring_chunks_regenerate_byte_for_byte_for_supported_presets() {
         (middle_chunk, -1),
         (middle_chunk, last_playable_chunk),
     ];
-    for id in ["plain", "coast", "river-valley", "mountains"] {
+    for id in [
+        "plain",
+        "coast",
+        "river-valley",
+        "mountains",
+        "bench_plateau",
+    ] {
         for seed in [0, 42, u64::MAX] {
             let generator = Generator::new(seed, bounds, id, 0).unwrap();
             for (cx, cz) in edge_chunks {

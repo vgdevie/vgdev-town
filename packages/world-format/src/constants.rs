@@ -301,6 +301,16 @@ pub mod traffic {
         pub const MAX_MULTIPLIER: i32 = 5;
         pub const CONTROL_STEP: f64 = 0.25;
     }
+    pub mod bench {
+        pub const BLOCK_TILES: i32 = 8;
+        pub const ARTERIAL_EVERY_BLOCKS: i32 = 4;
+        pub const HIGHWAY_MIN_SIZE_TILES: i32 = 128;
+        pub const DURATION_SECONDS: i32 = 600;
+        pub const PEAK_HOUR: i32 = 8;
+        pub const SIZE_OPTIONS: [i32; 5] = [64, 128, 256, 512, 1024];
+        pub const VEHICLE_TARGETS: [i32; 4] = [2000, 5000, 10000, 20000];
+        pub const MARKER_SHARES: [i32; 4] = [55, 25, 15, 5];
+    }
     pub mod city_trips {
         pub const ACCESS_RADIUS_TILES: i32 = 2;
         pub const UNITS_PER_MARKER_SIZE: [i32; 4] = [40, 40, 24, 16];
