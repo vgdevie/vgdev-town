@@ -168,6 +168,7 @@
 | [C-45](C-buildings/C-45.md) | Запечённые фасады в маршруте «описание» | C | agent | C-44, C-39 | standard | review |
 | [C-46](C-buildings/C-46.md) | Маршрут «по картинкам»: строитель сам делает пакет в Blender | C | agent | C-43, C-44 | heavy | review |
 | [C-47](C-buildings/C-47.md) | Сохранить рисунок фасадов DETAILS на LOD1 моделей Blender | C | agent | C-44, C-46 | heavy | todo |
+| [C-48](C-buildings/C-48.md) | Устойчивый импорт пакета: бюджет в check, без тихой смены маршрута, терпимые заметки | C | agent | C-44 | standard | todo |
 
 ### Поток E
 
