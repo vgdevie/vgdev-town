@@ -192,6 +192,37 @@ test("generated building uses the game preview renderer @buildings", async ({
   expect(errors).toEqual([]);
 });
 
+test("night preview shows only window light with the day camera @buildings", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const query = `/?test=building_preview&asset=${encodeURIComponent(assetUrl)}`;
+  const app = page.locator("#app");
+  await page.goto(query);
+  await expect(app).toHaveAttribute("data-test-ready", "true", {
+    timeout: 90_000,
+  });
+  const camera = await app.getAttribute("data-preview-camera");
+  await page.goto(`${query}&emissiveOnly=1`);
+  await expect(app).toHaveAttribute("data-test-ready", "true", {
+    timeout: 90_000,
+  });
+  await expect(app).toHaveAttribute("data-render-frame", /^[1-9]\d*$/);
+  expect(await app.getAttribute("data-preview-camera")).toBe(camera);
+  const { data } = PNG.sync.read(
+    await page.locator(".game-canvas").screenshot(),
+  );
+  let lit = 0;
+  let colored = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] !== data[i + 1] || data[i] !== data[i + 2]) colored++;
+    if (data[i] > 0) lit++;
+  }
+  expect(colored).toBe(0);
+  expect(lit).toBeGreaterThan(0);
+  expect(lit).toBeLessThan((data.length / 4) * 0.15);
+});
+
 test("preview renders baked LODs at the requested world-space scale @buildings", async ({
   page,
 }) => {
@@ -201,6 +232,7 @@ test("preview renders baked LODs at the requested world-space scale @buildings",
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
+
   async function render(lod: number, height: number) {
     const url = `/?test=building_preview&asset=${encodeURIComponent(assetUrl)}&lod=${lod}&viewHeight=${height}`;
     await page.goto(url);

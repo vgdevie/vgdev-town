@@ -333,6 +333,15 @@ test(
         const { exit, report } = await run(["adapt", valid, "--out", out]);
         assert.equal(exit, 0, JSON.stringify(report));
         assert.deepEqual(
+          report.warnings.map(({ code }) => code),
+          ["MODEL_NO_GLASS"],
+        );
+        const mask = await decodeImage(
+          "emissive.png",
+          await readFile(join(out, "emissive.png")),
+        );
+        assert.ok(!mask.data.some((value, i) => i % 4 === 0 && value > 0));
+        assert.deepEqual(
           report.lods.map(({ tris }) => tris),
           [12, 12, 12],
         );
@@ -379,6 +388,72 @@ test(
         }
       },
     );
+    await t.test(
+      "texture roles are informational, but used roles must be declared",
+      async () => {
+        const directory = join(root, "color windows");
+        const glass = { role: "glass", hex: "#0000ff" };
+        await writeFile(
+          join(directory, "notes.json"),
+          JSON.stringify({
+            ...notes,
+            materials: [glass],
+          }),
+        );
+        const invalid = await checkBundle(directory);
+        assert.equal(invalid.ok, false);
+        assert.ok(
+          invalid.issues.some(
+            ({ code, message }) =>
+              code === "MODEL_MATERIAL_NOTES" && message.includes("wall_main"),
+          ),
+        );
+      },
+    );
+    for (const [name, expected] of [
+      ["color windows", [255, 255, 0, 0]],
+      ["emissive windows", [0, 0, 255, 0]],
+    ]) {
+      await t.test(
+        `adapt lights only the expected texels: ${name}`,
+        async () => {
+          const directory = join(root, name);
+          await writeFile(
+            join(directory, "notes.json"),
+            JSON.stringify({
+              ...notes,
+              materials: [
+                ...notes.materials,
+                { role: "glass", hex: "#0000ff" },
+              ],
+            }),
+          );
+          const checked = await checkBundle(directory);
+          assert.equal(checked.ok, true, JSON.stringify(checked));
+          assert.deepEqual(checked.files["visual.glb"].textureRoles, ["glass"]);
+          const out = join(root, `adapted ${name}`);
+          const { exit, report } = await run([
+            "adapt",
+            directory,
+            "--out",
+            out,
+          ]);
+          assert.equal(exit, 0, JSON.stringify(report));
+          assert.deepEqual(report.warnings, []);
+          const geometry = readGeometry(await readFile(join(out, "model.glb")));
+          const mask = await decodeImage(
+            "emissive.png",
+            await readFile(join(out, "emissive.png")),
+          );
+          assert.deepEqual(
+            [2.5, 6.5, 10.5, 14.5].map(
+              (x) => wallPixel(geometry, 0, mask, [x, 5.5, 0], 2)[0],
+            ),
+            expected,
+          );
+        },
+      );
+    }
     await t.test(
       "adapt bakes facade details without bleeding through walls",
       async () => {

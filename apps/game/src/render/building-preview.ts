@@ -73,6 +73,7 @@ export async function createBuildingPreview(
   scene: Scene,
   assetDirectory: string,
   lod: 0 | 1 | 2 = 0,
+  emissiveOnly = false,
 ): Promise<BuildingPreviewLayout> {
   await import("@babylonjs/loaders/glTF/index.js");
   const selectedLod = `LOD${lod}`;
@@ -127,10 +128,13 @@ export async function createBuildingPreview(
   const { minimum, maximum } = previewBounds(meshes);
   for (const mesh of meshes) {
     mesh.isPickable = false;
-    materials?.assign(mesh);
+    if (!emissiveOnly) materials?.assign(mesh);
   }
 
-  if (lod === 0) {
+  if (emissiveOnly) {
+    materials?.assignEmissiveOnly(meshes);
+    scene.clearColor.set(0, 0, 0, 1);
+  } else if (lod === 0) {
     const root = container.meshes[0];
     root.computeWorldMatrix(true);
     const world = root.getWorldMatrix();
@@ -171,7 +175,7 @@ export async function createBuildingPreview(
     throw new Error(`Building GLB has no renderable meshes in ${selectedLod}.`);
   }
   const center = minimum.add(maximum).scale(0.5);
-  addPreviewLights(scene);
+  if (!emissiveOnly) addPreviewLights(scene);
   return {
     center,
     width: maximum.x - minimum.x,

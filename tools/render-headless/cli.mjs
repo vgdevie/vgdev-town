@@ -480,6 +480,8 @@ async function renderViews(args, reconstruction, cameraSheet) {
         { view, lod: 1, viewHeight: farViewHeights[0] },
         { view, lod: 2, viewHeight: farViewHeights[1] },
       );
+      if (descriptionValue?.geometry?.source === "model")
+        views.push({ view, emissiveOnly: true, filename: "night.png" });
     }
     const sheetImages = [];
     const farImages = [];
@@ -510,6 +512,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
       filename,
       viewHeight,
       referenceModel = false,
+      emissiveOnly = false,
     } of views) {
       const query = new URLSearchParams({
         test: "building_preview",
@@ -520,10 +523,12 @@ async function renderViews(args, reconstruction, cameraSheet) {
       });
       const measure =
         !referenceModel &&
+        !emissiveOnly &&
         reconstruction?.measure &&
         lod === 0 &&
         (view === "iso" || view === "custom");
       if (measure) query.set("measure", "1");
+      if (emissiveOnly) query.set("emissiveOnly", "1");
       if (viewHeight !== undefined) query.set("viewHeight", String(viewHeight));
       if (options.model || referenceModel) {
         query.set("model", "1");
@@ -577,6 +582,7 @@ async function renderViews(args, reconstruction, cameraSheet) {
       );
       if (
         visual &&
+        !emissiveOnly &&
         (referenceModel || (lod === 0 && viewHeight === undefined))
       ) {
         const frame = JSON.parse(

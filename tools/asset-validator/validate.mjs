@@ -246,6 +246,7 @@ export async function validateAsset(assetPath) {
       descriptionResult.value,
       assetResult.value,
       errors,
+      warnings,
     );
   }
 

@@ -213,7 +213,6 @@ export async function checkBundle(directory, { exportsOnly = false } = {}) {
       })),
     detailsExpected: Boolean(notes?.details?.length),
     roles: declaredRoles.filter((role) => materialRoles.includes(role)),
-    checkRoleNotes: Boolean(notes),
     rules: {
       step: grid.metersPerPixel,
       tile: grid.metersPerTile,
@@ -392,7 +391,8 @@ export async function adaptGeometry(directory, description, palette) {
       throw new BlenderError(code, message);
     }
     const { bakeModel } = await import("./adapt.mjs");
-    const baked = await bakeModel(directoryForBake, origin, palette);
+    const glass = notes.materials?.find(({ role }) => role === "glass")?.hex;
+    const baked = await bakeModel(directoryForBake, origin, palette, glass);
     const roofMaterial = "x_model_roof";
     const wallMaterial = "x_model_wall";
     const masses = notes.masses.map(({ name, bbox_m, floors, roof }) => ({
@@ -637,6 +637,7 @@ async function adaptAsset(directory, destination) {
     ok: validation.ok,
     asset: destination,
     issues: validation.errors,
+    warnings: validation.warnings,
     lods: validation.lods,
   };
 }

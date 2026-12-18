@@ -131,14 +131,22 @@ function card({
       )}`
     : noData;
   const modelRoute = result.route === "model" || result.route === "images";
+  const showNight = modelRoute && Boolean(renders.night);
+  const comparison =
+    showNight && visualRenders
+      ? " four-frames"
+      : showNight || visualRenders
+        ? " triptych"
+        : "";
   return `<article id="${escape(id)}">
   <h2>${escape(id)}</h2>
   <p>Статус: <code>${escape(status)}</code>${version ? ` · v${escape(version)}` : ""}${result.route === "images" ? ` · по картинкам, итераций моделирования: ${escape(result.modeling_iterations)}` : ""}</p>
   <section><h3>Модели</h3><p>Строитель: ${escape(models.builder ?? "не указана")} · Критик: ${escape(models.critic ?? "не указана")}</p></section>
-  <div class="comparison${visualRenders ? " triptych" : ""}">
+  <div class="comparison${comparison}">
     ${figure("Оригинал", original)}
     ${visualRenders ? figure(modelRoute ? "До стилизации · visual.glb" : "Модель-референс · visual.glb", visualRenders.ref) : ""}
     ${figure(modelRoute ? "После стилизации" : camera ? `Рендер ref — ${camera.name}` : "Рендер ref — стандартная изометрия", renders.ref)}
+    ${showNight ? figure("Ночь · только свет окон", renders.night) : ""}
   </div>
   ${
     bundle
@@ -228,6 +236,7 @@ export function galleryHtml(cards) {
   .comparison, .sides, .lod-views { display: grid; gap: 1rem; }
   .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .triptych { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .four-frames { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .comparison figure { display: flex; flex-direction: column; }
   .sides { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sides.paired { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -249,7 +258,8 @@ export function galleryHtml(cards) {
   .empty { font-style: italic; }
   .remark { white-space: pre-wrap; overflow-wrap: anywhere; }
   @media (max-width: 40rem) { .sides, .lod-views { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 40rem) { .sides.paired, .triptych { grid-template-columns: 1fr; } }
+  @media (max-width: 64rem) { .four-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 40rem) { .sides.paired, .triptych, .four-frames { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>

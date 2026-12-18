@@ -254,7 +254,7 @@ export class BuildingMaterials {
   }
 
   assign(mesh: AbstractMesh, inWorld = false): void {
-    if (mesh.name.includes("_walls") || mesh.name.includes("_plinth")) {
+    if (usesFacadeAtlas(mesh.name)) {
       mesh.material = this.facade;
       return;
     }
@@ -294,6 +294,17 @@ export class BuildingMaterials {
       return;
     }
     mesh.material = this.detail;
+  }
+
+  assignEmissiveOnly(meshes: readonly AbstractMesh[]): void {
+    for (const material of [this.facade, this.detail]) {
+      material.disableLighting = true;
+      material.diffuseColor.setAll(0);
+      material.emissiveColor.setAll(0);
+      material.useEmissiveAsIllumination = true;
+    }
+    for (const mesh of meshes)
+      mesh.material = usesFacadeAtlas(mesh.name) ? this.facade : this.detail;
   }
 
   optimizeLod1(
@@ -627,6 +638,10 @@ function surfaceGrainForMesh(name: string): SurfaceGrainKind | undefined {
   const lot = /^lot_(.+)$/.exec(name);
   if (lot) return lotGrainKind(lot[1]);
   return /^mass_.+_roof$/.test(name) ? "roof" : undefined;
+}
+
+function usesFacadeAtlas(name: string): boolean {
+  return name.includes("_walls") || name.includes("_plinth");
 }
 
 function lod1MaterialGroup(name: string): "facade" | "surfaces" | undefined {

@@ -5,6 +5,26 @@ from struct import unpack_from
 
 import bpy
 
+
+def texture_source(info, model, source, json_end, out):
+    texture = model["textures"][info["index"]]
+    i = texture["source"]
+    image = model["images"][i]
+    extension = {"image/png": "png", "image/jpeg": "jpeg"}[image["mimeType"]]
+    filename = f"texture-{i}.{extension}"
+    view = model["bufferViews"][image["bufferView"]]
+    start = json_end + 8 + view.get("byteOffset", 0)
+    (out / filename).write_bytes(source[start:start + view["byteLength"]])
+    sampler = model["samplers"][texture["sampler"]] if "sampler" in texture else {}
+    transform = info.get("extensions", {}).get("KHR_texture_transform", {})
+    return {
+        "image": filename,
+        "wrap": [sampler.get("wrapS", 10497), sampler.get("wrapT", 10497)],
+        "texCoord": transform.get("texCoord", info.get("texCoord", 0)),
+        "transform": transform,
+    }
+
+
 def read_materials(path, out):
     source = path.read_bytes()
     json_end = 20 + unpack_from("<I", source, 12)[0]
@@ -15,22 +35,12 @@ def read_materials(path, out):
         pbr = material.get("pbrMetallicRoughness", {})
         result = {"role": role, "linear": pbr.get("baseColorFactor", [1, 1, 1, 1])[:3]}
         if info := pbr.get("baseColorTexture"):
-            texture = model["textures"][info["index"]]
-            i = texture["source"]
-            image = model["images"][i]
-            extension = {"image/png": "png", "image/jpeg": "jpeg"}[image["mimeType"]]
-            filename = f"albedo-{i}.{extension}"
-            view = model["bufferViews"][image["bufferView"]]
-            start = json_end + 8 + view.get("byteOffset", 0)
-            (out / filename).write_bytes(source[start:start + view["byteLength"]])
-            sampler = model["samplers"][texture["sampler"]] if "sampler" in texture else {}
-            transform = info.get("extensions", {}).get("KHR_texture_transform", {})
-            result.update(
-                image=filename,
-                wrap=[sampler.get("wrapS", 10497), sampler.get("wrapT", 10497)],
-                texCoord=transform.get("texCoord", info.get("texCoord", 0)),
-                transform=transform,
-            )
+            result.update(texture_source(info, model, source, json_end, out))
+        if info := material.get("emissiveTexture"):
+            result["emissive"] = {
+                **texture_source(info, model, source, json_end, out),
+                "linear": material.get("emissiveFactor", [0, 0, 0]),
+            }
         materials[role] = result
     return materials
 
@@ -87,6 +97,8 @@ def extract_model(options, load_model):
                 "points": points_px,
                 "material": material_ids[material.name],
                 "uv": source_uv(mesh, triangle.loops, source_material),
+                "emissiveUv": source_uv(mesh, triangle.loops, source_material["emissive"])
+                if "emissive" in source_material else None,
             })
     (out / "faces.json").write_text(json.dumps({"faces": faces, "materials": materials}), encoding="utf-8")
     return {"ok": True, "issues": []}

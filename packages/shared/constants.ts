@@ -854,6 +854,7 @@ export const GAME_CONSTANTS = {
     flatDetailMaxDepthMeters: 0.3,
     blenderTimeoutMs: 180_000,
     blenderEpsilonMeters: 0.0001,
+    glassColorMaxDeltaE: 3,
     blenderSnapToleranceMeters: 0.15,
     blenderDoctorPixels: 32,
     blenderViewPixels: 1600,

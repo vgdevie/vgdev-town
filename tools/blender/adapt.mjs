@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MeshBuilder } from "../../packages/building-gen/mesh.ts";
+import { ciede2000, srgbToLab } from "../../packages/shared/color.ts";
 import {
   BUILDING_LOD_BUDGETS,
   GAME_CONSTANTS,
@@ -104,7 +105,7 @@ function toLinear(channel) {
 function texel(material, uv, weight) {
   if (!material.texture) return material.linear.map(toSrgb);
   if (!uv)
-    throw new Error(`${material.role} has no UVs for its source texture.`);
+    throw new Error(`${material.image} has no UVs for its source texture.`);
   const coord = (axis, limit) => {
     let value = weight.reduce((sum, w, i) => sum + w * uv[i][axis], 0);
     if (material.wrap[axis] === 10497) value -= Math.floor(value);
@@ -121,19 +122,57 @@ function texel(material, uv, weight) {
   );
 }
 
-export async function bakeModel(directory, origin, palette) {
+function windowMask(materials, glass) {
+  if (materials.some((material) => material.emissive)) {
+    return (material, chart, weight) =>
+      material.emissive
+        ? Math.max(...texel(material.emissive, chart.emissiveUv, weight))
+        : 0;
+  }
+  if (materials.some(({ role }) => role === "glass"))
+    return ({ role }) => (role === "glass" ? 255 : 0);
+  if (!glass) return () => 0;
+
+  const target = srgbToLab(
+    [1, 3, 5].map((i) => parseInt(glass.slice(i, i + 2), 16)),
+  );
+  const cache = new Map();
+  return ({ role, texture }, _chart, _weight, rgb) => {
+    if (!texture || (role !== "wall_main" && role !== "wall_accent")) return 0;
+    const key = rgb.join(",");
+    if (!cache.has(key))
+      cache.set(
+        key,
+        ciede2000(target, srgbToLab(rgb)) <=
+          GAME_CONSTANTS.building.glassColorMaxDeltaE
+          ? 255
+          : 0,
+      );
+    return cache.get(key);
+  };
+}
+
+export async function bakeModel(directory, origin, palette, glass) {
   const { faces, materials } = JSON.parse(
     await readFile(join(directory, "faces.json"), "utf8"),
   );
-  for (const material of materials) {
+  const images = new Map();
+  for (const material of materials.flatMap((m) =>
+    m.emissive ? [m, m.emissive] : [m],
+  )) {
     if (!material.image) continue;
-    material.texture = await decodeImage(
-      material.image,
-      await readFile(join(directory, material.image)),
-    );
-    if (!material.texture)
-      throw new Error(`Unsupported base color image: ${material.image}`);
+    if (!images.has(material.image)) {
+      const image = await decodeImage(
+        material.image,
+        await readFile(join(directory, material.image)),
+      );
+      if (!image)
+        throw new Error(`Unsupported model texture: ${material.image}`);
+      images.set(material.image, image);
+    }
+    material.texture = images.get(material.image);
   }
+  const mask = windowMask(materials, glass);
   const sourceCharts = faces.map((face) => project(face, origin));
   const details = facadeDetails(sourceCharts);
   const charts = sourceCharts.filter((chart) => !details.isBaked(chart));
@@ -149,6 +188,7 @@ export async function bakeModel(directory, origin, palette) {
   const pixels = new Uint8Array(width * height);
   const distantPixels = new Uint8Array(width * height);
   const emissive = new Uint8Array(width * height);
+  let hasVisibleEmissive = false;
   const quantize = paletteQuantizer(palette);
   const close = new MeshBuilder("model_walls");
   const walls = new MeshBuilder("LOD1-facade");
@@ -184,8 +224,10 @@ export async function bakeModel(directory, origin, palette) {
         // Extrapolate over the padded triangle so quarter-resolution sampling
         // on either side of a triangulation edge sees the same source UVs.
         const weight = [1 - wb - wc, wb, wc];
-        const index = quantize(texel(material, chart.uv, weight));
-        if (mean && weight.every((w) => w >= 0)) {
+        const rgb = texel(material, chart.uv, weight);
+        const index = quantize(rgb);
+        const inside = weight.every((w) => w >= 0);
+        if (mean && inside) {
           for (let channel = 0; channel < 3; channel++)
             mean[channel] += palette[index * 4 + channel];
           mean[3]++;
@@ -196,8 +238,14 @@ export async function bakeModel(directory, origin, palette) {
         );
         const overlayIndex = ({ chart, weight }) =>
           quantize(texel(materials[chart.material], chart.uv, weight));
+        const visibleChart = overlay?.close?.chart ?? chart;
+        const visibleWeight = overlay?.close?.weight ?? weight;
+        const visibleMaterial = materials[visibleChart.material];
+        const visibleRgb = overlay?.close
+          ? texel(visibleMaterial, visibleChart.uv, visibleWeight)
+          : rgb;
         pixels[offset] = stylizePixel(
-          overlay?.close ? overlayIndex(overlay.close) : index,
+          overlay?.close ? quantize(visibleRgb) : index,
           x,
           y,
         );
@@ -205,11 +253,14 @@ export async function bakeModel(directory, origin, palette) {
           overlay?.distant && overlay.distant !== overlay.close
             ? stylizePixel(overlayIndex(overlay.distant), x, y)
             : pixels[offset];
-        if (
-          materials[overlay?.close?.chart.material ?? chart.material].role ===
-          "glass"
-        )
-          emissive[offset] = 255;
+        const light = mask(
+          visibleMaterial,
+          visibleChart,
+          visibleWeight,
+          visibleRgb,
+        );
+        emissive[offset] = light;
+        hasVisibleEmissive ||= inside && light > 0;
       }
     }
     const uv = chart.projected.map(([u, v]) => [
@@ -232,6 +283,7 @@ export async function bakeModel(directory, origin, palette) {
       }
     }
   }
+  if (!hasVisibleEmissive) emissive.fill(0);
   return {
     atlas: { width, height, pixels, emissive, regions: [] },
     distantPixels,

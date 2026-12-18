@@ -668,7 +668,7 @@ test("gallery writes local comparisons and distinguishes missing and empty criti
 });
 
 test("bundle model frames are separate from photos and follow camera selection", async (t) => {
-  const { dir, folder, bytes, init, run, step } = await setup(t);
+  const { dir, folder, bytes, init, read, run, step } = await setup(t);
   const bundle = await writeZip(join(dir, "bundle.zip"), [
     ["iso.png", bytes],
     [
@@ -706,6 +706,7 @@ test("bundle model frames are separate from photos and follow camera selection",
     after.model_reference.cameras.n,
     before.model_reference.cameras.n,
   );
+  await writeFile(join(folder, "renders", "v1", "night.png"), bytes);
   const gallery = await run("gallery", "sample");
   assert.equal(gallery.code, 0);
   const html = await readFile(
@@ -714,6 +715,18 @@ test("bundle model frames are separate from photos and follow camera selection",
   );
   assert.match(html, /class="comparison triptych"/);
   assert.match(html, /class="facade-pair"/);
+  assert.doesNotMatch(html, /night\.png/);
+
+  const result = await read("result.json");
+  await writeFile(
+    join(folder, "result.json"),
+    JSON.stringify({ ...result, route: "model" }),
+  );
+  await run("gallery", "sample");
+  assert.match(
+    await readFile(gallery.path, "utf8"),
+    /После стилизации[\s\S]*Ночь · только свет окон[\s\S]*src="\.\.\/buildings\/sample\/renders\/v1\/night\.png"/,
+  );
 });
 
 test("gallery shows versioned LOD images, measured budgets, and exceeded cells", async (t) => {

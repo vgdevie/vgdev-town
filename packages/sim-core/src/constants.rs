@@ -851,6 +851,7 @@ pub mod building {
     pub const FLAT_DETAIL_MAX_DEPTH_METERS: f64 = 0.3;
     pub const BLENDER_TIMEOUT_MS: i32 = 180000;
     pub const BLENDER_EPSILON_METERS: f64 = 0.0001;
+    pub const GLASS_COLOR_MAX_DELTA_E: i32 = 3;
     pub const BLENDER_SNAP_TOLERANCE_METERS: f64 = 0.15;
     pub const BLENDER_DOCTOR_PIXELS: i32 = 32;
     pub const BLENDER_VIEW_PIXELS: i32 = 1600;

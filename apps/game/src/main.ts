@@ -2571,6 +2571,10 @@ async function startBuildingPreview(): Promise<void> {
   if (lod !== 0 && lod !== 1 && lod !== 2) {
     throw new Error("Building preview LOD must be 0, 1, or 2.");
   }
+  const emissiveOnly = parameters.has("emissiveOnly");
+  if (emissiveOnly && (lod !== 0 || parameters.has("model"))) {
+    throw new Error("Emissive-only preview requires a built LOD0 asset.");
+  }
   const requestedHeight = parameters.get("viewHeight");
   const fixedViewHeight =
     requestedHeight === null ? undefined : Number(requestedHeight);
@@ -2586,7 +2590,7 @@ async function startBuildingPreview(): Promise<void> {
         assetDirectory,
         parameters.has("flat"),
       )
-    : await createBuildingPreview(scene, assetDirectory, lod);
+    : await createBuildingPreview(scene, assetDirectory, lod, emissiveOnly);
   const camera = createCamera("building-preview-camera", scene, canvas);
   camera.target.copyFrom(layout.center);
   const view = parameters.get("view") ?? "iso";

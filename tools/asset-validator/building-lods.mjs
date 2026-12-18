@@ -16,7 +16,13 @@ const textureNames = {
   "lod1_facade.png": "facade",
 };
 
-export async function validateBuildingLods(build, description, asset, errors) {
+export async function validateBuildingLods(
+  build,
+  description,
+  asset,
+  errors,
+  warnings,
+) {
   const add = (code, path, message) =>
     errors.push(makeCliIssue(code, path, message));
   const expectedProps = assetLotProps(description);
@@ -59,6 +65,8 @@ export async function validateBuildingLods(build, description, asset, errors) {
 
   let geometry;
   let lods;
+  const model = description.geometry?.source === "model";
+  let hasWindowLight;
   try {
     geometry = inspectGlbLods(await readFile(join(build, "model.glb")));
     lods = await Promise.all(
@@ -71,10 +79,14 @@ export async function validateBuildingLods(build, description, asset, errors) {
                 throw new Error(`Unsupported building texture URI: ${uri}`);
               }
               const path = join(build, uri);
-              const { width, height } = await decodeImage(
+              const { width, height, data } = await decodeImage(
                 path,
                 await readFile(path),
               );
+              if (model && uri === "emissive.png")
+                hasWindowLight = data.some(
+                  (value, index) => index % 4 === 0 && value > 0,
+                );
               return [textureNames[uri] ?? uri, [width, height]];
             }),
           ),
@@ -102,12 +114,20 @@ export async function validateBuildingLods(build, description, asset, errors) {
     Math.floor(size / limits.lod1TextureDivisor),
   );
   let massCount = description.masses?.length;
-  if (description.geometry?.source === "model") {
-    const warnings = [];
+  if (model) {
+    if (hasWindowLight === false)
+      warnings.push(
+        makeCliIssue(
+          "MODEL_NO_GLASS",
+          "/build/emissive.png",
+          "The model has no emissive window pixels.",
+        ),
+      );
+    const notesWarnings = [];
     try {
       const notes = parseReferenceNotes(
         await readFile(join(build, "model-notes.json")),
-        warnings,
+        notesWarnings,
       );
       massCount = notes?.masses?.length;
     } catch (error) {
@@ -118,7 +138,7 @@ export async function validateBuildingLods(build, description, asset, errors) {
       add(
         "INVALID_LOD_DATA",
         "/build/model-notes.json",
-        warnings[0] ?? "Expected model mass metadata",
+        notesWarnings[0] ?? "Expected model mass metadata",
       );
       return;
     }

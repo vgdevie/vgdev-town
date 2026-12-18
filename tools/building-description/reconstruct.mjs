@@ -513,6 +513,9 @@ async function logBlenderCheck(folder) {
     folder,
     `Blender check (exports only): ${JSON.stringify(report)}`,
   );
+  const textureRoles = report.files?.["visual.glb"]?.textureRoles;
+  if (textureRoles?.length)
+    await workspaceLog(folder, `Texture roles: ${textureRoles.join(", ")}.`);
   return report;
 }
 
@@ -1922,7 +1925,7 @@ async function gallery(workspace, ids) {
           loadReport(join(folder, "critic", `${name}.json`)),
           loadReport(join(folder, "validate", `${name}.json`)),
           Promise.all(
-            ["ref", "n", "e", "s", "w", "lod1", "lod2", "far"].map(
+            ["ref", "night", "n", "e", "s", "w", "lod1", "lod2", "far"].map(
               async (view) => [
                 view,
                 await localImage(directory, join(rendersFolder, `${view}.png`)),

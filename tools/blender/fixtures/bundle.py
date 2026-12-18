@@ -4,6 +4,37 @@ from pathlib import Path
 import bpy
 
 
+def textured_windows(shape, emissive):
+    material = shape.data.materials[0]
+    nodes = material.node_tree.nodes
+    shader = nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = (1, 1, 1, 1)
+
+    def texture(name, values, slot):
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = bpy.data.images.new(name, width=len(values), height=1)
+        node.image.pixels[:] = [channel for rgb in values for channel in (*rgb, 1)]
+        node.image.pack()
+        material.node_tree.links.new(node.outputs["Color"], shader.inputs[slot])
+        return node
+
+    # The middle texels straddle the DeltaE 3 threshold (2.93 and 3.06).
+    texture("fixture-colors", [(0, 0, 1), (0, 0, 232 / 255), (0, 0, 231 / 255), (1, 0, 0)], "Base Color")
+    base_uv = shape.data.uv_layers.active
+    emissive_uv = shape.data.uv_layers.new(name="Window mask UV") if emissive else None
+    if emissive:
+        shader.inputs["Emission Strength"].default_value = 1
+        mask = texture("fixture-mask", [(0, 0, 0)] * 3 + [(1, 1, 1)], "Emission Color")
+        uv_node = nodes.new("ShaderNodeUVMap")
+        uv_node.uv_map = emissive_uv.name
+        material.node_tree.links.new(uv_node.outputs["UV"], mask.inputs["Vector"])
+    for loop in shape.data.loops:
+        u = shape.data.vertices[loop.vertex_index].co.x / 5
+        base_uv.data[loop.index].uv = (u, 0.5)
+        if emissive_uv is not None:
+            emissive_uv.data[loop.index].uv = (u + 0.25, 0.5)
+
+
 def facade_fixture(shape):
     def paint(name, color):
         material = bpy.data.materials.new(name)
@@ -53,7 +84,7 @@ def facade_fixture(shape):
 
 
 root = Path(sys.argv[sys.argv.index("--") + 1])
-for name in ("valid", "off grid", "missing role", "over budget", "facade"):
+for name in ("valid", "off grid", "missing role", "over budget", "facade", "color windows", "emissive windows"):
     folder = root / name
     folder.mkdir()
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -81,6 +112,8 @@ for name in ("valid", "off grid", "missing role", "over budget", "facade"):
     )
     if name == "facade":
         facade_fixture(shape)
+    if name in ("color windows", "emissive windows"):
+        textured_windows(shape, name == "emissive windows")
     if name == "over budget":
         vertices = []
         faces = []

@@ -226,8 +226,9 @@ def inspect_model(path, kind, options, report, load_model):
             report("MODEL_MATERIAL_ROLE", f"{obj.name} has missing or unrecognized material roles: {sorted(names - set(rules['materialRoles']))}.")
         if obj == shape and names.intersection({"parapet", "canopy", "roof_unit"}):
             report("MODEL_SEPARATION", "Parapets, canopies and roof equipment belong in DETAILS.")
-    if kind != "obj" and options["checkRoleNotes"] and roles != set(options["roles"]):
-        report("MODEL_MATERIAL_NOTES", "The used material roles do not match notes.json.")
+    declared_roles = set(options["roles"])
+    if kind != "obj" and declared_roles and (undeclared := (roles - {""}) - declared_roles):
+        report("MODEL_MATERIAL_NOTES", f"Material roles missing from notes.json: {sorted(undeclared)}.")
 
     by_object = {
         obj.name: [obj.matrix_world @ vertex.co for vertex in obj.data.vertices]
@@ -265,6 +266,8 @@ def inspect_model(path, kind, options, report, load_model):
         stats["shapeBoundsMeters"] = bounds(shape_points)
     if roles:
         stats["materialRoles"] = sorted(roles - {""})
+    if kind == "glb":
+        stats["textureRoles"] = sorted(declared_roles - roles)
     return stats
 
 
