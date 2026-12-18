@@ -169,7 +169,7 @@
 | [C-46](C-buildings/C-46.md) | Маршрут «по картинкам»: строитель сам делает пакет в Blender | C | agent | C-43, C-44 | heavy | review |
 | [C-47](C-buildings/C-47.md) | Сохранить рисунок фасадов DETAILS на LOD1 моделей Blender | C | agent | C-44, C-46 | heavy | review |
 | [C-48](C-buildings/C-48.md) | Устойчивый импорт пакета: бюджет в check, без тихой смены маршрута, терпимые заметки | C | agent | C-44 | standard | review |
-| [C-49](C-buildings/C-49.md) | Текстурные роли материалов и свет окон из текстуры в маршруте «модель» | C | agent | C-48, C-47 | standard | review |
+| [C-49](C-buildings/C-49.md) | Текстурные роли материалов и свет окон из текстуры в маршруте «модель» | C | agent | C-48, C-47 | heavy | todo |
 
 ### Поток E
 
