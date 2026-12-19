@@ -20,6 +20,22 @@ const textureNames = {
   "lod1_facade.png": "facade",
 };
 
+// Model LOD1 keeps the SHAPE as is: walls 2n, roof ≤ n and the mass cut-out
+// in the lot slab per n-vertex outline.
+export function modelLod1TriangleBudget(masses) {
+  const shapeTriangles = masses.reduce(
+    (sum, mass) =>
+      sum +
+      limits.lod1ModelTrianglesPerVertex * modelMassOutline(mass).length +
+      limits.lod1ModelTrianglesPerMass,
+    limits.lod1ModelLotTriangles,
+  );
+  return Math.min(
+    limits.lod1ModelMaxTriangles,
+    Math.max(limits.lod1Triangles, shapeTriangles),
+  );
+}
+
 export async function validateBuildingLods(
   build,
   description,
@@ -131,6 +147,7 @@ export async function validateBuildingLods(
   );
   let massTriangles =
     limits.lod2TrianglesPerMass * (description.masses?.length ?? 0);
+  let lod1Triangles = limits.lod1Triangles;
   if (model) {
     if (hasWindowLight === false)
       warnings.push(
@@ -153,6 +170,8 @@ export async function validateBuildingLods(
           sum + 4 * simplifyModelOutline(modelMassOutline(mass)).length - 4,
         0,
       );
+      // LOD1 keeps the SHAPE as is.
+      lod1Triangles = modelLod1TriangleBudget(notes.masses);
     } catch (error) {
       add("INVALID_LOD_DATA", "/build/model-notes.json", error.message);
       return;
@@ -188,7 +207,7 @@ export async function validateBuildingLods(
   const budgets = [
     { tris: limits.lod0Triangles },
     {
-      tris: limits.lod1Triangles,
+      tris: lod1Triangles,
       meshes: limits.lod1Meshes,
       materials: limits.lod1Materials,
       textureSize: lod1TextureMax,

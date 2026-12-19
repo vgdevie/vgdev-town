@@ -956,6 +956,10 @@ export const BRIDGE_LEVEL_STEPS = GAME_CONSTANTS.terrain.bridgeLevelSteps;
 export const BUILDING_LOD_BUDGETS = {
   lod0Triangles: 3000,
   lod1Triangles: 300,
+  lod1ModelTrianglesPerVertex: 4,
+  lod1ModelTrianglesPerMass: 2,
+  lod1ModelLotTriangles: 2,
+  lod1ModelMaxTriangles: 600,
   lod1Meshes: 2,
   lod1Materials: 2,
   lod1TextureDivisor: 4,

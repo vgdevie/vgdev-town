@@ -843,10 +843,18 @@ async function prepareBundle(folder, values, manifest, previous) {
       ({ polygon_m }) => polygon_m && !axisAlignedRectangle(polygon_m),
     )
   ) {
+    // Box-decomposition gaps (coverage, oblique or curved walls, sketch roofs)
+    // and notes-to-box mass matching describe masses that the polygonal model
+    // masses replace.
     shape.summary = {
       ...shape.summary,
       masses: modelMassSummary(notes),
+      shape_gaps: [],
     };
+    const kept = warnings.filter(
+      (warning) => !warning.endsWith("did not match a shape mass."),
+    );
+    warnings.splice(0, warnings.length, ...kept);
   }
   return {
     metadata,

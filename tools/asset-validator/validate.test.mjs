@@ -4,7 +4,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { validateAsset } from "./validate.mjs";
+import { modelLod1TriangleBudget } from "./building-lods.mjs";
 import { runCli } from "../building-description/cli.mjs";
+
+test("model LOD1 budget scales with mass outlines between 300 and 600", () => {
+  const polygon = (n) => ({
+    name: `m${n}`,
+    bbox_m: [0, 0, 20, 20],
+    floors: 1,
+    roof: { type: "flat" },
+    polygon_m: Array.from({ length: n }, (_, i) => [
+      10 + 10 * Math.cos((2 * Math.PI * i) / n),
+      10 + 10 * Math.sin((2 * Math.PI * i) / n),
+    ]),
+  });
+  assert.equal(modelLod1TriangleBudget([polygon(4)]), 300);
+  assert.equal(
+    modelLod1TriangleBudget([3, 14, 16, 14, 16, 14, 16].map(polygon)),
+    388,
+  );
+  assert.equal(modelLod1TriangleBudget(Array(12).fill(polygon(16))), 600);
+});
 
 async function mutateGlb(path, edit) {
   const glb = await readFile(path);

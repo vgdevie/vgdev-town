@@ -264,14 +264,9 @@ test(
     const response = await init("--bundle", bundle);
     assert.equal(response.code, 0, JSON.stringify(response.errors));
     assert.equal(response.result.route, "model");
-    assert.ok(
-      response.result.shape_gaps.some(
-        ({ kind, impact }) =>
-          kind === "non_orthogonal_walls" && impact === "high",
-      ),
-      JSON.stringify(response.result.shape_gaps),
-    );
+    assert.deepEqual(response.result.shape_gaps, []);
     const shape = await read("shape.json");
+    assert.deepEqual(shape.shape_gaps, []);
     assert.deepEqual(shape.masses[0].polygon_px, [
       [0, 0],
       [32, 0],
