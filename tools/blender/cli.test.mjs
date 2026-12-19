@@ -729,8 +729,8 @@ test(
       },
     );
     for (const [name, expected] of [
-      ["color windows", [255, 255, 0, 0]],
-      ["emissive windows", [0, 0, 255, 0]],
+      ["color windows", [255, 255, 0, 255, 0]],
+      ["emissive windows", [0, 0, 255, 0, 0]],
     ]) {
       await t.test(
         `adapt lights only the expected texels: ${name}`,
@@ -743,6 +743,7 @@ test(
               materials: [
                 ...notes.materials,
                 { role: "glass", hex: "#0000ff" },
+                { role: "glass", hex: "#00ff00" },
               ],
             }),
           );
@@ -764,7 +765,7 @@ test(
             await readFile(join(out, "emissive.png")),
           );
           assert.deepEqual(
-            [2.5, 6.5, 10.5, 14.5].map(
+            [1.5, 4.5, 8.5, 11.5, 14.5].map(
               (x) => wallPixel(geometry, 0, mask, [x, 5.5, 0], 2)[0],
             ),
             expected,
@@ -772,6 +773,64 @@ test(
         },
       );
     }
+    await t.test("adapt preserves different roof materials across sections", async () => {
+      const directory = join(root, "roof sections");
+      await writeFile(
+        join(directory, "notes.json"),
+        JSON.stringify({
+          ...notes,
+          footprint_tiles: [2, 1],
+          masses: [
+            notes.masses[0],
+            {
+              ...notes.masses[0],
+              name: "wing",
+              bbox_m: [7.5, 0, 5, 7.5],
+              floors: 2,
+            },
+          ],
+          materials: [
+            ...notes.materials,
+            { role: "roof", hex: "#00ff00", where: "main" },
+            { role: "roof", hex: "#0000ff", where: "wing" },
+          ],
+        }),
+      );
+      const checked = await checkBundle(directory);
+      assert.equal(checked.ok, true, JSON.stringify(checked));
+      assert.deepEqual(checked.files["visual.glb"].materialRoles, [
+        "roof",
+        "wall_main",
+      ]);
+      assert.equal(checked.files["visual.glb"].trianglesByMaterial["roof.001"], 2);
+
+      const out = join(root, "adapted sections");
+      const { exit, report } = await run(["adapt", directory, "--out", out]);
+      assert.equal(exit, 0, JSON.stringify(report));
+      assert.deepEqual(report.lods.map(({ tris }) => tris), [24, 24, 24]);
+      const geometry = readGeometry(await readFile(join(out, "model.glb")));
+      const albedo = await decodeImage(
+        "albedo.png",
+        await readFile(join(out, "albedo.png")),
+      );
+      const green = ([r, g, b]) => g > Math.max(r, b);
+      const blue = ([r, g, b]) => b > Math.max(r, g);
+      assert.ok(green(wallPixel(geometry, 0, albedo, [6.5, 10, 8.5], 1)));
+      assert.ok(blue(wallPixel(geometry, 0, albedo, [30.5, 20, 8.5], 1)));
+
+      const { doc, read } = geometry;
+      const lod1 = doc.nodes.find(({ name }) => name === "LOD1");
+      const { attributes } = lod1.children
+        .flatMap((id) => doc.meshes[doc.nodes[id].mesh].primitives)
+        .find(({ attributes }) => attributes.COLOR_0 !== undefined);
+      const positions = read(attributes.POSITION, 3);
+      const colors = read(attributes.COLOR_0, 4);
+      for (const [height, hasColor] of [[3.125, green], [6.25, blue]]) {
+        const roof = colors.filter((_, i) => positions[i][1] === height);
+        assert.equal(roof.length, 6);
+        assert.ok(roof.every(hasColor));
+      }
+    });
     await t.test(
       "adapt bakes facade details without bleeding through walls",
       async () => {

@@ -5,6 +5,8 @@ from struct import unpack_from
 
 import bpy
 
+from material_roles import material_role
+
 
 def texture_source(info, model, source, json_end, out):
     texture = model["textures"][info["index"]]
@@ -31,9 +33,9 @@ def read_materials(path, out):
     model = json.loads(source[20:json_end])
     materials = {}
     for material in model["materials"]:
-        role = material["name"]
+        name = material["name"]
         pbr = material.get("pbrMetallicRoughness", {})
-        result = {"role": role, "linear": pbr.get("baseColorFactor", [1, 1, 1, 1])[:3]}
+        result = {"role": material_role(name), "linear": pbr.get("baseColorFactor", [1, 1, 1, 1])[:3]}
         if info := pbr.get("baseColorTexture"):
             result.update(texture_source(info, model, source, json_end, out))
         if info := material.get("emissiveTexture"):
@@ -41,7 +43,7 @@ def read_materials(path, out):
                 **texture_source(info, model, source, json_end, out),
                 "linear": material.get("emissiveFactor", [0, 0, 0]),
             }
-        materials[role] = result
+        materials[name] = result
     return materials
 
 

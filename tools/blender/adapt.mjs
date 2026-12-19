@@ -132,7 +132,7 @@ function texel(material, uv, weight) {
   );
 }
 
-function windowMask(materials, glass) {
+function windowMask(materials, glassColors) {
   if (materials.some((material) => material.emissive)) {
     return (material, chart, weight) =>
       material.emissive
@@ -141,28 +141,30 @@ function windowMask(materials, glass) {
   }
   if (materials.some(({ role }) => role === "glass"))
     return ({ role }) => (role === "glass" ? 255 : 0);
-  if (!glass) return () => 0;
+  if (!glassColors.length) return () => 0;
 
-  const target = srgbToLab(
-    [1, 3, 5].map((i) => parseInt(glass.slice(i, i + 2), 16)),
-  );
+  const targets = glassColors.map((rgb) => srgbToLab(rgb));
   const cache = new Map();
   return ({ role, texture }, _chart, _weight, rgb) => {
     if (!texture || (role !== "wall_main" && role !== "wall_accent")) return 0;
     const key = rgb.join(",");
-    if (!cache.has(key))
+    if (!cache.has(key)) {
+      const lab = srgbToLab(rgb);
       cache.set(
         key,
-        ciede2000(target, srgbToLab(rgb)) <=
-          GAME_CONSTANTS.building.glassColorMaxDeltaE
+        targets.some(
+          (target) =>
+            ciede2000(target, lab) <= GAME_CONSTANTS.building.glassColorMaxDeltaE,
+        )
           ? 255
           : 0,
       );
+    }
     return cache.get(key);
   };
 }
 
-export async function bakeModel(directory, palette, glass, outlines) {
+export async function bakeModel(directory, palette, glassColors, outlines) {
   const { faces, materials } = JSON.parse(
     await readFile(join(directory, "faces.json"), "utf8"),
   );
@@ -182,7 +184,7 @@ export async function bakeModel(directory, palette, glass, outlines) {
     }
     material.texture = images.get(material.image);
   }
-  const mask = windowMask(materials, glass);
+  const mask = windowMask(materials, glassColors);
   const sourceCharts = project(faces);
   const reprojected = sourceCharts.some((chart) => {
     const material = materials[chart.material];

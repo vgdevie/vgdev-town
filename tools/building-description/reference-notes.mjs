@@ -94,11 +94,6 @@ export function parseReferenceNotes(bytes, warnings = []) {
     );
     return undefined;
   }
-  const roles = notes.materials?.map(({ role }) => role) ?? [];
-  if (new Set(roles).size !== roles.length) {
-    warnings.push("Ignored invalid notes.json: duplicate material role.");
-    return undefined;
-  }
   return notes;
 }
 
@@ -183,7 +178,7 @@ function applyMassNotes(description, masses, warnings) {
   }
 }
 
-function rgbOf(hex) {
+export function rgbOf(hex) {
   return hex
     .slice(1)
     .match(/../g)
@@ -217,15 +212,19 @@ export async function makeNotesOutputs(notes, description, warnings) {
   const palette = PNG.sync.read(
     await readFile(new URL("../../assets/palette/core.png", import.meta.url)),
   ).data;
-  const notesColors = Object.fromEntries(
-    (notes.materials ?? []).map(({ role, hex, where }) => {
-      const { index, deltaE } = nearestPaletteIndex(palette, rgbOf(hex));
-      return [
-        role,
-        { hex, where, palette: index, deltaE2000: Number(deltaE.toFixed(6)) },
-      ];
-    }),
-  );
+  const colorsByRole = new Map();
+  for (const { role, hex, where } of notes.materials ?? []) {
+    const { index, deltaE } = nearestPaletteIndex(palette, rgbOf(hex));
+    const color = {
+      hex,
+      where,
+      palette: index,
+      deltaE2000: Number(deltaE.toFixed(6)),
+    };
+    const first = colorsByRole.get(role);
+    if (first) (first.alternates ??= []).push(color);
+    else colorsByRole.set(role, color);
+  }
   return {
     notesHints: {
       main_facade,
@@ -235,16 +234,23 @@ export async function makeNotesOutputs(notes, description, warnings) {
       approximations,
       assumptions,
     },
-    notesColors,
+    notesColors: Object.fromEntries(colorsByRole),
   };
 }
 
 export function referenceColorWarning(role, rgb, notesColors) {
   if (!Object.hasOwn(notesColors ?? {}, role)) return undefined;
-  const { hex } = notesColors[role];
-  const deltaE = ciede2000(srgbToLab(rgb), srgbToLab(rgbOf(hex)));
-  if (deltaE > building.bundleColorWarnDeltaE) {
-    return `Color ${role}: reference RGB [${rgb.join(",")}] differs from notes ${hex} by ${deltaE.toFixed(6)} DeltaE2000. Kept reference sample.`;
+  const first = notesColors[role];
+  const lab = srgbToLab(rgb);
+  let closestHex;
+  let closestDistance = Infinity;
+  for (const { hex } of [first, ...(first.alternates ?? [])]) {
+    const distance = ciede2000(lab, srgbToLab(rgbOf(hex)));
+    if (distance <= building.bundleColorWarnDeltaE) return undefined;
+    if (distance < closestDistance) {
+      closestHex = hex;
+      closestDistance = distance;
+    }
   }
-  return undefined;
+  return `Color ${role}: reference RGB [${rgb.join(",")}] differs from notes ${closestHex} by ${closestDistance.toFixed(6)} DeltaE2000. Kept reference sample.`;
 }

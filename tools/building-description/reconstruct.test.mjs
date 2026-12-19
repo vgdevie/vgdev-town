@@ -26,6 +26,7 @@ import {
   runReconstructionCli,
 } from "./reconstruct.mjs";
 import { runCli as runBuildingCli } from "./cli.mjs";
+import { referenceColorWarning } from "./reference-notes.mjs";
 import { shapeLockIssues } from "./shape-sketch.mjs";
 import { encodeIndexedPng } from "./indexed-png.mjs";
 import { validateBuildingDescription } from "./validate.mjs";
@@ -327,7 +328,10 @@ test("bundle init applies notes without letting them override shape and preserve
         details: [{ kind: "canopy", side: "s" }, { kind: "ornament" }],
         assumptions: ["The north facade copies the south facade <tag>."],
         approximations: ["The west wing is simplified."],
-        materials: [{ role: "wall", hex: "#000000", where: "Entrances" }],
+        materials: [
+          { role: "wall", hex: "#000000", where: "Entrances" },
+          { role: "wall", hex: "#ffffff", where: "Upper wing" },
+        ],
       }),
     ],
   ]);
@@ -367,13 +371,27 @@ test("bundle init applies notes without letting them override shape and preserve
     { kind: "canopy", side: "s", description_field: "details.awning" },
     { kind: "ornament" },
   ]);
-  const { wall } = await read("notes-colors.json");
+  const notesColors = await read("notes-colors.json");
+  const { alternates, ...wall } = notesColors.wall;
   assert.deepEqual(wall, {
     hex: "#000000",
     where: "Entrances",
     palette: 96,
     deltaE2000: 13.007074,
   });
+  assert.deepEqual(
+    alternates.map(({ hex, where }) => ({ hex, where })),
+    [{ hex: "#ffffff", where: "Upper wing" }],
+  );
+  assert.notEqual(wall.palette, alternates[0].palette);
+  assert.equal(
+    referenceColorWarning("wall", [255, 255, 255], notesColors),
+    undefined,
+  );
+  assert.match(
+    referenceColorWarning("wall", [170, 170, 170], notesColors),
+    /differs from notes #ffffff/,
+  );
   assert.deepEqual(await readdir(join(folder, "input", "bundle")), [
     "iso.png",
     "notes.json",

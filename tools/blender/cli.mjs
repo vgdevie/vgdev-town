@@ -29,7 +29,10 @@ import {
   simplifyModelOutline,
 } from "../../packages/building-gen/model-prism.ts";
 import { nearestPaletteIndex } from "../../packages/shared/color.ts";
-import { parseReferenceNotes } from "../building-description/reference-notes.mjs";
+import {
+  parseReferenceNotes,
+  rgbOf,
+} from "../building-description/reference-notes.mjs";
 import { decodeImage } from "../building-description/validate.mjs";
 import { encodeIndexedPng } from "../building-description/indexed-png.mjs";
 import { getCameraPreset } from "../render-headless/camera-presets.mjs";
@@ -182,7 +185,7 @@ export async function checkBundle(directory, { exportsOnly = false } = {}) {
       ),
     );
   }
-  const declaredRoles = notes?.materials?.map(({ role }) => role) ?? [];
+  const declaredRoles = [...new Set(notes?.materials?.map(({ role }) => role))];
   if (declaredRoles.some((role) => !materialRoles.includes(role))) {
     issues.push(
       issue(
@@ -393,7 +396,9 @@ export async function adaptGeometry(directory, description, palette) {
       throw new BlenderError(code, message);
     }
     const { bakeModel } = await import("./adapt.mjs");
-    const glass = notes.materials?.find(({ role }) => role === "glass")?.hex;
+    const glassColors = (notes.materials ?? [])
+      .filter(({ role }) => role === "glass")
+      .map(({ hex }) => rgbOf(hex));
     const outlines = notes.masses.map(modelMassOutline);
     const prisms = outlines.map((outline, index) => {
       try {
@@ -406,7 +411,12 @@ export async function adaptGeometry(directory, description, palette) {
         );
       }
     });
-    const baked = await bakeModel(directoryForBake, palette, glass, outlines);
+    const baked = await bakeModel(
+      directoryForBake,
+      palette,
+      glassColors,
+      outlines,
+    );
     const roofMaterial = "x_model_roof";
     const wallMaterial = "x_model_wall";
     const masses = notes.masses.map(({ name, bbox_m, floors, roof }) => ({

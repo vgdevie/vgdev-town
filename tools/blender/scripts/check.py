@@ -5,6 +5,8 @@ import bmesh
 import bpy
 from mathutils.bvhtree import BVHTree
 
+from material_roles import material_role
+
 
 def on_grid(value, step, epsilon):
     return isfinite(value) and abs(value - round(value / step) * step) <= epsilon
@@ -670,14 +672,17 @@ def inspect_model(path, kind, options, report, load_model):
             break
         slots = obj.material_slots
         names = {
-            slots[face.material_index].name
+            slots[face.material_index].material.name
             if face.material_index < len(slots) and slots[face.material_index].material else ""
             for face in obj.data.polygons
         }
-        roles.update(names)
-        if names - set(rules["materialRoles"]):
-            report("MODEL_MATERIAL_ROLE", f"{obj.name} has missing or unrecognized material roles: {sorted(names - set(rules['materialRoles']))}.")
-        if obj == shape and names.intersection({"parapet", "canopy", "roof_unit"}):
+        roles_by_name = {name: material_role(name) for name in names}
+        object_roles = set(roles_by_name.values())
+        roles.update(object_roles)
+        unrecognized = [name for name, role in roles_by_name.items() if role not in rules["materialRoles"]]
+        if unrecognized:
+            report("MODEL_MATERIAL_ROLE", f"{obj.name} has missing or unrecognized material roles: {sorted(unrecognized)}.")
+        if obj == shape and object_roles.intersection({"parapet", "canopy", "roof_unit"}):
             report("MODEL_SEPARATION", "Parapets, canopies and roof equipment belong in DETAILS.")
     declared_roles = set(options["roles"])
     if kind != "obj" and declared_roles and (undeclared := (roles - {""}) - declared_roles):

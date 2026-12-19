@@ -56,12 +56,12 @@ def textured_windows(shape, emissive):
         return node
 
     # The middle texels straddle the DeltaE 3 threshold (2.93 and 3.06).
-    texture("fixture-colors", [(0, 0, 1), (0, 0, 232 / 255), (0, 0, 231 / 255), (1, 0, 0)], "Base Color")
+    texture("fixture-colors", [(0, 0, 1), (0, 0, 232 / 255), (0, 0, 231 / 255), (0, 1, 0), (1, 0, 0)], "Base Color")
     base_uv = shape.data.uv_layers.active
     emissive_uv = shape.data.uv_layers.new(name="Window mask UV") if emissive else None
     if emissive:
         shader.inputs["Emission Strength"].default_value = 1
-        mask = texture("fixture-mask", [(0, 0, 0)] * 3 + [(1, 1, 1)], "Emission Color")
+        mask = texture("fixture-mask", [(0, 0, 0)] * 3 + [(1, 1, 1), (0, 0, 0)], "Emission Color")
         uv_node = nodes.new("ShaderNodeUVMap")
         uv_node.uv_map = emissive_uv.name
         material.node_tree.links.new(uv_node.outputs["UV"], mask.inputs["Vector"])
@@ -69,7 +69,7 @@ def textured_windows(shape, emissive):
         u = shape.data.vertices[loop.vertex_index].co.x / 5
         base_uv.data[loop.index].uv = (u, 0.5)
         if emissive_uv is not None:
-            emissive_uv.data[loop.index].uv = (u + 0.25, 0.5)
+            emissive_uv.data[loop.index].uv = (u + 0.2, 0.5)
 
 
 def facade_fixture(shape):
@@ -154,12 +154,30 @@ def polygon_mass(polygon, apex=None, top_shift=(0, 0)):
     return shape
 
 
+def roof_sections():
+    sections = []
+    for x, floors, color in [(0, 1, (0, 1, 0)), (7.5, 2, (0, 0, 1))]:
+        shape = polygon_mass([(x, 0), (x + 5, 0), (x + 5, 7.5), (x, 7.5)])
+        for vertex in shape.data.vertices:
+            vertex.co.z *= floors
+        roof = bpy.data.materials.new("roof")
+        roof.use_nodes = True
+        roof.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (*color, 1)
+        shape.data.materials.append(roof)
+        shape.data.polygons[-1].material_index = 1
+        sections.append(shape)
+    shape = sections[0]
+    bpy.context.view_layer.objects.active = shape
+    bpy.ops.object.join()
+    return shape
+
+
 root = Path(sys.argv[sys.argv.index("--") + 1])
 for name in (
     "valid", "off grid", "missing role", "over budget", "facade",
     "color windows", "emissive windows", "offset parcel", "triangle",
     "octagonal pyramid", "free roof", "rotated 30", "L wing", "acute angle",
-    "short wall", "tilted wall",
+    "short wall", "tilted wall", "roof sections",
 ):
     folder = root / name
     folder.mkdir()
@@ -197,7 +215,9 @@ for name in (
         "acute angle": ([(5, 0), (6.25, 10), (3.75, 10)], None),
         "short wall": ([(0, 0), (0.9, 0), (0.9, 5), (0, 5)], None),
     }
-    if name in polygon_fixtures:
+    if name == "roof sections":
+        shape = roof_sections()
+    elif name in polygon_fixtures:
         shape = polygon_mass(*polygon_fixtures[name])
         if name in ("octagonal pyramid", "rotated 30"):
             polygon_windows(shape)
@@ -214,13 +234,13 @@ for name in (
                     vertex.co[axis] += (6.25, 8.75)[axis]
             if name == "off grid" and vertex.co.x > 0:
                 vertex.co.x += 0.125
-    if name != "missing role":
+    if name == "missing role":
+        shape.data.materials.append(bpy.data.materials.new("Material"))
+    elif name != "roof sections":
         material = bpy.data.materials.new("wall_main")
         material.use_nodes = True
         material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (1, 0, 0, 1)
         shape.data.materials.append(material)
-    else:
-        shape.data.materials.append(bpy.data.materials.new("Material"))
     bpy.ops.wm.obj_export(
         filepath=str(folder / "shape.obj"), forward_axis="NEGATIVE_Z", up_axis="Y",
         export_uv=False, export_normals=False, export_materials=False,
