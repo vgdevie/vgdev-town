@@ -1,0 +1,39 @@
+import type { TrafficFrameStats } from "@vgdev/shared";
+
+export function mergeTrafficFrameStats(
+  previous: TrafficFrameStats | undefined,
+  next: TrafficFrameStats,
+): TrafficFrameStats {
+  if (!previous) return next;
+  const ticks = previous.ticks + next.ticks;
+  const average = (a: number, b: number) =>
+    ticks === 0 ? 0 : (a * previous.ticks + b * next.ticks) / ticks;
+  const phases = { ...next.phases };
+  const phaseMaxMs = { ...next.phaseMaxMs };
+  for (const key of Object.keys(phases) as (keyof typeof phases)[]) {
+    phases[key] = average(previous.phases[key], next.phases[key]);
+    phaseMaxMs[key] = Math.max(previous.phaseMaxMs[key], next.phaseMaxMs[key]);
+  }
+  return {
+    ...next,
+    elapsedSeconds: previous.elapsedSeconds + next.elapsedSeconds,
+    ticks,
+    requestQueueWaitMs: Math.max(previous.requestQueueWaitMs, next.requestQueueWaitMs),
+    tickMs: {
+      average: average(previous.tickMs.average, next.tickMs.average),
+      max: Math.max(previous.tickMs.max, next.tickMs.max),
+    },
+    phases,
+    phaseMaxMs,
+    routing: {
+      ...next.routing,
+      searches: previous.routing.searches + next.routing.searches,
+      searchMs: previous.routing.searchMs + next.routing.searchMs,
+      searchMsMax: Math.max(previous.routing.searchMsMax, next.routing.searchMsMax),
+      cacheHits: previous.routing.cacheHits + next.routing.cacheHits,
+      cacheMisses: previous.routing.cacheMisses + next.routing.cacheMisses,
+      queueWaitSMax: Math.max(previous.routing.queueWaitSMax, next.routing.queueWaitSMax),
+      nodesExpanded: previous.routing.nodesExpanded + next.routing.nodesExpanded,
+    },
+  };
+}

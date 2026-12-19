@@ -341,8 +341,11 @@ pub mod traffic {
         pub const EXTERNAL_VEHICLE_MIX: [f64; 4] = [0.18, 0.09, 0.7, 0.03];
     }
     pub const DEFAULT_AGENT_CAPACITY: i32 = 20000;
-    pub const ROUTE_SEARCHES_PER_TICK: i32 = 32;
-    pub const ROUTE_CACHE_ENTRIES: i32 = 4096;
+    pub const ROUTE_CACHE_PAIRS: i32 = 4096;
+    pub const ROUTE_LANDMARKS: i32 = 4;
+    pub const ROUTE_BUDGET_MS: i32 = 2;
+    pub const ROUTE_MAX_WAIT_SECONDS: i32 = 10;
+    pub const ROUTE_WEIGHT_EPS: f64 = 0.1;
     pub const STUCK_REROUTE_SECONDS: i32 = 60;
     pub const STUCK_REMOVAL_SECONDS: i32 = 180;
     pub const ROUTE_DRIVER_BIAS_SIGMA: f64 = 0.35;
@@ -358,7 +361,6 @@ pub mod traffic {
     pub const CONGESTION_SAMPLE_SECONDS: i32 = 5;
     pub const CONGESTION_SMOOTHING_ALPHA: f64 = 0.25;
     pub const CONGESTION_WEIGHT: f64 = 0.7;
-    pub const CONGESTION_ROUTE_INVALIDATION_RATIO: f64 = 0.05;
     pub const CONGESTION_REROUTE_GAIN: f64 = 0.2;
     pub const CONGESTION_PORTAL_LOOKAHEAD_METERS: i32 = 20;
     pub const CONGESTION_SPEED_RATIO_FAST: f64 = 0.8;

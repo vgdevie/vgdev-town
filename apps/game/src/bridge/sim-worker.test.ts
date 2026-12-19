@@ -663,7 +663,7 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     command({ t: "origin.set", chunk: view.cameraChunk });
     command(view);
     expect(source.transitFrames).toHaveLength(0);
-    command({ t: "vehicles.request" });
+    command({ t: "vehicles.request", requestedAtMs: performance.timeOrigin + 91 });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(1));
     expect(source.transitFrames[0]).toEqual({
       elapsed: 0,
@@ -672,6 +672,8 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     });
     const frame = messages.find((message) => message.t === "vehicles.frame");
     expect(frame?.tick).toBe(5);
+    expect(frame?.stats?.ticks).toBe(5);
+    expect(frame?.stats?.requestQueueWaitMs).toBe(9);
     expect(frame?.count).toBe(1);
     expect(frame?.gameTimeSeconds).toBe(123);
     expect(frame?.vehicleIds).toEqual(new BigUint64Array([42n]));

@@ -85,7 +85,10 @@ for (const [size, seed, target] of [
     page,
   }) => {
     test.setTimeout(120_000);
-    await page.addInitScript(() => {
+    await page.addInitScript((checkRouteWork) => {
+      const observed = new WeakSet<Worker>();
+      let searches = 0;
+      let nodes = 0;
       Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
         apply(post, worker, args) {
           if (args[0]?.command?.t === "vehicles.request") {
@@ -93,11 +96,21 @@ for (const [size, seed, target] of [
             if (document.querySelector(".world-loading:not([hidden])")) {
               document.documentElement.dataset.testTrafficDuringLoading = "true";
             }
+            if (checkRouteWork && !observed.has(worker)) {
+              observed.add(worker);
+              worker.addEventListener("message", ({ data }: MessageEvent) => {
+                if (data?.t !== "vehicles.frame" || !data.stats) return;
+                searches += data.stats.routing.searches;
+                nodes += data.stats.routing.nodesExpanded;
+                document.documentElement.dataset.testTrafficRouteWork =
+                  `${searches},${nodes}`;
+              });
+            }
           }
           return Reflect.apply(post, worker, args);
         },
       });
-    });
+    }, size === "128");
     await page.goto("/");
     await page.locator("#new-map").click();
     await page.locator("#map-size").selectOption(size);
@@ -130,6 +143,18 @@ for (const [size, seed, target] of [
       "true",
     );
     await record.click();
+    if (size === "128") {
+      const routeWork = async () =>
+        (await root.getAttribute("data-test-traffic-route-work") ?? "0,0")
+          .split(",")
+          .map(Number);
+      await expect.poll(async () => (await routeWork())[0], {
+        timeout: 45_000,
+      }).toBeGreaterThanOrEqual(64);
+      const [searches, nodes] = await routeWork();
+      expect(nodes / searches, `${nodes} expanded nodes for ${searches} searches`)
+        .toBeLessThanOrEqual(1_000);
+    }
     await page
       .getByRole("button", { name: "Stop performance recording" })
       .click();

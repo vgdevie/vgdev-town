@@ -110,17 +110,10 @@ impl TrafficSimulation {
                         continue;
                     }
                     for &exit in &gate_lanes[target].1 {
-                        let Some(path) = self.route_planner.find_route(
-                            &self.lanes,
-                            &self.next_lanes,
-                            &self.lateral_lanes,
-                            &self.lane_maneuvers,
-                            &self.maneuvers,
-                            entry,
-                            exit,
-                            VehicleType::CarA,
-                            0.0,
-                        ) else {
+                        let Some(path) =
+                            self.route_planner
+                                .find_route(entry, exit, VehicleType::CarA, 0.0)
+                        else {
                             continue;
                         };
                         let cost = self.route_planner.path_cost(

@@ -81,6 +81,103 @@ struct Access {
     position: f64,
 }
 
+type Capacity = [u64; Purpose::ALL.len()];
+
+#[derive(Default)]
+struct CityTargets {
+    zones: Vec<usize>,
+    ranks: Vec<usize>,
+    groups: Vec<std::ops::Range<usize>>,
+    weights: Vec<Capacity>,
+    tree: Vec<Capacity>,
+}
+
+impl CityTargets {
+    fn new(zones: &[Zone]) -> Self {
+        let mut accesses: Vec<_> = zones
+            .iter()
+            .enumerate()
+            .filter_map(|(zone, value)| {
+                let access = value.access?;
+                Some(((access.lane, access.position.to_bits()), zone))
+            })
+            .collect();
+        accesses.sort_unstable();
+        let mut index = Self {
+            zones: accesses.iter().map(|&(_, zone)| zone).collect(),
+            ranks: vec![usize::MAX; zones.len()],
+            groups: vec![0..0; accesses.len()],
+            weights: vec![Capacity::default(); accesses.len()],
+            tree: vec![Capacity::default(); accesses.len() + 1],
+        };
+        let mut start = 0;
+        while start < accesses.len() {
+            let end =
+                start + accesses[start..].partition_point(|entry| entry.0 == accesses[start].0);
+            for rank in start..end {
+                let zone = index.zones[rank];
+                index.ranks[zone] = rank;
+                index.groups[rank] = start..end;
+                index.update(zone, &zones[zone]);
+            }
+            start = end;
+        }
+        index
+    }
+
+    fn update(&mut self, zone: usize, value: &Zone) {
+        let rank = self.ranks[zone];
+        if rank == usize::MAX {
+            return;
+        }
+        let new = Purpose::ALL.map(|purpose| u64::from(purpose.target_capacity(value)));
+        let old = std::mem::replace(&mut self.weights[rank], new);
+        let mut node = rank + 1;
+        while node < self.tree.len() {
+            for purpose in 0..new.len() {
+                self.tree[node][purpose] = self.tree[node][purpose] - old[purpose] + new[purpose];
+            }
+            node += node & node.wrapping_neg();
+        }
+    }
+
+    fn total_before(&self, mut end: usize, purpose: usize) -> u64 {
+        let mut count = 0;
+        while end != 0 {
+            count += self.tree[end][purpose];
+            end &= end - 1;
+        }
+        count
+    }
+
+    fn select(&self, from: usize, purpose: Purpose, sample: f64) -> Option<usize> {
+        let group = self.groups.get(self.ranks[from])?;
+        let purpose = purpose as usize;
+        let prefix = self.total_before(group.start, purpose);
+        let excluded = self.total_before(group.end, purpose) - prefix;
+        let total = self.total_before(self.zones.len(), purpose) - excluded;
+        if total == 0 {
+            return None;
+        }
+        let mut rank = ((sample * total as f64) as u64).min(total - 1);
+        if rank >= prefix {
+            rank += excluded;
+        }
+        // Fenwick lower bound: descend the cumulative capacity without a scan.
+        let mut step = self.tree.len().next_power_of_two() / 2;
+        let mut position = 0;
+        while step != 0 {
+            let next = position + step;
+            if next < self.tree.len() && self.tree[next][purpose] <= rank {
+                rank -= self.tree[next][purpose];
+                position = next;
+            }
+            step /= 2;
+        }
+        self.zones.get(position).copied()
+    }
+}
+
 struct Zone {
     marker: world_format::TripMarker,
     kind: TripMarkerKind,
@@ -103,6 +200,7 @@ struct Departure {
     purpose: Purpose,
     credit: f64,
     tick_rate: f64,
+    pending: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +209,31 @@ struct Journey {
     to: usize,
     purpose: Purpose,
     finish: Access,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PendingCityTrip {
+    departure: usize,
+    start: Access,
+    journey: Journey,
+    vehicle: VehicleType,
+    bias: f64,
+    acceptance_sample: f64,
+}
+
+impl PendingCityTrip {
+    pub(super) fn hash(self, hasher: &mut impl Hasher) {
+        (
+            self.departure,
+            self.start.lane,
+            self.start.position.to_bits(),
+            self.journey.to,
+            self.vehicle,
+            self.bias.to_bits(),
+            self.acceptance_sample.to_bits(),
+        )
+            .hash(hasher);
+    }
 }
 
 pub(super) enum Arrival {
@@ -122,14 +245,26 @@ pub(super) enum Arrival {
 #[derive(Default)]
 pub(super) struct CityDemand {
     zones: Vec<Zone>,
+    targets: CityTargets,
     departures: Vec<Departure>,
     next_departure: usize,
-    main_component: Vec<bool>,
     in_flight: Vec<Option<Journey>>,
     warm_regions: VecDeque<([i32; 2], usize)>,
+    pending_routes: usize,
 }
 
 impl CityDemand {
+    pub(super) fn pending_routes(&self) -> usize {
+        self.pending_routes
+    }
+
+    pub(super) fn route_stops(&self) -> Vec<usize> {
+        self.zones
+            .iter()
+            .filter_map(|zone| zone.access.map(|access| access.lane))
+            .collect()
+    }
+
     fn depart(&mut self, trip: Journey) {
         self.zones[trip.from].departed += 1;
         match trip.purpose {
@@ -143,6 +278,8 @@ impl CityDemand {
             }
             _ => self.zones[trip.to].reserved_visits += 1,
         }
+        self.targets.update(trip.from, &self.zones[trip.from]);
+        self.targets.update(trip.to, &self.zones[trip.to]);
     }
 
     fn finish(&mut self, trip: Journey, outcome: Arrival) {
@@ -168,11 +305,16 @@ impl CityDemand {
             }
             _ => destination.reserved_visits -= 1,
         }
+        self.targets.update(trip.from, &self.zones[trip.from]);
+        self.targets.update(trip.to, &self.zones[trip.to]);
     }
 }
 
 impl TrafficSimulation {
     pub(crate) fn configure_city_trips(&mut self, sites: Vec<TripSite>) {
+        let old_stops = self.city.route_stops();
+        self.route_requests
+            .retain(|request| matches!(request.work, RouteWork::Reroute { .. }));
         let main_component = self.main_city_component();
         let lane_ids: BTreeMap<_, _> = self
             .lanes
@@ -280,6 +422,7 @@ impl TrafficSimulation {
                         })
                         .unwrap_or(0.0),
                     tick_rate: f64::from(zone.units) * tick_rate,
+                    pending: false,
                 })
             }));
         }
@@ -288,13 +431,17 @@ impl TrafficSimulation {
             in_flight.resize(self.capacity, None);
         }
         self.city = CityDemand {
+            targets: CityTargets::new(&zones),
             zones,
             departures,
             next_departure: 0,
-            main_component,
             in_flight,
             warm_regions: VecDeque::new(),
+            pending_routes: 0,
         };
+        if old_stops != self.city.route_stops() {
+            self.rebuild_road_routing();
+        }
     }
 
     pub(super) fn queue_city_warm_start(&mut self, regions: &BTreeSet<[i32; 2]>) {
@@ -309,8 +456,15 @@ impl TrafficSimulation {
     }
 
     pub(super) fn warm_start_city_trips(&mut self) -> bool {
+        if self.city.warm_regions.is_empty() {
+            return false;
+        }
+        let deadline = diagnostic_now_ms() + f64::from(traffic_constants::ROUTE_BUDGET_MS);
         let mut spawned = false;
         for _ in 0..traffic_constants::WARM_START_ROUTE_SEARCHES_PER_FRAME {
+            if diagnostic_now_ms() >= deadline {
+                break;
+            }
             let Some(&(region, index)) = self.city.warm_regions.front() else {
                 break;
             };
@@ -338,11 +492,11 @@ impl TrafficSimulation {
             }
             let start = self.city.zones[from].access.expect("connected departure");
             let sample = self.random_unit();
-            let Some((to, finish)) = self.city_target(from, start, purpose, sample) else {
+            let Some((to, finish)) = self.city_target(from, purpose, sample) else {
                 continue;
             };
             let vehicle = purpose.vehicle(self.random_unit());
-            let Some(path) = self.city_route(start, finish, vehicle) else {
+            let Some(path) = self.city_route(start, finish, vehicle, 0.0) else {
                 continue;
             };
             let seconds = self.route_planner.path_cost(
@@ -466,19 +620,14 @@ impl TrafficSimulation {
                     .min(f64::from(zone.units));
             }
         }
-        let mut attempts = 0;
         for _ in 0..count {
-            if *budget == 0
-                || attempts >= traffic_constants::ROUTE_SEARCHES_PER_TICK
-                || self.route_searches_last_tick
-                    >= traffic_constants::ROUTE_SEARCHES_PER_TICK as usize
-            {
+            if *budget == 0 {
                 break;
             }
             let index = self.city.next_departure;
             self.city.next_departure = (index + 1) % count;
             let source = &self.city.departures[index];
-            if source.credit < 1.0 {
+            if source.credit < 1.0 || source.pending {
                 continue;
             }
             let from = source.from;
@@ -493,89 +642,105 @@ impl TrafficSimulation {
             {
                 continue;
             }
-            attempts += 1;
             let sample = self.random_unit();
-            let Some((to, finish)) = self.city_target(from, start, purpose, sample) else {
+            *budget -= 1;
+            let Some((to, finish)) = self.city_target(from, purpose, sample) else {
                 self.city.zones[from].no_target += 1;
                 self.city.departures[index].credit -= 1.0;
                 continue;
             };
             let vehicle = purpose.vehicle(self.random_unit());
-            let Some(path) = self.city_route(start, finish, vehicle) else {
-                self.city.zones[from].no_target += 1;
-                self.city.departures[index].credit -= 1.0;
-                continue;
-            };
-            let seconds = self.route_planner.path_cost(
-                &self.lanes,
-                &self.next_lanes,
-                &self.lateral_lanes,
-                &self.lane_maneuvers,
-                &self.maneuvers,
-                &path,
-                vehicle,
-                0.0,
-            );
-            // Propose by available capacity, then accept by travel time: the two
-            // weights multiply without precomputing every origin/destination pair.
-            if self.random_unit() >= (-purpose.beta() * seconds).exp() {
-                continue;
-            }
+            let bias =
+                (self.random_unit() * 2.0 - 1.0) * traffic_constants::ROUTE_DRIVER_BIAS_SIGMA;
+            let acceptance_sample = self.random_unit();
             let journey = Journey {
                 from,
                 to,
                 purpose,
                 finish,
             };
-            if let Some(entry) = path.iter().position(|&lane| self.lane_available(lane)) {
-                let lane = path[entry] as usize;
-                let position = if entry == 0 { start.position } else { 0.0 };
-                if self.free_slots.is_empty() || !self.has_spawn_gap(lane, position) {
-                    continue;
-                }
-                let slot = self.initialize_agent(vehicle, lane, position, finish.lane as u32, true);
-                self.routes[slot].extend_from_slice(&path[entry + 1..]);
-                self.city.in_flight[slot] = Some(journey);
-                self.city.depart(journey);
-                self.register_agent_on_lane(slot, lane);
-            } else {
-                self.city.depart(journey);
-                self.city.finish(journey, Arrival::Flow);
-            }
-            self.city.departures[index].credit -= 1.0;
-            *budget -= 1;
+            self.city.departures[index].pending = true;
+            self.city.pending_routes += 1;
+            self.route_requests.push_back(RouteRequest {
+                queued_tick: self.tick,
+                work: RouteWork::City(PendingCityTrip {
+                    departure: index,
+                    start,
+                    journey,
+                    vehicle,
+                    bias,
+                    acceptance_sample,
+                }),
+            });
         }
     }
 
-    fn city_target(
-        &self,
-        from: usize,
-        start: Access,
-        purpose: Purpose,
-        sample: f64,
-    ) -> Option<(usize, Access)> {
-        let candidates = || {
-            self.city
-                .zones
-                .iter()
-                .enumerate()
-                .filter_map(|(index, zone)| {
-                    let access = zone.access?;
-                    (index != from
-                        && (access.lane != start.lane || access.position != start.position))
-                        .then_some((index, access, purpose.target_capacity(zone)))
-                })
+    pub(super) fn service_city_trip(&mut self, trip: PendingCityTrip, expired: bool) {
+        self.city.pending_routes -= 1;
+        self.city.departures[trip.departure].pending = false;
+        let Journey {
+            from,
+            to,
+            purpose,
+            finish,
+        } = trip.journey;
+        if !expired
+            && (self.trip_intensity == 0.0
+                || !purpose.can_depart(&self.city.zones[from])
+                || purpose.target_capacity(&self.city.zones[to]) == 0)
+        {
+            return;
+        }
+        let Some(path) = (!expired)
+            .then(|| self.city_route(trip.start, finish, trip.vehicle, trip.bias))
+            .flatten()
+        else {
+            self.route_refusals += 1;
+            self.city.zones[from].no_target += 1;
+            self.city.departures[trip.departure].credit =
+                (self.city.departures[trip.departure].credit - 1.0).max(0.0);
+            return;
         };
-        let total: u32 = candidates().map(|(_, _, capacity)| capacity).sum();
-        let mut remaining = (sample * f64::from(total)) as u32;
-        candidates().find_map(|(index, access, weight)| {
-            if remaining < weight {
-                Some((index, access))
-            } else {
-                remaining -= weight;
-                None
+        let seconds = self.route_planner.path_cost(
+            &self.lanes,
+            &self.next_lanes,
+            &self.lateral_lanes,
+            &self.lane_maneuvers,
+            &self.maneuvers,
+            &path,
+            trip.vehicle,
+            0.0,
+        );
+        // Capacity chooses the proposal; travel time controls its probability of departure.
+        if trip.acceptance_sample >= (-purpose.beta() * seconds).exp() {
+            return;
+        }
+        if let Some(entry) = path.iter().position(|&lane| self.lane_available(lane)) {
+            let lane = path[entry] as usize;
+            let position = if entry == 0 { trip.start.position } else { 0.0 };
+            if self.free_slots.is_empty() || !self.has_spawn_gap(lane, position) {
+                return;
             }
-        })
+            let slot =
+                self.initialize_agent(trip.vehicle, lane, position, finish.lane as u32, true);
+            self.driver_bias[slot] = trip.bias;
+            self.routes[slot].extend_from_slice(&path[entry + 1..]);
+            self.city.in_flight[slot] = Some(trip.journey);
+            self.city.depart(trip.journey);
+            self.register_agent_on_lane(slot, lane);
+        } else {
+            self.city.depart(trip.journey);
+            self.city.finish(trip.journey, Arrival::Flow);
+        }
+        self.city.departures[trip.departure].credit =
+            (self.city.departures[trip.departure].credit - 1.0).max(0.0);
+    }
+
+    fn city_target(&self, from: usize, purpose: Purpose, sample: f64) -> Option<(usize, Access)> {
+        let target = self.city.targets.select(from, purpose, sample)?;
+        self.city.zones[target]
+            .access
+            .map(|access| (target, access))
     }
 
     fn city_route(
@@ -583,50 +748,11 @@ impl TrafficSimulation {
         start: Access,
         finish: Access,
         vehicle: VehicleType,
+        bias: f64,
     ) -> Option<Vec<u32>> {
-        let same_lane = start.lane == finish.lane;
-        if same_lane && start.position < finish.position {
-            return self
-                .lane_available_for_route(start.lane)
-                .then(|| vec![start.lane as u32]);
-        }
-        let entry = if same_lane {
-            self.next_lanes[start.lane]
-                .iter()
-                .chain(&self.lateral_lanes[start.lane])
-                .map(|&lane| lane as usize)
-                .find(|&lane| {
-                    lane != start.lane
-                        && self.city.main_component[lane]
-                        && self.lane_available_for_route(lane)
-                })?
-        } else {
-            start.lane
-        };
-        self.route_searches_last_tick += 1;
-        let route_search_start = diagnostic_now_ms();
-        let mut path = self.route_planner.find_route(
-            &self.lanes,
-            &self.next_lanes,
-            &self.lateral_lanes,
-            &self.lane_maneuvers,
-            &self.maneuvers,
-            entry,
-            finish.lane,
-            vehicle,
-            0.0,
-        )?;
-        self.route_planner.record_search_duration(
-            diagnostic_now_ms() - route_search_start,
-        );
-        if same_lane {
-            path.insert(0, start.lane as u32);
-        }
-        Some(path)
-    }
-
-    fn lane_available_for_route(&self, lane: usize) -> bool {
-        self.lanes[lane].drivable && !self.lanes[lane].closed
+        let wrap = start.lane == finish.lane && start.position >= finish.position;
+        self.route_planner
+            .find_route_with_wrap(start.lane, finish.lane, vehicle, bias, wrap)
     }
 
     pub(super) fn city_reached_destination(&self, slot: usize, position: f64) -> bool {
@@ -732,6 +858,33 @@ mod tests {
             (morning, home.arrived, sim.state_hash())
         };
         assert_eq!(run(42), run(42));
+    }
+
+    #[test]
+    fn city_target_excludes_shared_access_and_updates_commute_capacity() {
+        let mut world = marked_world(&[(-3, -1, Home, 4), (0, 1, Work, 4), (3, 1, Work, 4)]);
+        world
+            .build_road_path(&[(-5, 0), (5, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        let mut sim = simulation(&world, 42);
+        let purpose = Purpose::CommuteOut;
+        assert_eq!(sim.city.zones[0].kind, Home);
+        assert!(sim.city.targets.select(0, purpose, 0.0).is_some());
+        sim.city.zones[1].access = sim.city.zones[0].access;
+        sim.city.zones[2].units = 1;
+        sim.city.targets = CityTargets::new(&sim.city.zones);
+        let (to, finish) = sim.city_target(0, purpose, 0.0).unwrap();
+        assert_eq!(to, 2);
+        let trip = Journey {
+            from: 0,
+            to,
+            purpose,
+            finish,
+        };
+        sim.city.depart(trip);
+        assert_eq!(sim.city_target(0, purpose, 0.5).map(|(to, _)| to), None);
+        sim.city.finish(trip, Arrival::Lost);
+        assert_eq!(sim.city_target(0, purpose, 0.5).map(|(to, _)| to), Some(2));
     }
 
     #[test]

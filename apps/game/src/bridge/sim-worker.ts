@@ -997,11 +997,6 @@ async function handleMessage(input: unknown): Promise<void> {
     );
     trafficLostSeconds += Math.max(0, elapsedRaw - elapsed);
     lastTrafficFrame = now;
-    const tickStatsBefore = JSON.parse(
-      changeWorld(() => currentWorld.transitTickStats()),
-    ) as {
-      ticks: number;
-    };
     const frame = currentWorld.transitFrame(
       elapsed,
       ...trafficOrigin,
@@ -1069,15 +1064,15 @@ async function handleMessage(input: unknown): Promise<void> {
         queue: number;
       };
     };
-    const requestedAtMs =
+    const requestQueueWaitMs =
       typeof input.requestedAtMs === "number"
-        ? input.requestedAtMs
-        : now;
+        ? Math.max(0, performance.timeOrigin + now - input.requestedAtMs)
+        : 0;
     const stats: TrafficFrameStats = {
       elapsedSeconds: elapsed,
-      ticks: Math.max(0, tickStats.ticks - tickStatsBefore.ticks),
+      ticks: tickStats.ticks,
       lostSeconds: trafficLostSeconds,
-      requestQueueWaitMs: Math.max(0, now - requestedAtMs),
+      requestQueueWaitMs,
       tickMs: {
         average: tickStats.tick_ms_avg,
         max: tickStats.tick_ms_max,

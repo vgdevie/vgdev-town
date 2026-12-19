@@ -84,6 +84,7 @@ import { createDebugTools, nextWallType } from "./ui/debug-tools";
 import { createIntersectionPanel } from "./ui/intersection-panel";
 import { attachRenderRecovery } from "./render/render-recovery";
 import { PerfRecorder, type PerfValue } from "./render/perf-recorder";
+import { mergeTrafficFrameStats } from "./render/traffic-perf-sample";
 import { activeMeshStats, MESH_CATEGORIES } from "./render/perf-metrics";
 import { createPerfRecordPanel } from "./ui/perf-record-panel";
 import { SceneInstrumentation } from "@babylonjs/core/Instrumentation/sceneInstrumentation.js";
@@ -815,10 +816,17 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   );
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
-    if (perfRecorder.recording) {
+    if (perfRecorder.recording && activePerfRevision === perfRecordingRevision) {
       perfVehicleFrames++;
       const { count, tick, gameTimeSeconds } = frame;
-      perfTrafficFrame = { count, tick, gameTimeSeconds, stats: frame.stats };
+      perfTrafficFrame = {
+        count,
+        tick,
+        gameTimeSeconds,
+        stats: frame.stats
+          ? mergeTrafficFrameStats(perfTrafficFrame?.stats, frame.stats)
+          : perfTrafficFrame?.stats,
+      };
     }
     if (acknowledgedOrigin !== originRevision) return;
     try {
@@ -2330,6 +2338,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       values[`${category}_m`] = categories[category].meshes;
       values[`${category}_i`] = categories[category].instances;
     }
+    perfTrafficFrame = undefined;
     perfVehicleFrames = 0;
     perfChunkMessages = 0;
     perfChunkHandleMs = 0;
@@ -2486,7 +2495,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       ) {
         client.sendCommand({
           t: "vehicles.request",
-          requestedAtMs: performance.now(),
+          requestedAtMs: performance.timeOrigin + performance.now(),
         });
         trafficFramePending = true;
       }
