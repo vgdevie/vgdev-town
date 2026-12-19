@@ -47,7 +47,11 @@ test("WebGL context loss restores the world without a menu round-trip @ui", asyn
   page,
 }) => {
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 60000 });
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 60000 },
+  );
   await page.evaluate(async () => {
     const canvas = document.querySelector("canvas");
     const gl = canvas?.getContext("webgl2");

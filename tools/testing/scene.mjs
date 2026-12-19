@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
+import { testPort } from "./test-ports.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const gameRoot = path.join(root, "apps", "game");
@@ -72,9 +73,9 @@ async function renderScene(input) {
   }
 
   const { chromium } = requireFromGame("@playwright/test");
-  const serverResponse = await fetch("http://127.0.0.1:5173").catch(
-    () => undefined,
-  );
+  const port = testPort();
+  const origin = `http://127.0.0.1:${port}`;
+  const serverResponse = await fetch(origin).catch(() => undefined);
   let server;
   if (!serverResponse?.ok) {
     const vitePath = requireFromGame.resolve("vite");
@@ -82,7 +83,7 @@ async function renderScene(input) {
     server = await createServer({
       configFile: path.join(gameRoot, "vite.config.ts"),
       root: gameRoot,
-      server: { host: "127.0.0.1", port: 5173, strictPort: true },
+      server: { host: "127.0.0.1", port, strictPort: true },
     });
     await server.listen();
   }
@@ -106,7 +107,7 @@ async function renderScene(input) {
       camera,
       rotate: rotation,
     });
-    await page.goto(`http://127.0.0.1:5173/?${query}`, {
+    await page.goto(`${origin}/?${query}`, {
       waitUntil: "domcontentloaded",
     });
     await page.locator("#app").waitFor({ state: "visible", timeout: 30000 });

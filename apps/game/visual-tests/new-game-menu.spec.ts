@@ -562,10 +562,10 @@ test("autosaved city opens automatically and survives returning to menu @ui", as
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
+    { timeout: 90_000 },
   );
   await expect(page.locator("#new-game-menu")).toBeHidden();
   await expect(page.locator("#main-menu")).toBeVisible();

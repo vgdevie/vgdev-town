@@ -71,7 +71,9 @@ test("loaded routes already contain traffic and HUD controls pause and resume th
   });
   await page.goto("/?map=128&preset=plain&seed=42");
   const app = page.locator("#app");
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90000 });
+  await expect(app).toHaveAttribute("data-first-traffic-count", /^\d+$/, {
+    timeout: 90000,
+  });
   expect(
     Number(await app.getAttribute("data-first-traffic-count")),
   ).toBeGreaterThan(8);
@@ -138,7 +140,11 @@ test("traffic debug layers and screenshot mode use Worker data @traffic @ui", as
     });
   });
   await page.goto("/?map=128&preset=plain&seed=42&trafficDebug=1");
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90000 });
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 90000 },
+  );
 
   const panel = page.getByRole("region", { name: "Traffic debug" });
   await expect(panel).toBeVisible();

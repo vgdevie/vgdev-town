@@ -10,6 +10,13 @@ export const ROAD_PREVIEW_VIEWPORT = { width: 1600, height: 900 };
 
 export const TEST_SCENES: readonly TestScene[] = [
   {
+    id: "menu_planet",
+    description: "Standalone orbital menu preview",
+    area: "ui",
+    defaultCamera: "0",
+    viewport: { width: 1280, height: 720 },
+  },
+  {
     id: "grid_basic",
     description: "Basic generated world and editable terrain",
     area: "chunks",

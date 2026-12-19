@@ -10,6 +10,7 @@ export {
   type BuildingValidationCode,
 } from "./building-validation-codes.js";
 export { ROAD_PROFILES } from "./road-profiles.js";
+export { MENU_PLANET, PLANET_SEED } from "./menu-planet.js";
 export type { RoadProfileId } from "./road-profiles.js";
 export {
   ROAD_CATALOG,
