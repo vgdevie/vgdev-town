@@ -55,4 +55,5 @@
 
 ## Трафик (ADR 0031)
 - Тик микроуровня ≤ 4 мс при 2 тыс. машин в микрозоне на эталонном телефоне; мезошаг ≤ 6 мс при 20 тыс. машин на уровне мезо; долг времени в норме = 0, события `traffic.lag` на 10-минутном прогоне тестового города — не больше 1.
-- Запись производительности содержит колонки воркера трафика (`traffic_tick_ms_avg/max`, `traffic_ticks`, `traffic_lag_s`, `traffic_route_queue`, `traffic_micro`, `traffic_meso`, `traffic_aggregate`, остановки по причинам) и события воркеров, выровненные по времени с кадрами рендера.
+- Маршрутизация (ADR 0032): не больше `ROUTE_BUDGET_MS` (2 мс) за тик плюс один начатый поиск; после прогрева доля попаданий в кэш пар ≥ 90 % на тестовом городе; ожидание маршрута в очереди ≤ 2 с в 95 % поездок.
+- Запись производительности содержит колонки воркера трафика (`traffic_tick_ms_avg/max` — максимум за интервал строки, `traffic_ticks`, `traffic_lag_s`, `traffic_route_queue`, `traffic_micro`, `traffic_meso`, `traffic_aggregate`, остановки по причинам, маршрутизация: `route_searches`, `route_search_ms`, `route_search_ms_max`, `route_cache_hits`, `route_cache_misses`, `route_queue_len`, `route_queue_wait_s_max`, `trips_waiting_route`, `route_nodes_expanded`) и события воркеров, выровненные по времени с кадрами рендера.
