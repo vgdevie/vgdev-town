@@ -2,12 +2,13 @@ use super::*;
 
 type SelectedBridgePier = ((i32, i32), bool);
 
-pub(super) fn select_bridge_pier<S: ChunkSource>(
-    world: &mut ChunkWorld<S>,
+pub(super) fn select_bridge_pier(
+    bounds: crate::world::WorldBounds,
     index: &CatalogIndex,
     road: &PlacedRoad,
     direction: (i32, i32),
     existing: &[GlobalRoadPiece],
+    mut building_occupies: impl FnMut((i32, i32)) -> Result<bool, WorldError>,
 ) -> Result<Option<SelectedBridgePier>, WorldError> {
     let tile = (road.x, road.z);
     let shape = definition(index, road)?;
@@ -34,10 +35,10 @@ pub(super) fn select_bridge_pier<S: ChunkSource>(
     }
     let mut seen = BTreeSet::new();
     for (candidate, shared) in candidates {
-        if !seen.insert(candidate) || !world.bounds().contains_tile(candidate.0, candidate.1) {
+        if !seen.insert(candidate) || !bounds.contains_tile(candidate.0, candidate.1) {
             continue;
         }
-        if world.building_occupies(candidate)? {
+        if building_occupies(candidate)? {
             continue;
         }
         let mut blocked = false;
@@ -177,10 +178,20 @@ struct BridgeRenderAbutment {
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
+    #[cfg(test)]
     pub(crate) fn bridge_render_parts(
         &mut self,
         cx: i32,
         cz: i32,
+    ) -> Result<BridgeRenderParts, WorldError> {
+        self.bridge_render_parts_with_occupancy(cx, cz, Self::building_occupies)
+    }
+
+    pub(crate) fn bridge_render_parts_with_occupancy(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        mut building_occupies: impl FnMut(&mut Self, (i32, i32)) -> Result<bool, WorldError>,
     ) -> Result<BridgeRenderParts, WorldError> {
         if !self.is_resident(cx, cz) {
             return Err(WorldError::Source(format!(
@@ -287,9 +298,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
             if shape.shape == "slope"
                 || (ends.is_empty() && is_piece_pier_station(shape, (road.x, road.z), direction))
             {
-                if let Some(((x, z), shared)) =
-                    select_bridge_pier(self, index, &road, direction, &existing)?
-                {
+                if let Some(((x, z), shared)) = select_bridge_pier(
+                    self.bounds(),
+                    index,
+                    &road,
+                    direction,
+                    &existing,
+                    |tile| building_occupies(self, tile),
+                )? {
                     let mut column_owner = (road.x, road.z);
                     let mut reciprocal = false;
                     for other in existing.iter().map(GlobalRoadPiece::placed) {
@@ -317,9 +333,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
                         {
                             continue;
                         }
-                        if let Some((selected, _)) =
-                            select_bridge_pier(self, index, &other, direction, &existing)?
-                        {
+                        if let Some((selected, _)) = select_bridge_pier(
+                            self.bounds(),
+                            index,
+                            &other,
+                            direction,
+                            &existing,
+                            |tile| building_occupies(self, tile),
+                        )? {
                             if selected == (x, z) {
                                 column_owner = column_owner.min((other.x, other.z));
                             }
@@ -609,6 +630,22 @@ mod tests {
             .collect::<BTreeSet<_>>();
         assert_eq!(positions.len(), piers.len(), "piers are duplicated");
         assert_eq!(positions, tiles(&preview_piers));
+    }
+
+    #[test]
+    fn rendered_bridge_uses_occupancy_supplied_for_the_candidate_tile() {
+        let mut world = world();
+        diagonal_ramp_bridge(&mut world);
+        assert!(world
+            .bridge_render_parts(0, 0)
+            .unwrap()
+            .piers
+            .iter()
+            .any(|pier| (pier.x, pier.z) == (1, 5)));
+        let parts = world
+            .bridge_render_parts_with_occupancy(0, 0, |_, tile| Ok(tile == (1, 5)))
+            .unwrap();
+        assert!(parts.piers.iter().all(|pier| (pier.x, pier.z) != (1, 5)));
     }
 
     #[test]

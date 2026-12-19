@@ -100,6 +100,17 @@ test("model geometry replaces procedural masses, facades and details", async () 
   );
 });
 
+test("building descriptions accept a 20×20 footprint but reject larger sides", async () => {
+  const validate = (footprint_tiles) =>
+    validateBuildingDescription({ ...validDescription, footprint_tiles });
+  assert.deepEqual((await validate([20, 20])).errors, []);
+  const { errors } = await validate([20, 21]);
+  assert.deepEqual(
+    errors.map(({ code, path }) => [code, path]),
+    [["INVALID_FOOTPRINT", "/footprint_tiles"]],
+  );
+});
+
 test("validates LOD1 mesh groups against the two-material budget", () => {
   assert.deepEqual(
     validateLod1MaterialBudget([

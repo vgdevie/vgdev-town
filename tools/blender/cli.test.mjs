@@ -428,6 +428,37 @@ test(
       },
     );
     await t.test(
+      "accepts a 20×20 polygonal parcel and reports oversized notes without assuming rectangular walls",
+      async () => {
+        const directory = join(root, "triangle");
+        const path = join(directory, "notes.json");
+        const original = JSON.parse(await readFile(path, "utf8"));
+        try {
+          await writeFile(
+            path,
+            JSON.stringify({ ...original, footprint_tiles: [20, 20] }),
+          );
+          const accepted = await checkBundle(directory, { exportsOnly: true });
+          assert.equal(accepted.ok, true, JSON.stringify(accepted));
+          assert.deepEqual(accepted.files["shape.obj"].footprintTiles, [20, 20]);
+
+          await writeFile(
+            path,
+            JSON.stringify({ ...original, footprint_tiles: [21, 20] }),
+          );
+          const rejected = await checkBundle(directory, { exportsOnly: true });
+          assert.equal(rejected.ok, false);
+          assert.deepEqual(
+            rejected.issues.map(({ code }) => code),
+            ["MODEL_NOTES"],
+          );
+          assert.match(rejected.issues[0].message, /\/footprint_tiles\/0.*20/);
+        } finally {
+          await writeFile(path, JSON.stringify(original));
+        }
+      },
+    );
+    await t.test(
       "acute polygons and subminimum walls report their specific codes",
       async () => {
         for (const [name, code] of [

@@ -46,7 +46,7 @@ core.building.res_lowrise_03/
 - Пропсы: тот же формат без `description.json` (или с упрощённым), с `subcategory` и `cull_distance_m`.
 - Схемы: `packages/shared/schemas/{asset,building-description}.schema.json`.
 - `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md).
-- `footprint_tiles` — только прямоугольник `[w, d]` (Q63); экземпляр в мире — `../10-world/16-buildings-layer.md`.
+- `footprint_tiles` — только прямоугольник `[w, d]` (Q63), от 1 до 20 целых тайлов на сторону; экземпляр в мире — `../10-world/16-buildings-layer.md`.
 - Если `description_hash` или версии генератора/модулей не совпадают с текущими → ассет помечается к пересборке.
 
 ## Уровни детализации в `asset.json`

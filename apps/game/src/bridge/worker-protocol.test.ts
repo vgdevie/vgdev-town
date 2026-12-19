@@ -396,6 +396,8 @@ it("validates the deferred building command shapes", () => {
   for (const rotation of [-1, 4, 90, 180, 270, 0.5]) {
     expect(isBuildingCommand({ ...place, rotation })).toBe(false);
   }
+  expect(isBuildingCommand({ ...place, size: [20, 20], rotation: 0 })).toBe(true);
+  expect(isBuildingCommand({ ...place, size: [20, 21], rotation: 0 })).toBe(false);
   expect(isBuildingCommand({ t: "building.remove", tile: [0, 0] })).toBe(true);
   expect(
     isBuildingCommand({

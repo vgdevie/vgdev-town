@@ -938,6 +938,19 @@ export async function validateBuildingDescription(description, options = {}) {
   if (errors.length > 0) {
     return { errors: stableIssues(errors), warnings: [] };
   }
+  const maxFootprint = constants.building.maxFootprintTiles;
+  if (description.footprint_tiles.some((size) => size > maxFootprint)) {
+    return {
+      errors: [
+        makeCliIssue(
+          "INVALID_FOOTPRINT",
+          "/footprint_tiles",
+          `footprint_tiles must not exceed ${maxFootprint} tiles per side`,
+        ),
+      ],
+      warnings,
+    };
+  }
 
   let evidence;
   let evidenceIsValid = false;

@@ -45,7 +45,12 @@ declare module "*sim_core.js" {
   }
   export class WaterRenderWorld {
     constructor(minX: number, minZ: number, maxX: number, maxZ: number);
-    storeChunk(cx: number, cz: number, data: Uint8Array): void;
+    storeChunk(
+      cx: number,
+      cz: number,
+      data: Uint8Array,
+      buildingMask: Uint8Array,
+    ): void;
     removeChunk(cx: number, cz: number): void;
     getWaterChunk(cx: number, cz: number): Int32Array;
     free(): void;

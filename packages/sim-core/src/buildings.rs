@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use world_format::{
     decode_buildings_section, decode_chunk, encode_buildings_section, encode_chunk,
@@ -93,6 +93,15 @@ fn placements(cx: i32, cz: i32, data: &ChunkData) -> Result<Vec<PlacedBuilding>,
 
 impl<S: ChunkSource> ChunkWorld<S> {
     pub fn building_occupancy_mask(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
+        self.building_occupancy_mask_with_cache(cx, cz, &mut BTreeMap::new())
+    }
+
+    pub(crate) fn building_occupancy_mask_with_cache(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        placements_by_chunk: &mut BTreeMap<(i32, i32), Vec<PlacedBuilding>>,
+    ) -> Result<Vec<u8>, WorldError> {
         let bounds = self.bounds();
         if !bounds.contains_chunk(cx, cz) {
             return Err(WorldError::OutsideWorld(cx, cz));
@@ -110,14 +119,20 @@ impl<S: ChunkSource> ChunkWorld<S> {
             for source_x in min_x.div_euclid(i64::from(SIDE))..=max_x.div_euclid(i64::from(SIDE)) {
                 let source_x = source_x as i32;
                 let source_z = source_z as i32;
-                let resident = self.is_resident(source_x, source_z);
-                let bytes = self.get(source_x, source_z)?.to_vec();
-                if !resident {
-                    self.release(source_x, source_z);
+                let key = (source_x, source_z);
+                if let std::collections::btree_map::Entry::Vacant(entry) =
+                    placements_by_chunk.entry(key)
+                {
+                    let resident = self.is_resident(source_x, source_z);
+                    let bytes = self.get(source_x, source_z)?.to_vec();
+                    if !resident {
+                        self.release(source_x, source_z);
+                    }
+                    let data = decode_chunk(&bytes)
+                        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+                    entry.insert(placements(source_x, source_z, &data)?);
                 }
-                let data = decode_chunk(&bytes)
-                    .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-                for placed in placements(source_x, source_z, &data)? {
+                for placed in &placements_by_chunk[&key] {
                     for (x, z) in placed.tiles()? {
                         if chunk_of(x, z) == (cx, cz) && bounds.contains_tile(x, z) {
                             let index = tile_index(x, z);
@@ -419,6 +434,29 @@ mod tests {
             assert_eq!(world.redo().unwrap().len(), 4);
             assert!(world.building_at(0, 0).unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn largest_footprint_reaches_two_chunks_from_its_origin_chunk() {
+        let mut world = world();
+        for cz in -2..=0 {
+            for cx in -2..=0 {
+                world.get(cx, cz).unwrap();
+            }
+        }
+        let changed = world
+            .place_building("core:building/test", (20, 20), (-17, -17), 0)
+            .unwrap();
+        assert_eq!(changed.len(), 9);
+        world.release(-2, -2);
+        assert_eq!(world.building_at(2, 2).unwrap().unwrap().origin, (-17, -17));
+        let mask = world.building_occupancy_mask(0, 0).unwrap();
+        let index = tile_index(2, 2);
+        assert_ne!(mask[index / 8] & (1 << (index % 8)), 0);
+        assert!(world.building_at(3, 2).unwrap().is_none());
+        world.get(-2, -2).unwrap();
+        world.remove_building(2, 2).unwrap();
+        assert!(world.building_at(2, 2).unwrap().is_none());
     }
 
     #[test]

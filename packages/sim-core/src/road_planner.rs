@@ -1,4 +1,5 @@
 use super::*;
+use crate::buildings::PlacedBuilding;
 use crate::road_profiles::road_profile;
 
 #[path = "road_elevation.rs"]
@@ -112,6 +113,7 @@ struct PreparedRoad {
 struct RoadPlanningContext {
     chunks: BTreeMap<(i32, i32), RoadEditSnapshot>,
     building_masks: BTreeMap<(i32, i32), Vec<u8>>,
+    building_placements: BTreeMap<(i32, i32), Vec<PlacedBuilding>>,
     memo: PlannerMemo,
     invalid_ramps: Option<(BTreeSet<PlacedRoad>, std::rc::Rc<BTreeSet<PlacedRoad>>)>,
 }
@@ -282,7 +284,11 @@ impl RoadPlanningContext {
             tile.1.div_euclid(CHUNK_SIDE as i32),
         );
         if let std::collections::btree_map::Entry::Vacant(entry) = self.building_masks.entry(key) {
-            entry.insert(world.building_occupancy_mask(key.0, key.1)?);
+            entry.insert(world.building_occupancy_mask_with_cache(
+                key.0,
+                key.1,
+                &mut self.building_placements,
+            )?);
         }
         let offset = usize::from(local_of(tile.1)) * CHUNK_SIDE + usize::from(local_of(tile.0));
         Ok(self.building_masks[&key][offset / u8::BITS as usize]
@@ -3421,8 +3427,14 @@ fn resolve_bridge_supports<S: ChunkSource>(
             let road = planned
                 .get(position)
                 .ok_or_else(|| WorldError::InvalidEdit("bridge piece index is invalid".into()))?;
-            let selected =
-                super::bridge::select_bridge_pier(world, index, road, (dx, dz), existing)?;
+            let selected = super::bridge::select_bridge_pier(
+                world.bounds(),
+                index,
+                road,
+                (dx, dz),
+                existing,
+                |tile| world.building_occupies(tile),
+            )?;
             if let Some((pier, shared)) = selected {
                 supports.push(position);
                 piers.push(pier);

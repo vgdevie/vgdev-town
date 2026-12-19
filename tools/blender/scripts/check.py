@@ -460,9 +460,7 @@ def validate_shape(shape, points, masses, rules, topology, report):
                         rules["snapTolerance"],
                     )
                 ]
-                if not boundary_masses and not masses:
-                    axes_mismatch |= min(abs(normal.x), abs(normal.y)) > eps
-                elif any(not mass_is_polygonal(mass, rules) for mass in boundary_masses):
+                if any(not mass_is_polygonal(mass, rules) for mass in boundary_masses):
                     axes_mismatch |= min(abs(normal.x), abs(normal.y)) > eps
         if eps < abs(normal.z) < 1 - eps:
             horizontal = hypot(normal.x, normal.y)

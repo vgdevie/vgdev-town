@@ -1574,6 +1574,7 @@ impl ChunkSource for MissingRenderChunk {
 #[wasm_bindgen]
 pub struct WaterRenderWorld {
     world: ChunkWorld<MissingRenderChunk>,
+    building_masks: std::collections::BTreeMap<(i32, i32), [u8; world_format::WATER_MASK_BYTES]>,
 }
 
 #[wasm_bindgen]
@@ -1588,14 +1589,28 @@ impl WaterRenderWorld {
         };
         let world = ChunkWorld::new(bounds, MissingRenderChunk)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        Ok(Self { world })
+        Ok(Self {
+            world,
+            building_masks: std::collections::BTreeMap::new(),
+        })
     }
 
     #[wasm_bindgen(js_name = storeChunk)]
-    pub fn store_chunk(&mut self, cx: i32, cz: i32, data: Vec<u8>) -> Result<(), JsValue> {
+    pub fn store_chunk(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        data: Vec<u8>,
+        building_mask: Vec<u8>,
+    ) -> Result<(), JsValue> {
+        let building_mask = building_mask
+            .try_into()
+            .map_err(|_| JsValue::from_str("invalid building occupancy mask"))?;
         self.world
             .put(cx, cz, data)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        self.building_masks.insert((cx, cz), building_mask);
+        Ok(())
     }
 
     #[wasm_bindgen(js_name = removeChunk)]
@@ -1605,6 +1620,7 @@ impl WaterRenderWorld {
             return Err(JsValue::from_str("render chunk is not stored"));
         }
         self.world.resident.remove(&key);
+        self.building_masks.remove(&key);
         Ok(())
     }
 
@@ -1625,9 +1641,20 @@ impl WaterRenderWorld {
 
     #[wasm_bindgen(js_name = getBridgeParts)]
     pub fn get_bridge_parts(&mut self, cx: i32, cz: i32) -> Result<String, JsValue> {
+        let side = world_format::CHUNK_SIDE as i32;
+        let masks = &self.building_masks;
         let parts = self
             .world
-            .bridge_render_parts(cx, cz)
+            .bridge_render_parts_with_occupancy(cx, cz, |_, (x, z)| {
+                let key = (x.div_euclid(side), z.div_euclid(side));
+                let Some(mask) = masks.get(&key) else {
+                    // Pierce only tiles whose chunks (including their terrain) are available.
+                    return Ok(true);
+                };
+                let offset = (z.rem_euclid(side) * side + x.rem_euclid(side)) as usize;
+                let bits = u8::BITS as usize;
+                Ok(mask[offset / bits] & (1 << (offset % bits)) != 0)
+            })
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         serde_json::to_string(&parts).map_err(|error| JsValue::from_str(&error.to_string()))
     }

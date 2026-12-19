@@ -83,7 +83,6 @@ async function handle(message: MeshRequest): Promise<void> {
       throw new Error("Mesh worker is not configured.");
     if (message.t === "store") {
       const encoded = new Uint8Array(message.buffer);
-      waterWorld.storeChunk(message.cx, message.cz, encoded);
       const metadata = decodeTerrainWallMetadata(encoded);
       const roads = decodeRoadRenderTiles(message.cx, message.cz, encoded);
       const roadTiles: string[] = [];
@@ -95,6 +94,8 @@ async function handle(message: MeshRequest): Promise<void> {
       );
       if (message.buildingMask.byteLength !== maskBytes)
         throw new Error("Invalid building occupancy mask.");
+      const buildingMask = new Uint8Array(message.buildingMask);
+      waterWorld.storeChunk(message.cx, message.cz, encoded, buildingMask);
       const overrideCount = metadata[tileCount + maskBytes];
       const edgeOverrides = new Map<number, number>();
       for (let index = 0; index < overrideCount; index++) {
@@ -117,7 +118,7 @@ async function handle(message: MeshRequest): Promise<void> {
           metadata.slice(tileCount, tileCount + maskBytes),
         ),
         vegetationSuppression: decodeVegetationSuppression(encoded),
-        buildingMask: new Uint8Array(message.buildingMask),
+        buildingMask,
         edgeOverrides,
         roadTiles,
         roads: parseRoadRenderPlacements(

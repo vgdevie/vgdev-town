@@ -838,7 +838,7 @@ export const GAME_CONSTANTS = {
     fillLightIntensity: 0.45,
     sectionVersion: 1,
     maxBuildingsPerChunk: 128,
-    maxFootprintTiles: 8,
+    maxFootprintTiles: 20,
     maxIdBytes: 96,
     defaultFloorHeightPixels: 10,
     defaultFloorHeightMeters: 3.125,
