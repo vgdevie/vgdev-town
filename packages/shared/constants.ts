@@ -890,8 +890,9 @@ export const GAME_CONSTANTS = {
     facadeBayIncrementPixels: 1,
     lotCellsPerTile: 4,
     lotPadHeightPixels: 1,
-    maxLotSurfaces: 32,
-    maxLotProps: 64,
+    lotApronPixels: 4,
+    maxLotSurfaces: 100,
+    maxLotProps: 200,
     parkingCarStallCells: [1, 2],
     parkingTruckStallCells: [2, 5],
     parkingBusStallCells: [2, 5],
@@ -954,6 +955,8 @@ export const ROAD_RULER_MAX_TILES = GAME_CONSTANTS.roads.roadRulerMaxTiles;
 export const DEMOLISH_MAX_TILES = GAME_CONSTANTS.buildTools.demolishMaxTiles;
 export const BRIDGE_LEVEL_STEPS = GAME_CONSTANTS.terrain.bridgeLevelSteps;
 export const BUILDING_LOD_BUDGETS = {
+  baseAreaTiles: 16,
+  extraTrianglesPerTile: [16, 14, 1],
   lod0Triangles: 3000,
   lod1Triangles: 300,
   lod1ModelTrianglesPerVertex: 4,

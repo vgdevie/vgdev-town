@@ -15,6 +15,7 @@ import { buildMassShell } from "./mass.ts";
 import type { PointXZ, PointXYZ } from "./mass.ts";
 import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
 import { buildLotMeshes, buildLotProps } from "./lot.ts";
+import { lotSurfaceKind } from "./lot-surface.ts";
 import { massFacade, resolveMassFacade } from "./pattern.ts";
 import type { LotProps } from "./lot.ts";
 
@@ -741,6 +742,17 @@ function colorMesh(
   return { ...mesh, colors };
 }
 
+function lotColorFor(
+  description: BuildingDescription,
+  key: string,
+  palette: Uint8Array,
+  evidence?: FacadeEvidence,
+): Rgb {
+  return lotSurfaceKind(key) === "paving"
+    ? paletteColor(palette, GAME_CONSTANTS.roads.meshSidewalkPaletteIndex)
+    : materialColor(description, key, palette, evidence);
+}
+
 function averageLotColor(
   description: BuildingDescription,
   meshes: readonly MeshData[],
@@ -753,7 +765,7 @@ function averageLotColor(
     if (mesh.name === "lot_marking") continue;
     const match = /^lot_(.+)$/.exec(mesh.name);
     if (!match) continue;
-    const color = materialColor(description, match[1], palette, evidence);
+    const color = lotColorFor(description, match[1], palette, evidence);
     for (let index = 0; index < mesh.indices.length; index += 3) {
       const a = mesh.indices[index] * 3;
       const b = mesh.indices[index + 1] * 3;
@@ -796,6 +808,7 @@ export function buildBuildingGeometry(
     walls: MeshData;
     roof: MeshData;
     prisms: readonly ModelPrism[];
+    outlines?: Parameters<typeof buildLotMeshes>[1];
   },
 ): BuildingGeometry {
   if (palette.length === 0 || palette.length % 4 !== 0) {
@@ -893,7 +906,7 @@ export function buildBuildingGeometry(
       maxY = Math.max(maxY, y);
     }
   }
-  const lotMeshes = buildLotMeshes(description);
+  const lotMeshes = buildLotMeshes(description, model?.outlines);
   if (description.lot) {
     lod0.push(...lotMeshes);
     lod1SurfaceParts.push(
@@ -904,7 +917,7 @@ export function buildBuildingGeometry(
           if (!material) {
             throw new Error(`Unknown LOD1 lot surface mesh: ${mesh.name}`);
           }
-          const color = materialColor(description, material, palette, evidence);
+          const color = lotColorFor(description, material, palette, evidence);
           return colorMesh(mesh, () => color);
         }),
     );

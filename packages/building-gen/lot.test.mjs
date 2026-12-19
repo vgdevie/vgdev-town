@@ -64,26 +64,51 @@ function topArea(mesh) {
   return area / (mpp * mpp);
 }
 
-test("builds the lot pad from surfaces, markings and the mass cut-out", () => {
+test("paves beneath the building and around its walls without holes", () => {
   const meshes = buildLotMeshes(lotDescription());
   const byName = new Map(meshes.map((mesh) => [mesh.name, mesh]));
   assert.deepEqual(
     [...byName.keys()],
-    ["lot_marking", "lot_asphalt", "lot_lawn"],
+    ["lot_marking", "lot_asphalt", "lot_lawn", "lot_paving"],
   );
   const lawn = topArea(byName.get("lot_lawn"));
   const marking = topArea(byName.get("lot_marking"));
   const asphalt = topArea(byName.get("lot_asphalt"));
-  assert.equal(lawn, 32 * 8);
+  const paving = topArea(byName.get("lot_paving"));
+  assert.equal(paving, 36 * 32);
+  assert.equal(lawn, 28 * 8);
   // 4 stall separators across 16 px and a back line along 24 px sharing 4 px.
   assert.equal(marking, 4 * 16 + 24 - 4);
-  assert.equal(lawn + marking + asphalt, 32 * 32);
+  assert.equal(lawn + marking + asphalt + paving, 64 * 32);
   const padHeight = GAME_CONSTANTS.building.lotPadHeightPixels * mpp;
   for (const mesh of meshes) {
     for (let index = 1; index < mesh.positions.length; index += 3) {
       assert.ok(mesh.positions[index] <= padHeight + 1e-6);
     }
   }
+});
+
+test("model courtyard stays open inside a concave outline's bounding box", () => {
+  const description = lotDescription();
+  description.lot = { ground: "lawn", surfaces: [], props: [] };
+  const meshes = buildLotMeshes(description, [
+    [
+      [0, 0],
+      [32, 0],
+      [32, 8],
+      [8, 8],
+      [8, 32],
+      [0, 32],
+    ],
+  ]);
+  assert.equal(
+    topArea(meshes.find((m) => m.name === "lot_paving")),
+    36 * 12 + 20 * 12,
+  );
+  assert.equal(
+    meshes.reduce((sum, m) => sum + topArea(m), 0),
+    64 * 32,
+  );
 });
 
 test("reports lot props and adds only two triangles for the LOD2 lot", () => {

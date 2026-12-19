@@ -887,8 +887,9 @@ pub mod building {
     pub const FACADE_BAY_INCREMENT_PIXELS: i32 = 1;
     pub const LOT_CELLS_PER_TILE: i32 = 4;
     pub const LOT_PAD_HEIGHT_PIXELS: i32 = 1;
-    pub const MAX_LOT_SURFACES: i32 = 32;
-    pub const MAX_LOT_PROPS: i32 = 64;
+    pub const LOT_APRON_PIXELS: i32 = 4;
+    pub const MAX_LOT_SURFACES: i32 = 100;
+    pub const MAX_LOT_PROPS: i32 = 200;
     pub const PARKING_CAR_STALL_CELLS: [i32; 2] = [1, 2];
     pub const PARKING_TRUCK_STALL_CELLS: [i32; 2] = [2, 5];
     pub const PARKING_BUS_STALL_CELLS: [i32; 2] = [2, 5];

@@ -2094,7 +2094,7 @@ function junctionClass(index: number): number {
   return junctionAsphalt;
 }
 
-function sidewalkIndex(worldX: number, worldZ: number): number {
+export function sidewalkIndex(worldX: number, worldZ: number): number {
   const roads = GAME_CONSTANTS.roads;
   return worldX % roads.meshSidewalkJointSpacingPixels === 0 ||
     worldZ % roads.meshSidewalkJointSpacingPixels === 0

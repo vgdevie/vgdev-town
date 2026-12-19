@@ -20,8 +20,12 @@ const textureNames = {
   "lod1_facade.png": "facade",
 };
 
-// Model LOD1 keeps the SHAPE as is: walls 2n, roof ≤ n and the mass cut-out
-// in the lot slab per n-vertex outline.
+export function areaTriangleAllowance([width, depth]) {
+  const extra = Math.max(0, width * depth - limits.baseAreaTiles);
+  return limits.extraTrianglesPerTile.map((rate) => extra * rate);
+}
+
+// Model LOD1 keeps the SHAPE as is; the area allowance is added separately.
 export function modelLod1TriangleBudget(masses) {
   const shapeTriangles = masses.reduce(
     (sum, mass) =>
@@ -204,15 +208,16 @@ export async function validateBuildingLods(
   }
   const lod2Triangles =
     massTriangles + (description.lot ? limits.lod2LotTriangles : 0);
+  const allowance = areaTriangleAllowance(description.footprint_tiles);
   const budgets = [
-    { tris: limits.lod0Triangles },
+    { tris: limits.lod0Triangles + allowance[0] },
     {
-      tris: lod1Triangles,
+      tris: lod1Triangles + allowance[1],
       meshes: limits.lod1Meshes,
       materials: limits.lod1Materials,
       textureSize: lod1TextureMax,
     },
-    { tris: lod2Triangles, meshes: 1, materials: 1, textures: 0 },
+    {     tris: lod2Triangles + allowance[2], meshes: 1, materials: 1, textures: 0 },
   ];
   const check = ({ node }, metric, code, message) =>
     add(`${node}_${code}`, `/lods/${node}/${metric}`, message);

@@ -135,6 +135,7 @@ export async function createBuildingPreview(
     materials?.assignEmissiveOnly(meshes);
     scene.clearColor.set(0, 0, 0, 1);
   } else if (lod === 0) {
+    await materials?.ready;
     const root = container.meshes[0];
     root.computeWorldMatrix(true);
     const world = root.getWorldMatrix();

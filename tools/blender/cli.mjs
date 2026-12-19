@@ -436,6 +436,7 @@ export async function adaptGeometry(directory, description, palette) {
       ...baked,
       meshes: {
         ...baked.meshes,
+        outlines,
         prisms: prisms.map((outline, index) => ({
           outline,
           height: baked.roofHeights[index],

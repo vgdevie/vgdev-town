@@ -1,7 +1,30 @@
 import { Buffer } from "node:buffer";
 import { expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { composeRoadTexture } from "./road-material";
+import { composeRoadTexture, sidewalkTilePixels } from "./road-material";
+
+it("matches lot paving to the road sidewalk including joints and noise", () => {
+  const { grid, roads, palette } = GAME_CONSTANTS;
+  const colors = new Uint8Array(palette.coreColorCount * 4);
+  colors.set([160, 170, 190, 255], roads.meshSidewalkPaletteIndex * 4);
+  colors.set([110, 120, 130, 255], roads.meshSidewalkJointPaletteIndex * 4);
+  const tile = grid.texturePixelsPerTile;
+  const width = grid.tilesPerChunkEdge * tile;
+  const indices = new Uint8Array(width * width);
+  const spacing = roads.meshSidewalkJointSpacingPixels;
+  for (let z = 0; z < tile; z++)
+    for (let x = 0; x < tile; x++)
+      indices[z * width + x] =
+        x % spacing && z % spacing
+          ? roads.meshSidewalkPaletteIndex
+          : roads.meshSidewalkJointPaletteIndex;
+  const road = composeRoadTexture(indices, colors, 0, 0);
+  const paving = sidewalkTilePixels(colors);
+  for (let z = 0; z < tile; z++)
+    expect(paving.subarray(z * tile * 4, (z + 1) * tile * 4)).toEqual(
+      road.subarray(z * width * 4, (z * width + tile) * 4),
+    );
+});
 
 it("keeps asphalt noise fine, deterministic, and uniform across chunk boundaries", () => {
   const width =

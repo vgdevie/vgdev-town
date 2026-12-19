@@ -25,6 +25,7 @@ import {
   type SurfaceGrainAtlasLayer,
   type SurfaceGrainKind,
 } from "./surface-grain";
+import { sidewalkTilePixels } from "./road-material";
 import { flatGrassTilePixels, sharedTerrainArt } from "./terrain-material";
 import { receiveTerrainShadows } from "./terrain-shadows";
 import { createTreeFoliageTexture, treeFoliageUvs } from "./tree-foliage";
@@ -175,12 +176,15 @@ export class BuildingMaterials {
   private readonly detail: StandardMaterial;
   private readonly named = new Map<string, StandardMaterial>();
   private readonly grains = new Map<SurfaceGrainKind, Texture>();
-  private readonly terrainGrass?: RawTexture;
   private lod1Flat?: StandardMaterial;
   private lod1Facade?: StandardMaterial;
   private lod1Textures: Texture[] = [];
   /** Resolves when both textures have loaded; rejects when one fails. */
-  readonly ready: Promise<void>;
+  private pending: Promise<void>;
+
+  get ready(): Promise<void> {
+    return this.pending;
+  }
 
   constructor(
     private readonly scene: Scene,
@@ -210,31 +214,7 @@ export class BuildingMaterials {
     const albedo = load("albedo.png");
     const emissive = load("emissive.png");
     this.textures = [albedo, emissive];
-    if (
-      Object.keys(metadata.lotColors ?? {}).some(
-        (material) => lotGrainKind(material) === "grass",
-      )
-    ) {
-      const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
-      const grass = RawTexture.CreateRGBATexture(
-        new Uint8Array(tile * tile * 4),
-        tile,
-        tile,
-        scene,
-        true,
-        false,
-        Texture.NEAREST_LINEAR_MIPLINEAR,
-      );
-      grass.name = `${prefix}-lot-terrain-grass`;
-      grass.wrapU = Texture.WRAP_ADDRESSMODE;
-      grass.wrapV = Texture.WRAP_ADDRESSMODE;
-      this.terrainGrass = grass;
-      this.textures.push(grass);
-      loads.push(
-        sharedTerrainArt().then((art) => grass.update(flatGrassTilePixels(art))),
-      );
-    }
-    this.ready = Promise.all(loads).then(() => undefined);
+    this.pending = Promise.all(loads).then(() => undefined);
     this.facade = new StandardMaterial(`${prefix}-facade-material`, scene);
     this.facade.diffuseTexture = albedo;
     this.facade.emissiveTexture = emissive;
@@ -267,8 +247,9 @@ export class BuildingMaterials {
       return;
     }
     const lotMatch = /^lot_(.+)$/.exec(mesh.name);
-    if (lotMatch && this.terrainGrass && lotGrainKind(lotMatch[1]) === "grass") {
-      mesh.material = this.terrainGrassMaterial(this.terrainGrass);
+    const surface = lotMatch && lotGrainKind(lotMatch[1]);
+    if (surface === "grass" || surface === "paving") {
+      mesh.material = this.terrainLotMaterial(surface);
       projectTerrainUvs(mesh);
       return;
     }
@@ -516,11 +497,32 @@ export class BuildingMaterials {
     };
   }
 
-  /** Lot lawn drawn with the terrain grass tile and terrain lighting (C-36). */
-  private terrainGrassMaterial(texture: RawTexture): StandardMaterial {
-    const name = "lot-terrain-grass";
+  private terrainLotMaterial(surface: "grass" | "paving"): StandardMaterial {
+    const name = `lot-terrain-${surface}`;
     let material = this.named.get(name);
     if (!material) {
+      const tile = GAME_CONSTANTS.grid.texturePixelsPerTile;
+      const texture = RawTexture.CreateRGBATexture(
+        new Uint8Array(tile * tile * 4),
+        tile,
+        tile,
+        this.scene,
+        true,
+        false,
+        Texture.NEAREST_LINEAR_MIPLINEAR,
+      );
+      texture.name = `${this.prefix}-${name}`;
+      texture.wrapU = Texture.WRAP_ADDRESSMODE;
+      texture.wrapV = Texture.WRAP_ADDRESSMODE;
+      this.textures.push(texture);
+      const load = sharedTerrainArt().then((art) =>
+        texture.update(
+          surface === "grass"
+            ? flatGrassTilePixels(art)
+            : sidewalkTilePixels(art.palette),
+        ),
+      );
+      this.pending = Promise.all([this.pending, load]).then(() => undefined);
       material = new StandardMaterial(`${this.prefix}-${name}`, this.scene);
       material.diffuseTexture = texture;
       material.emissiveTexture = texture;
@@ -669,7 +671,8 @@ function projectTerrainUvs(mesh: AbstractMesh): void {
   const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
   if (!positions) return;
   const tileMeters =
-    GAME_CONSTANTS.grid.texturePixelsPerTile * GAME_CONSTANTS.grid.metersPerPixel;
+    GAME_CONSTANTS.grid.texturePixelsPerTile *
+    GAME_CONSTANTS.grid.metersPerPixel;
   const uvs = new Float32Array((positions.length / 3) * 2);
   for (let vertex = 0; vertex < positions.length / 3; vertex++) {
     uvs[vertex * 2] = -positions[vertex * 3] / tileMeters;

@@ -8,6 +8,7 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   roadAtlasLayout,
+  sidewalkIndex,
   type RoadGeometry,
   type RoadLevelGroup,
 } from "../streaming/road-geometry";
@@ -67,6 +68,14 @@ export function setRoadLevelMaterialIndices(
   });
 }
 
+export function sidewalkTilePixels(palette: Uint8Array): Uint8Array {
+  const width = GAME_CONSTANTS.grid.texturePixelsPerTile;
+  const indices = new Uint8Array(width * width);
+  for (let i = 0; i < indices.length; i++)
+    indices[i] = sidewalkIndex(i % width, Math.floor(i / width));
+  return composeSurfacePixels(indices, palette, 0, 0, width);
+}
+
 export function composeRoadTexture(
   textureIndices: Uint8Array,
   palette: Uint8Array,
@@ -84,6 +93,16 @@ export function composeRoadTexture(
   ) {
     throw new Error("Road texture dimensions do not match a chunk.");
   }
+  return composeSurfacePixels(textureIndices, palette, cx, cz, width);
+}
+
+function composeSurfacePixels(
+  textureIndices: Uint8Array,
+  palette: Uint8Array,
+  cx: number,
+  cz: number,
+  width: number,
+): Uint8Array {
   if (palette.length !== GAME_CONSTANTS.palette.coreColorCount * 4)
     throw new Error("Road palette dimensions are invalid.");
   const pixels = new Uint8Array(textureIndices.length * 4);

@@ -73,8 +73,9 @@
     "facadeBayIncrementPixels": 1,
     "lotCellsPerTile": 4,
     "lotPadHeightPixels": 1,
-    "maxLotSurfaces": 32,
-    "maxLotProps": 64,
+    "lotApronPixels": 4,
+    "maxLotSurfaces": 100,
+    "maxLotProps": 200,
     "parkingCarStallCells": [
       1,
       2

@@ -474,12 +474,12 @@
         "ground": { "type": "string", "pattern": "^[a-z0-9_]+$" },
         "surfaces": {
           "type": "array",
-          "maxItems": 32,
+          "maxItems": 100,
           "items": { "$ref": "#/$defs/lotSurface" }
         },
         "props": {
           "type": "array",
-          "maxItems": 64,
+          "maxItems": 200,
           "items": { "$ref": "#/$defs/lotProp" }
         }
       }

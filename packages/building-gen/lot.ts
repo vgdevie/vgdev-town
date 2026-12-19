@@ -10,7 +10,7 @@ import type {
   LotParking,
   ParkingVehicleClass,
 } from "./description.ts";
-import type { PointXYZ } from "./mass.ts";
+import { buildMassShell, type PointXZ, type PointXYZ } from "./mass.ts";
 
 export type Side = "n" | "e" | "s" | "w";
 
@@ -161,7 +161,10 @@ function paintParkingMarkings(
 }
 
 /** Builds the 1 px lot pad: one mesh per surface material plus parking markings. */
-export function buildLotMeshes(description: BuildingDescription): MeshData[] {
+export function buildLotMeshes(
+  description: BuildingDescription,
+  outlines?: readonly (readonly PointXZ[])[],
+): MeshData[] {
   const lot = description.lot;
   if (!lot) return [];
   const tilePixels = GAME_CONSTANTS.grid.texturePixelsPerTile;
@@ -175,7 +178,6 @@ export function buildLotMeshes(description: BuildingDescription): MeshData[] {
     materials.push(material);
     return materials.length - 1;
   };
-  const empty = -2;
   const grid = new Int32Array(width * depth);
   for (const surface of lot.surfaces) {
     const index = materialIndex(surface.material);
@@ -184,14 +186,35 @@ export function buildLotMeshes(description: BuildingDescription): MeshData[] {
       grid.fill(index, row * width + sx, row * width + sx + sw);
     }
   }
+  const paving = materialIndex("paving");
+  const margin = GAME_CONSTANTS.building.lotApronPixels;
+  // Expand each inside span in both axes, including concave footprints.
+  for (const points of outlines ??
+    description.masses.map((mass) => buildMassShell(mass).outline)) {
+    for (let row = 0; row < depth; row++) {
+      const z = row + 0.5;
+      const crossings: number[] = [];
+      points.forEach(([ax, az], i) => {
+        const [bx, bz] = points[(i + 1) % points.length];
+        if (az > z !== bz > z)
+          crossings.push(ax + ((z - az) * (bx - ax)) / (bz - az));
+      });
+      crossings.sort((a, b) => a - b);
+      for (let i = 0; i < crossings.length; i += 2) {
+        const left = Math.max(0, Math.floor(crossings[i]) - margin);
+        const right = Math.min(width, Math.ceil(crossings[i + 1]) + margin);
+        for (
+          let r = Math.max(0, row - margin);
+          r <= Math.min(depth - 1, row + margin);
+          r++
+        ) {
+          grid.fill(paving, r * width + left, r * width + right);
+        }
+      }
+    }
+  }
   for (const prop of lot.props) {
     if (prop.kind === "parking") paintParkingMarkings(grid, width, prop);
-  }
-  for (const mass of description.masses) {
-    const [mx, mz, mw, md] = mass.rect_px;
-    for (let row = mz; row < mz + md; row += 1) {
-      grid.fill(empty, row * width + mx, row * width + mx + mw);
-    }
   }
 
   const builders = new Map<number, MeshBuilder>();
@@ -210,7 +233,7 @@ export function buildLotMeshes(description: BuildingDescription): MeshData[] {
     for (let column = 0; column < width; column += 1) {
       const start = row * width + column;
       const value = grid[start];
-      if (value === empty || consumed[start]) continue;
+      if (consumed[start]) continue;
       let runWidth = 1;
       while (
         column + runWidth < width &&

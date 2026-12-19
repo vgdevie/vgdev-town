@@ -4,8 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { validateAsset } from "./validate.mjs";
-import { modelLod1TriangleBudget } from "./building-lods.mjs";
+import {
+  areaTriangleAllowance,
+  modelLod1TriangleBudget,
+} from "./building-lods.mjs";
 import { runCli } from "../building-description/cli.mjs";
+
+test("LOD allowance grows with area, not aspect ratio, above the base footprint", () => {
+  assert.deepEqual(areaTriangleAllowance([1, 1]), [0, 0, 0]);
+  assert.deepEqual(areaTriangleAllowance([4, 4]), [0, 0, 0]);
+  assert.deepEqual(areaTriangleAllowance([10, 10]), [1344, 1176, 84]);
+  assert.deepEqual(
+    areaTriangleAllowance([5, 20]),
+    areaTriangleAllowance([10, 10]),
+  );
+});
 
 test("model LOD1 budget scales with mass outlines between 300 and 600", () => {
   const polygon = (n) => ({
