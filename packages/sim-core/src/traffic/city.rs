@@ -604,6 +604,7 @@ impl TrafficSimulation {
             start.lane
         };
         self.route_searches_last_tick += 1;
+        let route_search_start = diagnostic_now_ms();
         let mut path = self.route_planner.find_route(
             &self.lanes,
             &self.next_lanes,
@@ -615,6 +616,9 @@ impl TrafficSimulation {
             vehicle,
             0.0,
         )?;
+        self.route_planner.record_search_duration(
+            diagnostic_now_ms() - route_search_start,
+        );
         if same_lane {
             path.insert(0, start.lane as u32);
         }

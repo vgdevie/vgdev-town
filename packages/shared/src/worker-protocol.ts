@@ -485,6 +485,26 @@ export interface TrafficFrameStats {
     intersectionsMs: number;
     frameBuildMs: number;
   };
+  phaseMaxMs: {
+    tripGenerationMs: number;
+    routeQueueMs: number;
+    orderingMs: number;
+    laneChangesMs: number;
+    movementMs: number;
+    intersectionsMs: number;
+    frameBuildMs: number;
+  };
+  routing: {
+    searches: number;
+    searchMs: number;
+    searchMsMax: number;
+    cacheHits: number;
+    cacheMisses: number;
+    queueLen: number;
+    queueWaitSMax: number;
+    tripsWaitingRoute: number;
+    nodesExpanded: number;
+  };
   stopReasons: TrafficDebugCounters["stopReasons"];
   microAgents: number;
   mesoAgents: number;

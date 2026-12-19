@@ -20,13 +20,16 @@ struct LocalRouteKey {
     bias_bucket: i16,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct RouteSearchMetrics {
     pub searches: u64,
     pub local_searches: u64,
     pub cache_hits: u64,
     pub cache_misses: u64,
     pub invalidations: u64,
+    pub search_ms: f64,
+    pub search_ms_max: f64,
+    pub nodes_expanded: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -250,6 +253,7 @@ impl RoutePlanner {
         let mut best_goal: Option<(f64, Vec<u32>)> = None;
 
         while let Some(current) = open.pop() {
+            self.metrics.nodes_expanded = self.metrics.nodes_expanded.saturating_add(1);
             if current.cost > best_cost[current.lane] + f64::EPSILON {
                 continue;
             }
@@ -400,6 +404,15 @@ impl RoutePlanner {
         &self.metrics
     }
 
+    pub(crate) fn reset_interval_metrics(&mut self) -> RouteSearchMetrics {
+        let previous = self.metrics.clone();
+        self.metrics = RouteSearchMetrics {
+            invalidations: previous.invalidations,
+            ..RouteSearchMetrics::default()
+        };
+        previous
+    }
+
     pub(super) fn is_portal_source(&self, lane: usize) -> bool {
         self.portal_targets
             .get(lane)
@@ -408,6 +421,11 @@ impl RoutePlanner {
 
     pub(super) fn record_trivial_search(&mut self) {
         self.metrics.searches += 1;
+    }
+
+    pub(crate) fn record_search_duration(&mut self, elapsed_ms: f64) {
+        self.metrics.search_ms += elapsed_ms;
+        self.metrics.search_ms_max = self.metrics.search_ms_max.max(elapsed_ms);
     }
 
     fn local_routes(
@@ -502,6 +520,7 @@ impl RoutePlanner {
             goal.map_or(0.0, |goal| heuristic(&lanes[start], &lanes[goal])),
         );
         while let Some(current) = self.local_search.open.pop() {
+            self.metrics.nodes_expanded = self.metrics.nodes_expanded.saturating_add(1);
             if current.cost > self.local_search.costs[current.lane] + f64::EPSILON {
                 continue;
             }

@@ -161,6 +161,22 @@ pub struct TrafficTickStats {
     pub tick_ms_avg: f64,
     pub tick_ms_max: f64,
     pub ticks: u64,
+    pub trip_generation_ms_max: f64,
+    pub route_queue_ms_max: f64,
+    pub ordering_ms_max: f64,
+    pub lane_changes_ms_max: f64,
+    pub movement_ms_max: f64,
+    pub intersections_ms_max: f64,
+    pub frame_build_ms_max: f64,
+    pub route_searches: u64,
+    pub route_search_ms: f64,
+    pub route_search_ms_max: f64,
+    pub route_cache_hits: u64,
+    pub route_cache_misses: u64,
+    pub route_queue_len: usize,
+    pub route_queue_wait_s_max: f64,
+    pub trips_waiting_route: usize,
+    pub route_nodes_expanded: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize)]
@@ -312,6 +328,7 @@ struct RouteRequest {
     slot: usize,
     vehicle_id: u64,
     congestion_only: bool,
+    queued_tick: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -434,6 +451,8 @@ pub struct TrafficSimulation {
     tick_ms_total: f64,
     tick_ms_max: f64,
     tick_stats_count: u64,
+    tick_phase_ms_max: [f64; 7],
+    route_queue_wait_s_max: f64,
 }
 
 impl TrafficSimulation {
@@ -750,6 +769,8 @@ impl TrafficSimulation {
             tick_ms_total: 0.0,
             tick_ms_max: 0.0,
             tick_stats_count: 0,
+            tick_phase_ms_max: [0.0; 7],
+            route_queue_wait_s_max: 0.0,
         };
         simulation.capture_frame();
         Ok(simulation)
@@ -1001,6 +1022,9 @@ impl TrafficSimulation {
         for (total, phase) in self.tick_phase_ms_total.iter_mut().zip(phases) {
             *total += phase;
         }
+        for (maximum, phase) in self.tick_phase_ms_max.iter_mut().zip(phases) {
+            *maximum = maximum.max(phase);
+        }
         self.tick_ms_total += total_ms;
         self.tick_ms_max = self.tick_ms_max.max(total_ms);
         self.tick_stats_count = self.tick_stats_count.saturating_add(1);
@@ -1086,6 +1110,11 @@ impl TrafficSimulation {
             let Some(request) = self.route_requests.pop_front() else {
                 break;
             };
+            let queued_wait_seconds =
+                (self.tick.saturating_sub(request.queued_tick) as f64)
+                    * traffic_constants::SIMULATION_STEP_SECONDS;
+            self.route_queue_wait_s_max =
+                self.route_queue_wait_s_max.max(queued_wait_seconds);
             checked += 1;
             let slot = request.slot;
             if slot >= self.capacity
@@ -1118,7 +1147,8 @@ impl TrafficSimulation {
                 self.route_planner.record_trivial_search();
                 None
             } else {
-                self.route_planner.find_route(
+                let route_search_start = diagnostic_now_ms();
+                let route = self.route_planner.find_route(
                     &self.lanes,
                     &self.next_lanes,
                     &self.lateral_lanes,
@@ -1128,7 +1158,11 @@ impl TrafficSimulation {
                     goal,
                     vehicle_type,
                     driver_bias,
-                )
+                );
+                self.route_planner.record_search_duration(
+                    diagnostic_now_ms() - route_search_start,
+                );
+                route
             };
             self.route_searches_last_tick += 1;
             self.route_pending[slot] = false;
@@ -1145,7 +1179,9 @@ impl TrafficSimulation {
                 self.routes[slot].clear();
                 self.routes[slot].push(start as u32);
                 self.route_step[slot] = 0;
+                self.stop_reason[slot] = AgentStopReason::None;
             } else if let Some(route) = route {
+                self.stop_reason[slot] = AgentStopReason::None;
                 let should_replace = if request.congestion_only {
                     let new_route_cost = self.route_planner.path_cost(
                         &self.lanes,
@@ -1178,6 +1214,7 @@ impl TrafficSimulation {
                 self.routes[slot].push(start as u32);
                 self.route_step[slot] = 0;
                 self.destination_lane[slot] = start as u32;
+                self.stop_reason[slot] = AgentStopReason::NoRoute;
             }
         }
     }
@@ -1187,10 +1224,12 @@ impl TrafficSimulation {
             return;
         }
         self.route_pending[slot] = true;
+        self.stop_reason[slot] = AgentStopReason::Queue;
         self.route_requests.push_back(RouteRequest {
             slot,
             vehicle_id: self.vehicle_ids[slot],
             congestion_only: self.congestion_reroute_requested[slot],
+            queued_tick: self.tick,
         });
     }
 
@@ -1265,10 +1304,11 @@ impl TrafficSimulation {
         }
     }
 
-    pub fn tick_stats(&self) -> TrafficTickStats {
+    pub fn tick_stats(&mut self) -> TrafficTickStats {
         let ticks = self.tick_stats_count;
         let divisor = if ticks == 0 { 1.0 } else { ticks as f64 };
-        TrafficTickStats {
+        let route_metrics = self.route_planner.reset_interval_metrics();
+        let stats = TrafficTickStats {
             trip_generation_ms: self.tick_phase_ms_total[0] / divisor,
             route_queue_ms: self.tick_phase_ms_total[1] / divisor,
             ordering_ms: self.tick_phase_ms_total[2] / divisor,
@@ -1279,7 +1319,30 @@ impl TrafficSimulation {
             tick_ms_avg: self.tick_ms_total / divisor,
             tick_ms_max: self.tick_ms_max,
             ticks,
-        }
+            trip_generation_ms_max: self.tick_phase_ms_max[0],
+            route_queue_ms_max: self.tick_phase_ms_max[1],
+            ordering_ms_max: self.tick_phase_ms_max[2],
+            lane_changes_ms_max: self.tick_phase_ms_max[3],
+            movement_ms_max: self.tick_phase_ms_max[4],
+            intersections_ms_max: self.tick_phase_ms_max[5],
+            frame_build_ms_max: self.tick_phase_ms_max[6],
+            route_searches: route_metrics.searches,
+            route_search_ms: route_metrics.search_ms,
+            route_search_ms_max: route_metrics.search_ms_max,
+            route_cache_hits: route_metrics.cache_hits,
+            route_cache_misses: route_metrics.cache_misses,
+            route_queue_len: self.route_requests.len(),
+            route_queue_wait_s_max: self.route_queue_wait_s_max,
+            trips_waiting_route: self.route_requests.len(),
+            route_nodes_expanded: route_metrics.nodes_expanded,
+        };
+        self.tick_phase_ms_total.fill(0.0);
+        self.tick_ms_total = 0.0;
+        self.tick_ms_max = 0.0;
+        self.tick_stats_count = 0;
+        self.tick_phase_ms_max.fill(0.0);
+        self.route_queue_wait_s_max = 0.0;
+        stats
     }
 
     pub fn flow_balance(&self) -> [u64; 4] {
@@ -2956,7 +3019,7 @@ impl WasmTrafficSimulation {
     }
 
     #[wasm_bindgen(js_name = tickStats)]
-    pub fn tick_stats(&self) -> String {
+    pub fn tick_stats(&mut self) -> String {
         serde_json::to_string(&self.simulation.tick_stats())
             .expect("traffic tick stats are always serializable")
     }
@@ -3177,6 +3240,7 @@ mod tests {
                 slot,
                 vehicle_id: simulation.vehicle_ids[slot],
                 congestion_only: true,
+                queued_tick: simulation.tick,
             });
         };
 
@@ -4101,6 +4165,25 @@ mod tests {
     }
 
     #[test]
+    fn tick_stats_reset_maxima_after_read() {
+        let mut simulation = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
+        simulation.tick_stats_count = 2;
+        simulation.tick_ms_total = 20.0;
+        simulation.tick_ms_max = 12.0;
+        simulation.tick_phase_ms_total = [20.0, 14.0, 12.0, 10.0, 8.0, 6.0, 4.0];
+        simulation.tick_phase_ms_max = [10.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0];
+
+        let first = simulation.tick_stats();
+        assert_eq!(first.tick_ms_max, 12.0);
+        assert_eq!(first.movement_ms_max, 4.0);
+
+        let second = simulation.tick_stats();
+        assert_eq!(second.tick_ms_max, 0.0);
+        assert_eq!(second.movement_ms_max, 0.0);
+        assert_eq!(second.ticks, 0);
+    }
+
+    #[test]
     fn fixed_step_and_time_scale_advance_game_clock() {
         let mut simulation = TrafficSimulation::new(LaneGraph::default(), 7, 0).unwrap();
         let start = simulation.game_time_seconds();
@@ -4366,6 +4449,23 @@ mod tests {
         }
         assert_eq!(simulation.conflict_owners[0], 1);
         assert_eq!(simulation.state[0], AgentState::WaitingForConflict);
+        assert_eq!(
+            simulation.debug_counters().stop_reasons.conflict_zone,
+            1
+        );
+    }
+
+    #[test]
+    fn debug_counters_report_guaranteed_intersection_wait() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 3, 8).unwrap();
+        assert_eq!(simulation.spawn_on_lane(VehicleType::CarA, 0), true);
+        simulation.stop_reason[0] = AgentStopReason::IntersectionWait;
+        simulation.state[0] = AgentState::WaitingForConflict;
+        simulation.speed[0] = 0.0;
+
+        let counters = simulation.debug_counters();
+        assert_eq!(counters.stop_reasons.intersection_wait, 1);
+        assert_eq!(counters.stop_reasons.queue, 0);
     }
 
     #[test]

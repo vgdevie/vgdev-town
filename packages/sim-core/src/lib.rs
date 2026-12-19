@@ -1086,10 +1086,10 @@ impl GeneratedWorld {
     }
 
     #[wasm_bindgen(js_name = transitTickStats)]
-    pub fn transit_tick_stats(&self) -> Result<String, JsValue> {
+    pub fn transit_tick_stats(&mut self) -> Result<String, JsValue> {
         let stats = self
             .transit
-            .as_ref()
+            .as_mut()
             .map(traffic::TrafficSimulation::tick_stats)
             .unwrap_or_default();
         serde_json::to_string(&stats)

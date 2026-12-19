@@ -78,6 +78,26 @@ function emptyTrafficFrameStats(): TrafficFrameStats {
       intersectionsMs: 0,
       frameBuildMs: 0,
     },
+    phaseMaxMs: {
+      tripGenerationMs: 0,
+      routeQueueMs: 0,
+      orderingMs: 0,
+      laneChangesMs: 0,
+      movementMs: 0,
+      intersectionsMs: 0,
+      frameBuildMs: 0,
+    },
+    routing: {
+      searches: 0,
+      searchMs: 0,
+      searchMsMax: 0,
+      cacheHits: 0,
+      cacheMisses: 0,
+      queueLen: 0,
+      queueWaitSMax: 0,
+      tripsWaitingRoute: 0,
+      nodesExpanded: 0,
+    },
     stopReasons: {
       intersectionWait: 0,
       conflictZone: 0,
@@ -1019,6 +1039,22 @@ async function handleMessage(input: unknown): Promise<void> {
       tick_ms_avg: number;
       tick_ms_max: number;
       ticks: number;
+      trip_generation_ms_max: number;
+      route_queue_ms_max: number;
+      ordering_ms_max: number;
+      lane_changes_ms_max: number;
+      movement_ms_max: number;
+      intersections_ms_max: number;
+      frame_build_ms_max: number;
+      route_searches: number;
+      route_search_ms: number;
+      route_search_ms_max: number;
+      route_cache_hits: number;
+      route_cache_misses: number;
+      route_queue_len: number;
+      route_queue_wait_s_max: number;
+      trips_waiting_route: number;
+      route_nodes_expanded: number;
     };
     const counters = JSON.parse(
       changeWorld(() => currentWorld.transitDebugCounters()),
@@ -1054,6 +1090,26 @@ async function handleMessage(input: unknown): Promise<void> {
         movementMs: tickStats.movement_ms,
         intersectionsMs: tickStats.intersections_ms,
         frameBuildMs: tickStats.frame_build_ms,
+      },
+      phaseMaxMs: {
+        tripGenerationMs: tickStats.trip_generation_ms_max,
+        routeQueueMs: tickStats.route_queue_ms_max,
+        orderingMs: tickStats.ordering_ms_max,
+        laneChangesMs: tickStats.lane_changes_ms_max,
+        movementMs: tickStats.movement_ms_max,
+        intersectionsMs: tickStats.intersections_ms_max,
+        frameBuildMs: tickStats.frame_build_ms_max,
+      },
+      routing: {
+        searches: tickStats.route_searches,
+        searchMs: tickStats.route_search_ms,
+        searchMsMax: tickStats.route_search_ms_max,
+        cacheHits: tickStats.route_cache_hits,
+        cacheMisses: tickStats.route_cache_misses,
+        queueLen: tickStats.route_queue_len,
+        queueWaitSMax: tickStats.route_queue_wait_s_max,
+        tripsWaitingRoute: tickStats.trips_waiting_route,
+        nodesExpanded: tickStats.route_nodes_expanded,
       },
       stopReasons: {
         intersectionWait: counters.stop_reasons?.intersection_wait ?? 0,

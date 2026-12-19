@@ -151,6 +151,7 @@ export function createTrafficDebugPanel(
     ["conflictZone", "Conflict zone"],
     ["mergeWait", "Merge wait"],
     ["closedLane", "Closed lane"],
+    ["routes", "Маршруты"],
   ] as const;
   for (const [key, label] of statLabels) {
     const item = document.createElement("div");
@@ -284,6 +285,13 @@ export function createTrafficDebugPanel(
           (stats.stopReasons?.mergeWait ?? 0).toLocaleString();
         statValues.get("closedLane")!.textContent =
           (stats.stopReasons?.closedLane ?? 0).toLocaleString();
+        statValues.get("routes")!.textContent =
+          `${stats.routing.searches.toLocaleString()} searches / ` +
+          `${stats.routing.searchMs.toFixed(2)} ms / ` +
+          `${stats.routing.cacheHits.toLocaleString()} hits / ` +
+          `${stats.routing.cacheMisses.toLocaleString()} misses / ` +
+          `queue ${stats.routing.queueLen.toLocaleString()} / ` +
+          `${stats.routing.tripsWaitingRoute.toLocaleString()} waiting`;
       }
     },
     dispose() {
