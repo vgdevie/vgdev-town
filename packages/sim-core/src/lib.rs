@@ -1085,6 +1085,25 @@ impl GeneratedWorld {
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    #[wasm_bindgen(js_name = transitTickStats)]
+    pub fn transit_tick_stats(&self) -> Result<String, JsValue> {
+        let stats = self
+            .transit
+            .as_ref()
+            .map(traffic::TrafficSimulation::tick_stats)
+            .unwrap_or_default();
+        serde_json::to_string(&stats)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitActiveCount)]
+    pub fn transit_active_count(&self) -> Result<u32, JsValue> {
+        Ok(self
+            .transit
+            .as_ref()
+            .map_or(0, |transit| transit.active_count() as u32))
+    }
+
     #[wasm_bindgen(js_name = transitRouteMetrics)]
     pub fn transit_route_metrics(&self) -> Result<String, JsValue> {
         let transit = self

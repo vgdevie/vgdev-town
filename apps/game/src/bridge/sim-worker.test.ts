@@ -401,6 +401,23 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.transitRebuilds++;
       return new Uint16Array();
     }
+    transitActiveCount() {
+      return 1;
+    }
+    transitTickStats() {
+      return JSON.stringify({
+        trip_generation_ms: 0,
+        route_queue_ms: 0,
+        ordering_ms: 0,
+        lane_changes_ms: 0,
+        movement_ms: 0,
+        intersections_ms: 0,
+        frame_build_ms: 0,
+        tick_ms_avg: 0,
+        tick_ms_max: 0,
+        ticks: 5,
+      });
+    }
     transitVehicleIds() {
       return new BigUint64Array([42n]);
     }

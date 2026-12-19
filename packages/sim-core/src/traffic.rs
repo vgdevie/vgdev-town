@@ -23,6 +23,18 @@ const NO_AGENT: usize = usize::MAX;
 const NO_ZONE: usize = usize::MAX;
 const NO_LANE: u32 = u32::MAX;
 
+#[inline]
+fn diagnostic_now_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0.0
+    }
+}
+
 fn daily_factor(curve: &[f64], time: f64) -> f64 {
     let hour = time * curve.len() as f64 / f64::from(traffic_constants::GAME_DAY_SECONDS);
     let index = hour.floor() as usize % curve.len();
@@ -113,6 +125,45 @@ enum AgentState {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStopReason {
+    #[default]
+    None,
+    IntersectionWait,
+    ConflictZone,
+    MergeWait,
+    NoRoute,
+    ZoneEdge,
+    ClosedLane,
+    Queue,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub struct TrafficStopReasonCounts {
+    pub intersection_wait: usize,
+    pub conflict_zone: usize,
+    pub merge_wait: usize,
+    pub no_route: usize,
+    pub zone_edge: usize,
+    pub closed_lane: usize,
+    pub queue: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+pub struct TrafficTickStats {
+    pub trip_generation_ms: f64,
+    pub route_queue_ms: f64,
+    pub ordering_ms: f64,
+    pub lane_changes_ms: f64,
+    pub movement_ms: f64,
+    pub intersections_ms: f64,
+    pub frame_build_ms: f64,
+    pub tick_ms_avg: f64,
+    pub tick_ms_max: f64,
+    pub ticks: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Serialize)]
 pub struct MergeMetrics {
     pub completed: u64,
     pub elapsed_ticks: u64,
@@ -128,6 +179,7 @@ pub struct TrafficDebugCounters {
     pub removed_lane_agents: u64,
     pub trips_per_minute: usize,
     pub simulation_tick: u64,
+    pub stop_reasons: TrafficStopReasonCounts,
 }
 
 pub trait FlowLevel {
@@ -344,6 +396,7 @@ pub struct TrafficSimulation {
     merge_started: Vec<Option<u64>>,
     merge_metrics: MergeMetrics,
     state: Vec<AgentState>,
+    stop_reason: Vec<AgentStopReason>,
     stuck_time: Vec<f64>,
     stuck_reroute_attempted: Vec<bool>,
     debug_counters: TrafficDebugCounters,
@@ -377,6 +430,10 @@ pub struct TrafficSimulation {
     game_time_seconds: f64,
     accumulator_seconds: f64,
     origin: [f64; 3],
+    tick_phase_ms_total: [f64; 7],
+    tick_ms_total: f64,
+    tick_ms_max: f64,
+    tick_stats_count: u64,
 }
 
 impl TrafficSimulation {
@@ -650,6 +707,7 @@ impl TrafficSimulation {
             merge_started: vec![None; capacity],
             merge_metrics: MergeMetrics::default(),
             state: vec![AgentState::Driving; capacity],
+            stop_reason: vec![AgentStopReason::None; capacity],
             stuck_time: vec![0.0; capacity],
             stuck_reroute_attempted: vec![false; capacity],
             debug_counters: TrafficDebugCounters::default(),
@@ -688,6 +746,10 @@ impl TrafficSimulation {
                 / f64::from(traffic_constants::HOURS_PER_DAY),
             accumulator_seconds: 0.0,
             origin: [0.0; 3],
+            tick_phase_ms_total: [0.0; 7],
+            tick_ms_total: 0.0,
+            tick_ms_max: 0.0,
+            tick_stats_count: 0,
         };
         simulation.capture_frame();
         Ok(simulation)
@@ -842,11 +904,17 @@ impl TrafficSimulation {
     }
 
     pub fn tick(&mut self) -> Result<(), TrafficError> {
+        let tick_start = diagnostic_now_ms();
         self.route_searches_last_tick = 0;
         let mut trip_budget = traffic_constants::TRIPS_PER_TICK;
+        let trip_start = diagnostic_now_ms();
         self.spawn_transit_trips(&mut trip_budget);
-        self.service_route_queue();
         self.spawn_city_trips(&mut trip_budget);
+        let trip_ms = diagnostic_now_ms() - trip_start;
+        let route_start = diagnostic_now_ms();
+        self.service_route_queue();
+        let route_ms = diagnostic_now_ms() - route_start;
+        let ordering_start = diagnostic_now_ms();
         self.sorted_agents.clear();
         for slot in 0..self.capacity {
             if self.active[slot] {
@@ -877,9 +945,21 @@ impl TrafficSimulation {
             self.tail_by_lane[lane_id as usize] = slot;
             previous_agent = slot;
         }
+        let ordering_ms = diagnostic_now_ms() - ordering_start;
 
         let delta_seconds = traffic_constants::SIMULATION_STEP_SECONDS;
         let sorted_count = self.sorted_agents.len();
+        let lane_change_start = diagnostic_now_ms();
+        for order in 0..sorted_count {
+            let slot = self.sorted_agents[order];
+            if self.active[slot]
+                && (!self.route_pending[slot] || self.congestion_reroute_requested[slot])
+            {
+                self.prepare_lane_change(slot);
+            }
+        }
+        let lane_changes_ms = diagnostic_now_ms() - lane_change_start;
+        let movement_start = diagnostic_now_ms();
         for order in 0..sorted_count {
             let slot = self.sorted_agents[order];
             if !self.active[slot]
@@ -887,10 +967,10 @@ impl TrafficSimulation {
             {
                 continue;
             }
-            self.prepare_lane_change(slot);
             let leader = self.find_leader(slot);
             self.move_agent(slot, leader, delta_seconds)?;
         }
+        let movement_ms = diagnostic_now_ms() - movement_start;
         self.handle_stuck_agents()?;
         self.sample_congestion(delta_seconds);
         for slot in 0..self.capacity {
@@ -905,7 +985,25 @@ impl TrafficSimulation {
         if self.game_time_seconds >= traffic_constants::GAME_DAY_SECONDS as f64 {
             self.game_time_seconds %= traffic_constants::GAME_DAY_SECONDS as f64;
         }
+        let frame_start = diagnostic_now_ms();
         self.capture_frame();
+        let frame_ms = diagnostic_now_ms() - frame_start;
+        let total_ms = diagnostic_now_ms() - tick_start;
+        let phases = [
+            trip_ms,
+            route_ms,
+            ordering_ms,
+            lane_changes_ms,
+            movement_ms,
+            0.0,
+            frame_ms,
+        ];
+        for (total, phase) in self.tick_phase_ms_total.iter_mut().zip(phases) {
+            *total += phase;
+        }
+        self.tick_ms_total += total_ms;
+        self.tick_ms_max = self.tick_ms_max.max(total_ms);
+        self.tick_stats_count = self.tick_stats_count.saturating_add(1);
         Ok(())
     }
 
@@ -1138,6 +1236,23 @@ impl TrafficSimulation {
     }
 
     pub fn debug_counters(&self) -> TrafficDebugCounters {
+        let mut stop_reasons = TrafficStopReasonCounts::default();
+        for slot in 0..self.capacity {
+            if !self.active[slot] {
+                continue;
+            }
+            match self.stop_reason[slot] {
+                AgentStopReason::IntersectionWait => stop_reasons.intersection_wait += 1,
+                AgentStopReason::ConflictZone => stop_reasons.conflict_zone += 1,
+                AgentStopReason::MergeWait => stop_reasons.merge_wait += 1,
+                AgentStopReason::NoRoute => stop_reasons.no_route += 1,
+                AgentStopReason::ZoneEdge => stop_reasons.zone_edge += 1,
+                AgentStopReason::ClosedLane => stop_reasons.closed_lane += 1,
+                AgentStopReason::Queue => stop_reasons.queue += 1,
+                AgentStopReason::None => {}
+            }
+        }
+
         TrafficDebugCounters {
             active_vehicles: self.active_count(),
             stuck_vehicles: (0..self.capacity)
@@ -1145,7 +1260,25 @@ impl TrafficSimulation {
                 .count(),
             trips_per_minute: self.trip_departure_ticks.len(),
             simulation_tick: self.tick,
+            stop_reasons,
             ..self.debug_counters
+        }
+    }
+
+    pub fn tick_stats(&self) -> TrafficTickStats {
+        let ticks = self.tick_stats_count;
+        let divisor = if ticks == 0 { 1.0 } else { ticks as f64 };
+        TrafficTickStats {
+            trip_generation_ms: self.tick_phase_ms_total[0] / divisor,
+            route_queue_ms: self.tick_phase_ms_total[1] / divisor,
+            ordering_ms: self.tick_phase_ms_total[2] / divisor,
+            lane_changes_ms: self.tick_phase_ms_total[3] / divisor,
+            movement_ms: self.tick_phase_ms_total[4] / divisor,
+            intersections_ms: self.tick_phase_ms_total[5] / divisor,
+            frame_build_ms: self.tick_phase_ms_total[6] / divisor,
+            tick_ms_avg: self.tick_ms_total / divisor,
+            tick_ms_max: self.tick_ms_max,
+            ticks,
         }
     }
 
@@ -1361,6 +1494,7 @@ impl TrafficSimulation {
                 self.reroute_requested[slot].hash(&mut hasher);
                 self.merge_started[slot].hash(&mut hasher);
                 self.state[slot].hash(&mut hasher);
+                self.stop_reason[slot].hash(&mut hasher);
                 self.stuck_time[slot].to_bits().hash(&mut hasher);
                 self.stuck_reroute_attempted[slot].hash(&mut hasher);
                 self.vehicle_ids[slot].hash(&mut hasher);
@@ -1484,6 +1618,7 @@ impl TrafficSimulation {
         self.reroute_requested[slot] = false;
         self.merge_started[slot] = None;
         self.state[slot] = AgentState::Driving;
+        self.stop_reason[slot] = AgentStopReason::None;
         self.stuck_time[slot] = 0.0;
         self.stuck_reroute_attempted[slot] = false;
         self.active_maneuver[slot] = NO_ZONE;
@@ -1778,6 +1913,11 @@ impl TrafficSimulation {
             self.speed[slot] = 0.0;
             self.accel[slot] = 0.0;
             self.state[slot] = AgentState::WaitingForConflict;
+            self.stop_reason[slot] = if self.active_maneuver[slot] == NO_ZONE {
+                AgentStopReason::IntersectionWait
+            } else {
+                AgentStopReason::ConflictZone
+            };
             self.stuck_time[slot] += delta_seconds;
             return Ok(());
         }
@@ -1790,6 +1930,7 @@ impl TrafficSimulation {
         let mut position = self.pos_on_lane[slot];
         self.accel[slot] = acceleration;
         self.state[slot] = AgentState::Driving;
+        self.stop_reason[slot] = AgentStopReason::None;
 
         if self.active_maneuver[slot] == NO_ZONE {
             if let Some(maneuver) =
@@ -1806,6 +1947,7 @@ impl TrafficSimulation {
                     self.speed[slot] = 0.0;
                     self.accel[slot] = -next_speed / delta_seconds;
                     self.state[slot] = AgentState::WaitingForConflict;
+                    self.stop_reason[slot] = AgentStopReason::ConflictZone;
                     self.wait_ticks[slot] = self.wait_ticks[slot].saturating_add(1);
                 }
             } else {
@@ -1826,6 +1968,7 @@ impl TrafficSimulation {
                 position = stop;
                 self.speed[slot] = 0.0;
                 self.state[slot] = AgentState::WaitingForMerge;
+                self.stop_reason[slot] = AgentStopReason::MergeWait;
             }
             if (was_moving && self.speed[slot] <= f64::EPSILON)
                 || (reached_end && !was_waiting_to_merge && self.stuck_time[slot] == 0.0)
@@ -1858,6 +2001,7 @@ impl TrafficSimulation {
             let current_lane = self.lane_id[slot] as usize;
             let next_step = self.route_step[slot] as usize + 1;
             let Some((next_lane, on_route)) = self.next_forward_lane(slot) else {
+                self.stop_reason[slot] = AgentStopReason::NoRoute;
                 self.remove_agent(slot, true)?;
                 return Ok(());
             };
@@ -1866,12 +2010,14 @@ impl TrafficSimulation {
                 self.pos_on_lane[slot] = self.lanes[current_lane].length_meters;
                 self.speed[slot] = 0.0;
                 self.state[slot] = AgentState::WaitingForConflict;
+                self.stop_reason[slot] = AgentStopReason::ClosedLane;
                 return Ok(());
             }
             if !self
                 .active_regions
                 .contains(&self.lanes[next_lane_index].region)
             {
+                self.stop_reason[slot] = AgentStopReason::ZoneEdge;
                 self.finish_city_trip(slot, Arrival::Flow);
                 self.remove_agent(slot, true)?;
                 return Ok(());
@@ -2807,6 +2953,12 @@ impl WasmTrafficSimulation {
     pub fn debug_counters(&self) -> String {
         serde_json::to_string(&self.simulation.debug_counters())
             .expect("traffic debug counters are always serializable")
+    }
+
+    #[wasm_bindgen(js_name = tickStats)]
+    pub fn tick_stats(&self) -> String {
+        serde_json::to_string(&self.simulation.tick_stats())
+            .expect("traffic tick stats are always serializable")
     }
 }
 

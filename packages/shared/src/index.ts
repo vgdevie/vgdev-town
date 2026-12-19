@@ -81,6 +81,8 @@ export type {
   DebugMarkersDataMessage,
   DebugMarkerCommand,
   VehicleFrameMessage,
+  TrafficFrameStats,
+  WorkerEventMessage,
   DemolishResultMessage,
   IntersectionCommand,
   IntersectionInfoMessage,

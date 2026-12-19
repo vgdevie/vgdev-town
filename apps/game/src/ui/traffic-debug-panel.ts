@@ -1,4 +1,8 @@
-import { GAME_CONSTANTS, type TrafficDebugData } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  type TrafficDebugData,
+  type TrafficFrameStats,
+} from "@vgdev/shared";
 import { UI_STRINGS } from "./strings";
 
 export interface TrafficDebugLayers {
@@ -20,7 +24,7 @@ export interface TrafficDebugPanel {
   getState(): TrafficDebugState;
   setSelectedVehicle(vehicleId: string | undefined): void;
   update(data: TrafficDebugData): void;
-  updateFrame(tick: number, count: number): void;
+  updateFrame(tick: number, count: number, stats?: TrafficFrameStats): void;
   dispose(): void;
 }
 
@@ -141,6 +145,12 @@ export function createTrafficDebugPanel(
     ["removedVehicles", strings.trafficDebugRemovedVehicles],
     ["simulationTick", strings.trafficDebugSimulationTick],
     ["tickDuration", strings.trafficDebugTickDuration],
+    ["frameDelay", "Frame delay"],
+    ["lostTime", "Lost time"],
+    ["intersectionWait", "Intersection wait"],
+    ["conflictZone", "Conflict zone"],
+    ["mergeWait", "Merge wait"],
+    ["closedLane", "Closed lane"],
   ] as const;
   for (const [key, label] of statLabels) {
     const item = document.createElement("div");
@@ -252,13 +262,29 @@ export function createTrafficDebugPanel(
         data.counters.simulationTick.toLocaleString();
       renderSelection(data.selectedVehicle ?? undefined);
     },
-    updateFrame(tick, count) {
+    updateFrame(tick, count, stats) {
       const now = performance.now();
       if (now - lastFrameUpdate < GAME_CONSTANTS.debug.overlayRefreshIntervalMs)
         return;
       lastFrameUpdate = now;
       statValues.get("activeVehicles")!.textContent = count.toLocaleString();
       statValues.get("simulationTick")!.textContent = tick.toLocaleString();
+      if (stats) {
+        statValues.get("tickDuration")!.textContent =
+          `${stats.tickMs.average.toFixed(2)} ms avg / ${stats.tickMs.max.toFixed(2)} ms max`;
+        statValues.get("frameDelay")!.textContent =
+          `${stats.elapsedSeconds * 1000 >= 0 ? stats.elapsedSeconds * 1000 : 0} ms`;
+        statValues.get("lostTime")!.textContent =
+          `${stats.lostSeconds.toFixed(3)} s`;
+        statValues.get("intersectionWait")!.textContent =
+          (stats.stopReasons?.intersectionWait ?? 0).toLocaleString();
+        statValues.get("conflictZone")!.textContent =
+          (stats.stopReasons?.conflictZone ?? 0).toLocaleString();
+        statValues.get("mergeWait")!.textContent =
+          (stats.stopReasons?.mergeWait ?? 0).toLocaleString();
+        statValues.get("closedLane")!.textContent =
+          (stats.stopReasons?.closedLane ?? 0).toLocaleString();
+      }
     },
     dispose() {
       root.remove();

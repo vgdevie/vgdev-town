@@ -14,6 +14,7 @@ import type {
   SimWorkerCommand,
   TrafficDebugData,
   VehicleFrameMessage,
+  WorkerEventMessage,
 } from "@vgdev/shared";
 import { ChunkMeshSet } from "./streaming/chunk-meshes";
 import { shiftedOrigin } from "./streaming/chunk-plan";
@@ -787,19 +788,37 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let trafficDebugPanel: TrafficDebugPanel | undefined;
   let latestVehicleFrame: VehicleFrameMessage | undefined;
   let perfTrafficFrame:
-    | Pick<VehicleFrameMessage, "count" | "tick" | "gameTimeSeconds">
+    | Pick<
+        VehicleFrameMessage,
+        "count" | "tick" | "gameTimeSeconds" | "stats"
+      >
     | undefined;
   let perfVehicleFrames = 0;
   let perfChunkMessages = 0;
   let perfChunkHandleMs = 0;
   let perfChunkHandleMaxMs = 0;
+  let perfWorkerChunkEvents = 0;
+  let perfWorkerRebuildEvents = 0;
+  let perfWorkerRebuildLostVehicles = 0;
+  let perfWorkerLatestEventMs: number | undefined;
   const vehicleRenderer = new VehicleRenderer(scene);
+  client.onWorkerEvent(
+    (event: WorkerEventMessage) => {
+      if (!perfRecorder.recording) return;
+      perfWorkerLatestEventMs = event.atMs;
+      if (event.kind === "chunk_batch") perfWorkerChunkEvents++;
+      if (event.kind === "rebuild_transit") {
+        perfWorkerRebuildEvents++;
+        perfWorkerRebuildLostVehicles += event.vehiclesLost ?? 0;
+      }
+    },
+  );
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
     if (perfRecorder.recording) {
       perfVehicleFrames++;
       const { count, tick, gameTimeSeconds } = frame;
-      perfTrafficFrame = { count, tick, gameTimeSeconds };
+      perfTrafficFrame = { count, tick, gameTimeSeconds, stats: frame.stats };
     }
     if (acknowledgedOrigin !== originRevision) return;
     try {
@@ -812,7 +831,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         )
           overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
       }
-      trafficDebugPanel?.updateFrame(frame.tick, frame.count);
+      trafficDebugPanel?.updateFrame(frame.tick, frame.count, frame.stats);
       miniMap?.updateGameTime(frame.gameTimeSeconds);
       if (cityTrafficScene && !cityTrafficVisible) {
         const data = new Float64Array(frame.buffer);
@@ -2198,6 +2217,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     const streaming = streamer?.diagnostics;
     const meshWork = meshQueue?.takeDiagnostics();
     const categories = activeMeshStats(scene);
+    const trafficStats = perfTrafficFrame?.stats;
     const values: Record<string, PerfValue> = {
       engine_fps: engine.getFps(),
       gpu_ms: perfGpu
@@ -2245,6 +2265,34 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       vehicles_active: perfTrafficFrame?.count,
       traffic_tick: perfTrafficFrame?.tick,
       traffic_game_seconds: perfTrafficFrame?.gameTimeSeconds,
+      traffic_ticks: trafficStats?.ticks,
+      traffic_elapsed_s: trafficStats?.elapsedSeconds,
+      traffic_lag_s: trafficStats?.lostSeconds,
+      traffic_request_queue_ms: trafficStats?.requestQueueWaitMs,
+      traffic_tick_ms_avg: trafficStats?.tickMs.average,
+      traffic_tick_ms_max: trafficStats?.tickMs.max,
+      traffic_trip_generation_ms: trafficStats?.phases.tripGenerationMs,
+      traffic_route_queue_ms: trafficStats?.phases.routeQueueMs,
+      traffic_ordering_ms: trafficStats?.phases.orderingMs,
+      traffic_lane_changes_ms: trafficStats?.phases.laneChangesMs,
+      traffic_movement_ms: trafficStats?.phases.movementMs,
+      traffic_intersections_ms: trafficStats?.phases.intersectionsMs,
+      traffic_frame_build_ms: trafficStats?.phases.frameBuildMs,
+      traffic_stop_intersection_wait:
+        trafficStats?.stopReasons.intersectionWait,
+      traffic_stop_conflict_zone: trafficStats?.stopReasons.conflictZone,
+      traffic_stop_merge_wait: trafficStats?.stopReasons.mergeWait,
+      traffic_stop_no_route: trafficStats?.stopReasons.noRoute,
+      traffic_stop_zone_edge: trafficStats?.stopReasons.zoneEdge,
+      traffic_stop_closed_lane: trafficStats?.stopReasons.closedLane,
+      traffic_stop_queue: trafficStats?.stopReasons.queue,
+      traffic_micro: trafficStats?.microAgents,
+      traffic_meso: trafficStats?.mesoAgents,
+      traffic_aggregate: trafficStats?.aggregateAgents,
+      world_worker_chunk_events: perfWorkerChunkEvents,
+      world_worker_rebuild_events: perfWorkerRebuildEvents,
+      world_worker_rebuild_lost_vehicles: perfWorkerRebuildLostVehicles,
+      world_worker_latest_event_ms: perfWorkerLatestEventMs,
       vehicle_rect_lod: vehicleRenderer.rectLodActive,
       vehicle_sparse: vehicleRenderer.sparseUpdatesActive,
       vehicle_draws: vehicleRenderer.drawCallCount,
@@ -2270,6 +2318,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     perfChunkMessages = 0;
     perfChunkHandleMs = 0;
     perfChunkHandleMaxMs = 0;
+    perfWorkerChunkEvents = 0;
+    perfWorkerRebuildEvents = 0;
+    perfWorkerRebuildLostVehicles = 0;
+    perfWorkerLatestEventMs = undefined;
+    perfWorkerChunkEvents = 0;
+    perfWorkerRebuildEvents = 0;
+    perfWorkerRebuildLostVehicles = 0;
+    perfWorkerLatestEventMs = undefined;
     return values;
   };
   const disposeBeforePerf = disposeStreaming;
@@ -2412,7 +2468,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         !trafficFramePending &&
         acknowledgedOrigin === originRevision
       ) {
-        client.sendCommand({ t: "vehicles.request" });
+        client.sendCommand({
+          t: "vehicles.request",
+          requestedAtMs: performance.now(),
+        });
         trafficFramePending = true;
       }
       if (canUpdateTraffic) requestTrafficDebug();

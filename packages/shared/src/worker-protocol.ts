@@ -124,6 +124,15 @@ export interface TrafficDebugCounters {
   flowBalance: readonly [number, number, number, number];
   tripsPerMinute: number;
   simulationTick: number;
+  stopReasons: {
+    intersectionWait: number;
+    conflictZone: number;
+    mergeWait: number;
+    noRoute: number;
+    zoneEdge: number;
+    closedLane: number;
+    queue: number;
+  };
 }
 export interface TrafficDebugGate {
   id: string;
@@ -265,7 +274,7 @@ export type SimWorkerCommand =
   | { t: "building.remove"; tile: TileCoordinate }
   | { t: "sim.speed"; value: number }
   | { t: "sim.intensity"; value: number }
-  | { t: "vehicles.request" }
+  | { t: "vehicles.request"; requestedAtMs?: number }
   | {
       t: "view.update";
       frustum: Float32Array;
@@ -458,6 +467,41 @@ export interface DebugTrafficDataMessage {
   data: TrafficDebugData;
 }
 
+export interface TrafficFrameStats {
+  elapsedSeconds: number;
+  ticks: number;
+  lostSeconds: number;
+  requestQueueWaitMs: number;
+  tickMs: {
+    average: number;
+    max: number;
+  };
+  phases: {
+    tripGenerationMs: number;
+    routeQueueMs: number;
+    orderingMs: number;
+    laneChangesMs: number;
+    movementMs: number;
+    intersectionsMs: number;
+    frameBuildMs: number;
+  };
+  stopReasons: TrafficDebugCounters["stopReasons"];
+  microAgents: number;
+  mesoAgents: number;
+  aggregateAgents: number;
+}
+
+export interface WorkerEventMessage {
+  t: "worker.event";
+  worker: "world" | "traffic";
+  atMs: number;
+  kind: "chunk_batch" | "rebuild_transit";
+  chunks?: readonly [cx: number, cz: number, kinds: unknown][];
+  reason?: string;
+  simulationRebuilt?: boolean;
+  vehiclesLost?: number;
+}
+
 export interface VehicleFrameMessage {
   t: "vehicles.frame";
   tick: number;
@@ -465,6 +509,7 @@ export interface VehicleFrameMessage {
   gameTimeSeconds: number;
   buffer: ArrayBuffer;
   vehicleIds: BigUint64Array;
+  stats?: TrafficFrameStats;
 }
 
 interface ErrorMessageBase {
@@ -530,6 +575,7 @@ export type WorkerToMainMessage =
   | DemolishResultMessage
   | DebugTrafficDataMessage
   | VehicleFrameMessage
+  | WorkerEventMessage
   | WorldExportMessage
   | IntersectionInfoMessage
   | ErrorMessage;

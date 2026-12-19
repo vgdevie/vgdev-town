@@ -101,4 +101,17 @@ fn traffic_tick_does_not_allocate() {
     assert!(merge_result.is_ok());
     assert_eq!(merge.merge_metrics().completed, 1);
     assert_eq!(ALLOCATIONS.load(Ordering::Relaxed), 0);
+    let stats = simulation.tick_stats();
+    assert_eq!(stats.ticks, 1);
+    assert!(stats.tick_ms_avg >= 0.0);
+    assert!(
+        stats.trip_generation_ms
+            + stats.route_queue_ms
+            + stats.ordering_ms
+            + stats.lane_changes_ms
+            + stats.movement_ms
+            + stats.intersections_ms
+            + stats.frame_build_ms
+            <= stats.tick_ms_avg * 2.0 + f64::EPSILON
+    );
 }

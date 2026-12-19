@@ -15,6 +15,7 @@ import type {
   WorldBounds,
   WorldInitMessage,
   TrafficDebugData,
+  TrafficFrameStats,
 } from "@vgdev/shared";
 import {
   GAME_CONSTANTS,
@@ -59,6 +60,38 @@ let disconnectedHighways = "";
 let trafficTimeScale: number = GAME_CONSTANTS.traffic.timeScales[0];
 let tripIntensity: number =
   GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
+let trafficLostSeconds = 0;
+
+function emptyTrafficFrameStats(): TrafficFrameStats {
+  return {
+    elapsedSeconds: 0,
+    ticks: 0,
+    lostSeconds: trafficLostSeconds,
+    requestQueueWaitMs: 0,
+    tickMs: { average: 0, max: 0 },
+    phases: {
+      tripGenerationMs: 0,
+      routeQueueMs: 0,
+      orderingMs: 0,
+      laneChangesMs: 0,
+      movementMs: 0,
+      intersectionsMs: 0,
+      frameBuildMs: 0,
+    },
+    stopReasons: {
+      intersectionWait: 0,
+      conflictZone: 0,
+      mergeWait: 0,
+      noRoute: 0,
+      zoneEdge: 0,
+      closedLane: 0,
+      queue: 0,
+    },
+    microAgents: 0,
+    mesoAgents: 0,
+    aggregateAgents: 0,
+  };
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -246,6 +279,13 @@ function postChunkDeltas(
     postChunkData(world, cx, cz, kinds);
   }
   if (chunks.length > 0) {
+    workerScope.postMessage({
+      t: "worker.event",
+      worker: "world",
+      atMs: performance.now(),
+      kind: "chunk_batch",
+      chunks,
+    });
     workerScope.postMessage({
       t: "world.delta",
       worldId: activeWorldId,
@@ -895,6 +935,7 @@ async function handleMessage(input: unknown): Promise<void> {
         gameTimeSeconds: 0,
         buffer: new ArrayBuffer(0),
         vehicleIds: new BigUint64Array(0),
+        stats: emptyTrafficFrameStats(),
       });
       return;
     }
@@ -902,6 +943,9 @@ async function handleMessage(input: unknown): Promise<void> {
     const currentWorld = world;
     const now = performance.now();
     if (trafficNetworkDirty) {
+      const activeBefore = changeWorld(() =>
+        currentWorld.transitActiveCount(),
+      );
       const disconnected = changeWorld(() =>
         currentWorld.rebuildTransit(),
       ).join(", ");
@@ -911,16 +955,33 @@ async function handleMessage(input: unknown): Promise<void> {
         );
       }
       disconnectedHighways = disconnected;
+      const activeAfter = changeWorld(() =>
+        currentWorld.transitActiveCount(),
+      );
+      workerScope.postMessage({
+        t: "worker.event",
+        worker: "world",
+        atMs: performance.now(),
+        kind: "rebuild_transit",
+        reason: disconnected ? "disconnected_highways" : "network_changed",
+        simulationRebuilt: true,
+        vehiclesLost: Math.max(0, activeBefore - activeAfter),
+      });
       trafficNetworkDirty = false;
     }
-    const elapsed =
-      lastTrafficFrame === undefined
-        ? 0
-        : Math.min(
-            (now - lastTrafficFrame) / 1000,
-            GAME_CONSTANTS.traffic.maxCatchUpSeconds,
-          );
+    const elapsedRaw =
+      lastTrafficFrame === undefined ? 0 : (now - lastTrafficFrame) / 1000;
+    const elapsed = Math.min(
+      elapsedRaw,
+      GAME_CONSTANTS.traffic.maxCatchUpSeconds,
+    );
+    trafficLostSeconds += Math.max(0, elapsedRaw - elapsed);
     lastTrafficFrame = now;
+    const tickStatsBefore = JSON.parse(
+      changeWorld(() => currentWorld.transitTickStats()),
+    ) as {
+      ticks: number;
+    };
     const frame = currentWorld.transitFrame(
       elapsed,
       ...trafficOrigin,
@@ -945,8 +1006,78 @@ async function handleMessage(input: unknown): Promise<void> {
     if (vehicleIds.length !== count) {
       throw new Error("WASM returned mismatched vehicle IDs.");
     }
+    const tickStats = JSON.parse(
+      changeWorld(() => currentWorld.transitTickStats()),
+    ) as {
+      trip_generation_ms: number;
+      route_queue_ms: number;
+      ordering_ms: number;
+      lane_changes_ms: number;
+      movement_ms: number;
+      intersections_ms: number;
+      frame_build_ms: number;
+      tick_ms_avg: number;
+      tick_ms_max: number;
+      ticks: number;
+    };
+    const counters = JSON.parse(
+      changeWorld(() => currentWorld.transitDebugCounters()),
+    ) as {
+      stop_reasons?: {
+        intersection_wait: number;
+        conflict_zone: number;
+        merge_wait: number;
+        no_route: number;
+        zone_edge: number;
+        closed_lane: number;
+        queue: number;
+      };
+    };
+    const requestedAtMs =
+      typeof input.requestedAtMs === "number"
+        ? input.requestedAtMs
+        : now;
+    const stats: TrafficFrameStats = {
+      elapsedSeconds: elapsed,
+      ticks: Math.max(0, tickStats.ticks - tickStatsBefore.ticks),
+      lostSeconds: trafficLostSeconds,
+      requestQueueWaitMs: Math.max(0, now - requestedAtMs),
+      tickMs: {
+        average: tickStats.tick_ms_avg,
+        max: tickStats.tick_ms_max,
+      },
+      phases: {
+        tripGenerationMs: tickStats.trip_generation_ms,
+        routeQueueMs: tickStats.route_queue_ms,
+        orderingMs: tickStats.ordering_ms,
+        laneChangesMs: tickStats.lane_changes_ms,
+        movementMs: tickStats.movement_ms,
+        intersectionsMs: tickStats.intersections_ms,
+        frameBuildMs: tickStats.frame_build_ms,
+      },
+      stopReasons: {
+        intersectionWait: counters.stop_reasons?.intersection_wait ?? 0,
+        conflictZone: counters.stop_reasons?.conflict_zone ?? 0,
+        mergeWait: counters.stop_reasons?.merge_wait ?? 0,
+        noRoute: counters.stop_reasons?.no_route ?? 0,
+        zoneEdge: counters.stop_reasons?.zone_edge ?? 0,
+        closedLane: counters.stop_reasons?.closed_lane ?? 0,
+        queue: counters.stop_reasons?.queue ?? 0,
+      },
+      microAgents: count,
+      mesoAgents: 0,
+      aggregateAgents: 0,
+    };
     workerScope.postMessage(
-      { t: "vehicles.frame", tick, count, gameTimeSeconds, buffer, vehicleIds },
+      {
+        t: "vehicles.frame",
+        tick,
+        count,
+        gameTimeSeconds,
+        buffer,
+        vehicleIds,
+        stats,
+      },
       [buffer, vehicleIds.buffer],
     );
     return;
@@ -1538,6 +1669,15 @@ async function handleMessage(input: unknown): Promise<void> {
               flowBalance: [0, 0, 0, 0],
               tripsPerMinute: 0,
               simulationTick: 0,
+              stopReasons: {
+                intersectionWait: 0,
+                conflictZone: 0,
+                mergeWait: 0,
+                noRoute: 0,
+                zoneEdge: 0,
+                closedLane: 0,
+                queue: 0,
+              },
             },
             sources: [],
             targets: [],
@@ -1623,6 +1763,36 @@ async function handleMessage(input: unknown): Promise<void> {
               ],
               tripsPerMinute: Number(countersJson.trips_per_minute ?? 0),
               simulationTick: Number(countersJson.simulation_tick ?? 0),
+              stopReasons: {
+                intersectionWait: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.intersection_wait ?? 0,
+                ),
+                conflictZone: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.conflict_zone ?? 0,
+                ),
+                mergeWait: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.merge_wait ?? 0,
+                ),
+                noRoute: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.no_route ?? 0,
+                ),
+                zoneEdge: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.zone_edge ?? 0,
+                ),
+                closedLane: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.closed_lane ?? 0,
+                ),
+                queue: Number(
+                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
+                    ?.queue ?? 0,
+                ),
+              },
             }
           : {
               activeVehicles: 0,
@@ -1640,6 +1810,15 @@ async function handleMessage(input: unknown): Promise<void> {
               flowBalance: [0, 0, 0, 0],
               tripsPerMinute: 0,
               simulationTick: 0,
+              stopReasons: {
+                intersectionWait: 0,
+                conflictZone: 0,
+                mergeWait: 0,
+                noRoute: 0,
+                zoneEdge: 0,
+                closedLane: 0,
+                queue: 0,
+              },
             },
         sources,
         targets,

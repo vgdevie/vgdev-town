@@ -24,6 +24,7 @@ import type {
   WorkerToMainMessage,
   WorldDeltaMessage,
   WorldInitMessage,
+  WorkerEventMessage,
 } from "@vgdev/shared";
 
 interface WorkerPort {
@@ -141,6 +142,9 @@ export class SimulationClient {
   >();
   private readonly vehicleFrameListeners = new Set<
     (message: VehicleFrameMessage) => void
+  >();
+  private readonly workerEventListeners = new Set<
+    (message: WorkerEventMessage) => void
   >();
   private readonly markerListeners = new Set<
     (markers: readonly TripMarker[]) => void
@@ -261,6 +265,13 @@ export class SimulationClient {
   onVehicleFrame(listener: (message: VehicleFrameMessage) => void): () => void {
     this.vehicleFrameListeners.add(listener);
     return () => this.vehicleFrameListeners.delete(listener);
+  }
+
+  onWorkerEvent(
+    listener: (message: WorkerEventMessage) => void,
+  ): () => void {
+    this.workerEventListeners.add(listener);
+    return () => this.workerEventListeners.delete(listener);
   }
 
   onDebugMarkers(
@@ -573,6 +584,12 @@ export class SimulationClient {
     if (message.t === "debug.traffic.data") {
       if (!this.worldReady) return;
       for (const listener of this.trafficDebugListeners) listener(message);
+      return;
+    }
+
+    if (message.t === "worker.event") {
+      if (!this.worldReady) return;
+      for (const listener of this.workerEventListeners) listener(message);
       return;
     }
 
