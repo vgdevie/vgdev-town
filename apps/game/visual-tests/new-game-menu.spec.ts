@@ -85,6 +85,19 @@ for (const [size, seed, target] of [
     page,
   }) => {
     test.setTimeout(120_000);
+    await page.addInitScript(() => {
+      Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
+        apply(post, worker, args) {
+          if (args[0]?.command?.t === "vehicles.request") {
+            document.documentElement.dataset.testTrafficRequested = "true";
+            if (document.querySelector(".world-loading:not([hidden])")) {
+              document.documentElement.dataset.testTrafficDuringLoading = "true";
+            }
+          }
+          return Reflect.apply(post, worker, args);
+        },
+      });
+    });
     await page.goto("/");
     await page.locator("#new-map").click();
     await page.locator("#map-size").selectOption(size);
@@ -107,10 +120,24 @@ for (const [size, seed, target] of [
       "data-traffic-bench-hash",
       /^[0-9a-f]{8}$/,
     );
+    await expect(page.locator(".world-loading")).toBeHidden({
+      timeout: 90_000,
+    });
+    const root = page.locator("html");
+    await expect(root).toHaveAttribute("data-test-traffic-requested", "true");
+    await expect(root).not.toHaveAttribute(
+      "data-test-traffic-during-loading",
+      "true",
+    );
     await record.click();
-    await expect(
-      page.getByRole("button", { name: "Stop performance recording" }),
-    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Stop performance recording" })
+      .click();
+    const csv = await page.locator(".perf-log__text").inputValue();
+    expect(csv).toContain(`# traffic_bench_target_vehicles=${target}\n`);
+    expect(csv).toContain(
+      `# traffic_bench_hash=${await app.getAttribute("data-traffic-bench-hash")}\n`,
+    );
   });
 }
 

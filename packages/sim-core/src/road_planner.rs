@@ -4302,23 +4302,39 @@ fn prepare_path<S: ChunkSource>(
             planned,
         )));
     }
+    let mut by_anchor = BTreeMap::<_, Vec<usize>>::new();
+    for (owner, piece) in pieces.iter().enumerate() {
+        by_anchor.entry(piece.position()).or_default().push(owner);
+    }
+    // Keep owner indices stable until every planned piece has been checked.
+    let mut removed = BTreeSet::new();
     for road in &planned {
         let road_triangles = footprint_triangles(index, road)?;
         let current_level = road_height_range(index, road)?;
-        let same_piece_reused = pieces.iter().any(|piece| {
-            piece.position() == (road.x, road.z) && same_placement(road, &piece.placed())
+        let anchor = (road.x, road.z);
+        let same_piece_reused = by_anchor.get(&anchor).into_iter().flatten().any(|owner| {
+            !removed.contains(owner) && same_placement(road, &pieces[*owner].placed())
         });
         if same_piece_reused {
             continue;
         }
-        let replaced = replaced_owners(index, road, &occupied)?;
-        if !replaced.is_empty() {
-            pieces = pieces
-                .into_iter()
-                .enumerate()
-                .filter_map(|(i, piece)| (!replaced.contains(&i)).then_some(piece))
-                .collect();
-            occupied = occupancy(index, &pieces)?;
+        for owner in replaced_owners(index, road, &occupied)? {
+            let old = pieces[owner].placed();
+            let level = road_height_range(index, &old)?;
+            for (tile, side) in footprint_triangles(index, &old)? {
+                if let Some(tile) = occupied.get_mut(&tile) {
+                    tile.triangles[triangle_index(side)].retain(|&index| index != owner);
+                    if let std::collections::btree_map::Entry::Occupied(mut owners) =
+                        tile.levels.entry(level)
+                    {
+                        owners.get_mut().retain(|&index| index != owner);
+                        if owners.get().is_empty() {
+                            owners.remove();
+                        }
+                    }
+                }
+            }
+            removed.insert(owner);
         }
         let piece_index = pieces.len();
         let mut per_tile: BTreeMap<(i32, i32), Vec<RoadTriangle>> = BTreeMap::new();
@@ -4352,6 +4368,15 @@ fn prepare_path<S: ChunkSource>(
                 .push(piece_index);
         }
         pieces.push(GlobalRoadPiece::from_placed(road));
+        by_anchor.entry(anchor).or_default().push(piece_index);
+    }
+    if !removed.is_empty() {
+        let mut owner = 0;
+        pieces.retain(|_| {
+            let keep = !removed.contains(&owner);
+            owner += 1;
+            keep
+        });
     }
     let mut excluded_joins = BTreeSet::new();
     let recalc_mode = if level_options.is_some() {
@@ -4361,6 +4386,13 @@ fn prepare_path<S: ChunkSource>(
             RoadSide::South => SOUTH,
             RoadSide::West => WEST,
         };
+        let mut original_by_anchor = BTreeMap::<_, Vec<_>>::new();
+        for road in &original {
+            original_by_anchor
+                .entry((road.x, road.z))
+                .or_default()
+                .push(road);
+        }
         // Joins that already existed before this segment stay: building over a road
         // without joining must not cut it at the segment ends.
         let originally_connected = |tile: (i32, i32), outward: Direction| {
@@ -4370,7 +4402,9 @@ fn prepare_path<S: ChunkSource>(
                 RoadSide::South => (0, -1),
                 RoadSide::West => (-1, 0),
             };
-            let neighbor = (tile.0 + dx, tile.1 + dz);
+            let (Some(x), Some(z)) = (tile.0.checked_add(dx), tile.1.checked_add(dz)) else {
+                return Ok(false);
+            };
             // Older saves may store a one-way dead end with an inverted direction flag
             // next to a slope; the recalculation fixes the flag, so the join still counts.
             let flag_variants = |road: &PlacedRoad| -> Result<Vec<PlacedRoad>, WorldError> {
@@ -4383,8 +4417,8 @@ fn prepare_path<S: ChunkSource>(
                 }
                 Ok(result)
             };
-            for here in original.iter().filter(|road| (road.x, road.z) == tile) {
-                for there in original.iter().filter(|road| (road.x, road.z) == neighbor) {
+            for here in original_by_anchor.get(&tile).into_iter().flatten() {
+                for there in original_by_anchor.get(&(x, z)).into_iter().flatten() {
                     for here in flag_variants(here)? {
                         for there in flag_variants(there)? {
                             if roads_connected(&here, &there)? {

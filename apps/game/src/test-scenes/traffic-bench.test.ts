@@ -44,6 +44,18 @@ describe("traffic bench planning", () => {
     }
   });
 
+  it("reports marker capacity separately from the vehicle target", () => {
+    const plan = createTrafficBenchPlan(128, 2000, 42);
+    const units = { home: 40, work: 40, shop: 24, depot: 16 };
+    expect(plan.report).toMatchObject({
+      markerCapacity: plan.markers.reduce(
+        (sum, { kind, size }) => sum + units[kind] * size,
+        0,
+      ),
+      targetVehicles: 2000,
+    });
+  });
+
   it("parses scene aliases and validates options", () => {
     expect(
       trafficBenchSceneParameters(

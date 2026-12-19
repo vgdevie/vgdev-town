@@ -23,6 +23,7 @@ struct LocalRouteKey {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub(crate) struct RouteSearchMetrics {
     pub searches: u64,
+    pub local_searches: u64,
     pub cache_hits: u64,
     pub cache_misses: u64,
     pub invalidations: u64,
@@ -61,6 +62,58 @@ impl Ord for OpenLane {
     }
 }
 
+struct LocalSearch {
+    costs: Vec<f64>,
+    previous: Vec<usize>,
+    touched: Vec<usize>,
+    open: BinaryHeap<OpenLane>,
+}
+
+impl LocalSearch {
+    fn new(lane_count: usize) -> Self {
+        Self {
+            costs: vec![f64::INFINITY; lane_count],
+            previous: vec![usize::MAX; lane_count],
+            touched: Vec::new(),
+            open: BinaryHeap::new(),
+        }
+    }
+
+    fn reset(&mut self) {
+        for lane in self.touched.drain(..) {
+            self.costs[lane] = f64::INFINITY;
+        }
+        self.open.clear();
+    }
+
+    fn push(&mut self, lane: usize, cost: f64, previous: usize, heuristic: f64) {
+        if self.costs[lane] == f64::INFINITY {
+            self.touched.push(lane);
+        }
+        self.costs[lane] = cost;
+        self.previous[lane] = previous;
+        self.open.push(OpenLane {
+            estimate: cost + heuristic,
+            cost,
+            lane,
+        });
+    }
+
+    fn route(&self, start: usize, goal: OpenLane) -> CachedLocalRoute {
+        let mut cursor = goal.lane;
+        let mut lanes = vec![cursor as u32];
+        while cursor != start {
+            cursor = self.previous[cursor];
+            lanes.push(cursor as u32);
+        }
+        lanes.reverse();
+        CachedLocalRoute {
+            lanes,
+            cost_after_start: goal.cost,
+        }
+    }
+}
+
 /// Region-level portal routing with cached A* paths inside each region.
 pub(super) struct RoutePlanner {
     lane_regions: Vec<[i32; 2]>,
@@ -68,6 +121,7 @@ pub(super) struct RoutePlanner {
     portal_sources: BTreeMap<[i32; 2], Vec<usize>>,
     portal_targets: Vec<Vec<u32>>,
     cache: BTreeMap<LocalRouteKey, Option<CachedLocalRoute>>,
+    local_search: LocalSearch,
     metrics: RouteSearchMetrics,
 }
 
@@ -146,6 +200,7 @@ impl RoutePlanner {
             portal_sources,
             portal_targets,
             cache: BTreeMap::new(),
+            local_search: LocalSearch::new(lanes.len()),
             metrics: RouteSearchMetrics::default(),
         }
     }
@@ -206,49 +261,35 @@ impl RoutePlanner {
             }
             let region = self.lane_regions[current.lane];
             let prefix = best_path[current.lane].clone();
-            let path_to_goal = self.local_route(
+            let mut goals = Vec::new();
+            if self.lane_regions[goal] == region {
+                goals.push(goal);
+            }
+            if let Some(exits) = self.portal_sources.get(&region) {
+                goals.extend(exits.iter().copied().filter(|&exit| exit != goal));
+            }
+            let routes = self.local_routes(
                 lanes,
                 next_lanes,
                 lateral_lanes,
                 lane_maneuvers,
                 maneuvers,
                 current.lane,
-                goal,
-                region,
+                &goals,
                 vehicle_type,
                 driver_bias,
                 bias_bucket,
             );
-            if let Some(local) = path_to_goal {
-                let total = current.cost + local.cost_after_start;
-                if best_goal.as_ref().is_none_or(|(cost, _)| total < *cost) {
-                    let mut path = prefix.clone();
-                    path.extend(local.lanes.into_iter().skip(1));
-                    best_goal = Some((total, path));
-                }
-            }
-
-            let Some(exits) = self.portal_sources.get(&region).cloned() else {
-                continue;
-            };
-            for exit in exits {
-                let Some(local) = self.local_route(
-                    lanes,
-                    next_lanes,
-                    lateral_lanes,
-                    lane_maneuvers,
-                    maneuvers,
-                    current.lane,
-                    exit,
-                    region,
-                    vehicle_type,
-                    driver_bias,
-                    bias_bucket,
-                ) else {
+            for (exit, local) in routes {
+                if exit == goal {
+                    let total = current.cost + local.cost_after_start;
+                    if best_goal.as_ref().is_none_or(|(cost, _)| total < *cost) {
+                        let mut path = prefix.clone();
+                        path.extend(local.lanes.into_iter().skip(1));
+                        best_goal = Some((total, path));
+                    }
                     continue;
-                };
-                let mut through_path = prefix.clone();
-                through_path.extend(local.lanes.into_iter().skip(1));
+                }
                 for &target in &self.portal_targets[exit] {
                     let target = target as usize;
                     if lanes[target].closed || !lanes[target].drivable {
@@ -270,11 +311,14 @@ impl RoutePlanner {
                         self.segment_hashes[target],
                     );
                     let cost = current.cost + local.cost_after_start + transfer_cost;
-                    if cost + f64::EPSILON >= best_cost[target] {
+                    if cost + f64::EPSILON >= best_cost[target]
+                        || best_goal.as_ref().is_some_and(|(best, _)| cost >= *best)
+                    {
                         continue;
                     }
                     best_cost[target] = cost;
-                    best_path[target] = through_path.clone();
+                    best_path[target].clone_from(&prefix);
+                    best_path[target].extend(local.lanes.iter().copied().skip(1));
                     best_path[target].push(target as u32);
                     open.push(OpenLane {
                         estimate: cost,
@@ -366,7 +410,7 @@ impl RoutePlanner {
         self.metrics.searches += 1;
     }
 
-    fn local_route(
+    fn local_routes(
         &mut self,
         lanes: &[SimLane],
         next_lanes: &[Vec<u32>],
@@ -374,64 +418,98 @@ impl RoutePlanner {
         lane_maneuvers: &[Vec<usize>],
         maneuvers: &[SimManeuver],
         start: usize,
-        goal: usize,
-        region: [i32; 2],
+        goals: &[usize],
         vehicle_type: VehicleType,
         driver_bias: f64,
         bias_bucket: i16,
-    ) -> Option<CachedLocalRoute> {
-        if self.lane_regions[start] != region || self.lane_regions[goal] != region {
-            return None;
-        }
-        if start == goal {
-            return Some(CachedLocalRoute {
-                lanes: vec![start as u32],
-                cost_after_start: 0.0,
-            });
-        }
-        let key = LocalRouteKey {
+    ) -> Vec<(usize, CachedLocalRoute)> {
+        let key = |goal| LocalRouteKey {
             from: start as u32,
             to: goal as u32,
             vehicle_type: vehicle_type as u8,
             bias_bucket,
         };
-        if let Some(cached) = self.cache.get(&key) {
-            self.metrics.cache_hits += 1;
-            return cached.clone();
+        let mut misses = Vec::new();
+        let mut routes = Vec::with_capacity(goals.len());
+        for (slot, &goal) in goals.iter().enumerate() {
+            let route = if start == goal {
+                Some(CachedLocalRoute {
+                    lanes: vec![start as u32],
+                    cost_after_start: 0.0,
+                })
+            } else if let Some(cached) = self.cache.get(&key(goal)) {
+                self.metrics.cache_hits += 1;
+                cached.clone()
+            } else {
+                self.metrics.cache_misses += 1;
+                misses.push((goal, slot));
+                None
+            };
+            routes.push(route);
         }
-        self.metrics.cache_misses += 1;
+        if !misses.is_empty() {
+            self.metrics.local_searches += 1;
+            self.search_region(
+                lanes,
+                next_lanes,
+                lateral_lanes,
+                lane_maneuvers,
+                maneuvers,
+                start,
+                vehicle_type,
+                driver_bias,
+                &misses,
+                &mut routes,
+            );
+            for (goal, slot) in misses {
+                self.insert_cache(key(goal), routes[slot].clone());
+            }
+        }
+        goals
+            .iter()
+            .copied()
+            .zip(routes)
+            .filter_map(|(goal, route)| route.map(|route| (goal, route)))
+            .collect()
+    }
 
-        let mut costs = vec![f64::INFINITY; lanes.len()];
-        let mut previous = vec![usize::MAX; lanes.len()];
-        let mut open = BinaryHeap::new();
-        costs[start] = 0.0;
-        open.push(OpenLane {
-            estimate: heuristic(&lanes[start], &lanes[goal]),
-            cost: 0.0,
-            lane: start,
-        });
-        while let Some(current) = open.pop() {
-            if current.cost > costs[current.lane] + f64::EPSILON {
+    fn search_region(
+        &mut self,
+        lanes: &[SimLane],
+        next_lanes: &[Vec<u32>],
+        lateral_lanes: &[Vec<u32>],
+        lane_maneuvers: &[Vec<usize>],
+        maneuvers: &[SimManeuver],
+        start: usize,
+        vehicle_type: VehicleType,
+        driver_bias: f64,
+        misses: &[(usize, usize)],
+        routes: &mut [Option<CachedLocalRoute>],
+    ) {
+        let region = self.lane_regions[start];
+        // One cost-ordered frontier settles all missing exits. A single goal can
+        // still use the spatial A* heuristic without reordering a shared search.
+        let goal = match misses {
+            [(goal, _)] => Some(*goal),
+            _ => None,
+        };
+        let mut pending: BTreeMap<_, _> = misses.iter().copied().collect();
+        self.local_search.reset();
+        self.local_search.push(
+            start,
+            0.0,
+            usize::MAX,
+            goal.map_or(0.0, |goal| heuristic(&lanes[start], &lanes[goal])),
+        );
+        while let Some(current) = self.local_search.open.pop() {
+            if current.cost > self.local_search.costs[current.lane] + f64::EPSILON {
                 continue;
             }
-            if current.lane == goal {
-                let mut path = vec![goal as u32];
-                let mut cursor = goal;
-                while cursor != start {
-                    cursor = previous[cursor];
-                    if cursor == usize::MAX {
-                        break;
-                    }
-                    path.push(cursor as u32);
+            if let Some(slot) = pending.remove(&current.lane) {
+                routes[slot] = Some(self.local_search.route(start, current));
+                if pending.is_empty() {
+                    break;
                 }
-                path.reverse();
-                let result =
-                    (path.first().copied() == Some(start as u32)).then_some(CachedLocalRoute {
-                        lanes: path,
-                        cost_after_start: current.cost,
-                    });
-                self.insert_cache(key, result.clone());
-                return result;
             }
             let from = current.lane;
             for &to in &next_lanes[from] {
@@ -446,9 +524,6 @@ impl RoutePlanner {
                     to as usize,
                     current,
                     false,
-                    &mut costs,
-                    &mut previous,
-                    &mut open,
                 );
             }
             for &to in &lateral_lanes[from] {
@@ -463,32 +538,24 @@ impl RoutePlanner {
                     to as usize,
                     current,
                     true,
-                    &mut costs,
-                    &mut previous,
-                    &mut open,
                 );
             }
         }
-        self.insert_cache(key, None);
-        None
     }
 
     #[allow(clippy::too_many_arguments)]
     fn relax_local(
-        &self,
+        &mut self,
         lanes: &[SimLane],
         lane_maneuvers: &[Vec<usize>],
         maneuvers: &[SimManeuver],
-        goal: usize,
+        goal: Option<usize>,
         region: [i32; 2],
         vehicle_type: VehicleType,
         driver_bias: f64,
         to: usize,
         current: OpenLane,
         lane_change: bool,
-        costs: &mut [f64],
-        previous: &mut [usize],
-        open: &mut BinaryHeap<OpenLane>,
     ) {
         if to >= lanes.len() || lanes[to].closed || !lanes[to].drivable {
             return;
@@ -515,16 +582,15 @@ impl RoutePlanner {
                 driver_bias,
                 self.segment_hashes[to],
             );
-        if next_cost + f64::EPSILON >= costs[to] {
+        if next_cost + f64::EPSILON >= self.local_search.costs[to] {
             return;
         }
-        costs[to] = next_cost;
-        previous[to] = current.lane;
-        open.push(OpenLane {
-            estimate: next_cost + heuristic(&lanes[to], &lanes[goal]),
-            cost: next_cost,
-            lane: to,
-        });
+        self.local_search.push(
+            to,
+            next_cost,
+            current.lane,
+            goal.map_or(0.0, |goal| heuristic(&lanes[to], &lanes[goal])),
+        );
     }
 
     fn insert_cache(&mut self, key: LocalRouteKey, route: Option<CachedLocalRoute>) {

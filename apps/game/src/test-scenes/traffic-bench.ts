@@ -25,7 +25,8 @@ export interface TrafficBenchPlan {
     readonly intersections: number;
     readonly interchanges: number;
     readonly markers: number;
-    readonly estimatedVehicles: number;
+    readonly markerCapacity: number;
+    readonly targetVehicles: number;
   };
   readonly hash: string;
 }
@@ -215,8 +216,8 @@ export function createTrafficBenchPlan(
     });
   }
 
-  const estimatedVehicles = markers.reduce(
-    (sum, marker) => sum + units[marker.size - 1],
+  const markerCapacity = markers.reduce(
+    (sum, marker) => sum + units[kinds.indexOf(marker.kind)] * marker.size,
     0,
   );
   const serializable = JSON.stringify({
@@ -236,7 +237,8 @@ export function createTrafficBenchPlan(
       intersections: gridLines ** 2,
       interchanges: templateOrigins.length,
       markers: markers.length,
-      estimatedVehicles,
+      markerCapacity,
+      targetVehicles: vehicles,
     },
     hash: hashText(serializable),
   };

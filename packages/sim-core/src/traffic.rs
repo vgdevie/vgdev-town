@@ -3474,6 +3474,71 @@ mod tests {
     }
 
     #[test]
+    fn hierarchical_router_shares_work_across_portal_exits() {
+        let mut graph = LaneGraph {
+            lanes: vec![
+                lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
+                lane("exit", vec![point(10.0, 0.0), point(14.0, 0.0)], [0, 0]),
+                lane("outside", vec![point(14.0, 0.0), point(24.0, 0.0)], [1, 0]),
+                lane("entry", vec![point(24.0, 0.0), point(30.0, 0.0)], [0, 0]),
+                lane("goal", vec![point(30.0, 0.0), point(40.0, 0.0)], [0, 0]),
+                lane(
+                    "detour",
+                    vec![point(10.0, 0.0), point(20.0, 200.0), point(30.0, 0.0)],
+                    [0, 0],
+                ),
+            ],
+            connections: [
+                ("start", "exit"),
+                ("exit", "outside"),
+                ("outside", "entry"),
+                ("entry", "goal"),
+                ("start", "detour"),
+                ("detour", "goal"),
+            ]
+            .into_iter()
+            .map(|(from, to)| connection(from, to, GraphConnectionKind::Continue))
+            .collect(),
+            ..LaneGraph::default()
+        };
+        for index in 1..=12 {
+            let exit = format!("slow-exit-{index}");
+            let outside = format!("dead-end-{index}");
+            let z = 200.0 + f64::from(index);
+            graph.lanes.push(lane(
+                &exit,
+                vec![point(10.0, 0.0), point(10.0, z)],
+                [0, 0],
+            ));
+            graph.lanes.push(lane(
+                &outside,
+                vec![point(10.0, z), point(10.0, z + 10.0)],
+                [1, 0],
+            ));
+            graph
+                .connections
+                .push(connection("start", &exit, GraphConnectionKind::Continue));
+            graph
+                .connections
+                .push(connection(&exit, &outside, GraphConnectionKind::Continue));
+        }
+        let mut simulation = TrafficSimulation::new(graph, 7, 0).unwrap();
+        let expected = ["start", "exit", "outside", "entry", "goal"];
+        assert_eq!(
+            route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap(),
+            expected
+        );
+        let metrics = simulation.route_search_metrics();
+        let searches = metrics.local_searches;
+        assert!(metrics.cache_misses >= 4 * searches);
+        assert_eq!(
+            route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap(),
+            expected
+        );
+        assert_eq!(simulation.route_search_metrics().local_searches, searches);
+    }
+
+    #[test]
     fn hierarchical_router_handles_five_thousand_segments_across_a_1024_tile_world() {
         let segment_count = 5_000usize;
         let tile = f64::from(crate::constants::grid::METERS_PER_TILE);

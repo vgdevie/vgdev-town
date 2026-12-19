@@ -635,7 +635,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         }
       : undefined);
   const benchTrafficScene = benchTrafficConfig !== undefined;
-  if (benchTrafficScene && benchTrafficConfig) {
+  let benchHash: string | undefined;
+  if (benchTrafficConfig) {
     const plan = createTrafficBenchPlan(
       benchTrafficConfig.size,
       benchTrafficConfig.vehicles,
@@ -656,12 +657,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }
       await client.ping();
       if (setupError) throw setupError;
+      benchHash = plan.hash;
       applicationRoot.dataset.trafficBenchHash = plan.hash;
       applicationRoot.dataset.trafficBenchReport = JSON.stringify(plan.report);
       console.info("Traffic bench generated.", plan.report, {
         hash: plan.hash,
         size: plan.options.size,
-        vehicles: plan.options.vehicles,
         seed: plan.options.seed,
       });
     } finally {
@@ -785,6 +786,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let cityTrafficVisible = false;
   let trafficDebugPanel: TrafficDebugPanel | undefined;
   let latestVehicleFrame: VehicleFrameMessage | undefined;
+  let perfTrafficFrame:
+    | Pick<VehicleFrameMessage, "count" | "tick" | "gameTimeSeconds">
+    | undefined;
   let perfVehicleFrames = 0;
   let perfChunkMessages = 0;
   let perfChunkHandleMs = 0;
@@ -792,7 +796,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   const vehicleRenderer = new VehicleRenderer(scene);
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
-    if (perfRecorder.recording) perfVehicleFrames++;
+    if (perfRecorder.recording) {
+      perfVehicleFrames++;
+      const { count, tick, gameTimeSeconds } = frame;
+      perfTrafficFrame = { count, tick, gameTimeSeconds };
+    }
     if (acknowledgedOrigin !== originRevision) return;
     try {
       if (vehicleRenderer.update(frame, camera.target)) {
@@ -2170,6 +2178,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       seed,
       preset,
       map_tiles: mapTiles,
+      ...(benchTrafficConfig && {
+        traffic_bench_hash: benchHash,
+        traffic_bench_target_vehicles: benchTrafficConfig.vehicles,
+      }),
       sample_interval_ms: GAME_CONSTANTS.debug.perfSampleIntervalMs,
       slow_frame_ms: GAME_CONSTANTS.debug.perfSlowFrameMs,
       graphics: JSON.stringify(graphicsSettings),
@@ -2230,6 +2242,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       lot_prop_cull_band: buildings?.propCullBand,
       lot_vehicle_lod: buildings?.lotVehicleLod,
       vehicles: vehicleRenderer.vehicleCount,
+      vehicles_active: perfTrafficFrame?.count,
+      traffic_tick: perfTrafficFrame?.tick,
+      traffic_game_seconds: perfTrafficFrame?.gameTimeSeconds,
       vehicle_rect_lod: vehicleRenderer.rectLodActive,
       vehicle_sparse: vehicleRenderer.sparseUpdatesActive,
       vehicle_draws: vehicleRenderer.drawCallCount,
@@ -2270,6 +2285,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     ) {
       activePerfRevision = perfRecordingRevision;
       previousPerfFrameEnd = undefined;
+      perfTrafficFrame = undefined;
       perfChunkMessages = 0;
       perfVehicleFrames = 0;
       perfChunkHandleMs = 0;
@@ -2362,8 +2378,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       });
       if (perfRecorder.recording) streamMs = performance.now() - streamStart;
       const now = performance.now();
+      // Load the first chunks before sharing their worker with benchmark traffic.
+      const canUpdateTraffic =
+        liveTraffic && (!benchTrafficScene || loadingScreen.hidden);
       if (
-        liveTraffic &&
+        canUpdateTraffic &&
         now - lastTrafficView >= GAME_CONSTANTS.traffic.viewUpdateIntervalMs
       ) {
         lastTrafficView = now;
@@ -2389,14 +2408,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         });
       }
       if (
-        liveTraffic &&
+        canUpdateTraffic &&
         !trafficFramePending &&
         acknowledgedOrigin === originRevision
       ) {
         client.sendCommand({ t: "vehicles.request" });
         trafficFramePending = true;
       }
-      requestTrafficDebug();
+      if (canUpdateTraffic) requestTrafficDebug();
       miniMap?.updateCamera(globalX, globalZ);
       if (
         laneOverlay &&
