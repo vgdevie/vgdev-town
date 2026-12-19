@@ -2,6 +2,21 @@
   "schema": "building-catalog/1",
   "buildings": [
     {
+      "id": "core:building/korona_high_36",
+      "class": "unknown",
+      "footprint": [
+        10,
+        10
+      ],
+      "tags": [
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "version": 1
+    },
+    {
       "id": "core:building/senior_school_c49",
       "class": "unknown",
       "footprint": [

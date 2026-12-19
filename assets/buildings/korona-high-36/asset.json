@@ -1,0 +1,137 @@
+{
+  "id": "core:building/korona_high_36",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    10,
+    10
+  ],
+  "size_px": [
+    320,
+    416,
+    320
+  ],
+  "description_hash": "7cd37e935a4d5e6bfb8e66142203397e0be2fc974d1a96e8cb471554ad220bbc",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 3480,
+      "meshes": 5,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          1520,
+          1764
+        ],
+        "emissive": [
+          1520,
+          1764
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 1498,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          380,
+          441
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 178,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/bin_dumpster",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_sandbox",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_slide",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_swings",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_wood",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_street",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_stone",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_oak",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_birch",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_pine",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_spruce",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_poplar",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_blossom",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}
