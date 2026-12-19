@@ -9,7 +9,7 @@ import {
 export interface TrafficBenchOptions {
   size: number;
   vehicles: number;
-  seed: number;
+  seed: string;
 }
 
 export interface TrafficBenchPlan {
@@ -53,18 +53,22 @@ function hashText(text: string): string {
 export function validateTrafficBenchOptions(
   size: number,
   vehicles: number,
-  seed: number,
+  seed: string | number,
 ): void {
-  if (!(GAME_CONSTANTS.traffic.bench.sizeOptions as readonly number[]).includes(size)) {
+  if (
+    !(GAME_CONSTANTS.traffic.bench.sizeOptions as readonly number[]).includes(
+      size,
+    )
+  ) {
     throw new Error(`Unsupported traffic bench size: ${size}`);
   }
   if (!Number.isSafeInteger(vehicles) || vehicles < 1) {
     throw new Error(`Invalid traffic bench vehicle target: ${vehicles}`);
   }
   if (
-    !Number.isSafeInteger(seed) ||
-    seed < 0 ||
-    seed > Number.MAX_SAFE_INTEGER
+    (typeof seed === "number" && !Number.isSafeInteger(seed)) ||
+    !/^(0|[1-9][0-9]*)$/.test(String(seed)) ||
+    BigInt(seed) > 0xffff_ffff_ffff_ffffn
   ) {
     throw new Error(`Invalid traffic bench seed: ${seed}`);
   }
@@ -73,63 +77,79 @@ export function validateTrafficBenchOptions(
 export function createTrafficBenchPlan(
   size: number,
   vehicles: number,
-  seed: number,
+  seed: string | number,
+  prepareTerrain = false,
 ): TrafficBenchPlan {
   validateTrafficBenchOptions(size, vehicles, seed);
-  const random = mulberry32(seed ^ (size * 0x9e3779b1));
+  const seedBits = BigInt(seed);
+  const foldedSeed = Number(BigInt.asUintN(32, seedBits ^ (seedBits >> 32n)));
+  const random = mulberry32(foldedSeed ^ (size * 0x9e3779b1));
   const half = size / 2;
-  const min: TileCoordinate = [-half, -half];
-  const max: TileCoordinate = [half - 1, half - 1];
   const block = GAME_CONSTANTS.traffic.bench.blockTiles;
+  const inset = block / 2;
+  const min: TileCoordinate = [-half + inset, -half + inset];
+  const max: TileCoordinate = [half - 1 - inset, half - 1 - inset];
+  const roadLength = max[0] - min[0] + 1;
   const arterialEvery = GAME_CONSTANTS.traffic.bench.arterialEveryBlocks;
   const commands: SimWorkerCommand[] = [];
 
-  commands.push({
-    t: "terrain.edit",
-    op: "flatten",
-    area: { kind: "area", min, max },
-    amount: 0,
-    sharp: false,
-  });
+  if (prepareTerrain) {
+    commands.push({
+      t: "terrain.edit",
+      op: "flatten",
+      area: { kind: "area", min, max },
+      amount: 0,
+      sharp: false,
+    });
+  }
 
   let roadPieces = 0;
+  let gridLines = 0;
   for (let coordinate = min[0]; coordinate <= max[0]; coordinate += block) {
-    const isArterial =
-      ((coordinate - min[0]) / block) % arterialEvery === 0;
+    const isArterial = ((coordinate - min[0]) / block) % arterialEvery === 0;
     commands.push({
       t: "road.build",
-      path: [[coordinate, min[1]], [coordinate, max[1]]],
+      path: [
+        [coordinate, min[1]],
+        [coordinate, max[1]],
+      ],
       profile: isArterial ? "transit" : "street",
       heightMode: "follow",
       level: 0,
     });
-    roadPieces += size;
+    roadPieces += roadLength;
+    gridLines += 1;
   }
   for (let coordinate = min[1]; coordinate <= max[1]; coordinate += block) {
-    const isArterial =
-      ((coordinate - min[1]) / block) % arterialEvery === 0;
+    const isArterial = ((coordinate - min[1]) / block) % arterialEvery === 0;
     commands.push({
       t: "road.build",
-      path: [[min[0], coordinate], [max[0], coordinate]],
+      path: [
+        [min[0], coordinate],
+        [max[0], coordinate],
+      ],
       profile: isArterial ? "transit" : "street",
       heightMode: "follow",
       level: 0,
     });
-    roadPieces += size;
+    roadPieces += roadLength;
   }
 
-  const interchanges =
-    size >= GAME_CONSTANTS.traffic.bench.highwayMinSizeTiles ? 4 : 0;
-  if (interchanges > 0) {
+  const hasHighway = size >= GAME_CONSTANTS.traffic.bench.highwayMinSizeTiles;
+  const templateOrigins = hasHighway ? [-size / 4, size / 4] : [];
+  if (hasHighway) {
     commands.push({
       t: "road.build",
-      path: [[min[0], 0], [max[0], 0]],
+      path: [
+        [min[0], 0],
+        [max[0], 0],
+      ],
       profile: "highway",
-      heightMode: "follow",
-      level: 0,
+      heightMode: "fixed",
+      level: 1,
     });
-    roadPieces += size;
-    for (const originX of [-size / 4, size / 4]) {
+    roadPieces += roadLength;
+    for (const originX of templateOrigins) {
       commands.push({
         t: "template.place",
         id: "diamond",
@@ -146,18 +166,13 @@ export function createTrafficBenchPlan(
     GAME_CONSTANTS.worldFormat.maxTripMarkers,
     Math.max(1, Math.round(vehicles / averageUnits)),
   );
-  markerCount = Math.min(markerCount, Math.floor(size * size / 64));
+  markerCount = Math.min(markerCount, Math.floor((size * size) / 64));
 
   const candidates: TileCoordinate[] = [];
-  for (let z = min[1] + block / 2; z < max[1]; z += block) {
-    for (let x = min[0] + block / 2; x < max[0]; x += block) {
-      if (
-        interchanges > 0 &&
-        (Math.abs(x) <= block || Math.abs(z) <= block)
-      ) {
-        continue;
-      }
-      candidates.push([x, z]);
+  for (let z = min[1] + inset; z < max[1]; z += block) {
+    for (let x = min[0]; x + inset < max[0]; x += block) {
+      if (hasHighway && z === 0) continue;
+      candidates.push([x + 1, z]);
     }
   }
   for (let index = candidates.length - 1; index > 0; index -= 1) {
@@ -168,15 +183,14 @@ export function createTrafficBenchPlan(
     ];
   }
 
-  const kinds: readonly TripMarkerKind[] = [
-    "home",
-    "work",
-    "shop",
-    "depot",
-  ];
+  const kinds: readonly TripMarkerKind[] = ["home", "work", "shop", "depot"];
   const shares = GAME_CONSTANTS.traffic.bench.markerShares;
   const markers: TripMarker[] = [];
-  for (let index = 0; index < markerCount && index < candidates.length; index += 1) {
+  for (
+    let index = 0;
+    index < markerCount && index < candidates.length;
+    index += 1
+  ) {
     const roll = random() * 100;
     let kindIndex = 0;
     let cumulative = shares[0];
@@ -184,7 +198,8 @@ export function createTrafficBenchPlan(
       kindIndex += 1;
       cumulative += shares[kindIndex];
     }
-    const size = 1 + Math.floor(random() * GAME_CONSTANTS.worldFormat.maxTripMarkerSize);
+    const size =
+      1 + Math.floor(random() * GAME_CONSTANTS.worldFormat.maxTripMarkerSize);
     const marker: TripMarker = {
       x: candidates[index][0],
       z: candidates[index][1],
@@ -207,20 +222,19 @@ export function createTrafficBenchPlan(
   const serializable = JSON.stringify({
     size,
     vehicles,
-    seed,
-    roadPieces,
-    markers,
+    seed: String(seed),
+    commands,
   });
 
   return {
-    options: { size, vehicles, seed },
+    options: { size, vehicles, seed: String(seed) },
     bounds: { min, max },
     commands,
     markers,
     report: {
       roadPieces,
-      intersections: roadPieces > 0 ? Math.ceil(size / block) * 2 : 0,
-      interchanges,
+      intersections: gridLines ** 2,
+      interchanges: templateOrigins.length,
       markers: markers.length,
       estimatedVehicles,
     },
@@ -251,7 +265,7 @@ export function trafficBenchSceneParameters(
       : test === "traffic_20k"
         ? 20000
         : Number(parameters.get("vehicles") ?? "10000");
-  const seed = Number(parameters.get("seed") ?? "42");
+  const seed = parameters.get("seed") ?? "42";
   validateTrafficBenchOptions(size, vehicles, seed);
   return { size, vehicles, seed };
 }

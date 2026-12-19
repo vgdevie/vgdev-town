@@ -209,6 +209,7 @@ export function createDebugTools(
         size,
         trafficBenchVehicles,
         trafficBenchSeed,
+        true,
       );
       for (const command of plan.commands) run(command);
     } else if (buildingAssetId(tool) !== undefined) {

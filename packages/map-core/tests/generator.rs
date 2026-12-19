@@ -76,7 +76,9 @@ fn all_presets_and_seeds_are_valid_deterministic_and_seamless() {
 
             seed_results.insert(encode_chunk(&ChunkData::from(&chunks[&(0, 0)])).unwrap());
         }
-        assert_eq!(seed_results.len(), 3, "seeds must affect {id}");
+        if id != "bench_plateau" {
+            assert_eq!(seed_results.len(), 3, "seeds must affect {id}");
+        }
     }
 }
 
@@ -120,6 +122,35 @@ fn fog_ring_chunks_regenerate_byte_for_byte_for_supported_presets() {
                         .unwrap();
                 assert_eq!(first, second, "{id}, seed {seed}, chunk ({cx}, {cz})");
             }
+        }
+    }
+}
+
+#[test]
+fn benchmark_plateau_is_flat_and_dry_at_the_playable_boundary() {
+    let side = map_generator::REGIONAL_HIGHWAYS_SECOND_COUNT_MIN_MAP_SIDE_TILES;
+    let bounds = MapBounds {
+        min_x: 0,
+        min_z: 0,
+        max_x: side - 1,
+        max_z: side - 1,
+    };
+    let last_chunk = side / grid::TILES_PER_CHUNK_EDGE - 1;
+    let mut height = None;
+    for seed in [0, 42, u64::MAX] {
+        let generator = Generator::new_with_fog_ring(seed, bounds, "bench_plateau", 0).unwrap();
+        assert_eq!(generator.regional_highway_count_for_bounds(bounds), 0);
+        for (cx, cz) in [
+            (-1, -1),
+            (0, 0),
+            (last_chunk, last_chunk),
+            (last_chunk + 1, 0),
+        ] {
+            let chunk = generator.generate_chunk(cx, cz).unwrap();
+            let height = *height.get_or_insert(chunk.tiles[0].corners[0]);
+            assert!(height > 0);
+            assert!(chunk.tiles.iter().all(|tile| tile.corners == [height; 4]));
+            assert!(chunk.water_mask.iter().all(|&byte| byte == 0));
         }
     }
 }
@@ -488,8 +519,10 @@ fn city_metrics_cover_every_preset_seed_and_size() {
                 let land_components = components(false);
                 let water_fraction = water_count as f64 / water.len() as f64;
                 let buildable_fraction = buildable as f64 / (water.len() - water_count) as f64;
-                let largest_water =
-                    *water_components.iter().max().unwrap_or(&0) as f64 / water_count as f64;
+                let largest_water = water_components
+                    .iter()
+                    .max()
+                    .map_or(0.0, |&largest| largest as f64 / water_count as f64);
                 eprintln!("{id} {seed} {size}: buildable={buildable_fraction:.3} water={water_fraction:.3} largest={largest_water:.3} cliffs={cliffs}");
                 // B-14: the slope-limited relief leaves no natural cliffs on dry land.
                 assert_eq!(cliffs, 0, "{id} {seed} {size}: dry tiles with cliffs");

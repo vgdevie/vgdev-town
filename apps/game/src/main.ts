@@ -175,7 +175,8 @@ function generatedWorldParameters(options?: WorldStartOptions): {
   const seed =
     options?.seed ??
     parameters.get("seed") ??
-    (trafficBenchOptions ? String(trafficBenchOptions.seed) : transitScene ? "42" : "0");
+    trafficBenchOptions?.seed ??
+    (transitScene ? "42" : "0");
   if (!/^(0|[1-9][0-9]*)$/.test(seed)) {
     throw new Error(`Invalid seed: ${seed}`);
   }
@@ -630,7 +631,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       ? {
           size: mapTiles,
           vehicles: options.trafficBench.vehicles,
-          seed: Number(seed),
+          seed,
         }
       : undefined);
   const benchTrafficScene = benchTrafficConfig !== undefined;
@@ -642,7 +643,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     );
     let setupError: SimulationError | undefined;
     const unsubscribe = client.onError((error) => {
-      setupError = error;
+      setupError ??= error;
     });
     try {
       client.sendCommand({ t: "sim.speed", value: 1 });

@@ -13,14 +13,25 @@ describe("traffic bench planning", () => {
   });
 
   it("changes the plan when the seed changes", () => {
-    expect(createTrafficBenchPlan(256, 10000, 42).hash).not.toBe(
-      createTrafficBenchPlan(256, 10000, 43).hash,
-    );
+    expect(
+      createTrafficBenchPlan(256, 10000, "18446744073709551615").markers,
+    ).not.toEqual(createTrafficBenchPlan(256, 10000, "4294967295").markers);
   });
 
   it("adds highway interchanges only for 128 tiles and larger", () => {
     expect(createTrafficBenchPlan(64, 2000, 42).report.interchanges).toBe(0);
-    expect(createTrafficBenchPlan(128, 5000, 42).report.interchanges).toBe(4);
+    const plan = createTrafficBenchPlan(128, 5000, 42);
+    expect(plan.report.interchanges).toBe(
+      plan.commands.filter(({ t }) => t === "template.place").length,
+    );
+    expect(plan.commands).toContainEqual(
+      expect.objectContaining({
+        t: "road.build",
+        profile: "highway",
+        level: 1,
+      }),
+    );
+    expect(plan.commands.some(({ t }) => t === "terrain.edit")).toBe(false);
   });
 
   it("keeps every marker inside the plateau and under the marker limit", () => {
@@ -36,15 +47,20 @@ describe("traffic bench planning", () => {
   it("parses scene aliases and validates options", () => {
     expect(
       trafficBenchSceneParameters(
-        new URLSearchParams("test=traffic_bench&size=256&vehicles=10000&seed=42"),
+        new URLSearchParams(
+          "test=traffic_bench&size=256&vehicles=10000&seed=42",
+        ),
       ),
-    ).toEqual({ size: 256, vehicles: 10000, seed: 42 });
+    ).toEqual({ size: 256, vehicles: 10000, seed: "42" });
     expect(
       trafficBenchSceneParameters(new URLSearchParams("test=traffic_10k")),
-    ).toEqual({ size: 256, vehicles: 10000, seed: 42 });
+    ).toEqual({ size: 256, vehicles: 10000, seed: "42" });
     expect(
       trafficBenchSceneParameters(new URLSearchParams("test=traffic_20k")),
-    ).toEqual({ size: 1024, vehicles: 20000, seed: 42 });
+    ).toEqual({ size: 1024, vehicles: 20000, seed: "42" });
     expect(() => validateTrafficBenchOptions(65, 10000, 42)).toThrow();
+    expect(() =>
+      validateTrafficBenchOptions(128, 10000, "18446744073709551616"),
+    ).toThrow();
   });
 });

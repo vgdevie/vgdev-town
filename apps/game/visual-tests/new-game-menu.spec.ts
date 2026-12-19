@@ -77,6 +77,43 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
   });
 });
 
+for (const [size, seed, target] of [
+  ["128", "42", "2000"],
+  ["256", "18446744073709551615", "10000"],
+]) {
+  test(`creates the ${size} traffic benchmark with recording available @ui @traffic`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto("/");
+    await page.locator("#new-map").click();
+    await page.locator("#map-size").selectOption(size);
+    await page.locator("#seed-input").fill(seed);
+    await page.locator("#traffic-bench").check();
+    await page.locator("#traffic-bench-vehicles").selectOption(target);
+    await page.locator("#create-world").click();
+
+    const app = page.locator("#app");
+    const record = page.getByRole("button", {
+      name: "Start performance recording",
+    });
+    const startupError = page
+      .getByRole("alert")
+      .filter({ hasText: "Game could not start" });
+    await expect(record.or(startupError)).toBeVisible({ timeout: 90_000 });
+    await expect(startupError).toHaveCount(0);
+    await expect(app).toHaveAttribute("data-world-status", "ready");
+    await expect(app).toHaveAttribute(
+      "data-traffic-bench-hash",
+      /^[0-9a-f]{8}$/,
+    );
+    await record.click();
+    await expect(
+      page.getByRole("button", { name: "Stop performance recording" }),
+    ).toBeVisible();
+  });
+}
+
 test("natural color correction is optional and persists across reloads @ui", async ({
   page,
 }) => {

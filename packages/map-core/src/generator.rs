@@ -29,6 +29,7 @@ const PRESETS: [(&str, &str); 6] = [
 #[serde(rename_all = "lowercase")]
 enum Profile {
     Plain,
+    Plateau,
     Coast,
     Islands,
     Valley,
@@ -152,10 +153,14 @@ impl Generator {
             .ok_or_else(|| GenerateError::UnknownPreset(preset_id.to_owned()))?;
         let preset: Preset = serde_json::from_str(json)
             .map_err(|error| GenerateError::InvalidPreset(error.to_string()))?;
-        if preset.id != preset_id
-            || !(map_generator::REGIONAL_HIGHWAYS_MIN_COUNT
-                ..=map_generator::REGIONAL_HIGHWAYS_MAX_COUNT)
+        let valid_highway_count = if preset.profile == Profile::Plateau {
+            preset.regional_highways == 0
+        } else {
+            (map_generator::REGIONAL_HIGHWAYS_MIN_COUNT..=map_generator::REGIONAL_HIGHWAYS_MAX_COUNT)
                 .contains(&i32::from(preset.regional_highways))
+        };
+        if preset.id != preset_id
+            || !valid_highway_count
             || !(0.0..=1.0).contains(&preset.water_width)
             || !(0.0..=1.0).contains(&preset.water_variation)
             || !preset.erosion_strength_steps.is_finite()
@@ -217,12 +222,14 @@ impl Generator {
             &generator.preset.mountains,
             |x, z| generator.land_distance(x, z) * map_side,
         ));
-        generator.relief = ReliefGrid::build(
-            bounds,
-            |x, z| generator.base_height(x, z) / terrain::HEIGHT_STEP_METERS,
-            |x, z| generator.base_is_water(x, z),
-        )
-        .map(Arc::new);
+        if generator.preset.profile != Profile::Plateau {
+            generator.relief = ReliefGrid::build(
+                bounds,
+                |x, z| generator.base_height(x, z) / terrain::HEIGHT_STEP_METERS,
+                |x, z| generator.base_is_water(x, z),
+            )
+            .map(Arc::new);
+        }
         if erosion_enabled
             || (generator.preset.river_threshold > 0.0 && generator.preset.river_width > 0.0)
         {
@@ -355,7 +362,10 @@ impl Generator {
     }
 
     pub fn regional_highway_count_for_bounds(&self, bounds: MapBounds) -> u8 {
-        regional_highway_count_for_bounds(self.preset.regional_highways, bounds)
+        match self.preset.regional_highways {
+            0 => 0,
+            count => regional_highway_count_for_bounds(count, bounds),
+        }
     }
 
     pub fn set_erosion_enabled(&mut self, enabled: bool) {
@@ -411,6 +421,9 @@ impl Generator {
 
     fn base_height(&self, x: f64, z: f64) -> f64 {
         let p = &self.preset;
+        if p.profile == Profile::Plateau {
+            return p.plain_height_steps * terrain::HEIGHT_STEP_METERS;
+        }
         let land = self.land_distance(x, z);
         let map_side = self.map_side();
         let shore = (land * map_side * p.shore_slope_steps)
@@ -494,6 +507,7 @@ impl Generator {
                 (nz - center).abs() - p.water_width * reference_scale
             }
             Profile::Plain => -self.lake_distance(shore_x, shore_z),
+            Profile::Plateau => return 1.0,
             Profile::Islands => self.islands_distance(shore_x, shore_z),
         };
         let field_scale = f64::from(map_generator::REFERENCE_MAP_SIDE_TILES)
