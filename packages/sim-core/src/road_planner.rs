@@ -255,6 +255,14 @@ impl RoadPlanningContext {
         Ok(ramps)
     }
 
+    /// Drops cached chunk state after an edit so the next road plans on fresh data.
+    fn forget_chunks<'a>(&mut self, keys: impl IntoIterator<Item = &'a (i32, i32)>) {
+        for key in keys {
+            self.chunks.remove(key);
+        }
+        self.invalid_ramps = None;
+    }
+
     fn snapshot<S: ChunkSource>(
         &mut self,
         world: &mut ChunkWorld<S>,
@@ -571,6 +579,17 @@ impl PieceTiles {
         roads: impl IntoIterator<Item = PlacedRoad>,
         planned: &PieceTiles,
     ) -> Result<Self, WorldError> {
+        Self::around_with_margin(index, memo, roads, planned, 0)
+    }
+
+    /// Like `around`, with `margin` extra tiles for plans that may still grow.
+    fn around_with_margin(
+        index: &CatalogIndex,
+        memo: &mut PlannerMemo,
+        roads: impl IntoIterator<Item = PlacedRoad>,
+        planned: &PieceTiles,
+        margin: i64,
+    ) -> Result<Self, WorldError> {
         let mut tiles = planned.cover.iter().flat_map(|cover| cover.iter());
         // An empty plan issues no lookups.
         let Some(&(first_x, first_z)) = tiles.next() else {
@@ -589,7 +608,7 @@ impl PieceTiles {
             max_z = max_z.max(i64::from(z));
         }
         let size = index.max_width.max(index.max_depth);
-        let reach = 2 * size + 1;
+        let reach = 2 * size + 1 + margin;
         Self::filtered(index, memo, roads, |road| {
             (min_x - reach..=max_x + reach).contains(&i64::from(road.x))
                 && (min_z - reach..=max_z + reach).contains(&i64::from(road.z))
@@ -624,6 +643,39 @@ impl PieceTiles {
             result.roads.push(road);
         }
         Ok(result)
+    }
+
+    /// Drops `piece` from the tile lookup; its slot stays so other indices remain valid.
+    fn clear(&mut self, piece: usize) {
+        for tile in self.cover[piece].iter() {
+            if let Some(pieces) = self.by_tile.get_mut(tile) {
+                pieces.retain(|&other| other != piece);
+            }
+        }
+        self.tiles[piece] = TileSet::default();
+        self.cover[piece] = TileSet::default();
+        self.links.borrow_mut().clear();
+    }
+
+    /// Puts `road` into slot `piece`, replacing whatever was indexed there.
+    fn replace(
+        &mut self,
+        index: &CatalogIndex,
+        memo: &mut PlannerMemo,
+        piece: usize,
+        road: PlacedRoad,
+    ) -> Result<(), WorldError> {
+        self.clear(piece);
+        let (tiles, cover) = memo.shape(index, &road)?;
+        for &tile in cover.iter() {
+            let pieces = self.by_tile.entry(tile).or_default();
+            let at = pieces.partition_point(|&other| other < piece);
+            pieces.insert(at, piece);
+        }
+        self.tiles[piece] = tiles;
+        self.cover[piece] = cover;
+        self.roads[piece] = road;
+        Ok(())
     }
 
     /// Pieces connected to `piece`, computed once per index.
@@ -2531,14 +2583,26 @@ fn insert_intersections(
     connections: &mut PlannerMemo,
 ) -> Result<(), WorldError> {
     let mut planned_tiles = PieceTiles::new(index, connections, planned.iter().cloned())?;
-    let mut existing_tiles = PieceTiles::around(
+    // Built once: replacements only remove existing pieces (tracked in `removed`) and add
+    // junctions whose tiles stay within one piece size of the plan, which the wider margin covers.
+    let existing_tiles = PieceTiles::around_with_margin(
         index,
         connections,
         existing.iter().map(GlobalRoadPiece::placed),
         &planned_tiles,
+        index.max_width.max(index.max_depth),
     )?;
+    let mut removed = vec![false; existing.len()];
+    // Replaced plan pieces become gaps until the end, so plan indices stay stable as well.
+    let mut alive = vec![true; planned.len()];
+    let previous_alive = |alive: &[bool], i: usize| (0..i).rev().find(|&previous| alive[previous]);
+    let next_alive = |alive: &[bool], i: usize| (i + 1..alive.len()).find(|&next| alive[next]);
     let mut position = 0;
     while position < planned.len() {
+        if !alive[position] {
+            position += 1;
+            continue;
+        }
         let current = &planned[position];
         let current_shape = definition(index, current)?;
         let Some(current_axis) = straight_axis(current_shape) else {
@@ -2548,6 +2612,9 @@ fn insert_intersections(
         let current_tiles = footprint(index, current)?;
         let mut replacement = None;
         'crossings: for old_index in existing_tiles.near(&current_tiles) {
+            if removed[old_index] {
+                continue;
+            }
             let old = existing[old_index].placed();
             if old.base_height != current.base_height {
                 continue;
@@ -2571,8 +2638,8 @@ fn insert_intersections(
                     shapes[0].shape.as_str(),
                     "t" | "x" | "side_join" | "ramp_junction"
                 ) || (matches!(shapes[0].shape.as_str(), "t" | "side_join")
-                    && position > 0
-                    && position + 1 < planned.len())
+                    && previous_alive(&alive, position).is_some()
+                    && next_alive(&alive, position).is_some())
                     || (old_shape.profile != "highway" && shapes[0].shape == "side_join")
                     // Diagonal side joins belong to diagonal paths; here a straight
                     // highway would take one over the end tile instead of a turn.
@@ -2619,6 +2686,9 @@ fn insert_intersections(
                         let mut old_covered = BTreeSet::new();
                         let mut valid = true;
                         for i in existing_tiles.near(&candidate_tiles) {
+                            if removed[i] {
+                                continue;
+                            }
                             let piece = &existing[i];
                             let road = piece.placed();
                             if road.base_height != candidate.base_height {
@@ -2658,6 +2728,9 @@ fn insert_intersections(
                         }
                         let mut planned_indices = Vec::new();
                         for i in planned_tiles.near(&candidate_tiles) {
+                            if !alive[i] {
+                                continue;
+                            }
                             let road = &planned[i];
                             let tiles = &planned_tiles.tiles[i];
                             if tiles.is_disjoint(&candidate_tiles) {
@@ -2697,7 +2770,7 @@ fn insert_intersections(
                             }
                             let mut connected = true;
                             for &i in &planned_indices {
-                                for neighbor in [i.checked_sub(1), i.checked_add(1)] {
+                                for neighbor in [previous_alive(&alive, i), next_alive(&alive, i)] {
                                     let Some(neighbor) = neighbor else { continue };
                                     if planned_indices.contains(&neighbor) {
                                         continue;
@@ -2711,7 +2784,7 @@ fn insert_intersections(
                             }
                             for &i in &old_indices {
                                 for j in existing_tiles.linked(i, connections)? {
-                                    if old_indices.contains(&j) {
+                                    if removed[j] || old_indices.contains(&j) {
                                         continue;
                                     }
                                     if !connections.roads(&candidate, &existing_tiles.roads[j])? {
@@ -2729,26 +2802,33 @@ fn insert_intersections(
             }
         }
         if let Some((candidate, old_indices, planned_indices)) = replacement {
-            for &i in old_indices.iter().rev() {
-                existing.remove(i);
+            for &i in &old_indices {
+                removed[i] = true;
             }
             let first = planned_indices[0];
-            for &i in planned_indices.iter().rev() {
-                planned.remove(i);
+            for &i in &planned_indices[1..] {
+                alive[i] = false;
+                planned_tiles.clear(i);
             }
-            planned.insert(first, candidate);
-            planned_tiles = PieceTiles::new(index, connections, planned.iter().cloned())?;
-            existing_tiles = PieceTiles::around(
-                index,
-                connections,
-                existing.iter().map(GlobalRoadPiece::placed),
-                &planned_tiles,
-            )?;
+            planned_tiles.replace(index, connections, first, candidate.clone())?;
+            planned[first] = candidate;
             position = first + 1;
         } else {
             position += 1;
         }
     }
+    let mut slot = 0;
+    planned.retain(|_| {
+        let keep = alive[slot];
+        slot += 1;
+        keep
+    });
+    let mut slot = 0;
+    existing.retain(|_| {
+        let keep = !removed[slot];
+        slot += 1;
+        keep
+    });
     Ok(())
 }
 
@@ -3240,6 +3320,42 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         apply_prepared_road_changes(self, plan.edits)?;
         Ok(plan.changed)
+    }
+
+    /// Builds several roads in order, sharing one planning cache. Each road sees the
+    /// previous ones, exactly as separate `build_road_path_levels` calls would.
+    pub fn build_road_paths_levels_batch(
+        &mut self,
+        roads: &[(Vec<(i32, i32)>, &str, RoadLevelOptions)],
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let mut context = RoadPlanningContext::default();
+        let mut changed = BTreeSet::new();
+        for (path, profile, options) in roads {
+            let plan = prepare_with_context(
+                self,
+                path,
+                profile,
+                RoadPreparationOptions {
+                    height_mode: RoadHeightMode::Follow,
+                    level: 0.0,
+                    level_options: Some(*options),
+                    companion: None,
+                },
+                &mut context,
+            )?;
+            if plan.preview.status == "red" {
+                return Err(WorldError::RoadRejected(plan.preview.reasons[0].clone()));
+            }
+            let edited = plan
+                .edits
+                .iter()
+                .map(|edit| (edit.cx, edit.cz))
+                .collect::<Vec<_>>();
+            apply_prepared_road_changes(self, plan.edits)?;
+            context.forget_chunks(edited.iter().chain(&plan.changed));
+            changed.extend(plan.changed);
+        }
+        Ok(changed.into_iter().collect())
     }
 
     pub fn road_rulers(

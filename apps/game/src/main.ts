@@ -573,6 +573,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   };
   applicationRoot.dataset.worldStatus = "generating";
   overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
+  // The mesh worker loads its module and WASM while the benchmark city is built.
+  const earlyMeshWorker = benchTrafficScene
+    ? new Worker(new URL("./streaming/mesh-worker.ts", import.meta.url), {
+        type: "module",
+        name: "mesh-worker",
+      })
+    : undefined;
   const worldStartedAt = performance.now();
   await simulationClient.initializeWorld({
     bounds: worldBounds,
@@ -1000,12 +1007,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               maxZ: GAME_CONSTANTS.grid.tilesPerChunkEdge - 1,
             }
           : generationBounds,
-        undefined,
+        earlyMeshWorker,
         isFixture && testScene !== "surface_smoothing"
           ? undefined
           : seaLevelSteps,
       )
     : undefined;
+  if (!meshQueue) earlyMeshWorker?.terminate();
   const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
   let laneBuffers: readonly ArrayBuffer[] = [];
   let trafficDebugData: TrafficDebugData | undefined;
@@ -2491,6 +2499,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }
       const streamStart = perfRecorder.recording ? performance.now() : 0;
       if (benchTrafficScene) initialChunksStartedAt ??= performance.now();
+      // Behind the loading screen chunks mesh back to back, not one per frame.
+      meshQueue?.setEager(
+        !loadingScreen.hidden ||
+          (benchTrafficScene && initialChunksReadyAt === undefined),
+      );
       streamer.update(
         {
           x: globalX,
@@ -2592,7 +2605,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         if (!meshQueue) throw new Error("Missing initial terrain mesh queue.");
         client.sendCommand({
           t: "load.mesh-applied",
-          durationMs: meshQueue.takeDiagnostics().applyMs,
+          durationMs: meshQueue.takeLoadTotals().applyMs,
         });
       }
       if (

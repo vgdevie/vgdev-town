@@ -225,6 +225,10 @@ for (const [size, seed, target] of [
     expect(
       events.order.filter((entry) => entry === "rebuild_transit"),
     ).toHaveLength(1);
+    // The network is built while the first chunks mesh, before they are reported ready.
+    expect(events.order.indexOf("rebuild_transit")).toBeLessThan(
+      events.order.indexOf("initial_chunk_mesh_apply"),
+    );
     const benchReport = await app.getAttribute("data-traffic-bench-report");
     if (!benchReport) throw new Error("Missing traffic benchmark report.");
     expect(events.markerSnapshots).toEqual([0, JSON.parse(benchReport).markers]);

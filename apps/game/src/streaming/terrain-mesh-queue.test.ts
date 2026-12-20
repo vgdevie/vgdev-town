@@ -178,6 +178,37 @@ describe("terrain mesh queue", () => {
     expect(target.remove).toHaveBeenCalledWith(1, 0);
   });
 
+  it("starts the next build on reply while eager and counts load totals without recording", () => {
+    const worker = new FakeWorker();
+    const queue = new TerrainMeshQueue(
+      { set: vi.fn(), remove: vi.fn() },
+      vi.fn(),
+      { minX: side, minZ: 0, maxX: side * 4 - 1, maxZ: side - 1 },
+      worker,
+    );
+    for (const cx of [1, 2, 3])
+      queue.setChunk(cx, 0, new ArrayBuffer(1), true, buildingMask());
+    queue.setEager(true);
+    queue.updateCamera(camera);
+    for (const cx of [1, 2]) {
+      const build = builds(worker).at(-1);
+      expect(build).toMatchObject({ cx });
+      worker.reply({ t: "mesh", requestId: build!.requestId, geometry, water });
+    }
+    expect(builds(worker)).toHaveLength(3);
+    queue.setEager(false);
+    worker.reply({
+      t: "mesh",
+      requestId: builds(worker)[2].requestId,
+      geometry,
+      water,
+    });
+    expect(queue.takeLoadTotals()).toMatchObject({ completed: 3 });
+    expect(queue.takeDiagnostics()).toMatchObject({ completed: 0 });
+    expect(queue.takeLoadTotals()).toMatchObject({ completed: 0 });
+    queue.dispose();
+  });
+
   it("discards obsolete builds when chunks or neighboring chunks change", () => {
     const worker = new FakeWorker();
     const target = { set: vi.fn(), remove: vi.fn() };

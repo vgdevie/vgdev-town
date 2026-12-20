@@ -70,8 +70,105 @@ let benchLoad:
       commandsComplete: boolean;
       chunksMs: number;
       meshApplied: boolean;
+      transitScheduled: boolean;
     }
   | undefined;
+
+/** Benchmark roads waiting for one batched build; see `flushBenchRoads`. */
+let pendingBenchRoads: {
+  path: number[];
+  profile: string;
+  startLevel: number;
+  endLevel: number;
+  constantHeight: boolean;
+  join: boolean;
+}[] = [];
+/** Time spent in batched road builds, kept out of the command that triggered the flush. */
+let benchRoadFlushMs = 0;
+
+/**
+ * Builds queued benchmark roads in one WASM call and sends one chunk delta, so the
+ * client and the traffic network see the result once instead of after every road.
+ */
+function flushBenchRoads(): void {
+  if (pendingBenchRoads.length === 0) return;
+  const roads = pendingBenchRoads;
+  pendingBenchRoads = [];
+  const currentWorld = world;
+  if (!(currentWorld instanceof GeneratedWorld))
+    throw new Error("Benchmark roads need a generated world.");
+  const started = performance.now();
+  try {
+    const changed = changeWorld(() =>
+      currentWorld.buildRoadPathsBatch(JSON.stringify(roads)),
+    );
+    postChangedChunks(changed, ["roads", "terrain"]);
+  } catch (error) {
+    reportCommandFailure(error);
+  } finally {
+    const elapsed = performance.now() - started;
+    benchRoadFlushMs += elapsed;
+    benchLoad?.commands.set(
+      "command:road.build",
+      (benchLoad.commands.get("command:road.build") ?? 0) + elapsed,
+    );
+  }
+}
+
+function rebuildTransitNetwork(
+  currentWorld: GeneratedWorld,
+  reportLoadPhases: boolean,
+): void {
+  const activeBefore = changeWorld(() => currentWorld.transitActiveCount());
+  const started = performance.now();
+  const disconnected = changeWorld(() => currentWorld.rebuildTransit()).join(
+    ", ",
+  );
+  if (reportLoadPhases) {
+    const elapsed = performance.now() - started;
+    const [lanes, roads] = currentWorld.transitGraphBuildMs();
+    postLoadPhase("lane_graph", lanes);
+    postLoadPhase("road_graph", roads);
+    postLoadPhase("transit_setup", Math.max(0, elapsed - lanes - roads));
+    // Destination trees do not use the test-only A* landmarks.
+    postLoadPhase("route_landmarks", 0);
+  }
+  if (disconnected && disconnected !== disconnectedHighways) {
+    console.warn(
+      `Regional highway transit has no route in at least one direction: ${disconnected}.`,
+    );
+  }
+  disconnectedHighways = disconnected;
+  const activeAfter = changeWorld(() => currentWorld.transitActiveCount());
+  workerScope.postMessage({
+    t: "worker.event",
+    worker: "world",
+    atMs: performance.now(),
+    kind: "rebuild_transit",
+    reason: disconnected ? "disconnected_highways" : "network_changed",
+    simulationRebuilt: true,
+    vehiclesLost: Math.max(0, activeBefore - activeAfter),
+  });
+  trafficNetworkDirty = false;
+}
+
+/**
+ * Builds the benchmark traffic network once the first chunks are on their way, so the
+ * client meshes them while the worker builds lanes instead of waiting for traffic first.
+ */
+function scheduleBenchTransitPrebuild(): void {
+  const load = benchLoad;
+  if (!load?.commandsComplete || load.transitScheduled) return;
+  load.transitScheduled = true;
+  setTimeout(() => {
+    if (benchLoad !== load || !(world instanceof GeneratedWorld)) return;
+    try {
+      if (trafficNetworkDirty) rebuildTransitNetwork(world, true);
+    } catch (error) {
+      reportCommandFailure(error);
+    }
+  }, 0);
+}
 
 function postLoadPhase(phase: LoadPhaseEvent["phase"], durationMs: number) {
   workerScope.postMessage({
@@ -449,46 +546,53 @@ workerScope.addEventListener("message", (event) => {
   const phase =
     load && !load.commandsComplete ? commandPhase(event.data) : undefined;
   const started = phase ? performance.now() : 0;
+  const flushedBefore = benchRoadFlushMs;
   const handled = handleMessage(event.data);
   const timed =
     phase && load
       ? handled.finally(() => {
+          const flushed = benchRoadFlushMs - flushedBefore;
           load.commands.set(
             phase,
-            (load.commands.get(phase) ?? 0) + performance.now() - started,
+            (load.commands.get(phase) ?? 0) +
+              performance.now() -
+              started -
+              flushed,
           );
         })
       : handled;
-  void timed.catch((error: unknown) => {
-    const reason =
-      error instanceof WebAssembly.RuntimeError
-        ? undefined
-        : rejectionReason(error);
-    if (reason) {
-      postError({
-        t: "error",
-        code: "COMMAND_REJECTED",
-        reason,
-        message: getErrorMessage(error),
-        worldId: activeWorldId,
-      });
-      return;
-    }
-    const code =
-      error instanceof WebAssembly.RuntimeError
-        ? "WASM_PANIC"
-        : error instanceof ChunkSourceError
-          ? "CHUNK_SOURCE_FAILED"
-          : "WORKER_COMMAND_FAILED";
+  void timed.catch(reportCommandFailure);
+});
+
+function reportCommandFailure(error: unknown): void {
+  const reason =
+    error instanceof WebAssembly.RuntimeError
+      ? undefined
+      : rejectionReason(error);
+  if (reason) {
     postError({
       t: "error",
-      code,
+      code: "COMMAND_REJECTED",
+      reason,
       message: getErrorMessage(error),
       worldId: activeWorldId,
     });
-    if (code === "WASM_PANIC") workerScope.close();
+    return;
+  }
+  const code =
+    error instanceof WebAssembly.RuntimeError
+      ? "WASM_PANIC"
+      : error instanceof ChunkSourceError
+        ? "CHUNK_SOURCE_FAILED"
+        : "WORKER_COMMAND_FAILED";
+  postError({
+    t: "error",
+    code,
+    message: getErrorMessage(error),
+    worldId: activeWorldId,
   });
-});
+  if (code === "WASM_PANIC") workerScope.close();
+}
 
 async function handleMessage(input: unknown): Promise<void> {
   if (!isRecord(input) || typeof input.t !== "string") {
@@ -506,6 +610,16 @@ async function handleMessage(input: unknown): Promise<void> {
   } catch (error) {
     reportWasmFailure(error);
     return;
+  }
+  if (
+    pendingBenchRoads.length > 0 &&
+    !(
+      input.t === "world.command" &&
+      isRecord(input.command) &&
+      input.command.t === "road.build"
+    )
+  ) {
+    flushBenchRoads();
   }
 
   if (input.t === "system.ping") {
@@ -719,6 +833,7 @@ async function handleMessage(input: unknown): Promise<void> {
             commandsComplete: false,
             chunksMs: 0,
             meshApplied: false,
+            transitScheduled: false,
           }
         : undefined;
     trafficOrigin = [0, 0];
@@ -947,7 +1062,10 @@ async function handleMessage(input: unknown): Promise<void> {
         postChunkData(world, cx, cz, ["terrain"]);
         residentChunks.add(key);
       }
-      if (initial) initial.chunksMs += performance.now() - started;
+      if (initial) {
+        initial.chunksMs += performance.now() - started;
+        scheduleBenchTransitPrebuild();
+      }
     } else {
       for (const [cx, cz] of input.list) {
         const key = `${cx},${cz}`;
@@ -1075,39 +1193,8 @@ async function handleMessage(input: unknown): Promise<void> {
     const currentWorld = world;
     const firstBenchFrame = benchLoad?.meshApplied === true;
     const now = performance.now();
-    if (trafficNetworkDirty) {
-      const activeBefore = changeWorld(() => currentWorld.transitActiveCount());
-      const started = performance.now();
-      const disconnected = changeWorld(() =>
-        currentWorld.rebuildTransit(),
-      ).join(", ");
-      if (firstBenchFrame) {
-        const elapsed = performance.now() - started;
-        const [lanes, roads] = currentWorld.transitGraphBuildMs();
-        postLoadPhase("lane_graph", lanes);
-        postLoadPhase("road_graph", roads);
-        postLoadPhase("transit_setup", Math.max(0, elapsed - lanes - roads));
-        // Destination trees do not use the test-only A* landmarks.
-        postLoadPhase("route_landmarks", 0);
-      }
-      if (disconnected && disconnected !== disconnectedHighways) {
-        console.warn(
-          `Regional highway transit has no route in at least one direction: ${disconnected}.`,
-        );
-      }
-      disconnectedHighways = disconnected;
-      const activeAfter = changeWorld(() => currentWorld.transitActiveCount());
-      workerScope.postMessage({
-        t: "worker.event",
-        worker: "world",
-        atMs: performance.now(),
-        kind: "rebuild_transit",
-        reason: disconnected ? "disconnected_highways" : "network_changed",
-        simulationRebuilt: true,
-        vehiclesLost: Math.max(0, activeBefore - activeAfter),
-      });
-      trafficNetworkDirty = false;
-    }
+    if (trafficNetworkDirty)
+      rebuildTransitNetwork(currentWorld, benchLoad !== undefined);
     const frameStarted = performance.now();
     const elapsedRaw =
       lastTrafficFrame === undefined ? 0 : (now - lastTrafficFrame) / 1000;
@@ -1628,6 +1715,14 @@ async function handleMessage(input: unknown): Promise<void> {
           throw new Error("WASM returned an invalid road preview.");
         }
         workerScope.postMessage(response);
+        return;
+      }
+      if (
+        benchLoad &&
+        !benchLoad.commandsComplete &&
+        currentWorld instanceof GeneratedWorld
+      ) {
+        pendingBenchRoads.push({ path: Array.from(tiles), profile, ...options });
         return;
       }
       const changed = changeWorld(() =>

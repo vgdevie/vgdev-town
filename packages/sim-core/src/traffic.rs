@@ -36,7 +36,12 @@ pub(crate) fn diagnostic_now_ms() -> f64 {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        0.0
+        static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        ORIGIN
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+            * 1000.0
     }
 }
 

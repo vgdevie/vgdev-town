@@ -783,18 +783,40 @@ fn restricted_cluster_turns(cluster_lanes: &[&LaneGeometry]) -> BTreeSet<String>
     restricted
 }
 
+fn lane_indices_by_road(lanes: &[LaneGeometry]) -> BTreeMap<&PlacedRoad, Vec<usize>> {
+    let mut by_road = BTreeMap::<_, Vec<usize>>::new();
+    for (index, lane) in lanes.iter().enumerate() {
+        by_road.entry(&lane.road).or_default().push(index);
+    }
+    by_road
+}
+
+/// Полосы членов кластера в исходном порядке `lanes`.
+fn cluster_lanes<'a>(
+    members: &[PlacedRoad],
+    lanes: &'a [LaneGeometry],
+    lanes_by_road: &BTreeMap<&PlacedRoad, Vec<usize>>,
+) -> Vec<&'a LaneGeometry> {
+    let mut indices = members
+        .iter()
+        .filter_map(|member| lanes_by_road.get(member))
+        .flatten()
+        .copied()
+        .collect::<Vec<_>>();
+    indices.sort_unstable();
+    indices.dedup();
+    indices.into_iter().map(|index| &lanes[index]).collect()
+}
+
 fn intersection_graph(
     clusters: &[super::IntersectionCluster],
     lanes: &[LaneGeometry],
     controls: &BTreeMap<PlacedRoad, String>,
     graph: &mut LaneGraph,
 ) {
+    let lanes_by_road = lane_indices_by_road(lanes);
     for cluster in clusters {
-        let members = cluster.members.iter().collect::<BTreeSet<_>>();
-        let cluster_lanes = lanes
-            .iter()
-            .filter(|lane| members.contains(&lane.road))
-            .collect::<Vec<_>>();
+        let cluster_lanes = cluster_lanes(&cluster.members, lanes, &lanes_by_road);
         let mut priority = 0;
         for lane in &cluster_lanes {
             priority = priority.max(lane.lane.priority);
@@ -850,77 +872,89 @@ fn lane_length(lane: &GraphLane) -> f64 {
 /// Сегменты: цепочки полос вне узлов, где каждая связь `continue` единственная
 /// в обе стороны; цепочка режется на границе региона-владельца.
 fn add_segments_and_regions(graph: &mut LaneGraph) {
-    let node_of = graph
-        .intersections
-        .iter()
-        .flat_map(|node| {
-            node.lane_ids
-                .iter()
-                .map(move |lane_id| (lane_id.as_str(), node.id.as_str()))
-        })
-        .collect::<BTreeMap<_, _>>();
-    let lanes = graph
+    const UNKNOWN: usize = usize::MAX;
+    let index_of = graph
         .lanes
         .iter()
-        .map(|lane| (lane.id.as_str(), lane))
+        .enumerate()
+        .map(|(index, lane)| (lane.id.as_str(), index))
         .collect::<BTreeMap<_, _>>();
-    let mut successors = BTreeMap::<&str, Vec<&str>>::new();
-    let mut predecessors = BTreeMap::<&str, Vec<&str>>::new();
+    let lookup = |id: &str| index_of.get(id).copied().unwrap_or(UNKNOWN);
+    // Lanes in ID order: segment heads and region lists keep this order.
+    let order = index_of.values().copied().collect::<Vec<_>>();
+    let lanes = &graph.lanes;
+    let mut node_of = vec![None::<&str>; lanes.len()];
+    for node in &graph.intersections {
+        for lane_id in &node.lane_ids {
+            if let Some(&index) = index_of.get(lane_id.as_str()) {
+                node_of[index] = Some(node.id.as_str());
+            }
+        }
+    }
+    let mut successors = vec![Vec::<usize>::new(); lanes.len()];
+    let mut predecessors = vec![Vec::<usize>::new(); lanes.len()];
     for connection in &graph.connections {
         if connection.kind != GraphConnectionKind::Continue {
             continue;
         }
-        successors
-            .entry(connection.from_lane.as_str())
-            .or_default()
-            .push(connection.to_lane.as_str());
-        predecessors
-            .entry(connection.to_lane.as_str())
-            .or_default()
-            .push(connection.from_lane.as_str());
+        let (from, to) = (lookup(&connection.from_lane), lookup(&connection.to_lane));
+        if from != UNKNOWN {
+            successors[from].push(to);
+        }
+        if to != UNKNOWN {
+            predecessors[to].push(from);
+        }
     }
-    let chained_next = |id: &str| -> Option<&str> {
-        if node_of.contains_key(id) {
+    let chained_next = |id: usize| -> Option<usize> {
+        if node_of[id].is_some() {
             return None;
         }
-        let [next] = successors.get(id)?.as_slice() else {
+        let [next] = successors[id].as_slice() else {
             return None;
         };
-        let [previous] = predecessors.get(next)?.as_slice() else {
+        if *next == UNKNOWN {
+            return None;
+        }
+        let [previous] = predecessors[*next].as_slice() else {
             return None;
         };
-        (*previous == id
-            && !node_of.contains_key(next)
-            && lanes.get(id).map(|lane| lane.region) == lanes.get(next).map(|lane| lane.region))
-        .then_some(*next)
+        (*previous == id && node_of[*next].is_none() && lanes[id].region == lanes[*next].region)
+            .then_some(*next)
     };
-    let mut has_chained_previous = BTreeSet::new();
-    for id in lanes.keys() {
+    let mut has_chained_previous = vec![false; lanes.len()];
+    for &id in &order {
         if let Some(next) = chained_next(id) {
-            has_chained_previous.insert(next);
+            has_chained_previous[next] = true;
         }
     }
-    let free_lanes = lanes
-        .keys()
+    let free_lanes = order
+        .iter()
         .copied()
-        .filter(|id| !node_of.contains_key(id))
+        .filter(|&id| node_of[id].is_none())
         .collect::<Vec<_>>();
     // Кольца без узлов не имеют головы: их обходим с наименьшего ID.
     let heads = free_lanes
         .iter()
         .copied()
-        .filter(|id| !has_chained_previous.contains(id))
+        .filter(|&id| !has_chained_previous[id])
         .chain(free_lanes.iter().copied());
-    let mut visited = BTreeSet::new();
+    let mut visited = vec![false; lanes.len()];
     let mut segments = Vec::new();
+    let neighbor_node = |ids: &[usize]| {
+        ids.iter()
+            .filter(|&&id| id != UNKNOWN)
+            .filter_map(|&id| node_of[id])
+            .min()
+            .map(str::to_owned)
+    };
     for head in heads {
-        if !visited.insert(head) {
+        if std::mem::replace(&mut visited[head], true) {
             continue;
         }
         let mut chain = vec![head];
         let mut current = head;
         while let Some(next) = chained_next(current) {
-            if !visited.insert(next) {
+            if std::mem::replace(&mut visited[next], true) {
                 break;
             }
             chain.push(next);
@@ -928,46 +962,38 @@ fn add_segments_and_regions(graph: &mut LaneGraph) {
         }
         let first = chain[0];
         let last = chain[chain.len() - 1];
-        let neighbor_node = |ids: Option<&Vec<&str>>| {
-            ids.into_iter()
-                .flatten()
-                .filter_map(|id| node_of.get(id))
-                .min()
-                .map(|node| (*node).to_owned())
-        };
         segments.push(LaneSegment {
-            id: format!("seg:{first}"),
-            lane_ids: chain.iter().map(|id| (*id).to_owned()).collect(),
+            id: format!("seg:{}", lanes[first].id),
+            lane_ids: chain.iter().map(|&id| lanes[id].id.clone()).collect(),
             region: lanes[first].region,
-            from_node: neighbor_node(predecessors.get(first)),
-            to_node: neighbor_node(successors.get(last)),
-            length_meters: chain.iter().map(|id| lane_length(lanes[id])).sum(),
+            from_node: neighbor_node(&predecessors[first]),
+            to_node: neighbor_node(&successors[last]),
+            length_meters: chain.iter().map(|&id| lane_length(&lanes[id])).sum(),
         });
     }
     segments.sort_by(|first, second| first.id.cmp(&second.id));
 
-    let mut regions = BTreeMap::<[i32; 2], (BTreeSet<String>, BTreeSet<String>)>::new();
-    for lane in &graph.lanes {
+    let mut regions = BTreeMap::<[i32; 2], (Vec<String>, Vec<String>)>::new();
+    for &id in &order {
         regions
-            .entry(lane.region)
+            .entry(lanes[id].region)
             .or_default()
             .0
-            .insert(lane.id.clone());
+            .push(lanes[id].id.clone());
     }
     for segment in &segments {
-        regions
-            .entry(segment.region)
-            .or_default()
-            .1
-            .insert(segment.id.clone());
+        let ids = &mut regions.entry(segment.region).or_default().1;
+        if ids.last() != Some(&segment.id) {
+            ids.push(segment.id.clone());
+        }
     }
     let portals = graph
         .connections
         .iter()
         .filter(|connection| connection.kind == GraphConnectionKind::Continue)
         .filter_map(|connection| {
-            let from = lanes.get(connection.from_lane.as_str())?;
-            let to = lanes.get(connection.to_lane.as_str())?;
+            let from = &lanes[index_of.get(connection.from_lane.as_str()).copied()?];
+            let to = &lanes[index_of.get(connection.to_lane.as_str()).copied()?];
             let point = *from.points.last()?;
             (from.region != to.region).then(|| LanePortal {
                 from_lane: from.id.clone(),
@@ -983,8 +1009,8 @@ fn add_segments_and_regions(graph: &mut LaneGraph) {
         .map(|(region, (lane_ids, segment_ids))| LaneRegion {
             x: region[0],
             z: region[1],
-            lane_ids: lane_ids.into_iter().collect(),
-            segment_ids: segment_ids.into_iter().collect(),
+            lane_ids,
+            segment_ids,
         })
         .collect();
     graph.portals = portals;
@@ -1062,12 +1088,9 @@ pub fn build_lane_graph_with_controls(
     }
     let clusters = compute_intersection_clusters(&roads)?;
     let mut restricted = BTreeSet::new();
+    let lanes_by_road = lane_indices_by_road(&lanes);
     for cluster in &clusters {
-        let members = cluster.members.iter().collect::<BTreeSet<_>>();
-        let cluster_lanes = lanes
-            .iter()
-            .filter(|lane| members.contains(&lane.road))
-            .collect::<Vec<_>>();
+        let cluster_lanes = cluster_lanes(&cluster.members, &lanes, &lanes_by_road);
         restricted.extend(restricted_cluster_turns(&cluster_lanes));
     }
     lanes.retain(|lane| !restricted.contains(&lane.lane.id));

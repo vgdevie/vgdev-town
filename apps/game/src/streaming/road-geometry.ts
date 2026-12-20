@@ -890,15 +890,15 @@ function rasterizeLayout(
 }
 function templateFor(placement: RoadRenderPlacement): RoadTemplate {
   const variant = placement.rotMirror & 7;
+  const key = `${placement.id}:${variant}`;
+  const cached = templates.get(key);
+  if (cached) return cached;
   const original = pieces.get(placement.id);
   if (!original) throw new Error(`Unknown road piece: ${placement.id}.`);
   const piece = rotateRoadPiece(
     variant & (1 << 2) ? mirrorRoadPiece(original) : original,
     variant & 3,
   );
-  const key = `${placement.id}:${variant}`;
-  const cached = templates.get(key);
-  if (cached) return cached;
   const template = { piece, texels: rasterize(piece) };
   templates.set(key, template);
   return template;
@@ -1579,6 +1579,14 @@ export function buildRoadGeometry(
     const { piece, texels: templateTexels } = templateFor(
       taperTile ? auxiliaryTaperPlacement(placement) : placement,
     );
+    // Every write below is clipped to the chunk and its margin; pieces outside add nothing.
+    if (
+      !piece.footprint.mask.some(
+        ([tileX, tileZ]) =>
+          extTile(placement.x + tileX, placement.z - tileZ) >= 0,
+      )
+    )
+      continue;
     const layout = layoutByKey.get(ownKey);
     const texels = layout ? rasterizeLayout(piece, layout) : templateTexels;
     const ownSeams = seams

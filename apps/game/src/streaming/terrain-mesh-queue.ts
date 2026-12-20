@@ -76,6 +76,10 @@ export class TerrainMeshQueue {
   private disposed = false;
   private recording = false;
   private performance = emptyPerformance();
+  /** Totals since the last `takeLoadTotals`, kept regardless of recording. */
+  private loadTotals = emptyPerformance();
+  private eager = false;
+  private lastCamera: CameraFootprint | undefined;
 
   constructor(
     private readonly target: MeshTarget,
@@ -153,6 +157,25 @@ export class TerrainMeshQueue {
 
   updateCamera(camera: CameraFootprint): void {
     this.assertActive();
+    this.lastCamera = camera;
+    this.dispatch(camera);
+  }
+
+  /**
+   * While eager (loading screen), the next job starts as soon as the previous one
+   * returns instead of on the next frame.
+   */
+  setEager(eager: boolean): void {
+    this.eager = eager;
+  }
+
+  takeLoadTotals(): MeshPerformance {
+    const result = this.loadTotals;
+    this.loadTotals = emptyPerformance();
+    return result;
+  }
+
+  private dispatch(camera: CameraFootprint): void {
     if (this.active || this.pending.size === 0) return;
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
     const distance = (entry: Entry) =>
@@ -169,7 +192,7 @@ export class TerrainMeshQueue {
       id: this.nextId++,
       entry: next,
       revision: next.revision,
-      startedAt: this.recording ? performance.now() : undefined,
+      startedAt: performance.now(),
     };
     this.active = job;
     this.worker.postMessage({
@@ -188,7 +211,6 @@ export class TerrainMeshQueue {
     if (this.recording === recording) return;
     this.recording = recording;
     this.performance = emptyPerformance();
-    if (this.active) this.active.startedAt = undefined;
   }
 
   takeDiagnostics(): MeshPerformance & { pending: number; active: boolean } {
@@ -270,33 +292,38 @@ export class TerrainMeshQueue {
       return;
     }
     this.active = undefined;
-    if (this.recording && job.startedAt !== undefined) {
+    const totals = this.recording
+      ? [this.performance, this.loadTotals]
+      : [this.loadTotals];
+    if (job.startedAt !== undefined) {
       const elapsed = performance.now() - job.startedAt;
-      this.performance.workerMs += elapsed;
-      this.performance.workerMaxMs = Math.max(
-        this.performance.workerMaxMs,
-        elapsed,
-      );
+      for (const total of totals) {
+        total.workerMs += elapsed;
+        total.workerMaxMs = Math.max(total.workerMaxMs, elapsed);
+      }
     }
     const entry = this.entries.get(key(job.entry.cx, job.entry.cz));
-    if (entry === job.entry && entry.revision === job.revision) {
+    const current = entry === job.entry && entry.revision === job.revision;
+    // The worker builds the next chunk while this one is applied.
+    if (this.eager && this.lastCamera) this.dispatch(this.lastCamera);
+    if (current && entry) {
       try {
-        const startedAt = this.recording ? performance.now() : undefined;
+        const startedAt = performance.now();
         this.target.set(entry.cx, entry.cz, message.geometry, message.water);
-        if (startedAt !== undefined) {
-          const elapsed = performance.now() - startedAt;
-          this.performance.completed++;
-          this.performance.applyMs += elapsed;
-          this.performance.applyMaxMs = Math.max(
-            this.performance.applyMaxMs,
-            elapsed,
-          );
+        const elapsed = performance.now() - startedAt;
+        for (const total of totals) {
+          total.completed++;
+          total.applyMs += elapsed;
+          total.applyMaxMs = Math.max(total.applyMaxMs, elapsed);
         }
         entry.rendered = true;
       } catch (error) {
         this.fail(error instanceof Error ? error : new Error(String(error)));
+        return;
       }
-    } else if (this.recording) this.performance.discarded++;
+    } else {
+      for (const total of totals) total.discarded++;
+    }
   }
 
   private fail(error: Error): void {

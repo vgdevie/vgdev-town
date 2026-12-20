@@ -337,6 +337,42 @@ fn build_road_path_levels<S: ChunkSource>(
         .map_err(wasm_world_error)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RoadBatchItem {
+    path: Vec<i32>,
+    profile: String,
+    start_level: i32,
+    end_level: i32,
+    constant_height: bool,
+    join: bool,
+}
+
+fn build_road_paths_batch<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    roads_json: &str,
+) -> Result<Vec<i32>, JsValue> {
+    let items: Vec<RoadBatchItem> = serde_json::from_str(roads_json)
+        .map_err(|error| JsValue::from_str(&format!("invalid road batch: {error}")))?;
+    let mut roads = Vec::with_capacity(items.len());
+    for item in &items {
+        roads.push((
+            road_level_path_inputs(item.path.clone())?,
+            item.profile.as_str(),
+            road_level_options(
+                item.start_level,
+                item.end_level,
+                item.constant_height,
+                item.join,
+            ),
+        ));
+    }
+    world
+        .build_road_paths_levels_batch(&roads)
+        .map(flatten_chunks)
+        .map_err(wasm_world_error)
+}
+
 fn road_rulers<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     start_x: i32,
@@ -1427,6 +1463,12 @@ impl GeneratedWorld {
         )
     }
 
+    /// Builds roads one after another in a single call, sharing the planner cache.
+    #[wasm_bindgen(js_name = buildRoadPathsBatch)]
+    pub fn build_road_paths_batch(&mut self, roads_json: &str) -> Result<Vec<i32>, JsValue> {
+        build_road_paths_batch(&mut self.world, roads_json)
+    }
+
     #[wasm_bindgen(js_name = buildRoadPathLevels)]
     pub fn build_road_path_levels(
         &mut self,
@@ -1830,6 +1872,118 @@ mod tests {
             assert_eq!(after.interpolated_frame().unwrap(), frame);
             assert_eq!(after.game_time_seconds(), time);
         }
+    }
+
+    #[test]
+    fn road_batch_matches_separate_builds() {
+        let roads = [
+            ([-40, -40, -40, 40], "street"),
+            ([-32, -40, -32, 40], "transit"),
+            ([-48, -24, 40, -24], "street"),
+            ([-48, -16, 40, -16], "transit"),
+            ([-48, 8, 40, 8], "street"),
+        ];
+        let mut separate = GeneratedWorld::new("42", "bench_plateau", -64, -64, 63, 63, 0).unwrap();
+        let mut changed = std::collections::BTreeSet::new();
+        for (path, profile) in roads {
+            let chunks = separate
+                .build_road_path_levels(path.to_vec(), profile, 0, 0, false, true)
+                .unwrap();
+            changed.extend(chunks.chunks(2).map(|key| (key[0], key[1])));
+        }
+        let mut batched = GeneratedWorld::new("42", "bench_plateau", -64, -64, 63, 63, 0).unwrap();
+        let json = roads
+            .iter()
+            .map(|(path, profile)| {
+                format!(
+                    r#"{{"path":{path:?},"profile":"{profile}","startLevel":0,"endLevel":0,"constantHeight":false,"join":true}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let batch_changed = batched
+            .build_road_paths_batch(&format!("[{json}]"))
+            .unwrap();
+        assert_eq!(
+            batch_changed
+                .chunks(2)
+                .map(|key| (key[0], key[1]))
+                .collect::<Vec<_>>(),
+            changed.into_iter().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            batched.persisted_modified_chunks(),
+            separate.persisted_modified_chunks()
+        );
+    }
+
+    /// Startup profile of the 256 traffic benchmark city: `cargo test --release --lib
+    /// profile_bench_256 -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn profile_bench_256() {
+        let now = std::time::Instant::now;
+        let t = now();
+        let mut world =
+            GeneratedWorld::new("42", "bench_plateau", -128, -128, 127, 127, 0).unwrap();
+        eprintln!("create {:?}", t.elapsed());
+        let (min, max) = (-124, 123);
+        let t = now();
+        let mut items = Vec::new();
+        for axis in 0..2 {
+            let mut c = min;
+            while c <= max {
+                let arterial = ((c - min) / 8) % 4 == 0;
+                let path = if axis == 0 {
+                    [c, min, c, max]
+                } else {
+                    [min, c, max, c]
+                };
+                let profile = if arterial { "transit" } else { "street" };
+                items.push(format!(r#"{{"path":{path:?},"profile":"{profile}","startLevel":0,"endLevel":0,"constantHeight":false,"join":true}}"#));
+                c += 8;
+            }
+        }
+        items.push(format!(r#"{{"path":[{min},0,{max},0],"profile":"highway","startLevel":1,"endLevel":1,"constantHeight":false,"join":true}}"#));
+        world
+            .build_road_paths_batch(&format!("[{}]", items.join(",")))
+            .unwrap();
+        eprintln!("roads {:?}", t.elapsed());
+        let t = now();
+        let mut n = 0;
+        let mut z = min + 4;
+        while z < max && n < 955 {
+            let mut x = min;
+            while x + 4 < max && n < 955 {
+                if z != 0 {
+                    world
+                        .place_trip_marker(
+                            x + 1,
+                            z,
+                            ["home", "work", "shop", "depot"][n % 4],
+                            1 + (n % 4) as u8,
+                        )
+                        .unwrap();
+                    n += 1;
+                }
+                x += 8;
+            }
+            z += 8;
+        }
+        eprintln!("markers {n} {:?}", t.elapsed());
+        let t = now();
+        world.rebuild_transit().unwrap();
+        eprintln!(
+            "rebuild {:?} {:?}",
+            t.elapsed(),
+            world.transit_graph_build_ms()
+        );
+        let regions: Vec<_> = (-2..=1)
+            .flat_map(|x| (-2..=1).flat_map(move |z| [x, z]))
+            .collect();
+        let t = now();
+        world.transit_frame(0.0, 0.0, 0.0, &regions).unwrap();
+        eprintln!("frame {:?}", t.elapsed());
     }
 
     #[test]
