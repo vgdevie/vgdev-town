@@ -2489,13 +2489,16 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }
       const streamStart = perfRecorder.recording ? performance.now() : 0;
       if (benchTrafficScene) initialChunksStartedAt ??= performance.now();
-      streamer.update({
-        x: globalX,
-        z: globalZ,
-        alpha: camera.alpha,
-        width: camera.orthoRight - camera.orthoLeft,
-        height: camera.orthoTop - camera.orthoBottom,
-      });
+      streamer.update(
+        {
+          x: globalX,
+          z: globalZ,
+          alpha: camera.alpha,
+          width: camera.orthoRight - camera.orthoLeft,
+          height: camera.orthoTop - camera.orthoBottom,
+        },
+        !benchTrafficScene || loadSummary !== undefined,
+      );
       if (perfRecorder.recording) streamMs = performance.now() - streamStart;
       const now = performance.now();
       // Load the first chunks before sharing their worker with benchmark traffic.

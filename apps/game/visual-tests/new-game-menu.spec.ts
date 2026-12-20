@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { LoadPhaseEvent, WorkerToMainMessage } from "@vgdev/shared";
+import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 
 async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   await page.evaluate(
@@ -91,12 +92,19 @@ for (const [size, seed, target] of [
       const phases: LoadPhaseEvent[] = [];
       const order: string[] = [];
       const markerSnapshots: number[] = [];
+      const initialChunkPriorities: number[] = [];
       Object.assign(window, {
-        benchLoadEvents: { phases, order, markerSnapshots },
+        benchLoadEvents: {
+          phases,
+          order,
+          markerSnapshots,
+          initialChunkPriorities,
+        },
       });
       let builds = 0;
       Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
         apply(post, worker, args) {
+          const command = args[0]?.command;
           if (
             args[0]?.t === "world.init" &&
             args[0].profileTrafficLoad &&
@@ -126,7 +134,16 @@ for (const [size, seed, target] of [
           }
           if (
             observed.has(worker) &&
-            args[0]?.command?.t === "vehicles.request"
+            command?.t === "chunks.want" &&
+            !order.includes("vehicles.frame")
+          ) {
+            for (const [, , priority] of command.list) {
+              initialChunkPriorities.push(priority);
+            }
+          }
+          if (
+            observed.has(worker) &&
+            command?.t === "vehicles.request"
           ) {
             document.documentElement.dataset.testTrafficRequested = "true";
             if (document.querySelector(".world-loading:not([hidden])")) {
@@ -196,6 +213,7 @@ for (const [size, seed, target] of [
               phases: LoadPhaseEvent[];
               order: string[];
               markerSnapshots: number[];
+              initialChunkPriorities: number[];
             };
           }
         ).benchLoadEvents,
@@ -206,6 +224,12 @@ for (const [size, seed, target] of [
     const benchReport = await app.getAttribute("data-traffic-bench-report");
     if (!benchReport) throw new Error("Missing traffic benchmark report.");
     expect(events.markerSnapshots).toEqual([0, JSON.parse(benchReport).markers]);
+    expect(events.initialChunkPriorities).toContain(
+      GAME_CONSTANTS.streaming.chunkPriorityVisible,
+    );
+    expect(events.initialChunkPriorities).not.toContain(
+      GAME_CONSTANTS.streaming.chunkPriorityPreload,
+    );
     expect(events.order.slice(-2)).toEqual([
       "first_vehicle_frame",
       "vehicles.frame",

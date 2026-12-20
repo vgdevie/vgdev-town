@@ -54,8 +54,8 @@ export class ChunkStreamer {
     private readonly meshes: ChunkMeshes,
   ) {}
 
-  update(camera: CameraFootprint): void {
-    const rings = preloadRingsFor(camera.height);
+  update(camera: CameraFootprint, preload = true): void {
+    const rings = preload ? preloadRingsFor(camera.height) : 0;
     const zones = limitZones(planChunks(camera, this.mapTiles, rings), camera);
     const desired = new Map<string, { zone: ChunkZone; render: boolean }>();
     for (const zone of zones)
@@ -63,10 +63,14 @@ export class ChunkStreamer {
     // Rendered chunks survive a little past the preload zone, so panning back
     // and forth across its edge does not rebuild them; nearest ones first while
     // the rendered-chunk cap allows.
-    const retained = planChunks(
-      camera,
-      this.mapTiles,
-      rings + GAME_CONSTANTS.streaming.unloadHysteresisChunkRings,
+    const retained = (
+      preload
+        ? planChunks(
+            camera,
+            this.mapTiles,
+            rings + GAME_CONSTANTS.streaming.unloadHysteresisChunkRings,
+          )
+        : []
     )
       .filter((zone) => {
         const id = key(zone.cx, zone.cz);
