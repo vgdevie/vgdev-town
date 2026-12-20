@@ -93,6 +93,9 @@ function emptyTrafficFrameStats(): TrafficFrameStats {
       searchMsMax: 0,
       cacheHits: 0,
       cacheMisses: 0,
+      trees: 0,
+      treeBuilds: 0,
+      treeMs: 0,
       queueLen: 0,
       queueWaitSMax: 0,
       tripsWaitingRoute: 0,
@@ -1046,6 +1049,9 @@ async function handleMessage(input: unknown): Promise<void> {
       route_search_ms_max: number;
       route_cache_hits: number;
       route_cache_misses: number;
+      route_trees: number;
+      route_tree_builds: number;
+      route_tree_ms: number;
       route_queue_len: number;
       route_queue_wait_s_max: number;
       trips_waiting_route: number;
@@ -1101,6 +1107,9 @@ async function handleMessage(input: unknown): Promise<void> {
         searchMsMax: tickStats.route_search_ms_max,
         cacheHits: tickStats.route_cache_hits,
         cacheMisses: tickStats.route_cache_misses,
+        trees: tickStats.route_trees,
+        treeBuilds: tickStats.route_tree_builds,
+        treeMs: tickStats.route_tree_ms,
         queueLen: tickStats.route_queue_len,
         queueWaitSMax: tickStats.route_queue_wait_s_max,
         tripsWaitingRoute: tickStats.trips_waiting_route,
@@ -1714,6 +1723,9 @@ async function handleMessage(input: unknown): Promise<void> {
               cacheHits: 0,
               cacheMisses: 0,
               invalidations: 0,
+              routeTrees: 0,
+              routeTreeBuilds: 0,
+              routeTreeMs: 0,
               completedMerge: 0,
               mergeElapsedTicks: 0,
               mergeStops: 0,
@@ -1803,6 +1815,9 @@ async function handleMessage(input: unknown): Promise<void> {
               cacheHits: Number(routeMetrics.cache_hits ?? 0),
               cacheMisses: Number(routeMetrics.cache_misses ?? 0),
               invalidations: Number(routeMetrics.invalidations ?? 0),
+              routeTrees: Number(routeMetrics.route_trees ?? 0),
+              routeTreeBuilds: Number(routeMetrics.route_tree_builds ?? 0),
+              routeTreeMs: Number(routeMetrics.route_tree_ms ?? 0),
               completedMerge: Number(mergeMetrics.completed ?? 0),
               mergeElapsedTicks: Number(mergeMetrics.elapsed_ticks ?? 0),
               mergeStops: Number(mergeMetrics.stops ?? 0),
@@ -1855,6 +1870,9 @@ async function handleMessage(input: unknown): Promise<void> {
               cacheHits: 0,
               cacheMisses: 0,
               invalidations: 0,
+              routeTrees: 0,
+              routeTreeBuilds: 0,
+              routeTreeMs: 0,
               completedMerge: 0,
               mergeElapsedTicks: 0,
               mergeStops: 0,

@@ -85,10 +85,10 @@ for (const [size, seed, target] of [
     page,
   }) => {
     test.setTimeout(120_000);
-    await page.addInitScript((checkRouteWork) => {
+    await page.addInitScript((observeRouteTrees) => {
       const observed = new WeakSet<Worker>();
-      let searches = 0;
-      let nodes = 0;
+      let trees = 0;
+      let builds = 0;
       Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
         apply(post, worker, args) {
           if (args[0]?.command?.t === "vehicles.request") {
@@ -96,14 +96,14 @@ for (const [size, seed, target] of [
             if (document.querySelector(".world-loading:not([hidden])")) {
               document.documentElement.dataset.testTrafficDuringLoading = "true";
             }
-            if (checkRouteWork && !observed.has(worker)) {
+            if (observeRouteTrees && !observed.has(worker)) {
               observed.add(worker);
               worker.addEventListener("message", ({ data }: MessageEvent) => {
                 if (data?.t !== "vehicles.frame" || !data.stats) return;
-                searches += data.stats.routing.searches;
-                nodes += data.stats.routing.nodesExpanded;
-                document.documentElement.dataset.testTrafficRouteWork =
-                  `${searches},${nodes}`;
+                trees = data.stats.routing.trees;
+                builds = data.stats.routing.treeBuilds;
+                document.documentElement.dataset.testTrafficRouteTrees =
+                  `${trees},${builds}`;
               });
             }
           }
@@ -144,16 +144,14 @@ for (const [size, seed, target] of [
     );
     await record.click();
     if (size === "128") {
-      const routeWork = async () =>
-        (await root.getAttribute("data-test-traffic-route-work") ?? "0,0")
+      const routeTrees = async () =>
+        (await root.getAttribute("data-test-traffic-route-trees") ?? "0,0")
           .split(",")
           .map(Number);
-      await expect.poll(async () => (await routeWork())[0], {
+      await expect.poll(async () => (await routeTrees())[1], {
         timeout: 45_000,
-      }).toBeGreaterThanOrEqual(64);
-      const [searches, nodes] = await routeWork();
-      expect(nodes / searches, `${nodes} expanded nodes for ${searches} searches`)
-        .toBeLessThanOrEqual(1_000);
+      }).toBeGreaterThan(0);
+      expect((await routeTrees())[0]).toBeGreaterThan(0);
     }
     await page
       .getByRole("button", { name: "Stop performance recording" })

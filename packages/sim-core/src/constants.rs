@@ -341,7 +341,8 @@ pub mod traffic {
         pub const EXTERNAL_VEHICLE_MIX: [f64; 4] = [0.18, 0.09, 0.7, 0.03];
     }
     pub const DEFAULT_AGENT_CAPACITY: i32 = 20000;
-    pub const ROUTE_CACHE_PAIRS: i32 = 4096;
+    pub const ROUTE_TREES: i32 = 256;
+    pub const ROUTE_TREE_REFRESH_PER_SAMPLE: i32 = 32;
     pub const ROUTE_LANDMARKS: i32 = 4;
     pub const ROUTE_BUDGET_MS: i32 = 2;
     pub const ROUTE_MAX_WAIT_SECONDS: i32 = 10;

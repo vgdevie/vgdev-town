@@ -90,6 +90,10 @@ fn traffic_tick_does_not_allocate() {
         simulation.spawn_random(DEFAULT_AGENT_CAPACITY as usize),
         DEFAULT_AGENT_CAPACITY as usize
     );
+    // Let the first route-tree cache miss finish before measuring steady-state ticks.
+    for _ in 0..4 {
+        merge.tick().unwrap();
+    }
 
     ALLOCATIONS.store(0, Ordering::Relaxed);
     COUNTING.store(true, Ordering::Relaxed);

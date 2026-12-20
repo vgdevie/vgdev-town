@@ -1092,8 +1092,7 @@ impl GeneratedWorld {
             .as_mut()
             .map(traffic::TrafficSimulation::tick_stats)
             .unwrap_or_default();
-        serde_json::to_string(&stats)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+        serde_json::to_string(&stats).map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     #[wasm_bindgen(js_name = transitActiveCount)]

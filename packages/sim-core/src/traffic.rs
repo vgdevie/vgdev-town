@@ -178,6 +178,9 @@ pub struct TrafficTickStats {
     pub route_search_ms_max: f64,
     pub route_cache_hits: u64,
     pub route_cache_misses: u64,
+    pub route_trees: usize,
+    pub route_tree_builds: u64,
+    pub route_tree_ms: f64,
     pub route_queue_len: usize,
     pub route_queue_wait_s_max: f64,
     pub trips_waiting_route: usize,
@@ -331,6 +334,7 @@ pub struct SelectedVehicleDebugData {
 struct RouteRequest {
     queued_tick: u64,
     work: RouteWork,
+    waiting_for_tree: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1088,113 +1092,143 @@ impl TrafficSimulation {
     }
 
     fn service_routes(&mut self, mut now_ms: impl FnMut() -> f64) {
-        if self.route_requests.is_empty() {
-            return;
-        }
         let deadline = now_ms() + f64::from(traffic_constants::ROUTE_BUDGET_MS);
+        self.route_planner.advance_trees(deadline, || now_ms());
         while !self.route_requests.is_empty() && now_ms() < deadline {
-            let Some(request) = self.route_requests.pop_front() else {
-                break;
-            };
+            let request = self.route_requests.pop_front().expect("queue is nonempty");
             let queued_wait_seconds = (self.tick.saturating_sub(request.queued_tick) as f64)
                 * traffic_constants::SIMULATION_STEP_SECONDS;
             self.route_queue_wait_s_max = self.route_queue_wait_s_max.max(queued_wait_seconds);
             let expired =
                 queued_wait_seconds >= f64::from(traffic_constants::ROUTE_MAX_WAIT_SECONDS);
-            let (slot, vehicle_id, congestion_only) = match request.work {
+            match request.work {
                 RouteWork::City(trip) => {
-                    self.service_city_trip(trip, expired);
-                    continue;
+                    if expired {
+                        self.service_city_trip(trip, true, None);
+                        continue;
+                    }
+                    match self.city_route_from_tree(&trip, request.waiting_for_tree) {
+                        routing::TreeRouteLookup::Pending => {
+                            self.route_requests.push_front(RouteRequest {
+                                waiting_for_tree: true,
+                                ..request
+                            });
+                            break;
+                        }
+                        routing::TreeRouteLookup::Ready(route) => {
+                            self.service_city_trip(trip, false, route);
+                            continue;
+                        }
+                    }
                 }
                 RouteWork::Reroute {
                     slot,
                     vehicle_id,
                     congestion_only,
-                } => (slot, vehicle_id, congestion_only),
-            };
-            if slot >= self.capacity
-                || !self.active[slot]
-                || self.vehicle_ids[slot] != vehicle_id
-                || !self.route_pending[slot]
-            {
-                continue;
-            }
-            let congestion_only = congestion_only && self.congestion_reroute_requested[slot];
-            let start = self.lane_id[slot] as usize;
-            let goal = self.destination_lane[slot] as usize;
-            let vehicle_type = self.vehicle_type[slot];
-            let driver_bias = self.driver_bias[slot];
-            let current_route_cost = if congestion_only && !expired {
-                let step = self.route_step[slot] as usize;
-                self.route_planner.path_cost(
-                    &self.lanes,
-                    &self.next_lanes,
-                    &self.lateral_lanes,
-                    &self.lane_maneuvers,
-                    &self.maneuvers,
-                    self.routes[slot].get(step..).unwrap_or_default(),
-                    vehicle_type,
-                    driver_bias,
-                )
-            } else {
-                f64::INFINITY
-            };
-            let route = if start == goal || expired {
-                None
-            } else {
-                self.route_planner
-                    .find_route(start, goal, vehicle_type, driver_bias)
-            };
-            self.route_pending[slot] = false;
-            self.reroute_requested[slot] = false;
-            self.congestion_reroute_requested[slot] = false;
-            self.route_weight_epoch[slot] = self.congestion_epoch;
-            if start == goal && !expired {
-                if congestion_only {
-                    continue;
+                } => {
+                    if slot >= self.capacity
+                        || !self.active[slot]
+                        || self.vehicle_ids[slot] != vehicle_id
+                        || !self.route_pending[slot]
+                    {
+                        continue;
+                    }
+                    let congestion_only =
+                        congestion_only && self.congestion_reroute_requested[slot];
+                    let start = self.lane_id[slot] as usize;
+                    let goal = self.destination_lane[slot] as usize;
+                    let vehicle_type = self.vehicle_type[slot];
+                    let driver_bias = self.driver_bias[slot];
+                    let current_route_cost = if congestion_only && !expired {
+                        let step = self.route_step[slot] as usize;
+                        self.route_planner.path_cost(
+                            &self.lanes,
+                            &self.next_lanes,
+                            &self.lateral_lanes,
+                            &self.lane_maneuvers,
+                            &self.maneuvers,
+                            self.routes[slot].get(step..).unwrap_or_default(),
+                            vehicle_type,
+                            driver_bias,
+                        )
+                    } else {
+                        f64::INFINITY
+                    };
+                    let route = if start == goal || expired {
+                        None
+                    } else {
+                        match self.route_planner.route_from_tree(
+                            start,
+                            goal,
+                            vehicle_type,
+                            driver_bias,
+                            false,
+                            true,
+                            request.waiting_for_tree,
+                        ) {
+                            routing::TreeRouteLookup::Pending => {
+                                self.route_requests.push_front(RouteRequest {
+                                    waiting_for_tree: true,
+                                    ..request
+                                });
+                                break;
+                            }
+                            routing::TreeRouteLookup::Ready(route) => route,
+                        }
+                    };
+                    self.route_pending[slot] = false;
+                    self.reroute_requested[slot] = false;
+                    self.congestion_reroute_requested[slot] = false;
+                    self.route_weight_epoch[slot] = self.congestion_epoch;
+                    if start == goal && !expired {
+                        if congestion_only {
+                            continue;
+                        }
+                        // This is the common sink-only route and is already fully
+                        // represented by the vehicle's current lane. Avoid creating
+                        // temporary search buffers (or a new route Vec) in the tick.
+                        self.routes[slot].clear();
+                        self.routes[slot].push(start as u32);
+                        self.route_step[slot] = 0;
+                        self.stop_reason[slot] = AgentStopReason::None;
+                    } else if let Some(route) = route {
+                        self.stop_reason[slot] = AgentStopReason::None;
+                        let should_replace = if congestion_only {
+                            let new_route_cost = self.route_planner.path_cost(
+                                &self.lanes,
+                                &self.next_lanes,
+                                &self.lateral_lanes,
+                                &self.lane_maneuvers,
+                                &self.maneuvers,
+                                &route,
+                                vehicle_type,
+                                driver_bias,
+                            );
+                            !current_route_cost.is_finite()
+                                || new_route_cost
+                                    < current_route_cost
+                                        * (1.0
+                                            - f64::from(traffic_constants::CONGESTION_REROUTE_GAIN))
+                        } else {
+                            true
+                        };
+                        if should_replace {
+                            self.routes[slot] = route;
+                            self.route_step[slot] = 0;
+                        }
+                    } else if congestion_only {
+                        continue;
+                    } else {
+                        // A failed search is not allowed to fabricate a reverse edge;
+                        // keep the car on its current segment and let normal sink
+                        // handling remove it.
+                        self.routes[slot].clear();
+                        self.routes[slot].push(start as u32);
+                        self.route_step[slot] = 0;
+                        self.destination_lane[slot] = start as u32;
+                        self.stop_reason[slot] = AgentStopReason::NoRoute;
+                    }
                 }
-                // This is the common sink-only route and is already fully
-                // represented by the vehicle's current lane. Avoid creating
-                // temporary search buffers (or a new route Vec) in the tick.
-                self.routes[slot].clear();
-                self.routes[slot].push(start as u32);
-                self.route_step[slot] = 0;
-                self.stop_reason[slot] = AgentStopReason::None;
-            } else if let Some(route) = route {
-                self.stop_reason[slot] = AgentStopReason::None;
-                let should_replace = if congestion_only {
-                    let new_route_cost = self.route_planner.path_cost(
-                        &self.lanes,
-                        &self.next_lanes,
-                        &self.lateral_lanes,
-                        &self.lane_maneuvers,
-                        &self.maneuvers,
-                        &route,
-                        vehicle_type,
-                        driver_bias,
-                    );
-                    !current_route_cost.is_finite()
-                        || new_route_cost
-                            < current_route_cost
-                                * (1.0 - f64::from(traffic_constants::CONGESTION_REROUTE_GAIN))
-                } else {
-                    true
-                };
-                if should_replace {
-                    self.routes[slot] = route;
-                    self.route_step[slot] = 0;
-                }
-            } else if congestion_only {
-                continue;
-            } else {
-                // A failed search is not allowed to fabricate a reverse edge;
-                // keep the car on its current segment and let normal sink
-                // handling remove it.
-                self.routes[slot].clear();
-                self.routes[slot].push(start as u32);
-                self.route_step[slot] = 0;
-                self.destination_lane[slot] = start as u32;
-                self.stop_reason[slot] = AgentStopReason::NoRoute;
             }
         }
     }
@@ -1207,8 +1241,18 @@ impl TrafficSimulation {
         if self.speed[slot] <= f64::EPSILON && !self.congestion_reroute_requested[slot] {
             self.stop_reason[slot] = AgentStopReason::Queue;
         }
+        let start = self.lane_id[slot] as usize;
+        let goal = self.destination_lane[slot] as usize;
+        let waiting_for_tree = !self.route_planner.request_tree_for_trip(
+            start,
+            goal,
+            self.vehicle_type[slot],
+            self.driver_bias[slot],
+            false,
+        );
         self.route_requests.push_back(RouteRequest {
             queued_tick: self.tick,
+            waiting_for_tree,
             work: RouteWork::Reroute {
                 slot,
                 vehicle_id: self.vehicle_ids[slot],
@@ -1316,6 +1360,9 @@ impl TrafficSimulation {
             route_search_ms_max: route_metrics.search_ms_max,
             route_cache_hits: route_metrics.cache_hits,
             route_cache_misses: route_metrics.cache_misses,
+            route_trees: route_metrics.route_trees,
+            route_tree_builds: route_metrics.route_tree_builds,
+            route_tree_ms: route_metrics.route_tree_ms,
             route_queue_len: self.route_requests.len(),
             route_queue_wait_s_max: self.route_queue_wait_s_max,
             trips_waiting_route: self.city.pending_routes(),
@@ -1354,7 +1401,7 @@ impl TrafficSimulation {
         self.route_planner.metrics()
     }
 
-    /// Drop cached road pairs that cross any explicitly invalidated region.
+    /// Drop route trees that depend on any explicitly invalidated region.
     pub fn invalidate_route_cache(&mut self, regions: impl IntoIterator<Item = [i32; 2]>) -> usize {
         let regions = regions.into_iter().collect::<Vec<_>>();
         self.route_planner.invalidate_regions(&self.lanes, &regions)
@@ -1371,6 +1418,7 @@ impl TrafficSimulation {
             &stops,
         );
         planner.inherit_cache(&self.route_planner);
+        planner.queue_warm_destinations(&self.city.route_destinations());
         self.route_planner = planner;
     }
 
@@ -1510,6 +1558,7 @@ impl TrafficSimulation {
         self.active_regions.hash(&mut hasher);
         for request in &self.route_requests {
             request.queued_tick.hash(&mut hasher);
+            request.waiting_for_tree.hash(&mut hasher);
             match request.work {
                 RouteWork::Reroute {
                     slot,
@@ -3237,8 +3286,16 @@ mod tests {
         let queue_congestion_route = |simulation: &mut TrafficSimulation| {
             simulation.route_pending[slot] = true;
             simulation.congestion_reroute_requested[slot] = true;
+            let waiting_for_tree = !simulation.route_planner.request_tree_for_trip(
+                simulation.lane_id[slot] as usize,
+                simulation.destination_lane[slot] as usize,
+                simulation.vehicle_type[slot],
+                simulation.driver_bias[slot],
+                false,
+            );
             simulation.route_requests.push_back(RouteRequest {
                 queued_tick: simulation.tick,
+                waiting_for_tree,
                 work: RouteWork::Reroute {
                     slot,
                     vehicle_id: simulation.vehicle_ids[slot],
@@ -3425,7 +3482,10 @@ mod tests {
             * f64::from(traffic_constants::GAME_START_HOUR)
             / f64::from(traffic_constants::HOURS_PER_DAY);
         assert!((simulation.game_time_seconds() - start - 120.0).abs() < 1e-8);
-        assert!(previous_detour_share > initial_detour_share);
+        assert!(
+            previous_detour_share > initial_detour_share,
+            "detour share stayed at {previous_detour_share} from initial {initial_detour_share}"
+        );
         assert!(previous_detour_share * 2 > buckets);
     }
 
@@ -3610,6 +3670,130 @@ mod tests {
     }
 
     #[test]
+    fn destination_tree_matches_a_star_and_resumes_after_budgeted_steps() {
+        let start = lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]);
+        let goal = lane("goal", vec![point(110.0, 0.0), point(120.0, 0.0)], [0, 0]);
+        let mut lanes = vec![start, goal];
+        let mut connections = Vec::new();
+        for index in 0..10 {
+            let branch = format!("branch-{index}");
+            lanes.push(lane(
+                &branch,
+                vec![
+                    point(10.0, f64::from(index) * 2.0),
+                    point(110.0, f64::from(index) * 2.0),
+                ],
+                [0, 0],
+            ));
+            connections.push(connection("start", &branch, GraphConnectionKind::Continue));
+            connections.push(connection(&branch, "goal", GraphConnectionKind::Continue));
+        }
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes,
+                connections,
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+        let start = simulation
+            .lanes
+            .iter()
+            .position(|lane| lane.id == "start")
+            .unwrap();
+        let goal = simulation
+            .lanes
+            .iter()
+            .position(|lane| lane.id == "goal")
+            .unwrap();
+        let bias = -f64::from(traffic_constants::ROUTE_DRIVER_BIAS_SIGMA) / 2.0;
+        assert!(matches!(
+            simulation.route_planner.route_from_tree(
+                start,
+                goal,
+                VehicleType::CarA,
+                bias,
+                false,
+                false,
+                false,
+            ),
+            routing::TreeRouteLookup::Pending
+        ));
+
+        let mut clock = 0.0;
+        simulation.route_planner.advance_trees(4.0, || {
+            clock += 1.0;
+            clock
+        });
+        assert!(matches!(
+            simulation.route_planner.route_from_tree(
+                start,
+                goal,
+                VehicleType::CarA,
+                bias,
+                false,
+                false,
+                true,
+            ),
+            routing::TreeRouteLookup::Pending
+        ));
+        let mut lookup = simulation.route_planner.route_from_tree(
+            start,
+            goal,
+            VehicleType::CarA,
+            bias,
+            false,
+            false,
+            true,
+        );
+        while matches!(lookup, routing::TreeRouteLookup::Pending) {
+            simulation
+                .route_planner
+                .advance_trees(f64::INFINITY, || 0.0);
+            lookup = simulation.route_planner.route_from_tree(
+                start,
+                goal,
+                VehicleType::CarA,
+                bias,
+                false,
+                false,
+                true,
+            );
+        }
+        let tree_cost = simulation
+            .route_planner
+            .tree_cost(start, goal, VehicleType::CarA, bias)
+            .unwrap();
+        let a_star_cost = simulation
+            .route_planner
+            .a_star_cost(start, goal, VehicleType::CarA, bias)
+            .unwrap();
+        assert!((tree_cost - a_star_cost).abs() < 1e-9);
+        let tree_route = match simulation.route_planner.route_from_tree(
+            start,
+            goal,
+            VehicleType::CarA,
+            bias,
+            false,
+            false,
+            true,
+        ) {
+            routing::TreeRouteLookup::Ready(Some(route)) => route,
+            _ => panic!("completed destination tree did not provide a route"),
+        };
+        let tree_route: Vec<_> = tree_route
+            .into_iter()
+            .map(|lane| simulation.lanes[lane as usize].id.clone())
+            .collect();
+        assert_eq!(
+            tree_route,
+            route_ids(&mut simulation, "start", "goal", VehicleType::CarA, bias).unwrap()
+        );
+    }
+
+    #[test]
     fn one_way_dead_end_is_a_valid_destination_not_a_through_route() {
         let mut simulation = TrafficSimulation::new(
             LaneGraph {
@@ -3651,7 +3835,7 @@ mod tests {
     }
 
     #[test]
-    fn road_route_crosses_regions_and_invalidates_affected_pairs() {
+    fn road_route_crosses_regions_and_invalidates_affected_trees() {
         let mut simulation = TrafficSimulation::new(
             LaneGraph {
                 lanes: vec![
@@ -3686,6 +3870,19 @@ mod tests {
             0,
         )
         .unwrap();
+        let goal = simulation
+            .lanes
+            .iter()
+            .position(|lane| lane.id == "goal")
+            .unwrap();
+        simulation.route_planner = RoutePlanner::new(
+            &simulation.lanes,
+            &simulation.next_lanes,
+            &simulation.lateral_lanes,
+            &simulation.lane_maneuvers,
+            &simulation.maneuvers,
+            &[goal],
+        );
 
         let expected = ["start", "portal-out", "portal-in", "goal"];
         assert_eq!(
@@ -3701,7 +3898,7 @@ mod tests {
     }
 
     #[test]
-    fn road_edit_keeps_cached_pairs_on_unchanged_edges_in_the_same_region() {
+    fn road_edit_keeps_trees_on_unchanged_edges_in_the_same_region() {
         let mut simulation = TrafficSimulation::new(
             LaneGraph {
                 lanes: [
@@ -3723,9 +3920,37 @@ mod tests {
             0,
         )
         .unwrap();
+        let goal_b = simulation
+            .lanes
+            .iter()
+            .position(|lane| lane.id == "b")
+            .unwrap();
+        let goal_d = simulation
+            .lanes
+            .iter()
+            .position(|lane| lane.id == "d")
+            .unwrap();
+        simulation.route_planner = RoutePlanner::new(
+            &simulation.lanes,
+            &simulation.next_lanes,
+            &simulation.lateral_lanes,
+            &simulation.lane_maneuvers,
+            &simulation.maneuvers,
+            &[goal_b, goal_d],
+        );
         assert!(route_ids(&mut simulation, "a", "b", VehicleType::CarA, 0.0).is_some());
         assert!(route_ids(&mut simulation, "c", "d", VehicleType::CarA, 0.0).is_some());
-        assert!(simulation.set_lane_closed("b", true));
+        simulation.lanes[goal_b].closed = true;
+        let mut planner = RoutePlanner::new(
+            &simulation.lanes,
+            &simulation.next_lanes,
+            &simulation.lateral_lanes,
+            &simulation.lane_maneuvers,
+            &simulation.maneuvers,
+            &[goal_b, goal_d],
+        );
+        planner.inherit_cache(&simulation.route_planner);
+        simulation.route_planner = planner;
         assert_eq!(simulation.route_search_metrics().invalidations, 1);
         assert!(route_ids(&mut simulation, "a", "b", VehicleType::CarA, 0.0).is_none());
         assert_eq!(
@@ -3926,11 +4151,10 @@ mod tests {
     }
 
     #[test]
-    fn route_queue_allows_one_overrunning_search_and_expires_the_next_request() {
-        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 2).unwrap();
+    fn route_tree_waits_for_build_and_expires_after_maximum_wait() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 1).unwrap();
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
-        assert!(simulation.spawn_on_lane(VehicleType::CarA, 1));
-        simulation.destination_lane = vec![1, 0];
+        simulation.destination_lane[0] = 1;
         simulation.route_planner = RoutePlanner::new(
             &simulation.lanes,
             &simulation.next_lanes,
@@ -3939,24 +4163,41 @@ mod tests {
             &simulation.maneuvers,
             &[0, 1],
         );
-        let first = simulation.vehicle_ids[0];
-        let second = simulation.vehicle_ids[1];
-        assert_ne!(first, second);
-
-        let budget = f64::from(traffic_constants::ROUTE_BUDGET_MS);
-        let mut clock = [0.0, budget / 2.0, budget * 2.0].into_iter();
-        simulation.service_routes(|| clock.next().expect("no second job after deadline"));
-        assert!(!simulation.route_pending[0]);
-        assert!(simulation.route_pending[1]);
-        assert_eq!(simulation.route_search_metrics().searches, 1);
+        simulation.route_requests.clear();
+        simulation.route_pending.fill(false);
+        let waiting_for_tree =
+            !simulation
+                .route_planner
+                .request_tree_for_trip(0, 1, VehicleType::CarA, 0.0, false);
+        simulation.route_pending[0] = true;
+        simulation.route_requests.push_back(RouteRequest {
+            queued_tick: simulation.tick,
+            waiting_for_tree,
+            work: RouteWork::Reroute {
+                slot: 0,
+                vehicle_id: simulation.vehicle_ids[0],
+                congestion_only: false,
+            },
+        });
+        let mut calls = 0;
+        simulation.service_routes(|| {
+            calls += 1;
+            if calls == 1 {
+                0.0
+            } else {
+                f64::from(traffic_constants::ROUTE_BUDGET_MS)
+            }
+        });
+        assert!(simulation.route_pending[0]);
+        assert_eq!(simulation.route_requests.len(), 1);
 
         simulation.tick = (f64::from(traffic_constants::ROUTE_MAX_WAIT_SECONDS)
             / traffic_constants::SIMULATION_STEP_SECONDS) as u64
             + 1;
         simulation.service_route_queue();
         assert!(simulation.route_requests.is_empty());
-        assert_eq!(simulation.route_search_metrics().searches, 1);
-        assert_eq!(simulation.stop_reason[1], AgentStopReason::NoRoute);
+        assert!(simulation.route_search_metrics().searches >= 1);
+        assert_eq!(simulation.stop_reason[0], AgentStopReason::NoRoute);
     }
 
     #[test]

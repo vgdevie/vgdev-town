@@ -22,7 +22,10 @@ const PRESETS: [(&str, &str); 6] = [
     ("islands", include_str!("../presets/islands.json")),
     ("river-valley", include_str!("../presets/river-valley.json")),
     ("mountains", include_str!("../presets/mountains.json")),
-    ("bench_plateau", include_str!("../presets/bench_plateau.json")),
+    (
+        "bench_plateau",
+        include_str!("../presets/bench_plateau.json"),
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -156,7 +159,8 @@ impl Generator {
         let valid_highway_count = if preset.profile == Profile::Plateau {
             preset.regional_highways == 0
         } else {
-            (map_generator::REGIONAL_HIGHWAYS_MIN_COUNT..=map_generator::REGIONAL_HIGHWAYS_MAX_COUNT)
+            (map_generator::REGIONAL_HIGHWAYS_MIN_COUNT
+                ..=map_generator::REGIONAL_HIGHWAYS_MAX_COUNT)
                 .contains(&i32::from(preset.regional_highways))
         };
         if preset.id != preset_id

@@ -261,6 +261,10 @@ export function createTrafficDebugPanel(
       ).toLocaleString();
       statValues.get("simulationTick")!.textContent =
         data.counters.simulationTick.toLocaleString();
+      statValues.get("routes")!.textContent =
+        `${data.counters.routeTrees.toLocaleString()} trees / ` +
+        `${data.counters.routeTreeBuilds.toLocaleString()} builds, ` +
+        `${data.counters.routeTreeMs.toFixed(2)} ms`;
       renderSelection(data.selectedVehicle ?? undefined);
     },
     updateFrame(tick, count, stats) {
@@ -290,6 +294,9 @@ export function createTrafficDebugPanel(
           `${stats.routing.searchMs.toFixed(2)} ms / ` +
           `${stats.routing.cacheHits.toLocaleString()} hits / ` +
           `${stats.routing.cacheMisses.toLocaleString()} misses / ` +
+          `${stats.routing.trees.toLocaleString()} trees / ` +
+          `${stats.routing.treeBuilds.toLocaleString()} builds, ` +
+          `${stats.routing.treeMs.toFixed(2)} ms / ` +
           `queue ${stats.routing.queueLen.toLocaleString()} / ` +
           `${stats.routing.tripsWaitingRoute.toLocaleString()} waiting`;
       }

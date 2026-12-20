@@ -298,14 +298,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
             if shape.shape == "slope"
                 || (ends.is_empty() && is_piece_pier_station(shape, (road.x, road.z), direction))
             {
-                if let Some(((x, z), shared)) = select_bridge_pier(
-                    self.bounds(),
-                    index,
-                    &road,
-                    direction,
-                    &existing,
-                    |tile| building_occupies(self, tile),
-                )? {
+                if let Some(((x, z), shared)) =
+                    select_bridge_pier(self.bounds(), index, &road, direction, &existing, |tile| {
+                        building_occupies(self, tile)
+                    })?
+                {
                     let mut column_owner = (road.x, road.z);
                     let mut reciprocal = false;
                     for other in existing.iter().map(GlobalRoadPiece::placed) {

@@ -118,6 +118,9 @@ export interface TrafficDebugCounters {
   cacheHits: number;
   cacheMisses: number;
   invalidations: number;
+  routeTrees: number;
+  routeTreeBuilds: number;
+  routeTreeMs: number;
   completedMerge: number;
   mergeElapsedTicks: number;
   mergeStops: number;
@@ -500,6 +503,9 @@ export interface TrafficFrameStats {
     searchMsMax: number;
     cacheHits: number;
     cacheMisses: number;
+    trees: number;
+    treeBuilds: number;
+    treeMs: number;
     queueLen: number;
     queueWaitSMax: number;
     tripsWaitingRoute: number;

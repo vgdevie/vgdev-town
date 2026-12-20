@@ -1,5 +1,6 @@
 use world_format::TripMarkerKind::{self, Depot, Home, Shop, Work};
 
+use super::routing::TreeRouteLookup;
 use super::*;
 use crate::constants::{grid, traffic::city_trips as config};
 use crate::roads::{allows_trip_access, TripSite};
@@ -265,6 +266,17 @@ impl CityDemand {
             .collect()
     }
 
+    pub(super) fn route_destinations(&self) -> Vec<(usize, u64)> {
+        let mut capacities = BTreeMap::<usize, u64>::new();
+        for zone in &self.zones {
+            let Some(access) = zone.access else {
+                continue;
+            };
+            *capacities.entry(access.lane).or_default() += u64::from(zone.units);
+        }
+        capacities.into_iter().collect()
+    }
+
     fn depart(&mut self, trip: Journey) {
         self.zones[trip.from].departed += 1;
         match trip.purpose {
@@ -441,6 +453,9 @@ impl TrafficSimulation {
         };
         if old_stops != self.city.route_stops() {
             self.rebuild_road_routing();
+        } else {
+            let destinations = self.city.route_destinations();
+            self.route_planner.queue_warm_destinations(&destinations);
         }
     }
 
@@ -456,13 +471,23 @@ impl TrafficSimulation {
     }
 
     pub(super) fn warm_start_city_trips(&mut self) -> bool {
+        let deadline = diagnostic_now_ms() + f64::from(traffic_constants::ROUTE_BUDGET_MS);
+        self.route_planner
+            .advance_trees(deadline, diagnostic_now_ms);
+        self.warm_start_city_trips_until(deadline, diagnostic_now_ms)
+    }
+
+    pub(super) fn warm_start_city_trips_until(
+        &mut self,
+        deadline: f64,
+        mut now_ms: impl FnMut() -> f64,
+    ) -> bool {
         if self.city.warm_regions.is_empty() {
             return false;
         }
-        let deadline = diagnostic_now_ms() + f64::from(traffic_constants::ROUTE_BUDGET_MS);
         let mut spawned = false;
         for _ in 0..traffic_constants::WARM_START_ROUTE_SEARCHES_PER_FRAME {
-            if diagnostic_now_ms() >= deadline {
+            if now_ms() >= deadline {
                 break;
             }
             let Some(&(region, index)) = self.city.warm_regions.front() else {
@@ -496,8 +521,26 @@ impl TrafficSimulation {
                 continue;
             };
             let vehicle = purpose.vehicle(self.random_unit());
-            let Some(path) = self.city_route(start, finish, vehicle, 0.0) else {
-                continue;
+            let wrap = start.lane == finish.lane && start.position >= finish.position;
+            let path = match self.route_planner.route_from_tree(
+                start.lane,
+                finish.lane,
+                vehicle,
+                0.0,
+                wrap,
+                false,
+                false,
+            ) {
+                TreeRouteLookup::Pending => {
+                    self.city
+                        .warm_regions
+                        .front_mut()
+                        .expect("pending region")
+                        .1 -= 1;
+                    break;
+                }
+                TreeRouteLookup::Ready(Some(path)) => path,
+                TreeRouteLookup::Ready(None) => continue,
             };
             let seconds = self.route_planner.path_cost(
                 &self.lanes,
@@ -659,10 +702,19 @@ impl TrafficSimulation {
                 purpose,
                 finish,
             };
+            let wrap = start.lane == finish.lane && start.position >= finish.position;
+            let waiting_for_tree = !self.route_planner.request_tree_for_trip(
+                start.lane,
+                finish.lane,
+                vehicle,
+                bias,
+                wrap,
+            );
             self.city.departures[index].pending = true;
             self.city.pending_routes += 1;
             self.route_requests.push_back(RouteRequest {
                 queued_tick: self.tick,
+                waiting_for_tree,
                 work: RouteWork::City(PendingCityTrip {
                     departure: index,
                     start,
@@ -675,7 +727,30 @@ impl TrafficSimulation {
         }
     }
 
-    pub(super) fn service_city_trip(&mut self, trip: PendingCityTrip, expired: bool) {
+    pub(super) fn city_route_from_tree(
+        &mut self,
+        trip: &PendingCityTrip,
+        already_waiting: bool,
+    ) -> TreeRouteLookup {
+        let wrap = trip.start.lane == trip.journey.finish.lane
+            && trip.start.position >= trip.journey.finish.position;
+        self.route_planner.route_from_tree(
+            trip.start.lane,
+            trip.journey.finish.lane,
+            trip.vehicle,
+            trip.bias,
+            wrap,
+            true,
+            already_waiting,
+        )
+    }
+
+    pub(super) fn service_city_trip(
+        &mut self,
+        trip: PendingCityTrip,
+        expired: bool,
+        route: Option<Vec<u32>>,
+    ) {
         self.city.pending_routes -= 1;
         self.city.departures[trip.departure].pending = false;
         let Journey {
@@ -691,10 +766,7 @@ impl TrafficSimulation {
         {
             return;
         }
-        let Some(path) = (!expired)
-            .then(|| self.city_route(trip.start, finish, trip.vehicle, trip.bias))
-            .flatten()
-        else {
+        let Some(path) = (!expired).then_some(route).flatten() else {
             self.route_refusals += 1;
             self.city.zones[from].no_target += 1;
             self.city.departures[trip.departure].credit =
@@ -741,18 +813,6 @@ impl TrafficSimulation {
         self.city.zones[target]
             .access
             .map(|access| (target, access))
-    }
-
-    fn city_route(
-        &mut self,
-        start: Access,
-        finish: Access,
-        vehicle: VehicleType,
-        bias: f64,
-    ) -> Option<Vec<u32>> {
-        let wrap = start.lane == finish.lane && start.position >= finish.position;
-        self.route_planner
-            .find_route_with_wrap(start.lane, finish.lane, vehicle, bias, wrap)
     }
 
     pub(super) fn city_reached_destination(&self, slot: usize, position: f64) -> bool {
