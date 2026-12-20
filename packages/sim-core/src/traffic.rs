@@ -179,6 +179,7 @@ pub struct TrafficTickStats {
     pub route_cache_hits: u64,
     pub route_cache_misses: u64,
     pub route_trees: usize,
+    pub route_tree_bytes: usize,
     pub route_tree_builds: u64,
     pub route_tree_ms: f64,
     pub route_queue_len: usize,
@@ -1251,7 +1252,6 @@ impl TrafficSimulation {
             start,
             goal,
             self.vehicle_type[slot],
-            self.driver_bias[slot],
             false,
         );
         self.route_requests.push_back(RouteRequest {
@@ -1365,6 +1365,7 @@ impl TrafficSimulation {
             route_cache_hits: route_metrics.cache_hits,
             route_cache_misses: route_metrics.cache_misses,
             route_trees: route_metrics.route_trees,
+            route_tree_bytes: route_metrics.route_tree_bytes,
             route_tree_builds: route_metrics.route_tree_builds,
             route_tree_ms: route_metrics.route_tree_ms,
             route_queue_len: self.route_requests.len(),
@@ -3295,7 +3296,6 @@ mod tests {
                 simulation.lane_id[slot] as usize,
                 simulation.destination_lane[slot] as usize,
                 simulation.vehicle_type[slot],
-                simulation.driver_bias[slot],
                 false,
             );
             simulation.route_requests.push_back(RouteRequest {
@@ -3680,7 +3680,8 @@ mod tests {
         let goal = lane("goal", vec![point(110.0, 0.0), point(120.0, 0.0)], [0, 0]);
         let mut lanes = vec![start, goal];
         let mut connections = Vec::new();
-        for index in 0..10 {
+        // More branches than one clock stride, so the budget really interrupts the build.
+        for index in 0..traffic_constants::ROUTE_TREE_CLOCK_STRIDE * 2 {
             let branch = format!("branch-{index}");
             lanes.push(lane(
                 &branch,
@@ -3713,7 +3714,7 @@ mod tests {
             .iter()
             .position(|lane| lane.id == "goal")
             .unwrap();
-        let bias = -f64::from(traffic_constants::ROUTE_DRIVER_BIAS_SIGMA) / 2.0;
+        let bias = 0.0;
         assert!(matches!(
             simulation.route_planner.route_from_tree(
                 start,
@@ -3769,7 +3770,7 @@ mod tests {
         }
         let tree_cost = simulation
             .route_planner
-            .tree_cost(start, goal, VehicleType::CarA, bias)
+            .tree_cost(start, goal, VehicleType::CarA)
             .unwrap();
         let a_star_cost = simulation
             .route_planner
@@ -3796,6 +3797,101 @@ mod tests {
             tree_route,
             route_ids(&mut simulation, "start", "goal", VehicleType::CarA, bias).unwrap()
         );
+    }
+
+    #[test]
+    fn one_tree_per_destination_and_waiting_builds_preempt_refreshes() {
+        let branched = |profile: &str| {
+            let mut lanes = vec![
+                lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
+                lane("goal", vec![point(110.0, 0.0), point(120.0, 0.0)], [0, 0]),
+                lane("goal-2", vec![point(120.0, 0.0), point(130.0, 0.0)], [0, 0]),
+            ];
+            let mut connections = vec![
+                connection("goal", "goal-2", GraphConnectionKind::Continue),
+                connection("start", "goal-2", GraphConnectionKind::Continue),
+            ];
+            for index in 0..traffic_constants::ROUTE_TREE_CLOCK_STRIDE * 2 {
+                let branch = format!("branch-{index}");
+                lanes.push(lane(
+                    &branch,
+                    vec![
+                        point(10.0, f64::from(index) * 2.0),
+                        point(110.0, f64::from(index) * 2.0),
+                    ],
+                    [0, 0],
+                ));
+                connections.push(connection("start", &branch, GraphConnectionKind::Continue));
+                connections.push(connection(&branch, "goal", GraphConnectionKind::Continue));
+            }
+            for lane in &mut lanes {
+                lane.profile = profile.into();
+            }
+            TrafficSimulation::new(
+                LaneGraph {
+                    lanes,
+                    connections,
+                    ..LaneGraph::default()
+                },
+                7,
+                0,
+            )
+            .unwrap()
+        };
+        let index = |simulation: &TrafficSimulation, id: &str| {
+            simulation
+                .lanes
+                .iter()
+                .position(|lane| lane.id == id)
+                .unwrap()
+        };
+
+        let mut highway = branched("highway");
+        let sigma = f64::from(traffic_constants::ROUTE_DRIVER_BIAS_SIGMA);
+        for (vehicle, bias) in [
+            (VehicleType::CarA, -sigma),
+            (VehicleType::CarB, sigma),
+            (VehicleType::Truck, 0.0),
+        ] {
+            assert!(route_ids(&mut highway, "start", "goal", vehicle, bias).is_some());
+        }
+        assert_eq!(highway.route_planner.metrics().route_trees, 1);
+
+        let mut street = branched("street");
+        let (start, goal_2) = (index(&street, "start"), index(&street, "goal-2"));
+        assert!(route_ids(&mut street, "start", "goal", VehicleType::CarA, 0.0).is_some());
+        street.route_planner.refresh_all_trees();
+        let mut clock = 0.0;
+        street.route_planner.advance_trees(4.0, || {
+            clock += 1.0;
+            clock
+        });
+        assert!(street.route_planner.is_building(index(&street, "goal")));
+        assert!(matches!(
+            street.route_planner.route_from_tree(
+                start,
+                goal_2,
+                VehicleType::CarA,
+                0.0,
+                false,
+                false,
+                false
+            ),
+            routing::TreeRouteLookup::Pending
+        ));
+        clock = 0.0;
+        street.route_planner.advance_trees(2.0, || {
+            clock += 1.0;
+            clock
+        });
+        assert!(street.route_planner.is_building(goal_2));
+        assert_eq!(street.route_planner.metrics().route_trees, 1);
+        street
+            .route_planner
+            .advance_trees(f64::INFINITY, || 0.0);
+        assert_eq!(street.route_planner.metrics().route_trees, 2);
+        assert!(route_ids(&mut street, "start", "goal", VehicleType::Truck, 0.0).is_some());
+        assert_eq!(street.route_planner.metrics().route_trees, 3);
     }
 
     #[test]
@@ -4173,7 +4269,7 @@ mod tests {
         let waiting_for_tree =
             !simulation
                 .route_planner
-                .request_tree_for_trip(0, 1, VehicleType::CarA, 0.0, false);
+                .request_tree_for_trip(0, 1, VehicleType::CarA, false);
         simulation.route_pending[0] = true;
         simulation.route_requests.push_back(RouteRequest {
             queued_tick: simulation.tick,

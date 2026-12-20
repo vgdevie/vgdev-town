@@ -294,7 +294,8 @@ export function createTrafficDebugPanel(
           `${stats.routing.searchMs.toFixed(2)} ms / ` +
           `${stats.routing.cacheHits.toLocaleString()} hits / ` +
           `${stats.routing.cacheMisses.toLocaleString()} misses / ` +
-          `${stats.routing.trees.toLocaleString()} trees / ` +
+          `${stats.routing.trees.toLocaleString()} trees ` +
+          `(${Math.round(stats.routing.treeBytes / 1024).toLocaleString()} KB) / ` +
           `${stats.routing.treeBuilds.toLocaleString()} builds, ` +
           `${stats.routing.treeMs.toFixed(2)} ms / ` +
           `queue ${stats.routing.queueLen.toLocaleString()} / ` +

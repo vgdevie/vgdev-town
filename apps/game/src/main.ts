@@ -2334,6 +2334,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       route_cache_hits: trafficStats?.routing.cacheHits,
       route_cache_misses: trafficStats?.routing.cacheMisses,
       route_trees: trafficStats?.routing.trees,
+      route_tree_kb:
+        trafficStats && Math.round(trafficStats.routing.treeBytes / 1024),
       route_tree_builds: trafficStats?.routing.treeBuilds,
       route_tree_ms: trafficStats?.routing.treeMs,
       route_queue_len: trafficStats?.routing.queueLen,

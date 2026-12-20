@@ -87,7 +87,7 @@ for (const [size, seed, target] of [
     page,
   }) => {
     test.setTimeout(120_000);
-    await page.addInitScript((observeRouteTrees) => {
+    await page.addInitScript(() => {
       const observed = new WeakSet<Worker>();
       const phases: LoadPhaseEvent[] = [];
       const order: string[] = [];
@@ -126,9 +126,9 @@ for (const [size, seed, target] of [
                 }
                 if (data.t !== "vehicles.frame") return;
                 if (!order.includes(data.t)) order.push(data.t);
-                if (!observeRouteTrees || !data.stats) return;
+                if (!data.stats) return;
                 builds += data.stats.routing.treeBuilds;
-                document.documentElement.dataset.testTrafficRouteTrees = `${data.stats.routing.trees},${builds}`;
+                document.documentElement.dataset.testTrafficRouteTrees = `${data.stats.routing.trees},${builds},${data.stats.routing.treeBytes}`;
               },
             );
           }
@@ -154,7 +154,7 @@ for (const [size, seed, target] of [
           return Reflect.apply(post, worker, args);
         },
       });
-    }, size === "128");
+    });
     await page.goto("/");
     await page.locator("#new-map").click();
     await page.locator("#map-size").selectOption(size);
@@ -187,16 +187,20 @@ for (const [size, seed, target] of [
       "true",
     );
     await record.click();
-    if (size === "128") {
-      const routeTrees = async () =>
-        (await root.getAttribute("data-test-traffic-route-trees") ?? "0,0")
-          .split(",")
-          .map(Number);
-      await expect.poll(async () => (await routeTrees())[1], {
-        timeout: 45_000,
-      }).toBeGreaterThan(0);
-      expect((await routeTrees())[0]).toBeGreaterThan(0);
-    }
+    const routeTrees = async () =>
+      (await root.getAttribute("data-test-traffic-route-trees") ?? "0,0,0")
+        .split(",")
+        .map(Number);
+    await expect.poll(async () => (await routeTrees())[1], {
+      timeout: 45_000,
+    }).toBeGreaterThan(0);
+    const [trees, , treeBytes] = await routeTrees();
+    expect(trees).toBeGreaterThan(0);
+    expect(trees).toBeLessThan(GAME_CONSTANTS.traffic.routeTrees);
+    test.info().annotations.push({
+      type: "route-trees",
+      description: `${trees} trees, ${treeBytes} bytes`,
+    });
     await page
       .getByRole("button", { name: "Stop performance recording" })
       .click();

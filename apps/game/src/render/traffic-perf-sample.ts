@@ -33,6 +33,7 @@ export function mergeTrafficFrameStats(
       cacheHits: previous.routing.cacheHits + next.routing.cacheHits,
       cacheMisses: previous.routing.cacheMisses + next.routing.cacheMisses,
       trees: next.routing.trees,
+      treeBytes: next.routing.treeBytes,
       treeBuilds: previous.routing.treeBuilds + next.routing.treeBuilds,
       treeMs: previous.routing.treeMs + next.routing.treeMs,
       queueWaitSMax: Math.max(previous.routing.queueWaitSMax, next.routing.queueWaitSMax),

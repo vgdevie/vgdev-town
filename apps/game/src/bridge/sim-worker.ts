@@ -134,6 +134,7 @@ function emptyTrafficFrameStats(): TrafficFrameStats {
       cacheHits: 0,
       cacheMisses: 0,
       trees: 0,
+      treeBytes: 0,
       treeBuilds: 0,
       treeMs: 0,
       queueLen: 0,
@@ -1166,6 +1167,7 @@ async function handleMessage(input: unknown): Promise<void> {
       route_cache_hits: number;
       route_cache_misses: number;
       route_trees: number;
+      route_tree_bytes: number;
       route_tree_builds: number;
       route_tree_ms: number;
       route_queue_len: number;
@@ -1224,6 +1226,7 @@ async function handleMessage(input: unknown): Promise<void> {
         cacheHits: tickStats.route_cache_hits,
         cacheMisses: tickStats.route_cache_misses,
         trees: tickStats.route_trees,
+        treeBytes: tickStats.route_tree_bytes,
         treeBuilds: tickStats.route_tree_builds,
         treeMs: tickStats.route_tree_ms,
         queueLen: tickStats.route_queue_len,

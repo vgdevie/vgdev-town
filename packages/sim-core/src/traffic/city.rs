@@ -707,7 +707,6 @@ impl TrafficSimulation {
                 start.lane,
                 finish.lane,
                 vehicle,
-                bias,
                 wrap,
             );
             self.city.departures[index].pending = true;

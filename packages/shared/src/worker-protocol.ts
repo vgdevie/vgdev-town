@@ -507,6 +507,7 @@ export interface TrafficFrameStats {
     cacheHits: number;
     cacheMisses: number;
     trees: number;
+    treeBytes: number;
     treeBuilds: number;
     treeMs: number;
     queueLen: number;

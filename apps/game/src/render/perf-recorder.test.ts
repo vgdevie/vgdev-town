@@ -48,6 +48,7 @@ describe("PerfRecorder", () => {
         cacheHits: ticks * 5,
         cacheMisses: ticks,
         trees: 12,
+        treeBytes: 4096,
         treeBuilds: ticks,
         treeMs: ticks / 2,
         queueLen: 0,
