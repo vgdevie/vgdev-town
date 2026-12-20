@@ -1,0 +1,113 @@
+{
+  "id": "core:building/school_large",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "size_px": [
+    128,
+    45,
+    128
+  ],
+  "description_hash": "8795758414815d3cab4a56ebc4d9e56d17f3a2d277899e38db82c7a713e57abd",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "civic",
+    "school",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 978,
+      "meshes": 8,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          512,
+          560
+        ],
+        "emissive": [
+          512,
+          560
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 118,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          128,
+          140
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 30,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/tree_oak",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_birch",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_slide",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/playground_swings",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bench_wood",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/bin_street",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_hedge",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}

@@ -1,0 +1,1268 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "school",
+      "bbox_m": [
+        2.5,
+        11.25,
+        35.0,
+        12.5
+      ],
+      "polygon_m": [
+        [
+          2.5,
+          13.75
+        ],
+        [
+          16.875,
+          13.75
+        ],
+        [
+          16.875,
+          11.25
+        ],
+        [
+          23.125,
+          11.25
+        ],
+        [
+          23.125,
+          13.75
+        ],
+        [
+          37.5,
+          13.75
+        ],
+        [
+          37.5,
+          23.75
+        ],
+        [
+          2.5,
+          23.75
+        ]
+      ],
+      "floors": 4,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        13,
+        13,
+        13,
+        13
+      ],
+      "ground_floor": "Два крыла по шесть пролётов, в центре вход под навесом."
+    },
+    "n": {
+      "bays": [
+        15,
+        15,
+        15,
+        15
+      ],
+      "ground_floor": "Выход во двор в среднем пролёте."
+    },
+    "w": {
+      "bays": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "ground_floor": "Торцевой витраж с белыми стойками."
+    },
+    "e": {
+      "bays": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "ground_floor": "Торцевой витраж с белыми стойками."
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#f1f4f6",
+      "where": "ризалит и торцы"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#a5b4bf",
+      "where": "боковые панели"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#ba7966",
+      "where": "кирпич торцов"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#792f2a",
+      "where": "пояс и простенки"
+    },
+    {
+      "role": "frame",
+      "hex": "#98acba",
+      "where": "стойки крыльев"
+    },
+    {
+      "role": "frame",
+      "hex": "#586575",
+      "where": "ригели"
+    },
+    {
+      "role": "frame",
+      "hex": "#d9dedc",
+      "where": "светлые рамы"
+    },
+    {
+      "role": "glass",
+      "hex": "#25233b",
+      "where": "крылья"
+    },
+    {
+      "role": "glass",
+      "hex": "#343250",
+      "where": "классы"
+    },
+    {
+      "role": "glass",
+      "hex": "#294357",
+      "where": "холл"
+    },
+    {
+      "role": "glass",
+      "hex": "#668f9f",
+      "where": "торцы"
+    },
+    {
+      "role": "glass",
+      "hex": "#507889",
+      "where": "двор"
+    },
+    {
+      "role": "door",
+      "hex": "#413339",
+      "where": "двери"
+    },
+    {
+      "role": "plinth",
+      "hex": "#644240",
+      "where": "цоколь"
+    },
+    {
+      "role": "roof",
+      "hex": "#788a89",
+      "where": "кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#747c80",
+      "where": "кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#849192",
+      "where": "кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#90999c",
+      "where": "кровля"
+    },
+    {
+      "role": "parapet",
+      "hex": "#e1e6e5",
+      "where": "кромка"
+    },
+    {
+      "role": "canopy",
+      "hex": "#f6fcff",
+      "where": "навес"
+    },
+    {
+      "role": "frame",
+      "hex": "#d9dedc",
+      "where": "опоры"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#b37662",
+      "where": "венткамера"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#a5afb4",
+      "where": "вентиляция"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#69787e",
+      "where": "основания"
+    }
+  ],
+  "details": [
+    {
+      "kind": "canopy",
+      "mass": "school",
+      "position_m": [
+        2.5,
+        13.125,
+        3.125
+      ],
+      "size_m": [
+        14.375,
+        0.625,
+        0.3125
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        2.5,
+        13.75,
+        12.5
+      ],
+      "size_m": [
+        14.375,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        2.8125,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        5.0,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        7.1875,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        9.375,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        11.5625,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        13.75,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        15.9375,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "school",
+      "position_m": [
+        23.125,
+        13.125,
+        3.125
+      ],
+      "size_m": [
+        14.375,
+        0.625,
+        0.3125
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        23.125,
+        13.75,
+        12.5
+      ],
+      "size_m": [
+        14.375,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        23.4375,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        25.625,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        27.8125,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        30.0,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        32.1875,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        34.375,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        36.5625,
+        13.125,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        3.125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        2.5,
+        14.0625,
+        12.5
+      ],
+      "size_m": [
+        0.3125,
+        9.375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        37.1875,
+        14.0625,
+        12.5
+      ],
+      "size_m": [
+        0.3125,
+        9.375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        16.875,
+        11.5625,
+        12.5
+      ],
+      "size_m": [
+        0.3125,
+        2.5,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        22.8125,
+        11.5625,
+        12.5
+      ],
+      "size_m": [
+        0.3125,
+        2.5,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        2.5,
+        23.4375,
+        12.5
+      ],
+      "size_m": [
+        35.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "school",
+      "position_m": [
+        16.875,
+        11.25,
+        12.5
+      ],
+      "size_m": [
+        6.25,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "canopy",
+      "mass": "school",
+      "position_m": [
+        16.875,
+        9.375,
+        2.8125
+      ],
+      "size_m": [
+        6.25,
+        1.875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        17.1875,
+        9.6875,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        2.8125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "school",
+      "position_m": [
+        22.5,
+        9.6875,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        2.8125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "school",
+      "position_m": [
+        18.4375,
+        23.75,
+        2.8125
+      ],
+      "size_m": [
+        3.125,
+        0.9375,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "n"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        5.3125,
+        19.375,
+        12.5
+      ],
+      "size_m": [
+        3.4375,
+        2.8125,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        5.3125,
+        19.375,
+        13.75
+      ],
+      "size_m": [
+        3.4375,
+        2.8125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        4.6875,
+        16.875,
+        12.5
+      ],
+      "size_m": [
+        1.25,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        5.0,
+        17.1875,
+        12.8125
+      ],
+      "size_m": [
+        0.625,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        7.5,
+        15.625,
+        12.5
+      ],
+      "size_m": [
+        1.25,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        7.8125,
+        15.9375,
+        12.8125
+      ],
+      "size_m": [
+        0.625,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        13.75,
+        16.875,
+        12.5
+      ],
+      "size_m": [
+        1.25,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        14.0625,
+        17.1875,
+        12.8125
+      ],
+      "size_m": [
+        0.625,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        24.375,
+        20.3125,
+        12.5
+      ],
+      "size_m": [
+        1.25,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        24.6875,
+        20.625,
+        12.8125
+      ],
+      "size_m": [
+        0.625,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        26.5625,
+        20.3125,
+        12.5
+      ],
+      "size_m": [
+        1.25,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        26.875,
+        20.625,
+        12.8125
+      ],
+      "size_m": [
+        0.625,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        11.5625,
+        20.0,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        11.5625,
+        20.0,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        11.5625,
+        20.3125,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        11.5625,
+        21.5625,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        13.125,
+        20.0,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        13.125,
+        20.0,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        13.125,
+        20.3125,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        13.125,
+        21.5625,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        14.6875,
+        20.0,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        14.6875,
+        20.0,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        14.6875,
+        20.3125,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        14.6875,
+        21.5625,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        29.375,
+        15.9375,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        29.375,
+        15.9375,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        29.375,
+        16.25,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        29.375,
+        17.5,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        30.9375,
+        15.9375,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        30.9375,
+        15.9375,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        30.9375,
+        16.25,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        30.9375,
+        17.5,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        32.5,
+        15.9375,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        32.5,
+        15.9375,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        32.5,
+        16.25,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        32.5,
+        17.5,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        34.0625,
+        15.9375,
+        12.5
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        34.0625,
+        15.9375,
+        12.8125
+      ],
+      "size_m": [
+        0.9375,
+        3.125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        34.0625,
+        16.25,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "school",
+      "position_m": [
+        34.0625,
+        17.5,
+        13.4375
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "parapet"
+    }
+  ],
+  "approximations": [
+    "Входной ризалит объединён с крыльями в единую призму.",
+    "Плоская крыша с упрощёнными вентиляционными блоками. Координаты деталей задают нижний юго-западный угол."
+  ],
+  "assumptions": [
+    "Северный фасад реконструирован с выходом во двор.",
+    "Восточный торец повторяет западный.",
+    "Приняты четыре этажа по ритму центральных окон."
+  ]
+}

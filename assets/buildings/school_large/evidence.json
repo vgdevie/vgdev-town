@@ -1,0 +1,76 @@
+{
+  "schema": "building-evidence/1",
+  "images": {
+    "ref1": {
+      "path": "input/school_large-lot_top.png",
+      "sha256": "fe6cb0a3c81c852a70e87c6fda3cc224f697192cc0d977ba0d8ef3b194634c0b"
+    }
+  },
+  "samples": {
+    "lot_grass": {
+      "image": "ref1",
+      "px": [
+        40,
+        40
+      ],
+      "radius": 0,
+      "rgb": [
+        73,
+        94,
+        41
+      ]
+    },
+    "lot_sand": {
+      "image": "ref1",
+      "px": [
+        375,
+        335
+      ],
+      "radius": 0,
+      "rgb": [
+        216,
+        189,
+        135
+      ]
+    },
+    "lot_paving": {
+      "image": "ref1",
+      "px": [
+        265,
+        1135
+      ],
+      "radius": 0,
+      "rgb": [
+        175,
+        167,
+        161
+      ]
+    },
+    "lot_plaza": {
+      "image": "ref1",
+      "px": [
+        765,
+        1265
+      ],
+      "radius": 0,
+      "rgb": [
+        196,
+        195,
+        191
+      ]
+    },
+    "lot_asphalt": {
+      "image": "ref1",
+      "px": [
+        535,
+        1465
+      ],
+      "radius": 0,
+      "rgb": [
+        106,
+        106,
+        106
+      ]
+    }
+  }
+}

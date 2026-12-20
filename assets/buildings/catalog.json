@@ -32,6 +32,21 @@
       "version": 1
     },
     {
+      "id": "core:building/school_large",
+      "class": "civic",
+      "footprint": [
+        4,
+        4
+      ],
+      "tags": [
+        "civic",
+        "school",
+        "unknown",
+        "unknown"
+      ],
+      "version": 1
+    },
+    {
       "id": "core:building/senior_school_c49",
       "class": "unknown",
       "footprint": [

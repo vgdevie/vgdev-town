@@ -17,6 +17,13 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "korona-high-36",
   },
   {
+    assetId: "core:building/school_large",
+    directory: `${import.meta.env.BASE_URL}buildings/school_large`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/school_large/thumb.png`,
+    size: [4, 4],
+    label: "school_large",
+  },
+  {
     assetId: "core:building/senior_school_c49",
     directory: `${import.meta.env.BASE_URL}buildings/senior_school_c49`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/senior_school_c49/thumb.png`,

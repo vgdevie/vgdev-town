@@ -1,0 +1,251 @@
+{
+  "id": "core:building/school_large",
+  "schema": "building-description/1",
+  "class": {
+    "type": "civic",
+    "subtype": "school",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "lot_grass": {
+      "sample": "lot_grass"
+    },
+    "lot_sand": {
+      "sample": "lot_sand"
+    },
+    "lot_paving": {
+      "sample": "lot_paving"
+    },
+    "lot_plaza": {
+      "sample": "lot_plaza"
+    },
+    "lot_asphalt": {
+      "sample": "lot_asphalt"
+    }
+  },
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "lot": {
+    "ground": "lot_grass",
+    "surfaces": [
+      {
+        "material": "lot_asphalt",
+        "rect_px": [8, 0, 40, 32]
+      },
+      {
+        "material": "lot_asphalt",
+        "rect_px": [80, 0, 40, 32]
+      },
+      {
+        "material": "lot_plaza",
+        "rect_px": [56, 0, 16, 36]
+      },
+      {
+        "material": "lot_plaza",
+        "rect_px": [48, 24, 32, 12]
+      },
+      {
+        "material": "lot_paving",
+        "rect_px": [0, 34, 54, 8]
+      },
+      {
+        "material": "lot_paving",
+        "rect_px": [74, 34, 50, 8]
+      },
+      {
+        "material": "lot_paving",
+        "rect_px": [0, 42, 8, 46]
+      },
+      {
+        "material": "lot_paving",
+        "rect_px": [8, 80, 112, 8]
+      },
+      {
+        "material": "lot_paving",
+        "rect_px": [56, 76, 16, 36]
+      },
+      {
+        "material": "lot_sand",
+        "rect_px": [10, 88, 38, 20]
+      },
+      {
+        "material": "lot_plaza",
+        "rect_px": [72, 88, 40, 16]
+      }
+    ],
+    "props": [
+      {
+        "id": "park_8",
+        "kind": "parking",
+        "cells": [1, 2, 5, 2],
+        "vehicle_class": "car",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "id": "park_80",
+        "kind": "parking",
+        "cells": [10, 2, 5, 2],
+        "vehicle_class": "car",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "id": "tree_oak_2",
+        "kind": "prop",
+        "asset": "core:prop/tree_oak",
+        "cell": [0, 14],
+        "heading": "s"
+      },
+      {
+        "id": "tree_birch_3",
+        "kind": "prop",
+        "asset": "core:prop/tree_birch",
+        "cell": [3, 14],
+        "heading": "s"
+      },
+      {
+        "id": "tree_oak_4",
+        "kind": "prop",
+        "asset": "core:prop/tree_oak",
+        "cell": [6, 14],
+        "heading": "s"
+      },
+      {
+        "id": "tree_birch_5",
+        "kind": "prop",
+        "asset": "core:prop/tree_birch",
+        "cell": [9, 14],
+        "heading": "s"
+      },
+      {
+        "id": "tree_oak_6",
+        "kind": "prop",
+        "asset": "core:prop/tree_oak",
+        "cell": [12, 14],
+        "heading": "s"
+      },
+      {
+        "id": "tree_birch_7",
+        "kind": "prop",
+        "asset": "core:prop/tree_birch",
+        "cell": [14, 14],
+        "heading": "s"
+      },
+      {
+        "id": "playground_slide_8",
+        "kind": "prop",
+        "asset": "core:prop/playground_slide",
+        "cell": [2, 11],
+        "heading": "s"
+      },
+      {
+        "id": "playground_swings_9",
+        "kind": "prop",
+        "asset": "core:prop/playground_swings",
+        "cell": [4, 12],
+        "heading": "s"
+      },
+      {
+        "id": "bench_wood_10",
+        "kind": "prop",
+        "asset": "core:prop/bench_wood",
+        "cell": [6, 11],
+        "heading": "w"
+      },
+      {
+        "id": "bin_street_11",
+        "kind": "prop",
+        "asset": "core:prop/bin_street",
+        "cell": [6, 12],
+        "heading": "w"
+      },
+      {
+        "id": "bench_wood_12",
+        "kind": "prop",
+        "asset": "core:prop/bench_wood",
+        "cell": [9, 12],
+        "heading": "s"
+      },
+      {
+        "id": "bench_wood_13",
+        "kind": "prop",
+        "asset": "core:prop/bench_wood",
+        "cell": [12, 12],
+        "heading": "s"
+      },
+      {
+        "id": "bin_street_14",
+        "kind": "prop",
+        "asset": "core:prop/bin_street",
+        "cell": [13, 11],
+        "heading": "n"
+      },
+      {
+        "id": "shrub_hedge_15",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [6, 0],
+        "heading": "e"
+      },
+      {
+        "id": "shrub_round_16",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [6, 2],
+        "heading": "n"
+      },
+      {
+        "id": "shrub_hedge_17",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [9, 0],
+        "heading": "e"
+      },
+      {
+        "id": "shrub_round_18",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [9, 2],
+        "heading": "n"
+      },
+      {
+        "id": "shrub_hedge_19",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [0, 2],
+        "heading": "e"
+      },
+      {
+        "id": "shrub_hedge_20",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [15, 2],
+        "heading": "e"
+      },
+      {
+        "id": "shrub_hedge_21",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [10, 13],
+        "heading": "s"
+      },
+      {
+        "id": "shrub_hedge_22",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [12, 13],
+        "heading": "s"
+      }
+    ]
+  },
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}
