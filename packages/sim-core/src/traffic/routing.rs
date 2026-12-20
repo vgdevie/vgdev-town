@@ -9,7 +9,7 @@ use serde::Serialize;
 
 #[cfg(test)]
 use super::GraphPoint;
-use super::{IntersectionControlKind, SimLane, SimManeuver, VehicleType};
+use super::{diagnostic_now_ms, IntersectionControlKind, SimLane, SimManeuver, VehicleType};
 use crate::constants::traffic as config;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

@@ -1021,11 +1021,12 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
-  if (
-    input.t === "load.commands-complete" ||
-    input.t === "load.mesh-applied"
-  ) {
-    if (input.t === "load.commands-complete" && benchLoad && !benchLoad.commandsComplete) {
+  if (input.t === "load.commands-complete" || input.t === "load.mesh-applied") {
+    if (
+      input.t === "load.commands-complete" &&
+      benchLoad &&
+      !benchLoad.commandsComplete
+    ) {
       for (const [phase, ms] of benchLoad.commands) postLoadPhase(phase, ms);
       postDebugMarkers();
       benchLoad.commandsComplete = true;
@@ -1076,7 +1077,9 @@ async function handleMessage(input: unknown): Promise<void> {
     if (trafficNetworkDirty) {
       const activeBefore = changeWorld(() => currentWorld.transitActiveCount());
       const started = performance.now();
-      const disconnected = changeWorld(() => currentWorld.rebuildTransit()).join(", ");
+      const disconnected = changeWorld(() =>
+        currentWorld.rebuildTransit(),
+      ).join(", ");
       if (firstBenchFrame) {
         const elapsed = performance.now() - started;
         const [lanes, roads] = currentWorld.transitGraphBuildMs();

@@ -1001,10 +1001,6 @@ impl GeneratedWorld {
             transit.inherit_transit_clock(previous);
         }
 
-        #[wasm_bindgen(js_name = transitGraphBuildMs)]
-        pub fn transit_graph_build_ms(&self) -> Vec<f64> {
-            self.transit_graph_build_ms.to_vec()
-        }
         transit
             .set_time_scale(self.transit_time_scale)
             .map_err(traffic_error)?;
@@ -1015,6 +1011,11 @@ impl GeneratedWorld {
         self.transit_graph = Some(graph);
         self.disconnected_transit = disconnected.clone();
         Ok(disconnected)
+    }
+
+    #[wasm_bindgen(js_name = transitGraphBuildMs)]
+    pub fn transit_graph_build_ms(&self) -> Vec<f64> {
+        self.transit_graph_build_ms.to_vec()
     }
 
     #[wasm_bindgen(js_name = setTransitControls)]

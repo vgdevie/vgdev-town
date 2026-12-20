@@ -826,7 +826,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     trafficFramePending = false;
     if (benchTrafficScene && loadSummary === undefined) {
       const firstVehicleAt = performance.now();
-      if (initialChunksStartedAt === undefined || initialChunksReadyAt === undefined)
+      if (
+        initialChunksStartedAt === undefined ||
+        initialChunksReadyAt === undefined
+      )
         throw new Error("Incomplete traffic benchmark load timeline.");
       loadSummary = JSON.stringify({
         totalMs: firstVehicleAt - loadStartedAt,

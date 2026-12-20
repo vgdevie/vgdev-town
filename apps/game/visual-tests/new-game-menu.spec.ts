@@ -206,7 +206,10 @@ for (const [size, seed, target] of [
     const benchReport = await app.getAttribute("data-traffic-bench-report");
     if (!benchReport) throw new Error("Missing traffic benchmark report.");
     expect(events.markerSnapshots).toEqual([0, JSON.parse(benchReport).markers]);
-    expect(events.order.slice(-2)).toEqual(["first_vehicle_frame", "vehicles.frame"]);
+    expect(events.order.slice(-2)).toEqual([
+      "first_vehicle_frame",
+      "vehicles.frame",
+    ]);
     const loadLine = csv
       .split("\n")
       .find((line) => line.startsWith("# load_phases="));
