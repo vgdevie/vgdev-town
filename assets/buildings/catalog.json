@@ -2,6 +2,21 @@
   "schema": "building-catalog/1",
   "buildings": [
     {
+      "id": "core:building/hrygorenka_19",
+      "class": "unknown",
+      "footprint": [
+        8,
+        7
+      ],
+      "tags": [
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "version": 1
+    },
+    {
       "id": "core:building/korona_high_36",
       "class": "unknown",
       "footprint": [

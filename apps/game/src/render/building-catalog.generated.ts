@@ -3,6 +3,13 @@ import type { BuildingCatalogEntry } from "./building-catalog";
 
 export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
   {
+    assetId: "core:building/hrygorenka_19",
+    directory: `${import.meta.env.BASE_URL}buildings/hrygorenka_19`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/hrygorenka_19/thumb.png`,
+    size: [8, 7],
+    label: "hrygorenka_19",
+  },
+  {
     assetId: "core:building/korona_high_36",
     directory: `${import.meta.env.BASE_URL}buildings/korona-high-36`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/korona-high-36/thumb.png`,
