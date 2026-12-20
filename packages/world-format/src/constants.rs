@@ -307,6 +307,9 @@ pub mod traffic {
         pub const HIGHWAY_MIN_SIZE_TILES: i32 = 128;
         pub const DURATION_SECONDS: i32 = 600;
         pub const PEAK_HOUR: i32 = 8;
+        pub const PEAK_SAMPLE_HOUR: f64 = 8.5;
+        pub const PEAK_SAMPLE_END_HOUR: i32 = 9;
+        pub const ESTIMATED_TRIP_DURATION_SECONDS: i32 = 4;
         pub const SIZE_OPTIONS: [i32; 5] = [64, 128, 256, 512, 1024];
         pub const VEHICLE_TARGETS: [i32; 4] = [2000, 5000, 10000, 20000];
         pub const MARKER_SHARES: [i32; 4] = [55, 25, 15, 5];

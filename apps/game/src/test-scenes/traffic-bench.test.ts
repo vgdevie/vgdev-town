@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
   createTrafficBenchPlan,
   trafficBenchSceneParameters,
@@ -36,11 +37,29 @@ describe("traffic bench planning", () => {
 
   it("keeps every marker inside the plateau and under the marker limit", () => {
     const plan = createTrafficBenchPlan(256, 10000, 42);
+    const positions = new Set<string>();
     for (const marker of plan.markers) {
-      expect(marker.x).toBeGreaterThanOrEqual(-128);
-      expect(marker.x).toBeLessThan(128);
-      expect(marker.z).toBeGreaterThanOrEqual(-128);
-      expect(marker.z).toBeLessThan(128);
+      expect(marker.x).toBeGreaterThanOrEqual(plan.bounds.min[0]);
+      expect(marker.x).toBeLessThanOrEqual(plan.bounds.max[0]);
+      expect(marker.z).toBeGreaterThanOrEqual(plan.bounds.min[1]);
+      expect(marker.z).toBeLessThanOrEqual(plan.bounds.max[1]);
+      const position = `${marker.x},${marker.z}`;
+      expect(positions.has(position)).toBe(false);
+      positions.add(position);
+    }
+  });
+
+  it("plans enough unique sites for each 128/256 peak target", () => {
+    for (const size of [128, 256]) {
+      for (const target of [2000, 10000]) {
+        const plan = createTrafficBenchPlan(size, target, 42);
+        expect(plan.report.expectedVehicles).toBeGreaterThanOrEqual(
+          target * 0.75,
+        );
+        expect(plan.report.expectedVehicles).toBeLessThanOrEqual(
+          target * 1.25,
+        );
+      }
     }
   });
 
@@ -48,10 +67,16 @@ describe("traffic bench planning", () => {
     const plan = createTrafficBenchPlan(128, 2000, 42);
     const units = { home: 40, work: 40, shop: 24, depot: 16 };
     expect(plan.report).toMatchObject({
+      residents: plan.markers
+        .filter(({ kind }) => kind === "home")
+        .reduce((sum, { size }) => sum + units.home * size, 0),
       markerCapacity: plan.markers.reduce(
         (sum, { kind, size }) => sum + units[kind] * size,
         0,
       ),
+      expectedVehicles: expect.any(Number),
+      estimatedTripDurationSeconds:
+        GAME_CONSTANTS.traffic.bench.estimatedTripDurationSeconds,
       targetVehicles: 2000,
     });
   });

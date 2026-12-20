@@ -231,7 +231,23 @@ for (const [size, seed, target] of [
     );
     const benchReport = await app.getAttribute("data-traffic-bench-report");
     if (!benchReport) throw new Error("Missing traffic benchmark report.");
-    expect(events.markerSnapshots).toEqual([0, JSON.parse(benchReport).markers]);
+    const report = JSON.parse(benchReport) as {
+      markers: number;
+      residents: number;
+      expectedVehicles: number;
+      estimatedTripDurationSeconds: number;
+    };
+    expect(events.markerSnapshots).toEqual([0, report.markers]);
+    expect(csv).toContain(`# traffic_bench_residents=${report.residents}\n`);
+    expect(csv).toContain(`# traffic_bench_markers=${report.markers}\n`);
+    expect(
+      csv,
+    ).toContain(
+      `# traffic_bench_expected_vehicles=${report.expectedVehicles}\n`,
+    );
+    expect(csv).toContain(
+      `# traffic_bench_estimated_trip_duration_seconds=${report.estimatedTripDurationSeconds}\n`,
+    );
     expect(events.initialChunkPriorities).toContain(
       GAME_CONSTANTS.streaming.chunkPriorityVisible,
     );

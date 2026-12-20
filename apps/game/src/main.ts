@@ -95,6 +95,7 @@ import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js
 import {
   createTrafficBenchPlan,
   trafficBenchSceneParameters,
+  type TrafficBenchReport,
 } from "./test-scenes/traffic-bench";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -653,6 +654,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   }
 
   let benchHash: string | undefined;
+  let benchReport: TrafficBenchReport | undefined;
   if (benchTrafficConfig) {
     const plan = createTrafficBenchPlan(
       benchTrafficConfig.size,
@@ -676,6 +678,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       await client.ping();
       if (setupError) throw setupError;
       benchHash = plan.hash;
+      benchReport = plan.report;
       applicationRoot.dataset.trafficBenchHash = plan.hash;
       applicationRoot.dataset.trafficBenchReport = JSON.stringify(plan.report);
       console.info("Traffic bench generated.", plan.report, {
@@ -2247,9 +2250,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       seed,
       preset,
       map_tiles: mapTiles,
-      ...(benchTrafficConfig && {
+      ...(benchTrafficConfig && benchReport && {
         traffic_bench_hash: benchHash,
         traffic_bench_target_vehicles: benchTrafficConfig.vehicles,
+        traffic_bench_residents: benchReport.residents,
+        traffic_bench_markers: benchReport.markers,
+        traffic_bench_expected_vehicles: benchReport.expectedVehicles,
+        traffic_bench_estimated_trip_duration_seconds:
+          benchReport.estimatedTripDurationSeconds,
         load_phases: loadSummary,
       }),
       sample_interval_ms: GAME_CONSTANTS.debug.perfSampleIntervalMs,

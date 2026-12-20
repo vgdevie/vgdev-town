@@ -20,15 +20,48 @@ export interface TrafficBenchPlan {
   };
   readonly commands: readonly SimWorkerCommand[];
   readonly markers: readonly TripMarker[];
-  readonly report: {
-    readonly roadPieces: number;
-    readonly intersections: number;
-    readonly interchanges: number;
-    readonly markers: number;
-    readonly markerCapacity: number;
-    readonly targetVehicles: number;
-  };
+  readonly report: TrafficBenchReport;
   readonly hash: string;
+}
+
+export interface TrafficBenchReport {
+  readonly roadPieces: number;
+  readonly intersections: number;
+  readonly interchanges: number;
+  readonly markers: number;
+  readonly residents: number;
+  readonly markerCapacity: number;
+  readonly expectedVehicles: number;
+  readonly estimatedTripDurationSeconds: number;
+  readonly targetVehicles: number;
+}
+
+function dailyFactor(curve: readonly number[], hour: number): number {
+  const index = Math.floor(hour) % curve.length;
+  const fraction = hour - Math.floor(hour);
+  return (
+    curve[index]! +
+    (curve[(index + 1) % curve.length]! - curve[index]!) * fraction
+  );
+}
+
+function peakVehiclesPerUnit(kind: TripMarkerKind): number {
+  const { cityTrips, bench, gameDaySeconds, hoursPerDay } =
+    GAME_CONSTANTS.traffic;
+  const departureRate = (curve: readonly number[]) =>
+    (dailyFactor(curve, bench.peakSampleHour) * hoursPerDay) /
+    (curve.reduce((sum, value) => sum + value, 0) * gameDaySeconds);
+  const commuteOut = departureRate(cityTrips.commuteOut);
+  const commuteBack = departureRate(cityTrips.commuteBack);
+  const shopping = departureRate(cityTrips.shopping);
+  const freight = departureRate(cityTrips.freight);
+  const rate = {
+    home: commuteOut + shopping,
+    work: commuteBack + freight,
+    shop: freight,
+    depot: freight,
+  }[kind];
+  return rate * bench.estimatedTripDurationSeconds;
 }
 
 function mulberry32(seed: number): () => number {
@@ -161,19 +194,46 @@ export function createTrafficBenchPlan(
   }
 
   const units = GAME_CONSTANTS.traffic.cityTrips.unitsPerMarkerSize;
-  const averageUnits =
-    (units[0] + units[1] + units[2] + units[3]) / units.length;
-  let markerCount = Math.min(
-    GAME_CONSTANTS.worldFormat.maxTripMarkers,
-    Math.max(1, Math.round(vehicles / averageUnits)),
+  const kinds: readonly TripMarkerKind[] = ["home", "work", "shop", "depot"];
+  const shares = GAME_CONSTANTS.traffic.bench.markerShares;
+  const averageMarkerSize =
+    (GAME_CONSTANTS.worldFormat.maxTripMarkerSize + 1) / 2;
+  const expectedVehiclesPerMarker = kinds.reduce(
+    (sum, kind, index) =>
+      sum +
+      (shares[index]! / 100) *
+        units[index]! *
+        averageMarkerSize *
+        peakVehiclesPerUnit(kind),
+    0,
   );
-  markerCount = Math.min(markerCount, Math.floor((size * size) / 64));
+  const markerCount = Math.min(
+    GAME_CONSTANTS.worldFormat.maxTripMarkers,
+    Math.max(1, Math.ceil(vehicles / expectedVehiclesPerMarker)),
+  );
 
   const candidates: TileCoordinate[] = [];
+  const candidateKeys = new Set<string>();
+  const addCandidate = (tile: TileCoordinate) => {
+    if (
+      tile[0] >= min[0] &&
+      tile[0] <= max[0] &&
+      tile[1] >= min[1] &&
+      tile[1] <= max[1] &&
+      !(hasHighway && tile[1] === 0)
+    ) {
+      const key = `${tile[0]},${tile[1]}`;
+      if (candidateKeys.has(key)) return;
+      candidateKeys.add(key);
+      candidates.push(tile);
+    }
+  };
   for (let z = min[1] + inset; z < max[1]; z += block) {
     for (let x = min[0]; x + inset < max[0]; x += block) {
-      if (hasHighway && z === 0) continue;
-      candidates.push([x + 1, z]);
+      for (const offset of [1, 3, 5, 7]) {
+        addCandidate([x + offset, z]);
+        addCandidate([x + 1, z + offset]);
+      }
     }
   }
   for (let index = candidates.length - 1; index > 0; index -= 1) {
@@ -183,9 +243,11 @@ export function createTrafficBenchPlan(
       candidates[index],
     ];
   }
+  candidates.sort(
+    ([x1, z1], [x2, z2]) =>
+      x1 * x1 + z1 * z1 - (x2 * x2 + z2 * z2),
+  );
 
-  const kinds: readonly TripMarkerKind[] = ["home", "work", "shop", "depot"];
-  const shares = GAME_CONSTANTS.traffic.bench.markerShares;
   const markers: TripMarker[] = [];
   for (
     let index = 0;
@@ -220,6 +282,19 @@ export function createTrafficBenchPlan(
     (sum, marker) => sum + units[kinds.indexOf(marker.kind)] * marker.size,
     0,
   );
+  const residents = markers.reduce(
+    (sum, marker) =>
+      sum + (marker.kind === "home" ? units[0] * marker.size : 0),
+    0,
+  );
+  const expectedVehicles = markers.reduce(
+    (sum, marker) =>
+      sum +
+      units[kinds.indexOf(marker.kind)] *
+        marker.size *
+        peakVehiclesPerUnit(marker.kind),
+    0,
+  );
   const serializable = JSON.stringify({
     size,
     vehicles,
@@ -237,7 +312,11 @@ export function createTrafficBenchPlan(
       intersections: gridLines ** 2,
       interchanges: templateOrigins.length,
       markers: markers.length,
+      residents,
       markerCapacity,
+      expectedVehicles,
+      estimatedTripDurationSeconds:
+        GAME_CONSTANTS.traffic.bench.estimatedTripDurationSeconds,
       targetVehicles: vehicles,
     },
     hash: hashText(serializable),
