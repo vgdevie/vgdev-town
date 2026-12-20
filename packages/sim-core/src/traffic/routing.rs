@@ -660,6 +660,8 @@ impl TreeBuilder {
 struct RouteTree {
     steps: Vec<TreeStep>,
     last_used: u64,
+    /// Install serial; a route taken from an older install may improve.
+    generation: u64,
 }
 
 pub(super) enum TreeRouteLookup {
@@ -792,6 +794,7 @@ pub(super) struct RoutePlanner {
     queued: BTreeMap<TreeKey, BuildKind>,
     builder: TreeBuilder,
     lookup: u64,
+    generation: u64,
     refresh_cursor: usize,
     refresh_keys: Vec<TreeKey>,
     #[cfg(test)]
@@ -830,6 +833,7 @@ impl RoutePlanner {
             queued: BTreeMap::new(),
             builder: TreeBuilder::new(count),
             lookup: 0,
+            generation: 0,
             refresh_cursor: 0,
             refresh_keys: Vec::with_capacity(config::ROUTE_TREE_REFRESH_PER_SAMPLE as usize),
             #[cfg(test)]
@@ -893,6 +897,7 @@ impl RoutePlanner {
             .collect();
         self.metrics = previous.metrics.clone();
         self.lookup = previous.lookup;
+        self.generation = previous.generation;
         let mut invalidated = 0;
         for (&(goal, variant), old) in &previous.trees {
             let new_goal =
@@ -914,6 +919,7 @@ impl RoutePlanner {
                 RouteTree {
                     steps,
                     last_used: old.last_used,
+                    generation: old.generation,
                 },
             );
         }
@@ -1018,10 +1024,12 @@ impl RoutePlanner {
         }
     }
 
-    fn next_build(&mut self) -> Option<(TreeKey, BuildKind)> {
+    fn next_build(&mut self, waiting_only: bool) -> Option<(TreeKey, BuildKind)> {
         loop {
             let (key, kind) = if let Some(key) = self.waiting_queue.pop_front() {
                 (key, BuildKind::Waiting)
+            } else if waiting_only {
+                return None;
             } else if let Some(key) = self.warm_queue.pop_front() {
                 (key, BuildKind::Warm)
             } else {
@@ -1035,17 +1043,28 @@ impl RoutePlanner {
         }
     }
 
-    pub(super) fn advance_trees(&mut self, deadline: f64, mut now_ms: impl FnMut() -> f64) {
+    pub(super) fn advance_trees(&mut self, deadline: f64, now_ms: impl FnMut() -> f64) {
+        self.advance(deadline, now_ms, false);
+    }
+
+    /// Builds only trees that queued trips are waiting for; warm-up and
+    /// congestion refreshes stay paused until the caller serves ready routes.
+    pub(super) fn advance_waiting_trees(&mut self, deadline: f64, now_ms: impl FnMut() -> f64) {
+        self.advance(deadline, now_ms, true);
+    }
+
+    fn advance(&mut self, deadline: f64, mut now_ms: impl FnMut() -> f64, waiting_only: bool) {
         while now_ms() < deadline {
             // Trips wait only for missing trees; warm-up and refreshes yield to them.
-            if self.builder.key.is_some()
-                && self.builder.kind != BuildKind::Waiting
-                && !self.waiting_queue.is_empty()
-            {
-                self.requeue_builder();
+            if self.builder.key.is_some() && self.builder.kind != BuildKind::Waiting {
+                if !self.waiting_queue.is_empty() {
+                    self.requeue_builder();
+                } else if waiting_only {
+                    break;
+                }
             }
             if self.builder.key.is_none() {
-                let Some((key, kind)) = self.next_build() else {
+                let Some((key, kind)) = self.next_build(waiting_only) else {
                     break;
                 };
                 self.builder.begin(key, kind);
@@ -1110,8 +1129,11 @@ impl RoutePlanner {
         let key = self.builder.key.take().expect("completed tree build");
         self.metrics.searches += 1;
         self.metrics.route_tree_builds += 1;
+        self.generation += 1;
+        let generation = self.generation;
         if let Some(tree) = self.trees.get_mut(&key) {
             std::mem::swap(&mut tree.steps, &mut self.builder.steps);
+            tree.generation = generation;
         } else {
             let mut steps = if self.trees.len() >= config::ROUTE_TREES as usize {
                 self.evict_tree()
@@ -1126,10 +1148,25 @@ impl RoutePlanner {
                 RouteTree {
                     steps,
                     last_used: self.lookup,
+                    generation,
                 },
             );
         }
         self.update_tree_metrics();
+    }
+
+    /// Install serial of the tree that serves `start → goal`; `None` when the
+    /// trip needs no tree or the tree is not built yet.
+    pub(super) fn tree_generation(
+        &self,
+        start: usize,
+        goal: usize,
+        vehicle: VehicleType,
+    ) -> Option<u64> {
+        let (_, to, _) = self.graph.pair(start, goal)?;
+        self.trees
+            .get(&(to, self.variant(vehicle)))
+            .map(|tree| tree.generation)
     }
 
     pub(super) fn route_from_tree(
