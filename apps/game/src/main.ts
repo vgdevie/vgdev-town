@@ -457,6 +457,7 @@ function reportSaveError(error: unknown): void {
 }
 
 async function startGame(options?: WorldStartOptions): Promise<void> {
+  const loadStartedAt = performance.now();
   const testScene = parameters.get("test");
   if (testScene === "building_preview") {
     await startBuildingPreview();
@@ -530,10 +531,24 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     seaLevelSteps,
     regionalLocked,
   };
+  const benchTrafficConfig =
+    trafficBenchOptions ??
+    (options?.trafficBench
+      ? { size: mapTiles, vehicles: options.trafficBench.vehicles, seed }
+      : undefined);
+  const benchTrafficScene = benchTrafficConfig !== undefined;
+  const loadWorkMs: Record<string, number> = {};
+  let loadSummary: string | undefined;
+  let initialChunksStartedAt: number | undefined;
+  let initialChunksReadyAt: number | undefined;
   graphicsSettings.decorationDensityPercent = treeDensityPercent;
   graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
   simulationClient = new SimulationClient();
+  simulationClient.onWorkerEvent((event) => {
+    if (!benchTrafficScene || event.kind !== "load_phase") return;
+    loadWorkMs[event.phase] = event.durationMs;
+  });
   await simulationClient.waitUntilReady();
   const ping = await simulationClient.ping();
   console.info("Simulation core ready.", {
@@ -558,8 +573,10 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   };
   applicationRoot.dataset.worldStatus = "generating";
   overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
+  const worldStartedAt = performance.now();
   await simulationClient.initializeWorld({
     bounds: worldBounds,
+    profileTrafficLoad: benchTrafficScene,
     source: {
       kind: "generated",
       seed,
@@ -570,6 +587,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       tripMarkers: options?.tripMarkers,
     },
   });
+  const worldReadyAt = performance.now();
   applicationRoot.dataset.worldStatus = "ready";
   overlay.setStatus("Generated world ready");
 
@@ -627,16 +645,6 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
   }
 
-  const benchTrafficConfig =
-    trafficBenchOptions ??
-    (options?.trafficBench
-      ? {
-          size: mapTiles,
-          vehicles: options.trafficBench.vehicles,
-          seed,
-        }
-      : undefined);
-  const benchTrafficScene = benchTrafficConfig !== undefined;
   let benchHash: string | undefined;
   if (benchTrafficConfig) {
     const plan = createTrafficBenchPlan(
@@ -657,6 +665,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       for (const command of plan.commands) {
         client.sendCommand(command);
       }
+      client.sendCommand({ t: "load.commands-complete" });
       await client.ping();
       if (setupError) throw setupError;
       benchHash = plan.hash;
@@ -672,6 +681,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     }
   }
 
+  const commandsReadyAt = performance.now();
   if (testScene === null && !waterPreview) {
     const scheduleAutosave = () => {
       if (autosaveTimer !== undefined) window.clearTimeout(autosaveTimer);
@@ -803,20 +813,41 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let perfWorkerRebuildLostVehicles = 0;
   let perfWorkerLatestEventMs: number | undefined;
   const vehicleRenderer = new VehicleRenderer(scene);
-  client.onWorkerEvent(
-    (event: WorkerEventMessage) => {
-      if (!perfRecorder.recording) return;
-      perfWorkerLatestEventMs = event.atMs;
-      if (event.kind === "chunk_batch") perfWorkerChunkEvents++;
-      if (event.kind === "rebuild_transit") {
-        perfWorkerRebuildEvents++;
-        perfWorkerRebuildLostVehicles += event.vehiclesLost ?? 0;
-      }
-    },
-  );
+  client.onWorkerEvent((event: WorkerEventMessage) => {
+    if (!perfRecorder.recording) return;
+    perfWorkerLatestEventMs = event.atMs;
+    if (event.kind === "chunk_batch") perfWorkerChunkEvents++;
+    if (event.kind === "rebuild_transit") {
+      perfWorkerRebuildEvents++;
+      perfWorkerRebuildLostVehicles += event.vehiclesLost ?? 0;
+    }
+  });
   const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
     trafficFramePending = false;
-    if (perfRecorder.recording && activePerfRevision === perfRecordingRevision) {
+    if (benchTrafficScene && loadSummary === undefined) {
+      const firstVehicleAt = performance.now();
+      if (initialChunksStartedAt === undefined || initialChunksReadyAt === undefined)
+        throw new Error("Incomplete traffic benchmark load timeline.");
+      loadSummary = JSON.stringify({
+        totalMs: firstVehicleAt - loadStartedAt,
+        stagesMs: {
+          startup: worldStartedAt - loadStartedAt,
+          world: worldReadyAt - worldStartedAt,
+          commands: commandsReadyAt - worldReadyAt,
+          renderer: initialChunksStartedAt - commandsReadyAt,
+          initialChunks: initialChunksReadyAt - initialChunksStartedAt,
+          firstVehicleFrame: firstVehicleAt - initialChunksReadyAt,
+        },
+        workMs: loadWorkMs,
+      });
+      console.info(`load_phases=${loadSummary}`);
+      if (perfPanel) perfPanel.button.hidden = false;
+      miniMap?.startScan();
+    }
+    if (
+      perfRecorder.recording &&
+      activePerfRevision === perfRecordingRevision
+    ) {
       perfVehicleFrames++;
       const { count, tick, gameTimeSeconds } = frame;
       perfTrafficFrame = {
@@ -1163,7 +1194,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           },
         )
       : undefined;
-  miniMap?.startScan();
+  if (!benchTrafficScene) miniMap?.startScan();
   disposeStreaming = () => {
     unsubscribeClientError();
     unsubscribeVehicleFrames();
@@ -2208,13 +2239,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       ...(benchTrafficConfig && {
         traffic_bench_hash: benchHash,
         traffic_bench_target_vehicles: benchTrafficConfig.vehicles,
+        load_phases: loadSummary,
       }),
       sample_interval_ms: GAME_CONSTANTS.debug.perfSampleIntervalMs,
       slow_frame_ms: GAME_CONSTANTS.debug.perfSlowFrameMs,
       graphics: JSON.stringify(graphicsSettings),
     };
   };
-  if (perfPanel) perfPanel.button.hidden = false;
+  if (perfPanel && !benchTrafficScene) perfPanel.button.hidden = false;
   const collectPerfSample = (): Record<string, PerfValue> => {
     const engine = renderer.engine;
     const scaling = engine.getHardwareScalingLevel();
@@ -2453,6 +2485,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         throw new Error("Orthographic camera bounds are unavailable.");
       }
       const streamStart = perfRecorder.recording ? performance.now() : 0;
+      if (benchTrafficScene) initialChunksStartedAt ??= performance.now();
       streamer.update({
         x: globalX,
         z: globalZ,
@@ -2464,7 +2497,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       const now = performance.now();
       // Load the first chunks before sharing their worker with benchmark traffic.
       const canUpdateTraffic =
-        liveTraffic && (!benchTrafficScene || loadingScreen.hidden);
+        liveTraffic &&
+        (!benchTrafficScene || initialChunksReadyAt !== undefined);
       if (
         canUpdateTraffic &&
         now - lastTrafficView >= GAME_CONSTANTS.traffic.viewUpdateIntervalMs
@@ -2539,6 +2573,19 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             loadingProgress.value = completed;
         }
         loadingFinished = streamer.isReady() && scene.isReady();
+      }
+      if (
+        benchTrafficScene &&
+        initialChunksReadyAt === undefined &&
+        (loadingFinished ||
+          (loadingScreen.hidden && streamer.isReady() && scene.isReady()))
+      ) {
+        initialChunksReadyAt = performance.now();
+        if (!meshQueue) throw new Error("Missing initial terrain mesh queue.");
+        client.sendCommand({
+          t: "load.mesh-applied",
+          durationMs: meshQueue.takeDiagnostics().applyMs,
+        });
       }
       if (
         (testScene === "chunk_streaming" ||

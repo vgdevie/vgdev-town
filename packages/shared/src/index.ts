@@ -83,6 +83,7 @@ export type {
   VehicleFrameMessage,
   TrafficFrameStats,
   WorkerEventMessage,
+  LoadPhaseEvent,
   DemolishResultMessage,
   IntersectionCommand,
   IntersectionInfoMessage,

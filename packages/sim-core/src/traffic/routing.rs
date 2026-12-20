@@ -701,6 +701,7 @@ fn route_edges(
 
 pub(super) struct RoutePlanner {
     graph: RoadGraph,
+    pub(super) build_ms: f64,
     trees: BTreeMap<TreeKey, RouteTree>,
     lru: BTreeSet<(u64, TreeKey)>,
     build_queue: VecDeque<TreeKey>,
@@ -732,11 +733,13 @@ impl RoutePlanner {
         maneuvers: &[SimManeuver],
         stops: &[usize],
     ) -> Self {
+        let started = diagnostic_now_ms();
         let graph = RoadGraph::new(lanes, next, lateral, lane_maneuvers, maneuvers, stops);
         #[cfg(test)]
         let count = graph.edges.len();
         Self {
             graph,
+            build_ms: diagnostic_now_ms() - started,
             trees: BTreeMap::new(),
             lru: BTreeSet::new(),
             build_queue: VecDeque::new(),

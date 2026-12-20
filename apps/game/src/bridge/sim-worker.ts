@@ -16,6 +16,7 @@ import type {
   WorldInitMessage,
   TrafficDebugData,
   TrafficFrameStats,
+  LoadPhaseEvent,
 } from "@vgdev/shared";
 import {
   GAME_CONSTANTS,
@@ -61,6 +62,45 @@ let trafficTimeScale: number = GAME_CONSTANTS.traffic.timeScales[0];
 let tripIntensity: number =
   GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
 let trafficLostSeconds = 0;
+
+type CommandPhase = Extract<LoadPhaseEvent["phase"], `command:${string}`>;
+let benchLoad:
+  | {
+      commands: Map<CommandPhase, number>;
+      commandsComplete: boolean;
+      chunksMs: number;
+      meshApplied: boolean;
+    }
+  | undefined;
+
+function postLoadPhase(phase: LoadPhaseEvent["phase"], durationMs: number) {
+  workerScope.postMessage({
+    t: "worker.event",
+    worker: "world",
+    kind: "load_phase",
+    atMs: performance.now(),
+    phase,
+    durationMs,
+  });
+}
+
+function commandPhase(input: unknown): CommandPhase | undefined {
+  if (
+    !isRecord(input) ||
+    input.t !== "world.command" ||
+    !isRecord(input.command)
+  )
+    return undefined;
+  switch (input.command.t) {
+    case "road.build":
+    case "template.place":
+    case "debug.marker.place":
+    case "terrain.edit":
+    case "sim.speed":
+    case "sim.intensity":
+      return `command:${input.command.t}`;
+  }
+}
 
 function emptyTrafficFrameStats(): TrafficFrameStats {
   return {
@@ -404,7 +444,21 @@ void wasmReady.then(({ coreVersion: version }) => {
 }, reportWasmFailure);
 
 workerScope.addEventListener("message", (event) => {
-  void handleMessage(event.data).catch((error: unknown) => {
+  const load = benchLoad;
+  const phase =
+    load && !load.commandsComplete ? commandPhase(event.data) : undefined;
+  const started = phase ? performance.now() : 0;
+  const handled = handleMessage(event.data);
+  const timed =
+    phase && load
+      ? handled.finally(() => {
+          load.commands.set(
+            phase,
+            (load.commands.get(phase) ?? 0) + performance.now() - started,
+          );
+        })
+      : handled;
+  void timed.catch((error: unknown) => {
     const reason =
       error instanceof WebAssembly.RuntimeError
         ? undefined
@@ -515,6 +569,7 @@ async function handleMessage(input: unknown): Promise<void> {
   }
 
   if (input.t === "world.init") {
+    const started = performance.now();
     const bounds = input.bounds;
     const limit = 2 ** (GAME_CONSTANTS.coordinates.tileCoordinateBits - 1);
     const source = input.source as WorldInitMessage["source"] | undefined;
@@ -556,6 +611,9 @@ async function handleMessage(input: unknown): Promise<void> {
       !Number.isSafeInteger(input.worldId) ||
       input.worldId < 0 ||
       (activeWorldId !== undefined && input.worldId <= activeWorldId) ||
+      (input.profileTrafficLoad !== undefined &&
+        (typeof input.profileTrafficLoad !== "boolean" ||
+          (input.profileTrafficLoad && !validGeneratedSource))) ||
       (!validFlatSource && !validGeneratedSource) ||
       !isRecord(bounds) ||
       ![bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ].every(
@@ -653,6 +711,15 @@ async function handleMessage(input: unknown): Promise<void> {
       maxZ: bounds.maxZ + ring,
     };
     activeWorldId = input.worldId;
+    benchLoad =
+      input.profileTrafficLoad === true
+        ? {
+            commands: new Map(),
+            commandsComplete: false,
+            chunksMs: 0,
+            meshApplied: false,
+          }
+        : undefined;
     trafficOrigin = [0, 0];
     trafficNetworkDirty = true;
     lastTrafficFrame = undefined;
@@ -667,6 +734,7 @@ async function handleMessage(input: unknown): Promise<void> {
       worldId: activeWorldId,
       history: lastHistory,
     });
+    if (benchLoad) postLoadPhase("world_create", performance.now() - started);
     postDebugMarkers();
     return;
   }
@@ -855,6 +923,9 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     if (input.t === "chunks.want") {
+      const initial =
+        benchLoad && !benchLoad.meshApplied ? benchLoad : undefined;
+      const started = initial ? performance.now() : 0;
       for (const [cx, cz] of input.list) {
         const key = `${cx},${cz}`;
         const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
@@ -875,6 +946,7 @@ async function handleMessage(input: unknown): Promise<void> {
         postChunkData(world, cx, cz, ["terrain"]);
         residentChunks.add(key);
       }
+      if (initial) initial.chunksMs += performance.now() - started;
     } else {
       for (const [cx, cz] of input.list) {
         const key = `${cx},${cz}`;
@@ -949,7 +1021,42 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
+  if (
+    input.t === "load.commands-complete" ||
+    input.t === "load.mesh-applied"
+  ) {
+    if (input.t === "load.commands-complete" && benchLoad && !benchLoad.commandsComplete) {
+      for (const [phase, ms] of benchLoad.commands) postLoadPhase(phase, ms);
+      postDebugMarkers();
+      benchLoad.commandsComplete = true;
+      return;
+    }
+    if (
+      input.t === "load.mesh-applied" &&
+      benchLoad?.commandsComplete &&
+      !benchLoad.meshApplied &&
+      typeof input.durationMs === "number" &&
+      Number.isFinite(input.durationMs) &&
+      input.durationMs >= 0
+    ) {
+      postLoadPhase("initial_chunk_generation", benchLoad.chunksMs);
+      postLoadPhase("initial_chunk_mesh_apply", input.durationMs);
+      benchLoad.meshApplied = true;
+      return;
+    }
+    postError({
+      t: "error",
+      code: "UNSUPPORTED_MESSAGE",
+      message: `Invalid or out-of-order "${input.t}" command.`,
+      worldId: activeWorldId,
+    });
+    return;
+  }
+
   if (input.t === "vehicles.request") {
+    if (benchLoad && !benchLoad.meshApplied) {
+      throw new Error("Traffic requested before benchmark setup has completed.");
+    }
     if (!(world instanceof GeneratedWorld)) {
       workerScope.postMessage({
         t: "vehicles.frame",
@@ -964,23 +1071,28 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     if (!trafficRegions) throw new Error("Traffic view is not initialized.");
     const currentWorld = world;
+    const firstBenchFrame = benchLoad?.meshApplied === true;
     const now = performance.now();
     if (trafficNetworkDirty) {
-      const activeBefore = changeWorld(() =>
-        currentWorld.transitActiveCount(),
-      );
-      const disconnected = changeWorld(() =>
-        currentWorld.rebuildTransit(),
-      ).join(", ");
+      const activeBefore = changeWorld(() => currentWorld.transitActiveCount());
+      const started = performance.now();
+      const disconnected = changeWorld(() => currentWorld.rebuildTransit()).join(", ");
+      if (firstBenchFrame) {
+        const elapsed = performance.now() - started;
+        const [lanes, roads] = currentWorld.transitGraphBuildMs();
+        postLoadPhase("lane_graph", lanes);
+        postLoadPhase("road_graph", roads);
+        postLoadPhase("transit_setup", Math.max(0, elapsed - lanes - roads));
+        // Destination trees do not use the test-only A* landmarks.
+        postLoadPhase("route_landmarks", 0);
+      }
       if (disconnected && disconnected !== disconnectedHighways) {
         console.warn(
           `Regional highway transit has no route in at least one direction: ${disconnected}.`,
         );
       }
       disconnectedHighways = disconnected;
-      const activeAfter = changeWorld(() =>
-        currentWorld.transitActiveCount(),
-      );
+      const activeAfter = changeWorld(() => currentWorld.transitActiveCount());
       workerScope.postMessage({
         t: "worker.event",
         worker: "world",
@@ -992,6 +1104,7 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       trafficNetworkDirty = false;
     }
+    const frameStarted = performance.now();
     const elapsedRaw =
       lastTrafficFrame === undefined ? 0 : (now - lastTrafficFrame) / 1000;
     const elapsed = Math.min(
@@ -1128,6 +1241,10 @@ async function handleMessage(input: unknown): Promise<void> {
       mesoAgents: 0,
       aggregateAgents: 0,
     };
+    if (firstBenchFrame) {
+      postLoadPhase("first_vehicle_frame", performance.now() - frameStarted);
+      benchLoad = undefined;
+    }
     workerScope.postMessage(
       {
         t: "vehicles.frame",
@@ -1397,7 +1514,7 @@ async function handleMessage(input: unknown): Promise<void> {
             currentWorld.removeTripMarker(input.tile[0], input.tile[1]),
           );
     if (changed.length > 0) {
-      postDebugMarkers();
+      if (!benchLoad || benchLoad.commandsComplete) postDebugMarkers();
       postChangedChunks(changed, []);
     }
     return;

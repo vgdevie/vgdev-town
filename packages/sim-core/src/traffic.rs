@@ -24,7 +24,7 @@ const NO_ZONE: usize = usize::MAX;
 const NO_LANE: u32 = u32::MAX;
 
 #[inline]
-fn diagnostic_now_ms() -> f64 {
+pub(crate) fn diagnostic_now_ms() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
         #[wasm_bindgen]
@@ -773,6 +773,10 @@ impl TrafficSimulation {
         Ok(simulation)
     }
 
+    pub(crate) fn road_graph_build_ms(&self) -> f64 {
+        self.route_planner.build_ms
+    }
+
     pub fn set_time_scale(&mut self, scale: u32) -> Result<(), TrafficError> {
         validate_controls(scale, self.trip_intensity)?;
         self.time_scale = scale;
@@ -1417,6 +1421,7 @@ impl TrafficSimulation {
             &self.maneuvers,
             &stops,
         );
+        planner.build_ms += self.route_planner.build_ms;
         planner.inherit_cache(&self.route_planner);
         planner.queue_warm_destinations(&self.city.route_destinations());
         self.route_planner = planner;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { LoadPhaseEvent, WorkerToMainMessage } from "@vgdev/shared";
 
 async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   await page.evaluate(
@@ -87,24 +88,50 @@ for (const [size, seed, target] of [
     test.setTimeout(120_000);
     await page.addInitScript((observeRouteTrees) => {
       const observed = new WeakSet<Worker>();
-      let trees = 0;
+      const phases: LoadPhaseEvent[] = [];
+      const order: string[] = [];
+      const markerSnapshots: number[] = [];
+      Object.assign(window, {
+        benchLoadEvents: { phases, order, markerSnapshots },
+      });
       let builds = 0;
       Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
         apply(post, worker, args) {
-          if (args[0]?.command?.t === "vehicles.request") {
+          if (
+            args[0]?.t === "world.init" &&
+            args[0].profileTrafficLoad &&
+            !observed.has(worker)
+          ) {
+            observed.add(worker);
+            worker.addEventListener(
+              "message",
+              ({ data }: MessageEvent<WorkerToMainMessage>) => {
+                if (data.t === "debug.markers.data") {
+                  markerSnapshots.push(data.tripMarkers.length);
+                }
+                if (data.t === "worker.event") {
+                  if (data.kind === "load_phase") {
+                    phases.push(data);
+                    order.push(data.phase);
+                  }
+                  if (data.kind === "rebuild_transit") order.push(data.kind);
+                }
+                if (data.t !== "vehicles.frame") return;
+                if (!order.includes(data.t)) order.push(data.t);
+                if (!observeRouteTrees || !data.stats) return;
+                builds += data.stats.routing.treeBuilds;
+                document.documentElement.dataset.testTrafficRouteTrees = `${data.stats.routing.trees},${builds}`;
+              },
+            );
+          }
+          if (
+            observed.has(worker) &&
+            args[0]?.command?.t === "vehicles.request"
+          ) {
             document.documentElement.dataset.testTrafficRequested = "true";
             if (document.querySelector(".world-loading:not([hidden])")) {
-              document.documentElement.dataset.testTrafficDuringLoading = "true";
-            }
-            if (observeRouteTrees && !observed.has(worker)) {
-              observed.add(worker);
-              worker.addEventListener("message", ({ data }: MessageEvent) => {
-                if (data?.t !== "vehicles.frame" || !data.stats) return;
-                trees = data.stats.routing.trees;
-                builds = data.stats.routing.treeBuilds;
-                document.documentElement.dataset.testTrafficRouteTrees =
-                  `${trees},${builds}`;
-              });
+              document.documentElement.dataset.testTrafficDuringLoading =
+                "true";
             }
           }
           return Reflect.apply(post, worker, args);
@@ -161,6 +188,62 @@ for (const [size, seed, target] of [
     expect(csv).toContain(
       `# traffic_bench_hash=${await app.getAttribute("data-traffic-bench-hash")}\n`,
     );
+    const events = await page.evaluate(
+      () =>
+        (
+          window as Window & {
+            benchLoadEvents: {
+              phases: LoadPhaseEvent[];
+              order: string[];
+              markerSnapshots: number[];
+            };
+          }
+        ).benchLoadEvents,
+    );
+    expect(
+      events.order.filter((entry) => entry === "rebuild_transit"),
+    ).toHaveLength(1);
+    const benchReport = await app.getAttribute("data-traffic-bench-report");
+    if (!benchReport) throw new Error("Missing traffic benchmark report.");
+    expect(events.markerSnapshots).toEqual([0, JSON.parse(benchReport).markers]);
+    expect(events.order.slice(-2)).toEqual(["first_vehicle_frame", "vehicles.frame"]);
+    const loadLine = csv
+      .split("\n")
+      .find((line) => line.startsWith("# load_phases="));
+    if (!loadLine) throw new Error("Missing load_phases CSV metadata.");
+    const load = JSON.parse(loadLine.slice("# load_phases=".length)) as {
+      totalMs: number;
+      stagesMs: Record<string, number>;
+      workMs: Record<string, number>;
+    };
+    expect(load.workMs).toEqual(
+      Object.fromEntries(
+        events.phases.map(({ phase, durationMs }) => [phase, durationMs]),
+      ),
+    );
+    expect(load.workMs.route_landmarks).toBe(0);
+    expect(Object.keys(load.workMs)).toEqual(
+      expect.arrayContaining([
+        "world_create",
+        "command:road.build",
+        "command:template.place",
+        "command:debug.marker.place",
+        "lane_graph",
+        "road_graph",
+        "transit_setup",
+        "initial_chunk_generation",
+        "initial_chunk_mesh_apply",
+        "first_vehicle_frame",
+        "route_landmarks",
+      ]),
+    );
+    expect(
+      Object.values(load.workMs).every((ms) => Number.isFinite(ms) && ms >= 0),
+    ).toBe(true);
+    expect(load.totalMs).toBeGreaterThan(0);
+    expect(
+      Object.values(load.stagesMs).reduce((sum, ms) => sum + ms, 0),
+    ).toBeCloseTo(load.totalMs);
   });
 }
 

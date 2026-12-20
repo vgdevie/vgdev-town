@@ -856,6 +856,7 @@ pub struct GeneratedWorld {
     seed: u64,
     transit: Option<traffic::TrafficSimulation>,
     transit_graph: Option<roads::LaneGraph>,
+    transit_graph_build_ms: [f64; 2],
     disconnected_transit: Vec<u16>,
     transit_time_scale: u32,
     trip_intensity: f64,
@@ -898,6 +899,7 @@ impl GeneratedWorld {
             seed,
             transit: None,
             transit_graph: None,
+            transit_graph_build_ms: [0.0; 2],
             disconnected_transit: Vec::new(),
             transit_time_scale: constants::traffic::TIME_SCALES[0] as u32,
             trip_intensity: f64::from(constants::traffic::trip_intensity::DEFAULT_MULTIPLIER),
@@ -960,6 +962,7 @@ impl GeneratedWorld {
 
     #[wasm_bindgen(js_name = rebuildTransit)]
     pub fn rebuild_transit(&mut self) -> Result<Vec<u16>, JsValue> {
+        let started = traffic::diagnostic_now_ms();
         let roads::TrafficNetwork {
             graph,
             gates,
@@ -973,6 +976,7 @@ impl GeneratedWorld {
                     .is_some_and(|transit| transit.active_count() > 0),
             )
             .map_err(wasm_world_error)?;
+        self.transit_graph_build_ms = [traffic::diagnostic_now_ms() - started, 0.0];
         if self.transit_graph.as_ref() == Some(&graph) {
             if let Some(transit) = &mut self.transit {
                 transit.configure_city_trips(sites);
@@ -992,8 +996,14 @@ impl GeneratedWorld {
             .configure_transit(&gates, self.world.bounds())
             .map_err(traffic_error)?;
         transit.configure_city_trips(sites);
+        self.transit_graph_build_ms[1] = transit.road_graph_build_ms();
         if let Some(previous) = &self.transit {
             transit.inherit_transit_clock(previous);
+        }
+
+        #[wasm_bindgen(js_name = transitGraphBuildMs)]
+        pub fn transit_graph_build_ms(&self) -> Vec<f64> {
+            self.transit_graph_build_ms.to_vec()
         }
         transit
             .set_time_scale(self.transit_time_scale)

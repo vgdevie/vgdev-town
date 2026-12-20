@@ -178,6 +178,8 @@ export type TerrainEditArea =
 export type DemolishLayer = "upper" | "lower";
 
 export type SimWorkerCommand =
+  | { t: "load.commands-complete" }
+  | { t: "load.mesh-applied"; durationMs: number }
   | {
       t: "demolish.area";
       min: TileCoordinate;
@@ -321,6 +323,7 @@ export interface WorldInitMessage {
   t: "world.init";
   worldId: number;
   bounds: WorldBounds;
+  profileTrafficLoad?: boolean;
   source:
     | { kind: "flat" }
     | {
@@ -517,16 +520,36 @@ export interface TrafficFrameStats {
   aggregateAgents: number;
 }
 
-export interface WorkerEventMessage {
+interface WorkerEventBase {
   t: "worker.event";
   worker: "world" | "traffic";
   atMs: number;
-  kind: "chunk_batch" | "rebuild_transit";
-  chunks?: readonly [cx: number, cz: number, kinds: unknown][];
-  reason?: string;
-  simulationRebuilt?: boolean;
-  vehiclesLost?: number;
 }
+
+export interface LoadPhaseEvent extends WorkerEventBase {
+  kind: "load_phase";
+  phase:
+    | "world_create"
+    | `command:${"road.build" | "template.place" | "debug.marker.place" | "terrain.edit" | "sim.speed" | "sim.intensity"}`
+    | "lane_graph"
+    | "road_graph"
+    | "transit_setup"
+    | "initial_chunk_generation"
+    | "initial_chunk_mesh_apply"
+    | "first_vehicle_frame"
+    | "route_landmarks";
+  durationMs: number;
+}
+
+export type WorkerEventMessage =
+  | LoadPhaseEvent
+  | (WorkerEventBase & {
+      kind: "chunk_batch" | "rebuild_transit";
+      chunks?: readonly [cx: number, cz: number, kinds: unknown][];
+      reason?: string;
+      simulationRebuilt?: boolean;
+      vehiclesLost?: number;
+    });
 
 export interface VehicleFrameMessage {
   t: "vehicles.frame";
