@@ -121,7 +121,7 @@ test("loaded routes already contain traffic and HUD controls pause and resume th
 
 test("traffic debug layers and screenshot mode use Worker data @traffic @ui", async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(120000);
   await page.addInitScript(() => {
     const commands: MainToSimWorkerMessage[] = [];
@@ -152,6 +152,16 @@ test("traffic debug layers and screenshot mode use Worker data @traffic @ui", as
   await expect(panel.locator(".traffic-debug__stat").first()).toContainText(
     "Vehicles",
   );
+  const routes = panel
+    .locator(".traffic-debug__stat")
+    .filter({ hasText: "Routes" });
+  await expect(routes).toContainText("nodes", { timeout: 90000 });
+  await expect(routes).toContainText("max wait");
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90000 });
+  await routes.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: testInfo.outputPath("traffic-debug-panel.png"),
+  });
   await expect
     .poll(() =>
       page.evaluate(() =>

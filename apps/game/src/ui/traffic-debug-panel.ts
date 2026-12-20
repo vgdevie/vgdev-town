@@ -145,17 +145,21 @@ export function createTrafficDebugPanel(
     ["removedVehicles", strings.trafficDebugRemovedVehicles],
     ["simulationTick", strings.trafficDebugSimulationTick],
     ["tickDuration", strings.trafficDebugTickDuration],
-    ["frameDelay", "Frame delay"],
-    ["lostTime", "Lost time"],
-    ["intersectionWait", "Intersection wait"],
-    ["conflictZone", "Conflict zone"],
-    ["mergeWait", "Merge wait"],
-    ["closedLane", "Closed lane"],
-    ["routes", "Маршруты"],
+    ["frameDelay", strings.trafficDebugFrameDelay],
+    ["lostTime", strings.trafficDebugLostTime],
+    ["intersectionWait", strings.trafficDebugIntersectionWait],
+    ["conflictZone", strings.trafficDebugConflictZone],
+    ["mergeWait", strings.trafficDebugMergeWait],
+    ["noRoute", strings.trafficDebugNoRouteStop],
+    ["zoneEdge", strings.trafficDebugZoneEdge],
+    ["closedLane", strings.trafficDebugClosedLane],
+    ["queue", strings.trafficDebugQueue],
+    ["routes", strings.trafficDebugRouting],
   ] as const;
   for (const [key, label] of statLabels) {
     const item = document.createElement("div");
     item.className = "traffic-debug__stat";
+    item.dataset.stat = key;
     const name = document.createElement("dt");
     name.textContent = label;
     const value = document.createElement("dd");
@@ -176,6 +180,7 @@ export function createTrafficDebugPanel(
 
   let reportModeEnabled = false;
   let lastFrameUpdate = -Infinity;
+  let hasRoutingFrame = false;
   const getState = (): TrafficDebugState => ({
     open: state.open,
     layers: { ...state.layers },
@@ -261,10 +266,12 @@ export function createTrafficDebugPanel(
       ).toLocaleString();
       statValues.get("simulationTick")!.textContent =
         data.counters.simulationTick.toLocaleString();
-      statValues.get("routes")!.textContent =
-        `${data.counters.routeTrees.toLocaleString()} trees / ` +
-        `${data.counters.routeTreeBuilds.toLocaleString()} builds, ` +
-        `${data.counters.routeTreeMs.toFixed(2)} ms`;
+      if (!hasRoutingFrame) {
+        statValues.get("routes")!.textContent =
+          `${data.counters.routeTrees.toLocaleString()} ${strings.trafficDebugTrees} / ` +
+          `${data.counters.routeTreeBuilds.toLocaleString()} ${strings.trafficDebugBuilds}, ` +
+          `${data.counters.routeTreeMs.toFixed(2)} ms`;
+      }
       renderSelection(data.selectedVehicle ?? undefined);
     },
     updateFrame(tick, count, stats) {
@@ -275,31 +282,48 @@ export function createTrafficDebugPanel(
       statValues.get("activeVehicles")!.textContent = count.toLocaleString();
       statValues.get("simulationTick")!.textContent = tick.toLocaleString();
       if (stats) {
+        hasRoutingFrame = true;
         statValues.get("tickDuration")!.textContent =
           `${stats.tickMs.average.toFixed(2)} ms avg / ${stats.tickMs.max.toFixed(2)} ms max`;
         statValues.get("frameDelay")!.textContent =
-          `${stats.elapsedSeconds * 1000 >= 0 ? stats.elapsedSeconds * 1000 : 0} ms`;
+          `${Math.max(0, stats.elapsedSeconds * 1000).toFixed(2)} ms`;
         statValues.get("lostTime")!.textContent =
           `${stats.lostSeconds.toFixed(3)} s`;
-        statValues.get("intersectionWait")!.textContent =
-          (stats.stopReasons?.intersectionWait ?? 0).toLocaleString();
-        statValues.get("conflictZone")!.textContent =
-          (stats.stopReasons?.conflictZone ?? 0).toLocaleString();
-        statValues.get("mergeWait")!.textContent =
-          (stats.stopReasons?.mergeWait ?? 0).toLocaleString();
-        statValues.get("closedLane")!.textContent =
-          (stats.stopReasons?.closedLane ?? 0).toLocaleString();
+        statValues.get("intersectionWait")!.textContent = (
+          stats.stopReasons?.intersectionWait ?? 0
+        ).toLocaleString();
+        statValues.get("conflictZone")!.textContent = (
+          stats.stopReasons?.conflictZone ?? 0
+        ).toLocaleString();
+        statValues.get("mergeWait")!.textContent = (
+          stats.stopReasons?.mergeWait ?? 0
+        ).toLocaleString();
+        statValues.get("noRoute")!.textContent = (
+          stats.stopReasons?.noRoute ?? 0
+        ).toLocaleString();
+        statValues.get("zoneEdge")!.textContent = (
+          stats.stopReasons?.zoneEdge ?? 0
+        ).toLocaleString();
+        statValues.get("closedLane")!.textContent = (
+          stats.stopReasons?.closedLane ?? 0
+        ).toLocaleString();
+        statValues.get("queue")!.textContent = (
+          stats.stopReasons?.queue ?? 0
+        ).toLocaleString();
         statValues.get("routes")!.textContent =
-          `${stats.routing.searches.toLocaleString()} searches / ` +
+          `${stats.routing.searches.toLocaleString()} ${strings.trafficDebugSearches} / ` +
           `${stats.routing.searchMs.toFixed(2)} ms / ` +
-          `${stats.routing.cacheHits.toLocaleString()} hits / ` +
-          `${stats.routing.cacheMisses.toLocaleString()} misses / ` +
-          `${stats.routing.trees.toLocaleString()} trees ` +
+          `${stats.routing.searchMsMax.toFixed(2)} ms ${strings.trafficDebugMaximum} / ` +
+          `${stats.routing.cacheHits.toLocaleString()} ${strings.trafficDebugHits} / ` +
+          `${stats.routing.cacheMisses.toLocaleString()} ${strings.trafficDebugMisses} / ` +
+          `${stats.routing.nodesExpanded.toLocaleString()} ${strings.trafficDebugNodes} / ` +
+          `${stats.routing.trees.toLocaleString()} ${strings.trafficDebugTrees} ` +
           `(${Math.round(stats.routing.treeBytes / 1024).toLocaleString()} KB) / ` +
-          `${stats.routing.treeBuilds.toLocaleString()} builds, ` +
+          `${stats.routing.treeBuilds.toLocaleString()} ${strings.trafficDebugBuilds}, ` +
           `${stats.routing.treeMs.toFixed(2)} ms / ` +
-          `queue ${stats.routing.queueLen.toLocaleString()} / ` +
-          `${stats.routing.tripsWaitingRoute.toLocaleString()} waiting`;
+          `${strings.trafficDebugQueueMetric} ${stats.routing.queueLen.toLocaleString()} / ` +
+          `${stats.routing.queueWaitSMax.toFixed(2)} s ${strings.trafficDebugMaxWait} / ` +
+          `${stats.routing.tripsWaitingRoute.toLocaleString()} ${strings.trafficDebugWaiting}`;
       }
     },
     dispose() {
