@@ -1,0 +1,26 @@
+{
+  "images": [
+    {
+      "file": "iso.png",
+      "sha256": "56af4486dfb034a4d205e7dda8f495fd3220fbbc607ed12f7dd817177660bf77"
+    }
+  ],
+  "hints": {
+    "footprint_tiles": [
+      2,
+      1
+    ]
+  },
+  "bbox": {},
+  "shape": {
+    "file": "shape.obj",
+    "sha256": "1dd213f285f3f9d8a7f4e870441c11b6b3eb9805be5f9f5f9f53a2a8cc071cb4",
+    "scale": 1,
+    "anchor": "origin",
+    "footprint_tiles": [
+      2,
+      1
+    ],
+    "from_bundle": true
+  }
+}

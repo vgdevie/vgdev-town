@@ -1,0 +1,63 @@
+{
+  "files": [
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "16988d0641cdb17d16d8c4d452ec96f725597cfb11a32ff8f6a362f2413ba300",
+      "size": 1331,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "a2e667ebceec3cb71c4621c81c420d3e383eca7cf2b7aa869102d1b675d217a6",
+      "size": 46108,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    },
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "817f271e66a016f5ed5dac315e6666c338ba2b2e40b5627cc8cc2e796e6a36da",
+      "size": 726308,
+      "used": "metadata"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "36fe3d8608761d04c84d61d0beac82414eb33a2d7d77ce570124300dc76f7f4e",
+      "size": 16366,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "lot.json",
+      "entry": "lot.json",
+      "sha256": "558f3bf80ea5eebeccd90bb2f863930fbd1269bf8cc069b27c9cc9bee63f7c61",
+      "size": 767,
+      "used": "ignored"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "ca76437b3c4ed649cbda6735c18d4a1b52d4532fbf9d317f3812380d1f6b16ed",
+      "size": 394826,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "lot_top.png",
+      "entry": "lot_top.png",
+      "sha256": "102a96684691aaea225502c27b08d5b4e176b009f89c4edc27359456b6a6062b",
+      "size": 21682,
+      "used": "ignored"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: lot.json.",
+    "Ignored unknown file: lot_top.png."
+  ],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}

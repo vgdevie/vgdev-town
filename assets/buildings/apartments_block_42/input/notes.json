@@ -1,0 +1,1086 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    2,
+    1
+  ],
+  "main_facade": "w",
+  "masses": [
+    {
+      "name": "brick",
+      "bbox_m": [
+        1.25,
+        1.25,
+        17.5,
+        7.5
+      ],
+      "floors": 3,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "w": {
+      "bays": [
+        3,
+        3,
+        3
+      ],
+      "ground_floor": "Два окна и дверь справа над крыльцом."
+    },
+    "e": {
+      "bays": [
+        3,
+        3,
+        3
+      ],
+      "ground_floor": "Три окна."
+    },
+    "s": {
+      "bays": [
+        0,
+        0,
+        0
+      ],
+      "ground_floor": "Брандмауэр с вентиляционными решётками и трубами."
+    },
+    "n": {
+      "bays": [
+        0,
+        0,
+        0
+      ],
+      "ground_floor": "Кирпичная стена с вентиляционными решётками."
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#734c40",
+      "where": "кирпич"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#68453c",
+      "where": "кирпич"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#744d43",
+      "where": "кирпич"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#714e45",
+      "where": "кирпич"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#81584b",
+      "where": "кирпич"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#67443c",
+      "where": "кирпич"
+    },
+    {
+      "role": "plinth",
+      "hex": "#49484b",
+      "where": "основание"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#aaa399",
+      "where": "портал и перемычки"
+    },
+    {
+      "role": "frame",
+      "hex": "#727272",
+      "where": "оконная рама"
+    },
+    {
+      "role": "frame",
+      "hex": "#373a40",
+      "where": "переплёт"
+    },
+    {
+      "role": "glass",
+      "hex": "#798389",
+      "where": "стекло"
+    },
+    {
+      "role": "glass",
+      "hex": "#93979a",
+      "where": "стекло"
+    },
+    {
+      "role": "glass",
+      "hex": "#81888e",
+      "where": "стекло"
+    },
+    {
+      "role": "door",
+      "hex": "#0f1518",
+      "where": "дверь"
+    },
+    {
+      "role": "door",
+      "hex": "#b49b74",
+      "where": "ручка"
+    },
+    {
+      "role": "roof",
+      "hex": "#46454a",
+      "where": "битумная кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#414246",
+      "where": "битумная кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#434348",
+      "where": "битумная кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#353639",
+      "where": "битумная кровля"
+    },
+    {
+      "role": "roof",
+      "hex": "#38383d",
+      "where": "битумная кровля"
+    },
+    {
+      "role": "parapet",
+      "hex": "#525155",
+      "where": "парапет"
+    },
+    {
+      "role": "parapet",
+      "hex": "#bbb5ad",
+      "where": "венчающий карниз"
+    },
+    {
+      "role": "plinth",
+      "hex": "#99938c",
+      "where": "ступени"
+    },
+    {
+      "role": "plinth",
+      "hex": "#bcb3a8",
+      "where": "борта"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#555252",
+      "where": "шахта"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#242528",
+      "where": "водостоки"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#888889",
+      "where": "кожух"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#37434c",
+      "where": "решётка"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#202127",
+      "where": "вентилятор"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#aca9a2",
+      "where": "воздуховод"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#493734",
+      "where": "труба"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#51606a",
+      "where": "вентблок"
+    }
+  ],
+  "details": [
+    {
+      "kind": "parapet",
+      "mass": "brick",
+      "position_m": [
+        1.25,
+        1.25,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        7.5,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "brick",
+      "position_m": [
+        18.4375,
+        1.25,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        7.5,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "brick",
+      "position_m": [
+        1.5625,
+        1.25,
+        9.375
+      ],
+      "size_m": [
+        16.875,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "brick",
+      "position_m": [
+        1.5625,
+        8.4375,
+        9.375
+      ],
+      "size_m": [
+        16.875,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "brick",
+      "position_m": [
+        1.25,
+        1.25,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        7.5,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.0,
+        1.875,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        1.875,
+        0.3125
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.0,
+        1.5625,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.0,
+        3.75,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.3125,
+        1.875,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        1.875,
+        0.625
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.3125,
+        1.5625,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.9375
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.3125,
+        3.75,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.9375
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.625,
+        1.875,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        1.875,
+        0.9375
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.625,
+        1.5625,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        1.25
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.625,
+        3.75,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        1.25
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.9375,
+        1.875,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        1.875,
+        0.9375
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.9375,
+        1.5625,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        1.25
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "steps",
+      "mass": "brick",
+      "position_m": [
+        0.9375,
+        3.75,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        1.25
+      ],
+      "material": "plinth",
+      "side": "w"
+    },
+    {
+      "kind": "pipe",
+      "mass": "brick",
+      "position_m": [
+        4.375,
+        0.9375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        9.375
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "pipe",
+      "mass": "brick",
+      "position_m": [
+        15.625,
+        0.9375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        9.375
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        5.9375,
+        0.625,
+        0.0
+      ],
+      "size_m": [
+        1.5625,
+        0.625,
+        9.375
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        5.9375,
+        0.625,
+        9.375
+      ],
+      "size_m": [
+        1.5625,
+        0.625,
+        0.3125
+      ],
+      "material": "wall_accent"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        5.625,
+        0.625,
+        9.6875
+      ],
+      "size_m": [
+        2.1875,
+        0.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        6.25,
+        0.9375,
+        10.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        6.875,
+        0.9375,
+        10.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        5.9375,
+        8.75,
+        0.0
+      ],
+      "size_m": [
+        1.5625,
+        0.625,
+        9.375
+      ],
+      "material": "wall_accent",
+      "side": "n"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        5.9375,
+        8.75,
+        9.375
+      ],
+      "size_m": [
+        1.5625,
+        0.625,
+        0.3125
+      ],
+      "material": "wall_accent"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        5.625,
+        8.4375,
+        9.6875
+      ],
+      "size_m": [
+        2.1875,
+        0.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        6.25,
+        8.75,
+        10.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "chimney",
+      "mass": "brick",
+      "position_m": [
+        6.875,
+        8.75,
+        10.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.625,
+        2.5,
+        9.375
+      ],
+      "size_m": [
+        1.5625,
+        1.875,
+        0.9375
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.3125,
+        2.5,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.9375,
+        2.5,
+        10.3125
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        16.25,
+        2.8125,
+        10.625
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.3125,
+        3.4375,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.9375,
+        3.4375,
+        10.3125
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        16.25,
+        3.75,
+        10.625
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.625,
+        5.0,
+        9.375
+      ],
+      "size_m": [
+        1.5625,
+        1.875,
+        0.9375
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.3125,
+        5.0,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.9375,
+        5.0,
+        10.3125
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        16.25,
+        5.3125,
+        10.625
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.3125,
+        5.9375,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        15.9375,
+        5.9375,
+        10.3125
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        16.25,
+        6.25,
+        10.625
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        3.125,
+        3.125,
+        9.375
+      ],
+      "size_m": [
+        2.1875,
+        1.25,
+        1.25
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        3.125,
+        2.8125,
+        9.6875
+      ],
+      "size_m": [
+        0.9375,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        3.125,
+        3.4375,
+        10.625
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        3.4375,
+        3.4375,
+        10.9375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        4.375,
+        2.8125,
+        9.6875
+      ],
+      "size_m": [
+        0.9375,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        4.375,
+        3.4375,
+        10.625
+      ],
+      "size_m": [
+        0.9375,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        4.6875,
+        3.4375,
+        10.9375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        2.1875,
+        3.4375,
+        9.375
+      ],
+      "size_m": [
+        0.625,
+        0.625,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        2.8125,
+        3.4375,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        7.1875,
+        7.5,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        7.1875,
+        7.5,
+        10.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        8.75,
+        7.5,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "brick",
+      "position_m": [
+        8.75,
+        7.5,
+        10.0
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    }
+  ],
+  "approximations": [
+    "Крыльцо сокращено до трёх ступеней с площадкой. Ограждение передано каменными бортами.",
+    "Водостоки квадратного сечения, вентиляторы упрощены. Координаты деталей от нижнего юго-западного угла."
+  ],
+  "assumptions": [
+    "Восточный торец восстановлен с тремя осями окон.",
+    "Северная стена принята глухой с вентиляционными решётками.",
+    "Для участка 20 × 10 м входной торец обращён на запад."
+  ]
+}
