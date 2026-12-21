@@ -1082,6 +1082,18 @@ impl GeneratedWorld {
         self.transit_graph_build_ms.to_vec()
     }
 
+    #[wasm_bindgen(js_name = setTransitActiveRegions)]
+    pub fn set_transit_active_regions(&mut self, regions_json: &str) -> Result<(), JsValue> {
+        let regions: Vec<[i32; 2]> = serde_json::from_str(regions_json)
+            .map_err(|error| JsValue::from_str(&format!("invalid active regions: {error}")))?;
+        if let Some(transit) = &mut self.transit {
+            transit
+                .set_active_regions(regions)
+                .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        }
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = setTransitControls)]
     pub fn set_transit_controls(&mut self, scale: u32, intensity: f64) -> Result<(), JsValue> {
         let traffic_error = |error: traffic::TrafficError| JsValue::from_str(&error.to_string());

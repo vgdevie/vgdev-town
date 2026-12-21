@@ -124,6 +124,16 @@ function rebuildTransitNetwork(
   const disconnected = changeWorld(() => currentWorld.rebuildTransit()).join(
     ", ",
   );
+  const warmStartStarted = performance.now();
+  changeWorld(() =>
+    currentWorld.setTransitActiveRegions(JSON.stringify([[0, 0]])),
+  );
+  if (reportLoadPhases) {
+    postLoadPhase(
+      "traffic_warm_start",
+      performance.now() - warmStartStarted,
+    );
+  }
   if (reportLoadPhases) {
     const elapsed = performance.now() - started;
     const [lanes, roads] = currentWorld.transitGraphBuildMs();

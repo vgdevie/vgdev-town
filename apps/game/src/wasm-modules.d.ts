@@ -5,6 +5,7 @@ declare module "*sim_core.js" {
   export function decodeTerrainHeights(buffer: Uint8Array): Int16Array;
   export function decodeTerrainSurfaces(buffer: Uint8Array): Uint8Array;
   export class GeneratedWorld {
+    setTransitActiveRegions(regionsJson: string): void;
     transitVehicleIds(): BigUint64Array;
     transitCongestionData(): string;
     transitDebugCounters(): string;

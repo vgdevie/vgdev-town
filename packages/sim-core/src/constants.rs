@@ -290,6 +290,7 @@ pub mod traffic {
     pub const HOURS_PER_DAY: i32 = 24;
     pub const MINUTES_PER_HOUR: i32 = 60;
     pub const WARM_START_ROUTE_SEARCHES_PER_FRAME: i32 = 32;
+    pub const TRAFFIC_WARM_START_MS: i32 = 1000;
     pub const TIME_SCALES: [i32; 3] = [1, 2, 4];
     pub const VIEW_UPDATE_INTERVAL_MS: i32 = 100;
     pub const MAX_CATCH_UP_SECONDS: f64 = 0.25;

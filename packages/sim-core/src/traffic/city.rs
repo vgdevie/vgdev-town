@@ -473,7 +473,7 @@ impl TrafficSimulation {
 
     pub(super) fn warm_start_city_trips(&mut self) -> bool {
         let start = diagnostic_now_ms();
-        let budget = f64::from(traffic_constants::ROUTE_BUDGET_MS);
+        let budget = f64::from(traffic_constants::TRAFFIC_WARM_START_MS);
         self.route_planner
             .advance_trees(start + budget / 2.0, diagnostic_now_ms);
         self.warm_start_city_trips_until(start + budget, diagnostic_now_ms)
@@ -587,7 +587,6 @@ impl TrafficSimulation {
                 {
                     break;
                 }
-                let vehicle = purpose.vehicle(self.random_unit());
                 if let Some(slot) = self.spawn_warm_agent(vehicle, &path, step, position) {
                     self.city.in_flight[slot] = Some(journey);
                     self.city.depart(journey);

@@ -291,6 +291,7 @@ export const GAME_CONSTANTS = {
     hoursPerDay: 24,
     minutesPerHour: 60,
     warmStartRouteSearchesPerFrame: 32,
+    trafficWarmStartMs: 1000,
     timeScales: [1, 2, 4],
     viewUpdateIntervalMs: 100,
     maxCatchUpSeconds: 0.25,

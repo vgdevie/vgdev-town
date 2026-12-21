@@ -580,6 +580,7 @@ export interface LoadPhaseEvent extends WorkerEventBase {
     | "initial_chunk_generation"
     | "initial_chunk_mesh_apply"
     | "first_vehicle_frame"
+    | "traffic_warm_start"
     | "route_landmarks";
   durationMs: number;
 }

@@ -398,6 +398,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   },
   GeneratedWorld: class GeneratedWorldMock {
     setRegionalLocked() {}
+    setTransitActiveRegions(regionsJson: string) {
+      void regionsJson;
+    }
     setTransitControls(scale: number, intensity: number) {
       source.transitControls.push({ scale, intensity });
     }
