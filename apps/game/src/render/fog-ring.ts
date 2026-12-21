@@ -104,6 +104,7 @@ export function attachFogRing(scene: Scene, bounds: WorldBounds) {
     pending.clear();
   });
   return {
+    attachMaterial: attach,
     setOrigin(x: number, z: number) {
       origin.x = x;
       origin.z = z;

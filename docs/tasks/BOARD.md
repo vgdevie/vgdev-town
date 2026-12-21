@@ -127,7 +127,7 @@
 | [M6-04](A-engine/M6-04.md) | Пролёт сквозь облака в город и обратно | A | agent | M6-03 | heavy | todo |
 | [M6-05](A-engine/M6-05.md) | Демо главного меню: полировка и приёмка на телефоне | A | agent+human | M6-04 | standard | todo |
 | [M6-06](A-engine/M6-06.md) | Контракт проверки и подтверждения размещения зданий | A | agent | — | heavy | done |
-| [M6-07](A-engine/M6-07.md) | Дизеринг LOD и интерактивное строительство зданий | A | agent | M6-06 | heavy | in-progress |
+| [M6-07](A-engine/M6-07.md) | Дизеринг LOD и интерактивное строительство зданий | A | agent | M6-06 | heavy | review |
 
 ### M7
 

@@ -842,6 +842,8 @@ pub mod building {
     pub const LOT_AMBIENT_FRACTION: f64 = 0.3;
     pub const ROOF_SPECULAR_STRENGTH: f64 = 0.06;
     pub const FILL_LIGHT_INTENSITY: f64 = 0.45;
+    pub const PLACEMENT_PREVIEW_OPACITY: f64 = 0.55;
+    pub const PLACEMENT_OUTLINE_WIDTH_METERS: f64 = 0.3;
     pub const SECTION_VERSION: i32 = 1;
     pub const MAX_BUILDINGS_PER_CHUNK: i32 = 128;
     pub const MAX_FOOTPRINT_TILES: i32 = 20;

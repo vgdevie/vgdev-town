@@ -845,6 +845,8 @@ export const GAME_CONSTANTS = {
     lotAmbientFraction: 0.3,
     roofSpecularStrength: 0.06,
     fillLightIntensity: 0.45,
+    placementPreviewOpacity: 0.55,
+    placementOutlineWidthMeters: 0.3,
     sectionVersion: 1,
     maxBuildingsPerChunk: 128,
     maxFootprintTiles: 20,

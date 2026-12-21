@@ -926,9 +926,15 @@ test.describe("Russian locale", () => {
   });
 });
 
-test("building tool levels the lot and renders a placed building @ui", async ({
+test("building tool previews and places buildings with LODs @ui", async ({
   page,
 }) => {
+  test.setTimeout(180000);
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
   await page.addInitScript(observeHistoryWorker);
   await page.goto("/?test=chunk_streaming&shadows=on&colorCorrection=on");
   await expect(page.locator("#app")).toHaveAttribute(
@@ -936,6 +942,39 @@ test("building tool levels the lot and renders a placed building @ui", async ({
     "true",
     { timeout: 60000 },
   );
+  await page.evaluate(async () => {
+    const { BuildingLayer } = await import("/src/render/building-layer.ts");
+    const { SimulationClient } =
+      await import("/src/bridge/simulation-client.ts");
+    const createGhost = BuildingLayer.prototype.createGhost;
+    BuildingLayer.prototype.createGhost = async function (...args) {
+      const ghost = await createGhost.apply(this, args);
+      const scene = Reflect.get(
+        this,
+        "scene",
+      ) as import("@babylonjs/core/scene.js").Scene;
+      const dithered = scene.materials.filter((material) =>
+        material.pluginManager?.getPlugin("building-lod-dither"),
+      );
+      Reflect.set(
+        window,
+        "placementFogReady",
+        dithered.length > 0 &&
+          [
+            ...dithered,
+            ...[...ghost.meshes].map((mesh) => mesh.material),
+          ].every((material) => material?.pluginManager?.getPlugin("fog-ring")),
+      );
+      Reflect.set(window, "placementLayer", this);
+      Reflect.set(window, "placementGhost", ghost);
+      return ghost;
+    };
+    const requestBuilding = SimulationClient.prototype.requestBuilding;
+    SimulationClient.prototype.requestBuilding = function (...args) {
+      Reflect.set(window, "placementClient", this);
+      return requestBuilding.apply(this, args);
+    };
+  });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const toolPanel = page.getByRole("dialog", { name: "Tools" });
   await toolPanel
@@ -945,14 +984,16 @@ test("building tool levels the lot and renders a placed building @ui", async ({
     name: "senior school c49",
     exact: true,
   });
-  await expect(toolPanel.locator(".build-tools__item--building")).toHaveCount(
-    2,
-  );
+  await expect(
+    toolPanel.locator(".build-tools__item--building").first(),
+  ).toBeVisible();
   await expect
-    .poll(() =>
-      school
-        .locator("img")
-        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    .poll(
+      () =>
+        school
+          .locator("img")
+          .evaluate((image: HTMLImageElement) => image.naturalWidth),
+      { timeout: 30000 },
     )
     .toBeGreaterThan(0);
   await school.click();
@@ -966,7 +1007,124 @@ test("building tool levels the lot and renders a placed building @ui", async ({
     .getByRole("button", { name: "Rotate counter-clockwise" })
     .click();
   await expect(rotationRow.locator(".tool-submenu__value")).toHaveText("0°");
-  await page.touchscreen.tap(400, 300);
+  const build = page.getByRole("button", { name: "Build", exact: true });
+  await expect
+    .poll(() => page.evaluate(() => !!Reflect.get(window, "placementGhost")))
+    .toBe(true);
+  expect(
+    await page.evaluate(() => Reflect.get(window, "placementFogReady")),
+  ).toBe(true);
+  const dragToStatus = async (valid: boolean) => {
+    const points = await page.evaluate(async (valid) => {
+      const layer = Reflect.get(
+        window,
+        "placementLayer",
+      ) as import("../src/render/building-layer").BuildingLayer;
+      const ghost = Reflect.get(
+        window,
+        "placementGhost",
+      ) as import("../src/render/building-layer").BuildingGhost;
+      const client = Reflect.get(
+        window,
+        "placementClient",
+      ) as import("../src/bridge/simulation-client").SimulationClient;
+      const scene = Reflect.get(
+        layer,
+        "scene",
+      ) as import("@babylonjs/core/scene.js").Scene;
+      const commands = window.buildToolTestState.commands;
+      const current = [...commands]
+        .reverse()
+        .find((command) => command.t === "building.preview");
+      if (!current || current.t !== "building.preview")
+        throw new Error("Missing building preview.");
+      const groundAt = (x: number, y: number) =>
+        scene.pick(
+          x,
+          y,
+          (mesh) => /^chunk-/.test(mesh.name) && !mesh.name.includes("border"),
+        );
+      let start: { x: number; y: number; tile: number[] } | undefined;
+      for (let y = 100; y < 500 && !start; y += 5) {
+        for (let x = 70; x < 730; x += 5) {
+          if (!scene.pick(x, y, (mesh) => ghost.meshes.has(mesh))?.hit)
+            continue;
+          const ground = groundAt(x, y);
+          if (ground?.hit && ground.pickedPoint) {
+            start = {
+              x,
+              y,
+              tile: [
+                Math.floor(ground.pickedPoint.x / 10),
+                Math.floor(ground.pickedPoint.z / 10),
+              ],
+            };
+            break;
+          }
+        }
+      }
+      if (!start) throw new Error("Building preview is not pickable.");
+      const seen = new Set<string>();
+      const candidates: { x: number; y: number }[] = [];
+      for (let y = 100; y < 500; y += 25) {
+        for (let x = 70; x < 730; x += 25) {
+          candidates.push({ x, y });
+        }
+      }
+      candidates.sort(
+        (a, b) =>
+          (a.x - 400) ** 2 +
+          (a.y - 300) ** 2 -
+          ((b.x - 400) ** 2 + (b.y - 300) ** 2),
+      );
+      for (const { x, y } of candidates) {
+        const ground = groundAt(x, y);
+        if (!ground?.hit || !ground.pickedPoint) continue;
+        const origin = [
+          current.origin[0] +
+            Math.floor(ground.pickedPoint.x / 10) -
+            start.tile[0],
+          current.origin[1] +
+            Math.floor(ground.pickedPoint.z / 10) -
+            start.tile[1],
+        ] as const;
+        const key = origin.join(",");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const result = await client.requestBuilding({ ...current, origin });
+        if (result.result.valid === valid && (x !== start.x || y !== start.y))
+          return { start, end: { x, y } };
+      }
+      throw new Error(
+        "No visible building placement with the requested status.",
+      );
+    }, valid);
+    await page.mouse.move(points.start.x, points.start.y);
+    await page.mouse.down();
+    await page.mouse.move(points.end.x, points.end.y, { steps: 15 });
+    await page.mouse.up();
+    await expect
+      .poll(
+        () =>
+          page.evaluate((valid) => {
+            const ghost = Reflect.get(
+              window,
+              "placementGhost",
+            ) as import("../src/render/building-layer").BuildingGhost;
+            return [...ghost.meshes].every((mesh) =>
+              valid ? mesh.outlineColor.g === 1 : mesh.outlineColor.r === 1,
+            );
+          }, valid),
+        { timeout: 30000 },
+      )
+      .toBe(true);
+    if (valid) await expect(build).toBeEnabled();
+    else await expect(build).toBeDisabled();
+  };
+  await dragToStatus(false);
+  expect(await page.evaluate(() => window.historyTestState.deltaCount)).toBe(0);
+  await dragToStatus(true);
+  await build.click();
   await expect
     .poll(() => page.evaluate(() => window.historyTestState.deltaCount))
     .toBeGreaterThan(0);
@@ -1127,6 +1285,26 @@ test("building tool levels the lot and renders a placed building @ui", async ({
   );
   expect(lods.buildingOnly.propTriangles).toBe(lods.near.propTriangles);
   expect(lods.buildingOnly.carTriangles).toBe(lods.near.carTriangles);
+  const waitForBuildingRender = async () => {
+    await page.evaluate(async () => {
+      const layer = Reflect.get(
+        window,
+        "placementLayer",
+      ) as import("../src/render/building-layer").BuildingLayer;
+      const scene = Reflect.get(
+        layer,
+        "scene",
+      ) as import("@babylonjs/core/scene.js").Scene;
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+      await new Promise<void>((resolve) => scene.executeWhenReady(resolve));
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+  };
+  await waitForBuildingRender();
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "building-tool-placed.png",
     { animations: "disabled", timeout: 20000 },
@@ -1134,6 +1312,35 @@ test("building tool levels the lot and renders a placed building @ui", async ({
   await page.evaluate(async () => {
     const { BuildingLayer } = await import("/src/render/building-layer.ts");
     const setViewHeight = BuildingLayer.prototype.setViewHeight;
+    Reflect.set(window, "originalBuildingSetViewHeight", setViewHeight);
+    BuildingLayer.prototype.setViewHeight = function (
+      _height,
+      viewportHeight,
+      _buildingThreshold,
+      propThreshold,
+      vehicleThreshold,
+    ) {
+      setViewHeight.call(
+        this,
+        95,
+        viewportHeight,
+        100,
+        propThreshold,
+        vehicleThreshold,
+      );
+    };
+  });
+  await waitForBuildingRender();
+  await expect(page.locator(".game-canvas")).toHaveScreenshot(
+    "building-tool-lod-transition.png",
+    { animations: "disabled", timeout: 20000 },
+  );
+  await page.evaluate(async () => {
+    const { BuildingLayer } = await import("/src/render/building-layer.ts");
+    const setViewHeight = Reflect.get(
+      window,
+      "originalBuildingSetViewHeight",
+    ) as typeof BuildingLayer.prototype.setViewHeight;
     BuildingLayer.prototype.setViewHeight = function (
       height,
       viewportHeight,
@@ -1151,8 +1358,95 @@ test("building tool levels the lot and renders a placed building @ui", async ({
       );
     };
   });
+  await waitForBuildingRender();
   await expect(page.locator(".game-canvas")).toHaveScreenshot(
     "building-tool-lod1.png",
     { animations: "disabled", timeout: 20000 },
   );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await toolPanel
+    .getByRole("button", { name: "Buildings", exact: true })
+    .click();
+  await school.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const ghost = Reflect.get(
+          window,
+          "placementGhost",
+        ) as import("../src/render/building-layer").BuildingGhost;
+        return [...ghost.meshes].every((mesh) => !mesh.isDisposed());
+      }),
+    )
+    .toBe(true);
+  await page.getByRole("button", { name: "Build multiple" }).click();
+  await dragToStatus(true);
+  await build.click();
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-rendered-buildings",
+    "2",
+    { timeout: 30000 },
+  );
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "building:core:building/senior_school_c49",
+  );
+  await expect(
+    page.getByRole("button", { name: "Build multiple" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Build multiple" }).click();
+  await dragToStatus(true);
+  const tap = await page.evaluate(() => {
+    const layer = Reflect.get(
+      window,
+      "placementLayer",
+    ) as import("../src/render/building-layer").BuildingLayer;
+    const ghost = Reflect.get(
+      window,
+      "placementGhost",
+    ) as import("../src/render/building-layer").BuildingGhost;
+    const scene = Reflect.get(
+      layer,
+      "scene",
+    ) as import("@babylonjs/core/scene.js").Scene;
+    for (let y = 100; y < 500; y += 5)
+      for (let x = 70; x < 730; x += 5) {
+        if (
+          scene.pick(x, y, (mesh) => ghost.meshes.has(mesh))?.hit &&
+          scene.pick(
+            x,
+            y,
+            (mesh) =>
+              /^chunk-/.test(mesh.name) && !mesh.name.includes("border"),
+          )?.hit
+        )
+          return { x, y };
+      }
+    throw new Error("Building preview is not pickable.");
+  });
+  await page.touchscreen.tap(tap.x, tap.y);
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-rendered-buildings",
+    "3",
+    { timeout: 30000 },
+  );
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "",
+  );
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await toolPanel
+    .getByRole("button", { name: "Buildings", exact: true })
+    .click();
+  await school.click();
+  await page.getByRole("button", { name: "Cancel tool" }).click();
+  await expect(page.locator(".build-tools")).toHaveAttribute(
+    "data-current-tool",
+    "",
+  );
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-rendered-buildings",
+    "3",
+  );
+  expect(consoleErrors).toEqual([]);
 });

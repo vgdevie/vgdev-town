@@ -17,6 +17,7 @@ import {
 } from "./building-assets";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
 import { BuildingLayer, buildingLod } from "./building-layer";
+import { buildingLodBlend } from "./building-lod-dither";
 
 it("keeps parked-vehicle instance bindings independent across chunks and removal", () => {
   const engine = new NullEngine();
@@ -104,6 +105,67 @@ it("switches between detailed and simplified LOD with hysteresis", () => {
   expect(buildingLod(lodViewHeightMeters * 100, 1)).toBe(1);
   expect(buildingLod(100, 0, 80)).toBe(1);
   expect(buildingLod(100, 1, 200)).toBe(0);
+});
+
+it("blends LODs across the hysteresis band in either zoom direction", () => {
+  const threshold = GAME_CONSTANTS.building.lodViewHeightMeters;
+  const start = threshold * (1 - GAME_CONSTANTS.building.lodHysteresisFraction);
+  expect(buildingLodBlend(start - 1, threshold)).toBe(0);
+  expect(buildingLodBlend(start, threshold)).toBe(0);
+  expect(buildingLodBlend((start + threshold) / 2, threshold)).toBeCloseTo(0.5);
+  expect(buildingLodBlend(threshold, threshold)).toBe(1);
+  expect(buildingLodBlend(threshold + 1, threshold)).toBe(1);
+});
+
+it("renders both building levels only within the dither band", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const layer = new BuildingLayer(
+    scene,
+    0,
+    (error) => {
+      throw error;
+    },
+    () => {},
+  );
+  const levels = [
+    new TransformNode("near", scene),
+    new TransformNode("far", scene),
+  ];
+  const node = {
+    anchor: new TransformNode("building", scene),
+    levels,
+    props: [
+      new TransformNode("props0", scene),
+      new TransformNode("props1", scene),
+    ],
+    propMeshes: [[], []],
+    propSizeBands: [],
+    vehicles: new TransformNode("vehicles", scene),
+    casters: [[], []],
+  };
+  const chunks: Map<string, unknown[]> = Reflect.get(layer, "chunks");
+  chunks.set("0,0", [node]);
+  const updateLod: (node: unknown) => void = Reflect.get(layer, "updateLod");
+  updateLod.call(layer, node);
+  const threshold = GAME_CONSTANTS.building.lodViewHeightMeters;
+  const start = threshold * (1 - GAME_CONSTANTS.building.lodHysteresisFraction);
+  try {
+    layer.setViewHeight(start, 600);
+    expect(levels.map((level) => level.isEnabled())).toEqual([true, false]);
+    layer.setViewHeight((start + threshold) / 2, 600);
+    expect(levels.map((level) => level.isEnabled())).toEqual([true, true]);
+    layer.setViewHeight(threshold, 600);
+    expect(levels.map((level) => level.isEnabled())).toEqual([false, true]);
+    layer.setViewHeight((start + threshold) / 2, 600);
+    expect(levels.map((level) => level.isEnabled())).toEqual([true, true]);
+    layer.setViewHeight(start, 600);
+    expect(levels.map((level) => level.isEnabled())).toEqual([true, false]);
+  } finally {
+    layer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
 });
 
 it("simplifies lot trees and parked cars without moving their origins", () => {

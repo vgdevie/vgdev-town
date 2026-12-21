@@ -2,6 +2,9 @@
 // spec: 16#отображение
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader.js";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
+import { Color3 } from "@babylonjs/core/Maths/math.color.js";
+import { Material } from "@babylonjs/core/Materials/material.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import type { AssetContainer } from "@babylonjs/core/assetContainer.js";
 import {
   Matrix,
@@ -9,9 +12,10 @@ import {
   Vector3,
 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
+import "@babylonjs/core/Rendering/outlineRenderer.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fillParking, parkingSeed } from "@vgdev/building-gen/lot";
@@ -25,6 +29,7 @@ import {
   type PointPx,
 } from "./building-assets";
 import { buildingCatalogEntry } from "./building-catalog";
+import { BuildingLodDither, buildingLodBlend } from "./building-lod-dither";
 import {
   decorationCullBand,
   decorationLod,
@@ -46,6 +51,14 @@ interface LoadedBuilding {
   materials: BuildingMaterials;
   metadata: BuildingMetadata;
   lod1Meshes: readonly Mesh[];
+  transitionMaterials: readonly StandardMaterial[];
+}
+
+export interface BuildingGhost {
+  readonly meshes: ReadonlySet<AbstractMesh>;
+  setPosition(instance: PlacedBuildingInstance): void;
+  setValid(valid: boolean | undefined): void;
+  dispose(): void;
 }
 
 interface PlacedNode {
@@ -133,6 +146,7 @@ export class BuildingLayer {
   private readonly simpleTemplates: LotPropTemplates;
   private readonly fill: HemisphericLight;
   private lod: 0 | 1 = 0;
+  private readonly lodBlend = { fraction: 0 };
   private propLod: DecorationLod = 0;
   private propCullBand = 0;
   private vehicleLod: 0 | 1 = 0;
@@ -150,6 +164,7 @@ export class BuildingLayer {
     ) => void,
     private readonly onRenderedCount: (count: number) => void = () => {},
     private readonly shadows?: ShadowCasters,
+    private readonly attachFog?: (material: StandardMaterial) => void,
   ) {
     this.fill = new HemisphericLight("building-fill", Vector3.Up(), scene);
     this.fill.includeOnlyWithLayerMask = buildingLightMask;
@@ -185,6 +200,8 @@ export class BuildingLayer {
       );
     }
     const lod = buildingLod(height, this.lod, buildingThreshold);
+    const previousBlend = this.lodBlend.fraction;
+    this.lodBlend.fraction = buildingLodBlend(height, buildingThreshold);
     const propLod = decorationLod(height, this.propLod, propThreshold);
     const propCullBand = decorationCullBand(
       height,
@@ -195,6 +212,8 @@ export class BuildingLayer {
     const vehicleLodChanged = vehicleLod !== this.vehicleLod;
     if (
       lod === this.lod &&
+      (previousBlend === 0) === (this.lodBlend.fraction === 0) &&
+      (previousBlend === 1) === (this.lodBlend.fraction === 1) &&
       propLod === this.propLod &&
       propCullBand === this.propCullBand &&
       vehicleLod === this.vehicleLod
@@ -324,6 +343,95 @@ export class BuildingLayer {
     }
   }
 
+  async createGhost(instance: PlacedBuildingInstance): Promise<BuildingGhost> {
+    const loaded = await this.load(instance.assetId);
+    if (this.disposed) throw new Error("Building layer has been disposed.");
+    const name = "building-placement-preview";
+    const anchor = new TransformNode(name, this.scene);
+    const entries = loaded.container.instantiateModelsToScene(
+      (source) => `${name}-${source}`,
+      false,
+      { doNotInstantiate: () => true },
+    );
+    const halfWidth = (instance.width * GAME_CONSTANTS.grid.metersPerTile) / 2;
+    const halfDepth = (instance.depth * GAME_CONSTANTS.grid.metersPerTile) / 2;
+    for (const root of entries.rootNodes) {
+      root.parent = anchor;
+      if (root instanceof TransformNode)
+        root.position.set(-halfWidth, 0, -halfDepth);
+    }
+    const near = anchor
+      .getDescendants()
+      .find((node) => node.name === `${name}-LOD0`);
+    const far = anchor
+      .getDescendants()
+      .find((node) => node.name === `${name}-LOD1`);
+    if (!(near instanceof TransformNode) || !(far instanceof TransformNode)) {
+      anchor.dispose(false, false);
+      throw new Error("Building preview is missing an LOD node.");
+    }
+    near.setEnabled(false);
+    const materials = new Map<StandardMaterial, StandardMaterial>();
+    const meshes = new Set<AbstractMesh>();
+    for (const mesh of far.getChildMeshes()) {
+      if (!(mesh instanceof Mesh) || mesh.getTotalVertices() === 0) continue;
+      if (!(mesh.material instanceof StandardMaterial)) {
+        anchor.dispose(false, false);
+        for (const material of materials.values()) material.dispose();
+        throw new Error("Building preview requires standard materials.");
+      }
+      let material = materials.get(mesh.material);
+      if (!material) {
+        const source = mesh.material;
+        material = new StandardMaterial(`${name}-${source.name}`, this.scene);
+        this.attachFog?.(material);
+        material.diffuseTexture = source.diffuseTexture;
+        material.diffuseColor.copyFrom(source.diffuseColor);
+        material.emissiveColor.copyFrom(source.emissiveColor);
+        material.specularColor.copyFrom(source.specularColor);
+        material.alpha = GAME_CONSTANTS.building.placementPreviewOpacity;
+        material.transparencyMode = Material.MATERIAL_ALPHABLEND;
+        material.useAlphaFromDiffuseTexture = source.useAlphaFromDiffuseTexture;
+        materials.set(source, material);
+      }
+      mesh.material = material;
+      mesh.isPickable = true;
+      mesh.renderOutline = true;
+      mesh.outlineWidth = GAME_CONSTANTS.building.placementOutlineWidthMeters;
+      mesh.outlineColor = Color3.Gray();
+      mesh.layerMask |= buildingLightMask;
+      meshes.add(mesh);
+    }
+    if (meshes.size === 0) {
+      anchor.dispose(false, false);
+      for (const material of materials.values()) material.dispose();
+      throw new Error("Building preview has no LOD1 meshes.");
+    }
+    return {
+      meshes,
+      setPosition: (next) => {
+        const position = buildingAnchor(next, this.originX, this.originZ);
+        anchor.position.set(position.x, position.y, position.z);
+        anchor.rotation.y = position.rotationY;
+      },
+      setValid: (valid) => {
+        const color =
+          valid === undefined
+            ? Color3.Gray()
+            : valid
+              ? Color3.Green()
+              : Color3.Red();
+        for (const mesh of meshes) {
+          if (mesh instanceof Mesh) mesh.outlineColor = color;
+        }
+      },
+      dispose: () => {
+        anchor.dispose(false, false);
+        for (const material of materials.values()) material.dispose();
+      },
+    };
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const key of this.chunks.keys()) {
@@ -338,9 +446,10 @@ export class BuildingLayer {
     this.fill.dispose();
     for (const asset of this.assets.values()) {
       void asset.then(
-        ({ container, materials }) => {
+        ({ container, materials, transitionMaterials }) => {
           container.dispose();
           materials.dispose();
+          for (const material of transitionMaterials) material.dispose();
         },
         () => undefined,
       );
@@ -389,6 +498,51 @@ export class BuildingLayer {
           lod1Root,
           lod1Meshes,
         );
+        const lod0Root = container.transformNodes.find(
+          (node) => node.name === "LOD0",
+        );
+        if (!(lod0Root instanceof TransformNode)) {
+          throw new Error("Building GLB is missing the LOD0 transform node.");
+        }
+        const nearMaterials = new Set(
+          lod0Root
+            .getChildMeshes()
+            .filter((mesh) => mesh.getTotalVertices() > 0)
+            .map((mesh) => mesh.material),
+        );
+        const transitionMaterials: StandardMaterial[] = [];
+        const farMaterials = new Set<StandardMaterial>();
+        const clones = new Map<StandardMaterial, StandardMaterial>();
+        for (const mesh of mergedMeshes) {
+          const material = mesh.material;
+          if (!(material instanceof StandardMaterial)) {
+            throw new Error("Building LOD1 requires standard materials.");
+          }
+          if (nearMaterials.has(material)) {
+            let clone = clones.get(material);
+            if (!clone) {
+              clone = material.clone(`${material.name}-lod1-dither`);
+              if (!clone) throw new Error("Could not clone LOD1 material.");
+              clones.set(material, clone);
+              transitionMaterials.push(clone);
+            }
+            mesh.material = clone;
+            farMaterials.add(clone);
+          } else {
+            farMaterials.add(material);
+          }
+        }
+        for (const material of nearMaterials) {
+          if (!(material instanceof StandardMaterial)) {
+            throw new Error("Building LOD0 requires standard materials.");
+          }
+          this.attachFog?.(material);
+          new BuildingLodDither(material, this.lodBlend, false);
+        }
+        for (const material of farMaterials) {
+          this.attachFog?.(material);
+          new BuildingLodDither(material, this.lodBlend, true);
+        }
         const mergedSources = new Set<AbstractMesh>(sourceMeshes);
         container.meshes.splice(
           0,
@@ -403,7 +557,13 @@ export class BuildingLayer {
           mesh.receiveShadows = true;
         }
         await materials.ready;
-        return { container, materials, metadata, lod1Meshes: mergedMeshes };
+        return {
+          container,
+          materials,
+          metadata,
+          lod1Meshes: mergedMeshes,
+          transitionMaterials,
+        };
       })();
       this.assets.set(assetId, asset);
     }
@@ -535,7 +695,9 @@ export class BuildingLayer {
     );
     for (const level of [0, 1] as const) {
       node.props[level].setEnabled(level === this.propLod);
-      node.levels[level].setEnabled(level === this.lod);
+      node.levels[level].setEnabled(
+        level === 0 ? this.lodBlend.fraction < 1 : this.lodBlend.fraction > 0,
+      );
     }
     node.vehicles.setEnabled(this.vehicleLod === 0);
     if (node.casterLod !== this.lod) {

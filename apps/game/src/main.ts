@@ -81,6 +81,7 @@ import {
   type TrafficDebugState,
 } from "./ui/traffic-debug-panel";
 import { createDebugTools, nextWallType } from "./ui/debug-tools";
+import { createBuildingTool } from "./ui/building-tool";
 import { createIntersectionPanel } from "./ui/intersection-panel";
 import { attachRenderRecovery } from "./render/render-recovery";
 import { PerfRecorder, type PerfValue } from "./render/perf-recorder";
@@ -196,17 +197,15 @@ function generatedWorldParameters(options?: WorldStartOptions): {
 
   // Test and preview scenes keep the small plain map so their goldens stay stable.
   const preset =
-    (options?.trafficBench
-      ? "bench_plateau"
-      : options?.preset) ??
+    (options?.trafficBench ? "bench_plateau" : options?.preset) ??
     parameters.get("preset") ??
     (trafficBenchOptions
       ? "bench_plateau"
       : transitScene
-      ? "river-valley"
-      : isTestMode || waterPreview
-        ? "plain"
-        : "coast");
+        ? "river-valley"
+        : isTestMode || waterPreview
+          ? "plain"
+          : "coast");
   if (!isSupportedMapPreset(preset)) {
     throw new Error(`Invalid preset: ${preset}`);
   }
@@ -283,6 +282,7 @@ let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
 let demolitionTool: ReturnType<typeof createDemolitionTool> | undefined;
 let debugTools: ReturnType<typeof createDebugTools> | undefined;
+let buildingTool: ReturnType<typeof createBuildingTool> | undefined;
 let disposeIntersection: (() => void) | undefined;
 let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
@@ -809,10 +809,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let trafficDebugPanel: TrafficDebugPanel | undefined;
   let latestVehicleFrame: VehicleFrameMessage | undefined;
   let perfTrafficFrame:
-    | Pick<
-        VehicleFrameMessage,
-        "count" | "tick" | "gameTimeSeconds" | "stats"
-      >
+    | Pick<VehicleFrameMessage, "count" | "tick" | "gameTimeSeconds" | "stats">
     | undefined;
   let perfVehicleFrames = 0;
   let perfChunkMessages = 0;
@@ -978,6 +975,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             applicationRoot.dataset.renderedBuildings = String(count);
           },
           shadows,
+          fogRing?.attachMaterial,
         )
       : undefined;
   buildingLayer?.setOrigin(originX, originZ);
@@ -1219,6 +1217,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     roadTools?.dispose();
     demolitionTool?.dispose();
     debugTools?.dispose();
+    buildingTool?.dispose();
     buildTools?.dispose();
     miniMap?.dispose();
     if (streamer) streamer.dispose();
@@ -1470,6 +1469,24 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           () => overlay.showNotice(uiStrings.brushUnavailable),
         )
       : undefined;
+  let updateBuildingSubmenu: (() => void) | undefined;
+  buildingTool =
+    meshes &&
+    buildingLayer &&
+    isStreaming &&
+    (testScene === null || testScene === "chunk_streaming")
+      ? createBuildingTool(
+          canvas,
+          scene,
+          meshes,
+          buildingLayer,
+          client,
+          () => [originX, originZ],
+          () => updateBuildingSubmenu?.(),
+          () => buildTools?.setCurrentTool(null),
+          reportActionError,
+        )
+      : undefined;
   buildTools =
     tools && roadTools
       ? createBuildToolsPanel(applicationRoot, {
@@ -1477,7 +1494,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           onToolChange: (tool) => {
             tools?.cancel();
             demolitionTool?.setActive(tool === "demolish");
-            debugTools?.setTool(tool);
+            updateBuildingSubmenu = undefined;
+            debugTools?.setTool(
+              buildingAssetId(tool) === undefined ? tool : null,
+            );
+            buildingTool?.setTool(buildingAssetId(tool));
             const terrainTool = terrainToolFor(tool);
             if (
               tool === "home" ||
@@ -1533,8 +1554,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
               return;
             }
             if (buildingAssetId(tool) !== undefined) {
-              const updateRotationSubmenu = () => {
-                const rotation = debugTools?.getBuildingRotation() ?? 0;
+              updateBuildingSubmenu = () => {
+                const rotation = buildingTool?.getRotation() ?? 0;
                 buildTools?.setSubmenuRows([
                   {
                     id: "building-rotation",
@@ -1546,8 +1567,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                         label: uiStrings.debugBuildingRotatePrevious,
                         icon: "undo",
                         onPress: () => {
-                          debugTools?.setBuildingRotation(rotation - 1);
-                          updateRotationSubmenu();
+                          buildingTool?.setRotation(rotation - 1);
+                          updateBuildingSubmenu?.();
                         },
                       },
                       {
@@ -1555,15 +1576,44 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                         label: uiStrings.debugBuildingRotateNext,
                         icon: "redo",
                         onPress: () => {
-                          debugTools?.setBuildingRotation(rotation + 1);
-                          updateRotationSubmenu();
+                          buildingTool?.setRotation(rotation + 1);
+                          updateBuildingSubmenu?.();
                         },
+                      },
+                    ],
+                  },
+                  {
+                    id: "building-confirm",
+                    label: uiStrings.buildingBuild,
+                    buttons: [
+                      {
+                        id: "building-confirm",
+                        label: uiStrings.buildingBuild,
+                        icon: "hammer",
+                        unavailableReason: buildingTool?.canBuild()
+                          ? undefined
+                          : uiStrings.buildingBuildUnavailable,
+                        onPress: () => buildingTool?.confirm(),
+                      },
+                    ],
+                  },
+                  {
+                    id: "building-repeat",
+                    label: uiStrings.buildingRepeat,
+                    buttons: [
+                      {
+                        id: "building-repeat",
+                        label: uiStrings.buildingRepeat,
+                        icon: "plus",
+                        active: buildingTool?.getRepeat() ?? false,
+                        onPress: () =>
+                          buildingTool?.setRepeat(!buildingTool.getRepeat()),
                       },
                     ],
                   },
                 ]);
               };
-              updateRotationSubmenu();
+              updateBuildingSubmenu();
               roadTools?.deactivate();
               tools?.setTool("navigate");
               return;
@@ -1571,13 +1621,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
             if (tool === "traffic-bench") {
               const updateBenchSubmenu = () => {
                 const size = debugTools?.getTrafficBenchSize() ?? 128;
-                const vehicles =
-                  debugTools?.getTrafficBenchVehicles() ?? 10000;
+                const vehicles = debugTools?.getTrafficBenchVehicles() ?? 10000;
                 const seed = debugTools?.getTrafficBenchSeed() ?? 42;
                 const sizeOptions = GAME_CONSTANTS.traffic.bench.sizeOptions;
-                const sizeIndex = (
-                  sizeOptions as readonly number[]
-                ).indexOf(size);
+                const sizeIndex = (sizeOptions as readonly number[]).indexOf(
+                  size,
+                );
                 buildTools?.setSubmenuRows([
                   {
                     id: "traffic-bench-size",
@@ -1591,7 +1640,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                         unavailableReason:
                           sizeIndex <= 0 ? "Minimum bench size" : undefined,
                         onPress: () => {
-                          debugTools?.setTrafficBenchSize(sizeOptions[sizeIndex - 1]!);
+                          debugTools?.setTrafficBenchSize(
+                            sizeOptions[sizeIndex - 1]!,
+                          );
                           updateBenchSubmenu();
                         },
                       },
@@ -1604,7 +1655,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                             ? "Maximum bench size"
                             : undefined,
                         onPress: () => {
-                          debugTools?.setTrafficBenchSize(sizeOptions[sizeIndex + 1]!);
+                          debugTools?.setTrafficBenchSize(
+                            sizeOptions[sizeIndex + 1]!,
+                          );
                           updateBenchSubmenu();
                         },
                       },
@@ -1619,9 +1672,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                         id: "traffic-bench-vehicles-decrease",
                         label: uiStrings.debugTrafficBenchVehicles,
                         icon: "minus",
-                        unavailableReason: vehicles <= 2000 ? "Minimum 2000" : undefined,
+                        unavailableReason:
+                          vehicles <= 2000 ? "Minimum 2000" : undefined,
                         onPress: () => {
-                          debugTools?.setTrafficBenchVehicles(Math.max(2000, vehicles - 1000));
+                          debugTools?.setTrafficBenchVehicles(
+                            Math.max(2000, vehicles - 1000),
+                          );
                           updateBenchSubmenu();
                         },
                       },
@@ -1645,9 +1701,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
                         id: "traffic-bench-seed-decrease",
                         label: uiStrings.debugTrafficBenchSeed,
                         icon: "minus",
-                        unavailableReason: seed <= 0 ? "Minimum seed" : undefined,
+                        unavailableReason:
+                          seed <= 0 ? "Minimum seed" : undefined,
                         onPress: () => {
-                          debugTools?.setTrafficBenchSeed(Math.max(0, seed - 1));
+                          debugTools?.setTrafficBenchSeed(
+                            Math.max(0, seed - 1),
+                          );
                           updateBenchSubmenu();
                         },
                       },
@@ -2251,16 +2310,17 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       preset,
       map_tiles: mapTiles,
       route_tree_budget_bytes: GAME_CONSTANTS.traffic.routeTreeBudgetBytes,
-      ...(benchTrafficConfig && benchReport && {
-        traffic_bench_hash: benchHash,
-        traffic_bench_target_vehicles: benchTrafficConfig.vehicles,
-        traffic_bench_residents: benchReport.residents,
-        traffic_bench_markers: benchReport.markers,
-        traffic_bench_expected_vehicles: benchReport.expectedVehicles,
-        traffic_bench_estimated_trip_duration_seconds:
-          benchReport.estimatedTripDurationSeconds,
-        load_phases: loadSummary,
-      }),
+      ...(benchTrafficConfig &&
+        benchReport && {
+          traffic_bench_hash: benchHash,
+          traffic_bench_target_vehicles: benchTrafficConfig.vehicles,
+          traffic_bench_residents: benchReport.residents,
+          traffic_bench_markers: benchReport.markers,
+          traffic_bench_expected_vehicles: benchReport.expectedVehicles,
+          traffic_bench_estimated_trip_duration_seconds:
+            benchReport.estimatedTripDurationSeconds,
+          load_phases: loadSummary,
+        }),
       sample_interval_ms: GAME_CONSTANTS.debug.perfSampleIntervalMs,
       slow_frame_ms: GAME_CONSTANTS.debug.perfSlowFrameMs,
       graphics: JSON.stringify(graphicsSettings),
