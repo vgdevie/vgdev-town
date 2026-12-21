@@ -513,6 +513,113 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("correlates building previews and commits even when responses arrive out of order", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    const placement = {
+      assetId: "core:building/test",
+      size: [2, 2],
+      origin: [0, 0],
+      rotation: 0,
+      terrace: "none",
+    } as const;
+    const preview = client.requestBuilding({
+      ...placement,
+      t: "building.preview",
+    });
+    const commit = client.requestBuilding({
+      ...placement,
+      t: "building.commit",
+    });
+    await vi.waitFor(() =>
+      expect(
+        worker.postedMessages.filter(
+          (message) =>
+            message.t === "world.command" &&
+            (message.command.t === "building.preview" ||
+              message.command.t === "building.commit"),
+        ),
+      ).toHaveLength(2),
+    );
+    worker.send({
+      t: "building.result",
+      worldId: 0,
+      requestId: 1,
+      action: "commit",
+      result: { valid: false, reason: { code: "footprint_occupied" } },
+    });
+    worker.send({
+      t: "building.result",
+      worldId: 0,
+      requestId: 0,
+      action: "preview",
+      result: { valid: true, baseHeight: 3 },
+    });
+    await expect(preview).resolves.toMatchObject({
+      action: "preview",
+      result: { valid: true, baseHeight: 3 },
+    });
+    await expect(commit).resolves.toMatchObject({
+      action: "commit",
+      result: { valid: false, reason: { code: "footprint_occupied" } },
+    });
+    client.dispose();
+  });
+
+  it("cancels a building preview when the world changes", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "test" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+    const preview = client.requestBuilding({
+      t: "building.preview",
+      assetId: "core:building/test",
+      size: [1, 1],
+      origin: [0, 0],
+      rotation: 0,
+      terrace: "none",
+    });
+    const rejected = expect(preview).rejects.toThrow(
+      "superseded by a new world",
+    );
+    await vi.waitFor(() =>
+      expect(worker.postedMessages.at(-1)).toMatchObject({
+        t: "world.command",
+        command: { t: "building.preview" },
+      }),
+    );
+    const nextWorld = client.initializeWorld({
+      bounds: { minX: -64, minZ: -64, maxX: 63, maxZ: 63 },
+      source: { kind: "flat" },
+    });
+    await rejected;
+    await vi.waitFor(() =>
+      expect(worker.postedMessages.at(-1)).toMatchObject({
+        t: "world.init",
+        worldId: 1,
+      }),
+    );
+    worker.send({
+      t: "building.result",
+      worldId: 0,
+      requestId: 0,
+      action: "preview",
+      result: { valid: true, baseHeight: 0 },
+    });
+    worker.send({
+      t: "world.ready",
+      worldId: 1,
+      history: { canUndo: false, canRedo: false },
+    });
+    await nextWorld;
+    expect(client.isReady()).toBe(true);
+    client.dispose();
+  });
+
   it("requests intersection settings from the active world", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);

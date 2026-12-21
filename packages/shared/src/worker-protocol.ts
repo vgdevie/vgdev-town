@@ -276,6 +276,15 @@ export type SimWorkerCommand =
       rotation: BuildingRotation;
       terrace: "none";
     }
+  | {
+      t: "building.preview" | "building.commit";
+      requestId: number;
+      assetId: string;
+      size: readonly [widthTiles: number, depthTiles: number];
+      origin: TileCoordinate;
+      rotation: BuildingRotation;
+      terrace: "none";
+    }
   | { t: "building.remove"; tile: TileCoordinate }
   | { t: "sim.speed"; value: number }
   | { t: "sim.intensity"; value: number }
@@ -424,6 +433,37 @@ export interface WorldDeltaMessage {
   t: "world.delta";
   worldId: number;
   chunks: readonly [cx: number, cz: number, kinds: unknown][];
+}
+
+export interface BuildingResultMessage {
+  t: "building.result";
+  worldId: number;
+  requestId: number;
+  action: "preview" | "commit";
+  result:
+    | { valid: true; baseHeight: number }
+    | { valid: false; reason: CommandRejection };
+}
+
+export function isBuildingResultMessage(
+  value: unknown,
+): value is BuildingResultMessage {
+  if (
+    !isRecord(value) ||
+    value.t !== "building.result" ||
+    typeof value.worldId !== "number" ||
+    !Number.isSafeInteger(value.worldId) ||
+    value.worldId < 0 ||
+    typeof value.requestId !== "number" ||
+    !Number.isSafeInteger(value.requestId) ||
+    value.requestId < 0 ||
+    (value.action !== "preview" && value.action !== "commit") ||
+    !isRecord(value.result)
+  )
+    return false;
+  return value.result.valid === true
+    ? Number.isSafeInteger(value.result.baseHeight)
+    : value.result.valid === false && isCommandRejection(value.result.reason);
 }
 
 export interface PreviewMessage {
@@ -617,6 +657,7 @@ export type WorkerToMainMessage =
   | BufferTransferResultMessage
   | ChunkDataMessage
   | WorldDeltaMessage
+  | BuildingResultMessage
   | PreviewMessage
   | RoadRulersResultMessage
   | BlueprintSavedMessage
@@ -893,14 +934,23 @@ export function isRoadCommand(value: unknown): value is RoadCommand {
 
 export type BuildingCommand = Extract<
   SimWorkerCommand,
-  { t: "building.place" | "building.remove" }
+  {
+    t:
+      | "building.place"
+      | "building.remove"
+      | "building.preview"
+      | "building.commit";
+  }
 >;
 
 export function isBuildingCommand(value: unknown): value is BuildingCommand {
   if (!isRecord(value) || typeof value.t !== "string") return false;
   if (value.t === "building.remove") return isTileCoordinate(value.tile);
   return (
-    value.t === "building.place" &&
+    (value.t === "building.place" ||
+      ((value.t === "building.preview" || value.t === "building.commit") &&
+        Number.isSafeInteger(value.requestId) &&
+        Number(value.requestId) >= 0)) &&
     isNonEmptyString(value.assetId) &&
     Array.isArray(value.size) &&
     value.size.length === 2 &&
@@ -1016,16 +1066,16 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
         Number.isSafeInteger(gate.baseHeight),
     ) &&
     value.laneLoads.every(
-    (lane: unknown) =>
-      isRecord(lane) &&
-      typeof lane.id === "string" &&
-      typeof lane.speedRatio === "number" &&
-      Number.isFinite(lane.speedRatio) &&
-      typeof lane.densityVehiclesPerLaneKm === "number" &&
-      Number.isFinite(lane.densityVehiclesPerLaneKm) &&
-      typeof lane.vehicleCount === "number" &&
-      Number.isSafeInteger(lane.vehicleCount) &&
-      lane.vehicleCount >= 0,
+      (lane: unknown) =>
+        isRecord(lane) &&
+        typeof lane.id === "string" &&
+        typeof lane.speedRatio === "number" &&
+        Number.isFinite(lane.speedRatio) &&
+        typeof lane.densityVehiclesPerLaneKm === "number" &&
+        Number.isFinite(lane.densityVehiclesPerLaneKm) &&
+        typeof lane.vehicleCount === "number" &&
+        Number.isSafeInteger(lane.vehicleCount) &&
+        lane.vehicleCount >= 0,
     )
   );
 }

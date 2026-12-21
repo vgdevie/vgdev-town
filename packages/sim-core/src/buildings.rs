@@ -180,13 +180,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(found)
     }
 
-    pub fn place_building(
+    pub fn preview_building(
         &mut self,
         asset_id: &str,
         size: (u8, u8),
         origin: (i32, i32),
         rotation: u8,
-    ) -> Result<Vec<(i32, i32)>, WorldError> {
+    ) -> Result<PlacedBuilding, WorldError> {
         if !valid_building_asset_id(asset_id)
             || size.0 == 0
             || size.1 == 0
@@ -245,6 +245,31 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::Building(BuildingErrorCode::TerraceNotSupported));
         }
         placed.base_height = max_height;
+        let (cx, cz) = chunk_of(origin.0, origin.1);
+        let data = decode_chunk(self.get(cx, cz)?)
+            .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        let (ids, instances) = section(&data)?;
+        if instances.len() >= building::MAX_BUILDINGS_PER_CHUNK as usize {
+            return Err(WorldError::EditRejected(EditRejection::TooManyBuildings));
+        }
+        if !ids.iter().any(|id| id == asset_id) && ids.len() >= u16::MAX as usize {
+            return Err(WorldError::EditRejected(
+                EditRejection::TooManyBuildingTypes,
+            ));
+        }
+        Ok(placed)
+    }
+
+    pub fn place_building(
+        &mut self,
+        asset_id: &str,
+        size: (u8, u8),
+        origin: (i32, i32),
+        rotation: u8,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let placed = self.preview_building(asset_id, size, origin, rotation)?;
+        let tiles = placed.tiles()?;
+        let chunks: BTreeSet<_> = tiles.iter().map(|&(x, z)| chunk_of(x, z)).collect();
         // Nature on the footprint is cleared in the same history step as the building.
         let mut edits = prepare_suppression(self, &tiles)?;
         let (cx, cz) = chunk_of(origin.0, origin.1);
@@ -495,9 +520,33 @@ mod tests {
     }
 
     #[test]
+    fn preview_does_not_change_chunks_or_history_and_matches_placement() {
+        let mut world = world();
+        world.get(0, 0).unwrap();
+        let before = world.get(0, 0).unwrap().to_vec();
+        let preview = world
+            .preview_building("core:building/test", (2, 1), (0, 0), 0)
+            .unwrap();
+        assert_eq!(before, world.get(0, 0).unwrap());
+        assert!(!world.can_undo());
+        world
+            .place_building("core:building/test", (2, 1), (0, 0), 0)
+            .unwrap();
+        assert_eq!(world.building_at(0, 0).unwrap().unwrap(), preview);
+        assert_eq!(
+            world.preview_building("core:building/test", (1, 1), (0, 0), 0),
+            Err(WorldError::Building(BuildingErrorCode::FootprintOccupied))
+        );
+    }
+
+    #[test]
     fn placement_is_atomic_for_unloaded_water_roads_and_existing_buildings() {
         let mut world = world();
         world.get(-1, 0).unwrap();
+        assert_eq!(
+            world.preview_building("core:building/test", (2, 1), (-1, 0), 0),
+            Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded))
+        );
         assert_eq!(
             world.place_building("core:building/test", (2, 1), (-1, 0), 0),
             Err(WorldError::Building(BuildingErrorCode::ChunkNotLoaded))
@@ -505,11 +554,19 @@ mod tests {
         world.get(0, 0).unwrap();
         world.paint_water(&[(0, 0)], true).unwrap();
         assert_eq!(
+            world.preview_building("core:building/test", (2, 1), (-1, 0), 0),
+            Err(WorldError::Building(BuildingErrorCode::WaterOnFootprint))
+        );
+        assert_eq!(
             world.place_building("core:building/test", (2, 1), (-1, 0), 0),
             Err(WorldError::Building(BuildingErrorCode::WaterOnFootprint))
         );
         world.paint_water(&[(0, 0)], false).unwrap();
         world.build_roads(&[(0, 0, 0)]).unwrap();
+        assert_eq!(
+            world.preview_building("core:building/test", (2, 1), (-1, 0), 0),
+            Err(WorldError::Building(BuildingErrorCode::RoadOnFootprint))
+        );
         assert_eq!(
             world.place_building("core:building/test", (2, 1), (-1, 0), 0),
             Err(WorldError::Building(BuildingErrorCode::RoadOnFootprint))
@@ -690,6 +747,25 @@ mod tests {
         assert_eq!(
             world.building_at(0, 0).unwrap().unwrap().asset_id,
             "core:building/a"
+        );
+    }
+
+    #[test]
+    fn preview_rejects_a_new_type_when_the_id_table_is_full() {
+        let mut world = world();
+        let mut chunk = decode_chunk(world.get(0, 0).unwrap()).unwrap();
+        chunk.buildings = encode_buildings_section(&BuildingSection::V1 {
+            ids: vec!["core:building/old".to_owned(); u16::MAX as usize],
+            instances: Vec::new(),
+        })
+        .unwrap();
+        world.put(0, 0, encode_chunk(&chunk).unwrap()).unwrap();
+        assert!(world
+            .preview_building("core:building/old", (1, 1), (0, 0), 0)
+            .is_ok());
+        assert_eq!(
+            world.preview_building("core:building/new", (1, 1), (0, 0), 0),
+            Err(WorldError::EditRejected(EditRejection::TooManyBuildingTypes))
         );
     }
 }

@@ -26,6 +26,7 @@
 { t: "debug.lanes", enabled, area }                 // оверлей полос
 { t: "debug.traffic", layers }                      // загрузка, маршрут выбранной машины, счётчики
 { t: "building.place", assetId, size: [w, d], origin, rotation, terrace: "none" }   // M1-12
+{ t: "building.preview" | "building.commit", requestId, assetId, size: [w, d], origin, rotation, terrace: "none" }
 { t: "building.remove", tile }                                                       // M1-12
 { t: "sim.speed", value }
 { t: "sim.intensity", value }
@@ -42,8 +43,17 @@
 чего тип вновь выбирается по контексту. Общую грань адресуют с любой стороны;
 ядро сохраняет её по единственному каноническому владельцу ([формат чанка](../10-world/13b-world-format.md)).
 
-`building.place.rotation` — индекс четверти оборота `0…3`, как в спеке 16;
+`building.place`, `building.preview` и `building.commit` принимают `rotation`
+как индекс четверти оборота `0…3`, как в спеке 16;
 значения в градусах не принимаются.
+
+`building.preview` проверяет размещение без изменений мира и истории;
+`building.commit` повторно проверяет актуальное состояние и при успехе
+создаёт здание одной операцией истории. Ответ обоих запросов —
+`{ t: "building.result", worldId, requestId, action: "preview" | "commit",
+result: { valid: true, baseHeight } | { valid: false, reason } }`.
+При успешном подтверждении также отправляется `world.delta`. Технический
+сбой сообщается через `error` с тем же `requestId`.
 
 `road.preview` и `road.build` принимают `path` из последовательных тайлов,
 соседних по стороне или диагонали, и `profile` из каталога `ROAD_PROFILES`.

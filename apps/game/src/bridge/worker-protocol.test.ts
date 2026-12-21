@@ -3,6 +3,7 @@ import {
   GAME_CONSTANTS,
   isEdgeOverrideCommand,
   isBuildingCommand,
+  isBuildingResultMessage,
   isCommandRejection,
   isDemolishAreaCommand,
   isDemolishResultMessage,
@@ -408,8 +409,12 @@ it("validates the deferred building command shapes", () => {
   for (const rotation of [-1, 4, 90, 180, 270, 0.5]) {
     expect(isBuildingCommand({ ...place, rotation })).toBe(false);
   }
-  expect(isBuildingCommand({ ...place, size: [20, 20], rotation: 0 })).toBe(true);
-  expect(isBuildingCommand({ ...place, size: [20, 21], rotation: 0 })).toBe(false);
+  expect(isBuildingCommand({ ...place, size: [20, 20], rotation: 0 })).toBe(
+    true,
+  );
+  expect(isBuildingCommand({ ...place, size: [20, 21], rotation: 0 })).toBe(
+    false,
+  );
   expect(isBuildingCommand({ t: "building.remove", tile: [0, 0] })).toBe(true);
   expect(
     isBuildingCommand({
@@ -424,6 +429,42 @@ it("validates the deferred building command shapes", () => {
   expect(isBuildingCommand({ t: "building.remove", tile: [0.5, 0] })).toBe(
     false,
   );
+});
+
+it("validates building request correlation and result shapes", () => {
+  const command = {
+    t: "building.preview",
+    requestId: 2,
+    assetId: "core:building/test",
+    size: [2, 1],
+    origin: [0, 0],
+    rotation: 0,
+    terrace: "none",
+  };
+  expect(isBuildingCommand(command)).toBe(true);
+  expect(isBuildingCommand({ ...command, requestId: -1 })).toBe(false);
+  const result = {
+    t: "building.result",
+    worldId: 0,
+    requestId: 2,
+    action: "preview",
+    result: { valid: true, baseHeight: 3 },
+  };
+  expect(isBuildingResultMessage(result)).toBe(true);
+  expect(isBuildingResultMessage({ ...result, worldId: -1 })).toBe(false);
+  expect(isBuildingResultMessage({ ...result, requestId: -1 })).toBe(false);
+  expect(
+    isBuildingResultMessage({
+      ...result,
+      result: { valid: false, reason: { code: "footprint_occupied" } },
+    }),
+  ).toBe(true);
+  expect(
+    isBuildingResultMessage({
+      ...result,
+      result: { valid: false, reason: { code: "unknown" } },
+    }),
+  ).toBe(false);
 });
 
 it("structured-clones every new worker response", () => {

@@ -710,9 +710,7 @@ async function handleMessage(input: unknown): Promise<void> {
         "river-valley",
         "mountains",
         "bench_plateau",
-      ].includes(
-        source.preset,
-      ) &&
+      ].includes(source.preset) &&
       typeof source.seaLevelSteps === "number" &&
       Number.isInteger(source.seaLevelSteps) &&
       source.seaLevelSteps >= -seaLevelLimit &&
@@ -1176,7 +1174,9 @@ async function handleMessage(input: unknown): Promise<void> {
 
   if (input.t === "vehicles.request") {
     if (benchLoad && !benchLoad.meshApplied) {
-      throw new Error("Traffic requested before benchmark setup has completed.");
+      throw new Error(
+        "Traffic requested before benchmark setup has completed.",
+      );
     }
     if (!(world instanceof GeneratedWorld)) {
       workerScope.postMessage({
@@ -1628,6 +1628,82 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
+  if (input.t === "building.preview" || input.t === "building.commit") {
+    if (
+      !isBuildingCommand(input) ||
+      (input.t !== "building.preview" && input.t !== "building.commit")
+    ) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid building request.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const action = input.t === "building.preview" ? "preview" : "commit";
+    const currentWorld = world;
+    try {
+      const baseHeight = changeWorld(() =>
+        currentWorld.previewBuilding(
+          input.assetId,
+          input.size[0],
+          input.size[1],
+          input.origin[0],
+          input.origin[1],
+          input.rotation,
+        ),
+      );
+      if (action === "commit") {
+        const changed = changeWorld(() =>
+          currentWorld.placeBuilding(
+            input.assetId,
+            input.size[0],
+            input.size[1],
+            input.origin[0],
+            input.origin[1],
+            input.rotation,
+          ),
+        );
+        postChangedChunks(changed, ["terrain", "buildings"]);
+      }
+      workerScope.postMessage({
+        t: "building.result",
+        worldId: activeWorldId,
+        requestId: input.requestId,
+        action,
+        result: { valid: true, baseHeight },
+      });
+    } catch (error) {
+      const reason = rejectionReason(error);
+      if (!reason) {
+        const code =
+          error instanceof WebAssembly.RuntimeError
+            ? "WASM_PANIC"
+            : error instanceof ChunkSourceError
+              ? "CHUNK_SOURCE_FAILED"
+              : "WORKER_COMMAND_FAILED";
+        postError({
+          t: "error",
+          code,
+          message: getErrorMessage(error),
+          worldId: activeWorldId,
+          requestId: input.requestId,
+        });
+        if (code === "WASM_PANIC") workerScope.close();
+        return;
+      }
+      workerScope.postMessage({
+        t: "building.result",
+        worldId: activeWorldId,
+        requestId: input.requestId,
+        action,
+        result: { valid: false, reason },
+      });
+    }
+    return;
+  }
+
   if (input.t === "building.place" || input.t === "building.remove") {
     if (input.t === "building.place" && input.terrace !== "none") {
       postError({
@@ -1638,7 +1714,10 @@ async function handleMessage(input: unknown): Promise<void> {
       });
       return;
     }
-    if (!isBuildingCommand(input)) {
+    if (
+      !isBuildingCommand(input) ||
+      (input.t !== "building.place" && input.t !== "building.remove")
+    ) {
       postError({
         t: "error",
         code: "UNSUPPORTED_MESSAGE",
@@ -1726,7 +1805,11 @@ async function handleMessage(input: unknown): Promise<void> {
         !benchLoad.commandsComplete &&
         currentWorld instanceof GeneratedWorld
       ) {
-        pendingBenchRoads.push({ path: Array.from(tiles), profile, ...options });
+        pendingBenchRoads.push({
+          path: Array.from(tiles),
+          profile,
+          ...options,
+        });
         return;
       }
       const changed = changeWorld(() =>
@@ -2053,32 +2136,46 @@ async function handleMessage(input: unknown): Promise<void> {
               simulationTick: Number(countersJson.simulation_tick ?? 0),
               stopReasons: {
                 intersectionWait: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.intersection_wait ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.intersection_wait ?? 0,
                 ),
                 conflictZone: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.conflict_zone ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.conflict_zone ?? 0,
                 ),
                 mergeWait: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.merge_wait ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.merge_wait ?? 0,
                 ),
                 noRoute: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.no_route ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.no_route ?? 0,
                 ),
                 zoneEdge: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.zone_edge ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.zone_edge ?? 0,
                 ),
                 closedLane: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.closed_lane ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.closed_lane ?? 0,
                 ),
                 queue: Number(
-                  (countersJson.stop_reasons as Record<string, unknown> | undefined)
-                    ?.queue ?? 0,
+                  (
+                    countersJson.stop_reasons as
+                      Record<string, unknown> | undefined
+                  )?.queue ?? 0,
                 ),
               },
             }

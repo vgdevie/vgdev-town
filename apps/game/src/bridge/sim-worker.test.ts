@@ -160,6 +160,13 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       if (source.fail) throw sourceFailure();
       return JSON.stringify({ lanes: [], area: [minX, minZ, maxX, maxZ] });
     }
+    previewBuilding(_id: string, _w: number, _d: number, x: number) {
+      if (x < 0)
+        throw Object.assign(new Error("occupied"), {
+          reason: { code: "footprint_occupied" },
+        });
+      return 2;
+    }
     placeBuilding(_id: string, _w: number, _d: number, x: number, z: number) {
       const changed = [Math.floor(x / 16), Math.floor(z / 16)];
       this.undoStack.push({ changed, kind: 4 });
@@ -663,7 +670,10 @@ it("streams origin-relative traffic and rebuilds after road or marker edits", as
     command({ t: "origin.set", chunk: view.cameraChunk });
     command(view);
     expect(source.transitFrames).toHaveLength(0);
-    command({ t: "vehicles.request", requestedAtMs: performance.timeOrigin + 91 });
+    command({
+      t: "vehicles.request",
+      requestedAtMs: performance.timeOrigin + 91,
+    });
     await vi.waitFor(() => expect(source.transitFrames).toHaveLength(1));
     expect(source.transitFrames[0]).toEqual({
       elapsed: 0,
@@ -1005,6 +1015,77 @@ it("accepts building quarter-turn indices and rejects degree values", async () =
   expect(
     messages.filter((message) => message.t === "world.delta"),
   ).toMatchObject([{ chunks: [[0, 0, ["terrain", "buildings"]]] }]);
+});
+
+it("previews without a delta and acknowledges accepted or rejected building commits", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) =>
+    messages.push(message),
+  );
+  await import("./sim-worker");
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.t === "system.ready")).toBe(true),
+  );
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -16, minZ: -16, maxX: 15, maxZ: 15 },
+    source: { kind: "flat" },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.t === "world.ready")).toBe(true),
+  );
+  const request = {
+    assetId: "core:building/test",
+    size: [2, 1],
+    origin: [0, 0],
+    rotation: 0,
+    terrace: "none",
+  };
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: { ...request, t: "building.preview", requestId: 1 },
+  });
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: {
+      ...request,
+      origin: [-1, 0],
+      t: "building.commit",
+      requestId: 2,
+    },
+  });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "building.result")).toHaveLength(2),
+  );
+  expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(0);
+  expect(messages.filter((m) => m.t === "building.result")).toMatchObject([
+    { requestId: 1, action: "preview", result: { valid: true, baseHeight: 2 } },
+    {
+      requestId: 2,
+      action: "commit",
+      result: { valid: false, reason: { code: "footprint_occupied" } },
+    },
+  ]);
+  send({
+    t: "world.command",
+    worldId: 0,
+    command: { ...request, t: "building.commit", requestId: 3 },
+  });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "building.result")).toHaveLength(3),
+  );
+  expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(1);
 });
 
 it.each([

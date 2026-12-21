@@ -2,8 +2,10 @@ import {
   GAME_CONSTANTS,
   isDemolishResultMessage,
   isIntersectionInfoMessage,
+  isBuildingResultMessage,
 } from "@vgdev/shared";
 import type {
+  BuildingResultMessage,
   BufferTransferResultMessage,
   ChunkDataMessage,
   CommandRejection,
@@ -81,6 +83,11 @@ type PendingRequest =
   | {
       kind: "intersection";
       resolve: (message: IntersectionInfoMessage) => void;
+      reject: (error: Error) => void;
+    }
+  | {
+      kind: "building";
+      resolve: (message: BuildingResultMessage) => void;
       reject: (error: Error) => void;
     };
 
@@ -267,9 +274,7 @@ export class SimulationClient {
     return () => this.vehicleFrameListeners.delete(listener);
   }
 
-  onWorkerEvent(
-    listener: (message: WorkerEventMessage) => void,
-  ): () => void {
+  onWorkerEvent(listener: (message: WorkerEventMessage) => void): () => void {
     this.workerEventListeners.add(listener);
     return () => this.workerEventListeners.delete(listener);
   }
@@ -301,6 +306,14 @@ export class SimulationClient {
     this.pendingWorld?.reject(
       new Error("World initialization was superseded."),
     );
+    for (const [requestId, request] of this.pending) {
+      if (request.kind === "building") {
+        this.pending.delete(requestId);
+        request.reject(
+          new Error("Building request was superseded by a new world."),
+        );
+      }
+    }
     this.currentWorldId = id;
     this.worldReady = false;
     this.setHistoryState(undefined);
@@ -374,6 +387,33 @@ export class SimulationClient {
           t: "world.command",
           worldId,
           command: { t: "intersection.get", tile, requestId },
+        },
+        requestId,
+      );
+    });
+  }
+
+  async requestBuilding(
+    command: Omit<
+      Extract<SimWorkerCommand, { t: "building.preview" | "building.commit" }>,
+      "requestId"
+    >,
+  ): Promise<BuildingResultMessage> {
+    await this.waitUntilReady();
+    if (!this.isReady() || this.currentWorldId === undefined) {
+      throw new Error("Simulation world is not ready.");
+    }
+    const requestId = this.nextRequestId++;
+    const worldId = this.currentWorldId;
+    const worker = this.getWorker();
+    return new Promise((resolve, reject) => {
+      this.pending.set(requestId, { kind: "building", resolve, reject });
+      this.postMessage(
+        worker,
+        {
+          t: "world.command",
+          worldId,
+          command: { ...command, requestId },
         },
         requestId,
       );
@@ -502,6 +542,20 @@ export class SimulationClient {
       if (message.worldId !== this.currentWorldId) return;
       const pending = this.pending.get(message.requestId);
       if (pending?.kind === "export") {
+        this.pending.delete(message.requestId);
+        pending.resolve(message);
+      }
+      return;
+    }
+
+    if (message.t === "building.result") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      if (!isBuildingResultMessage(message)) {
+        this.handleWorkerFailure(new Error("Invalid building result."));
+        return;
+      }
+      const pending = this.pending.get(message.requestId);
+      if (pending?.kind === "building") {
         this.pending.delete(message.requestId);
         pending.resolve(message);
       }

@@ -140,6 +140,21 @@ fn place_building<S: ChunkSource>(
         .map_err(wasm_world_error)
 }
 
+fn preview_building<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    asset_id: &str,
+    width: u8,
+    depth: u8,
+    x: i32,
+    z: i32,
+    rotation: u8,
+) -> Result<i16, JsValue> {
+    world
+        .preview_building(asset_id, (width, depth), (x, z), rotation)
+        .map(|building| building.base_height)
+        .map_err(wasm_world_error)
+}
+
 fn set_edge_override<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     x: i32,
@@ -547,6 +562,19 @@ impl FlatWorld {
             .remove_trip_marker(x, z)
             .map(flatten_chunks)
             .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = previewBuilding)]
+    pub fn preview_building(
+        &mut self,
+        asset_id: &str,
+        width: u8,
+        depth: u8,
+        x: i32,
+        z: i32,
+        rotation: u8,
+    ) -> Result<i16, JsValue> {
+        preview_building(&mut self.world, asset_id, width, depth, x, z, rotation)
     }
 
     #[wasm_bindgen(js_name = placeBuilding)]
@@ -1283,6 +1311,19 @@ impl GeneratedWorld {
             .remove_trip_marker(x, z)
             .map(flatten_chunks)
             .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = previewBuilding)]
+    pub fn preview_building(
+        &mut self,
+        asset_id: &str,
+        width: u8,
+        depth: u8,
+        x: i32,
+        z: i32,
+        rotation: u8,
+    ) -> Result<i16, JsValue> {
+        preview_building(&mut self.world, asset_id, width, depth, x, z, rotation)
     }
 
     #[wasm_bindgen(js_name = placeBuilding)]

@@ -36,6 +36,7 @@ export type {
   BufferTransferResultMessage,
   BlueprintSavedMessage,
   BuildingCommand,
+  BuildingResultMessage,
   ChunkDataMessage,
   ChunkCoordinate,
   CommandRejection,
@@ -90,6 +91,7 @@ export type {
 } from "./worker-protocol.js";
 export {
   isBuildingCommand,
+  isBuildingResultMessage,
   isCommandRejection,
   isDemolishAreaCommand,
   isDemolishResultMessage,
