@@ -24,11 +24,12 @@
   ],
   "slope_shape": null,
   "tags": [
-    "unknown",
-    "unknown",
-    "unknown",
-    "unknown"
+    "residential",
+    "highrise",
+    "tower",
+    "apartment"
   ],
+  "trip_profile": { "residents": 220, "jobs": 4, "visitors": 12, "freight": 1 },
   "lods": [
     {
       "node": "LOD0",

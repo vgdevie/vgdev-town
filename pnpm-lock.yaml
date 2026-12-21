@@ -67,7 +67,11 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  tools/asset-validator: {}
+  tools/asset-validator:
+    dependencies:
+      ajv:
+        specifier: 8.17.1
+        version: 8.17.1
 
   tools/building-description:
     dependencies:

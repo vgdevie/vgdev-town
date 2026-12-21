@@ -1,0 +1,21 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/apartments_block_120",
+  "name": {
+    "en": "Apartments Block 120",
+    "uk": "Житловий блок 120"
+  },
+  "status": "approved",
+  "category": "residential",
+  "tags": [
+    "residential",
+    "lowrise",
+    "apartment"
+  ],
+  "trip_profile": {
+    "residents": 40,
+    "jobs": 0,
+    "visitors": 2,
+    "freight": 0
+  }
+}

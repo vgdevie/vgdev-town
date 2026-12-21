@@ -44,9 +44,9 @@ async function discoverBuildings() {
       },
     ),
   );
-  const approved = new Set(
+  const catalogEntries = new Map(
     (Array.isArray(catalog) ? catalog : (catalog.buildings ?? [])).map(
-      (entry) => entry.id,
+      (entry) => [entry.id, entry],
     ),
   );
   const buildings = [];
@@ -60,11 +60,13 @@ async function discoverBuildings() {
     if (!existsSync(descriptionFile)) continue;
     const text = await readFile(descriptionFile, "utf8");
     const value = JSON.parse(text);
-    if (!approved.has(value.id)) continue;
+    const catalogEntry = catalogEntries.get(value.id);
+    if (!catalogEntry || catalogEntry.status === "draft" || catalogEntry.status === "hidden") continue;
     buildings.push({
       name: entry.name,
       descriptionFile,
       value,
+      catalogEntry,
       hash: createHash("sha256").update(text).digest("hex"),
     });
   }
@@ -97,14 +99,18 @@ async function renderThumbnail(building, target) {
 }
 
 function catalogSource(buildings) {
-  const entries = buildings.map(({ name, value }) =>
+  const entries = buildings.map(({ name, value, catalogEntry }) =>
     [
       "  {",
       `    assetId: ${JSON.stringify(value.id)},`,
       `    directory: \`\${import.meta.env.BASE_URL}buildings/${name}\`,`,
       `    thumbnail: \`\${import.meta.env.BASE_URL}buildings/${name}/${THUMBNAIL}\`,`,
       `    size: [${value.footprint_tiles[0]}, ${value.footprint_tiles[1]}],`,
-      `    label: ${JSON.stringify(name)},`,
+      `    label: ${JSON.stringify(catalogEntry.name?.en ?? name)},`,
+      `    name: ${JSON.stringify(catalogEntry.name ?? { en: name })},`,
+      `    status: ${JSON.stringify(catalogEntry.status ?? "approved")},`,
+      `    category: ${JSON.stringify(catalogEntry.category ?? "")},`,
+      `    tags: ${JSON.stringify(catalogEntry.tags ?? [])},`,
       "  },",
     ].join("\n"),
   );

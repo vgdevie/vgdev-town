@@ -34,6 +34,7 @@ import {
 } from "./validate.mjs";
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
+import { orderGameplayKeys } from "../catalog/gameplay.mjs";
 import {
   bakeFacades as bakeFacadeBundle,
   blenderFailure,
@@ -427,6 +428,35 @@ async function init(folder, values) {
     models: { builder: null, critic: null },
   };
   await writeJson(join(folder, "result.json"), result);
+  const draftCategory =
+    hints.class === "civic"
+      ? "civic/education"
+      : hints.class === "industrial"
+        ? "industrial"
+        : hints.class === "commercial"
+          ? "commercial"
+          : "residential";
+  const draftId = `core:building/${basename(folder)}`;
+  const draftName = basename(folder)
+    .replaceAll("_", " ")
+    .replace(/(^|[ -])([a-z])/g, (_, prefix, letter) => `${prefix}${letter.toUpperCase()}`);
+  await writeJson(
+    join(folder, "gameplay.json"),
+    orderGameplayKeys({
+      schema: "building-gameplay/1",
+      id: draftId,
+      name: { en: draftName, uk: draftName },
+      status: "draft",
+      category: draftCategory,
+      tags: hints.class === "civic"
+        ? ["civic", "education"]
+        : hints.class === "commercial"
+          ? ["commercial"]
+          : hints.class === "industrial"
+            ? ["industrial"]
+            : ["residential"],
+    }),
+  );
   await writeFile(join(folder, "log.md"), "# Reconstruction log\n\n");
   await workspaceLog(
     folder,
@@ -2193,6 +2223,42 @@ async function accept(folder, id, result, assets, examples) {
     const output = join(asset, "build");
     await mkdir(output, { recursive: true });
     await writeFile(join(asset, "description.json"), text);
+    const gameplayDraft = await readJson(join(folder, "gameplay.json"));
+    const classification = description.class?.type;
+    const approvedCategory =
+      classification === "civic"
+        ? "civic/education"
+        : classification === "commercial"
+          ? "commercial"
+          : classification === "industrial"
+            ? "industrial"
+            : "residential";
+    const approvedGameplay =
+      gameplayDraft ??
+      {
+        schema: "building-gameplay/1",
+        id: description.id,
+        name: {
+          en: id.replaceAll("_", " ").replace(/(^|[ -])([a-z])/g, (_, prefix, letter) => `${prefix}${letter.toUpperCase()}`),
+        },
+        status: "approved",
+        category: approvedCategory,
+        tags:
+          classification === "civic"
+            ? ["civic", "education"]
+            : classification === "commercial"
+              ? ["commercial"]
+              : classification === "industrial"
+                ? ["industrial"]
+                : ["residential"],
+      };
+    approvedGameplay.id = description.id;
+    approvedGameplay.status = "approved";
+    if (!approvedGameplay.category) approvedGameplay.category = approvedCategory;
+    await writeJson(
+      join(asset, "gameplay.json"),
+      orderGameplayKeys(approvedGameplay),
+    );
     const input = join(folder, "input");
     const manifest = await readJson(join(input, "source.json"));
     const archivedInput = join(asset, "input");

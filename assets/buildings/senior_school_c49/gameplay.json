@@ -1,0 +1,25 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/senior_school_c49",
+  "name": {
+    "en": "Senior School C49",
+    "uk": "Середня школа C49"
+  },
+  "status": "approved",
+  "category": "civic/education",
+  "tags": [
+    "civic",
+    "school",
+    "education"
+  ],
+  "capacity": {
+    "students": 600,
+    "jobs": 50
+  },
+  "trip_profile": {
+    "residents": 0,
+    "jobs": 50,
+    "visitors": 600,
+    "freight": 2
+  }
+}

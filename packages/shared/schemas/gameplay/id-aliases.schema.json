@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vgdev-town.invalid/schemas/gameplay/id-aliases.schema.json",
+  "title": "Building id aliases",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "aliases"],
+  "properties": {
+    "schema": { "const": "building-id-aliases/1" },
+    "aliases": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[a-z0-9_]+(?:\\.[a-z0-9_]+)?:building/[a-z0-9_]+$" }
+    }
+  }
+}

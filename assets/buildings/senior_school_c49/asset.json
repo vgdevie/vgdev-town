@@ -24,11 +24,11 @@
   ],
   "slope_shape": null,
   "tags": [
-    "unknown",
-    "unknown",
-    "unknown",
-    "unknown"
+    "civic",
+    "school",
+    "education"
   ],
+  "trip_profile": { "residents": 0, "jobs": 50, "visitors": 600, "freight": 2 },
   "lods": [
     {
       "node": "LOD0",

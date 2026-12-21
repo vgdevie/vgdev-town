@@ -1,0 +1,47 @@
+{
+  "schema": "building-categories/1",
+  "categories": {
+    "residential": {
+      "name": { "en": "Residential", "uk": "Житлова нерухомість" },
+      "palette": 22,
+      "defaults": {
+        "trip_profile": { "residents": 40, "jobs": 0, "visitors": 2, "freight": 0 }
+      }
+    },
+    "residential/high": {
+      "name": { "en": "High-rise residential", "uk": "Житло у висотній забудові" },
+      "palette": 24,
+      "defaults": {
+        "trip_profile": { "residents": 220, "jobs": 4, "visitors": 12, "freight": 1 }
+      }
+    },
+    "commercial": {
+      "name": { "en": "Commercial", "uk": "Комерційна нерухомість" },
+      "palette": 46,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 40, "visitors": 120, "freight": 2 }
+      }
+    },
+    "civic": {
+      "name": { "en": "Civic", "uk": "Громадська нерухомість" },
+      "palette": 41
+    },
+    "civic/education": {
+      "name": { "en": "Education", "uk": "Освіта" },
+      "palette": 43,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 60, "visitors": 900, "freight": 2 },
+        "influence": [
+          { "kind": "service", "service": "education_secondary", "radius_tiles": 20, "capacity": 900 }
+        ]
+      }
+    },
+    "industrial": {
+      "name": { "en": "Industrial", "uk": "Промисловість" },
+      "palette": 52,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 80, "visitors": 10, "freight": 12 }
+      }
+    }
+  }
+}

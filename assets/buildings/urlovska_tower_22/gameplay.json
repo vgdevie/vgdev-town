@@ -1,0 +1,22 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/urlovska_tower_22",
+  "name": {
+    "en": "Urlovska Tower 22",
+    "uk": "Башта на Уловській 22"
+  },
+  "status": "approved",
+  "category": "residential/high",
+  "tags": [
+    "residential",
+    "highrise",
+    "tower",
+    "apartment"
+  ],
+  "trip_profile": {
+    "residents": 220,
+    "jobs": 4,
+    "visitors": 12,
+    "freight": 1
+  }
+}

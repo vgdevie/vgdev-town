@@ -12,6 +12,10 @@ export interface BuildingCatalogEntry {
   size: readonly [width: number, depth: number];
   /** Name of the approved asset folder, used as the tool label. */
   label: string;
+  name?: { en: string; uk?: string };
+  status?: "draft" | "approved" | "hidden";
+  category?: string;
+  tags?: readonly string[];
 }
 
 /** Filled from `assets/buildings/catalog.json` by `pnpm building:game-assets`. */

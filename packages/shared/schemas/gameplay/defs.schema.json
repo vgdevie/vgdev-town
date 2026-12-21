@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vgdev-town.invalid/schemas/gameplay/defs.schema.json",
+  "title": "VGDev gameplay definitions",
+  "type": "object",
+  "$defs": {
+    "localizedName": {
+      "type": "object",
+      "required": ["en"],
+      "properties": {
+        "en": { "type": "string", "minLength": 1 },
+        "uk": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "tripProfile": {
+      "type": "object",
+      "required": ["residents", "jobs", "visitors", "freight"],
+      "properties": {
+        "residents": { "type": "number", "minimum": 0, "x-unit": "people" },
+        "jobs": { "type": "number", "minimum": 0, "x-unit": "people" },
+        "visitors": { "type": "number", "minimum": 0, "x-unit": "people" },
+        "freight": { "type": "number", "minimum": 0 },
+        "vehicle_mix": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 },
+          "x-ui": { "widget": "number" }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

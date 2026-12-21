@@ -1,0 +1,17 @@
+{
+  "schema": "building-tags/1",
+  "tags": {
+    "residential": { "name": { "en": "Residential", "uk": "Житловий" } },
+    "lowrise": { "name": { "en": "Low-rise", "uk": "Мало поверховий" } },
+    "highrise": { "name": { "en": "High-rise", "uk": "Висотний" } },
+    "apartment": { "name": { "en": "Apartment", "uk": "Багатоквартирний" } },
+    "tower": { "name": { "en": "Tower", "uk": "Вежа" } },
+    "commercial": { "name": { "en": "Commercial", "uk": "Комерційний" } },
+    "shopping": { "name": { "en": "Shopping", "uk": "Торговельний" } },
+    "civic": { "name": { "en": "Civic", "uk": "Громадський" } },
+    "school": { "name": { "en": "School", "uk": "Школа" } },
+    "education": { "name": { "en": "Education", "uk": "Освіта" } },
+    "1970s": { "name": { "en": "1970s", "uk": "1970-і" } },
+    "1970_80s": { "name": { "en": "1970–1980s", "uk": "1970–1980-і" } }
+  }
+}

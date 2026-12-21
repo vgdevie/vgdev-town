@@ -1,0 +1,21 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/korona_high_36",
+  "name": {
+    "en": "Korona High 36",
+    "uk": "Корона 36"
+  },
+  "status": "approved",
+  "category": "commercial",
+  "tags": [
+    "commercial",
+    "shopping",
+    "highrise"
+  ],
+  "trip_profile": {
+    "residents": 0,
+    "jobs": 40,
+    "visitors": 120,
+    "freight": 2
+  }
+}

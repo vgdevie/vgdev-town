@@ -1,6 +1,11 @@
 import { readFile, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import buildingGameplaySchema from "../../packages/shared/schemas/gameplay/building.schema.json" with { type: "json" };
+import categoriesSchema from "../../packages/shared/schemas/gameplay/categories.schema.json" with { type: "json" };
+import tagsSchema from "../../packages/shared/schemas/gameplay/tags.schema.json" with { type: "json" };
+import aliasesSchema from "../../packages/shared/schemas/gameplay/id-aliases.schema.json" with { type: "json" };
 import {
   makeCliIssue,
   validateBuildingDescription,
@@ -29,6 +34,119 @@ async function exists(path) {
   } catch {
     return false;
   }
+}
+
+const gameplayAjv = new Ajv2020({
+  allErrors: true,
+  ownProperties: true,
+  strict: false,
+});
+const validateGameplaySchema = gameplayAjv.compile(buildingGameplaySchema);
+const validateCategoriesSchema = gameplayAjv.compile(categoriesSchema);
+const validateTagsSchema = gameplayAjv.compile(tagsSchema);
+const validateAliasesSchema = gameplayAjv.compile(aliasesSchema);
+
+async function validateGameplayFiles(absolute, assetJson, errors) {
+    const gameplayPath = resolve(absolute, "gameplay.json");
+    const gameplayExists = await exists(gameplayPath);
+    const managedAssetRoot = resolve(root, "assets/buildings");
+    if (!gameplayExists && !absolute.startsWith(managedAssetRoot)) return;
+    const registryRoot = resolve(root, "assets/registry");
+    const categoriesResult = await readJson(resolve(registryRoot, "categories.json"));
+    const tagsResult = await readJson(resolve(registryRoot, "tags.json"));
+    const aliasesResult = await readJson(resolve(registryRoot, "id-aliases.json"));
+
+    const registryValidators = [
+      [categoriesResult, validateCategoriesSchema, "categories"],
+      [tagsResult, validateTagsSchema, "tags"],
+      [aliasesResult, validateAliasesSchema, "id-aliases"],
+    ];
+    for (const [result, validator, name] of registryValidators) {
+      if (result.missing) {
+        errors.push(issue("GAMEPLAY_REGISTRY_MISSING", `/assets/registry/${name}.json`, `${name}.json is required`));
+      } else if (result.error || !validator(result.value)) {
+        errors.push(issue("GAMEPLAY_REGISTRY_SCHEMA_INVALID", `/assets/registry/${name}.json`, `${name}.json does not match its schema`));
+      }
+    }
+
+    const gameplayResult = await readJson(resolve(absolute, "gameplay.json"));
+    if (gameplayResult.missing) {
+      errors.push(issue("GAMEPLAY_MISSING", "/gameplay.json", "gameplay.json is required"));
+      return;
+    }
+    if (gameplayResult.error) {
+      errors.push(issue("JSON_PARSE_ERROR", "/gameplay.json", `could not read gameplay.json: ${gameplayResult.error.message}`));
+      return;
+    }
+    const gameplay = gameplayResult.value;
+    if (gameplay?.schema && gameplay.schema !== "building-gameplay/1") {
+      if (/^building-gameplay\/(\d+)$/.test(gameplay.schema)) {
+        const version = Number(gameplay.schema.match(/(\d+)$/)?.[1] ?? 0);
+        if (version > 1) errors.push(issue("GAMEPLAY_SCHEMA_NEWER", "/schema", `unsupported gameplay schema: ${gameplay.schema}`));
+      } else {
+        errors.push(issue("GAMEPLAY_SCHEMA_INVALID", "/schema", `unsupported gameplay schema: ${gameplay.schema}`));
+      }
+    }
+    if (!validateGameplaySchema(gameplay)) {
+      const unknown = validateGameplaySchema.errors?.some((item) =>
+        item.keyword === "additionalProperties",
+      );
+      errors.push(issue(
+        unknown ? "GAMEPLAY_UNKNOWN_FIELD" : "GAMEPLAY_SCHEMA_INVALID",
+        "/gameplay",
+        "gameplay.json does not match building gameplay schema",
+      ));
+    }
+
+    const categories = categoriesResult.value?.categories;
+    if (gameplay.category && categories) {
+      if (!Object.hasOwn(categories, gameplay.category)) {
+        errors.push(issue("GAMEPLAY_CATEGORY_UNKNOWN", "/category", `unknown category: ${gameplay.category}`));
+      } else {
+        const parts = gameplay.category.split("/");
+        for (let index = 1; index < parts.length; index += 1) {
+          if (!Object.hasOwn(categories, parts.slice(0, index).join("/"))) {
+            errors.push(issue("GAMEPLAY_CATEGORY_UNKNOWN", "/category", `category parent is missing: ${parts.slice(0, index).join("/")}`));
+      }
+    }
+    const tags = tagsResult.value?.tags;
+    if (Array.isArray(gameplay.tags) && tags) {
+      for (const tag of gameplay.tags) {
+        if (!Object.hasOwn(tags, tag)) {
+          errors.push(issue("GAMEPLAY_TAG_UNKNOWN", "/tags", `unknown tag: ${tag}`));
+        }
+      }
+    }
+
+    const folder = basename(absolute);
+    const assetId = assetJson?.id ?? "";
+    if (
+      absolute.startsWith(resolve(root, "assets/buildings")) &&
+      (gameplay.id !== assetId || gameplay.id !== `core:building/${folder}`)
+    ) {
+      errors.push(issue("GAMEPLAY_ID_MISMATCH", "/id", `gameplay id must match folder and asset.json: ${folder}`));
+    }
+
+    const aliases = aliasesResult.value?.aliases;
+    if (aliases && typeof aliases === "object") {
+      for (const [from, to] of Object.entries(aliases)) {
+        let current = from;
+        const visited = new Set();
+        while (Object.hasOwn(aliases, current)) {
+          if (visited.has(current)) {
+            errors.push(issue("ID_ALIAS_CYCLE", "/assets/registry/id-aliases.json", `id alias cycle includes ${current}`));
+            break;
+          }
+          visited.add(current);
+          current = aliases[current];
+        }
+        if (typeof to !== "string") {
+          errors.push(issue("ID_ALIAS_INVALID", "/aliases", `invalid alias target for ${from}`));
+        }
+      }
+  }
+}
+}
 }
 
 function collectFacades(description) {
@@ -223,6 +341,11 @@ export async function validateAsset(assetPath) {
 
   const assetJsonPath = resolve(absolute, "asset.json");
   const assetResult = await readJson(assetJsonPath);
+  await validateGameplayFiles(
+    absolute,
+    assetResult.value,
+    errors,
+  );
   let lodReport;
   if (assetResult.missing) {
     errors.push(

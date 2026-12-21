@@ -3,67 +3,130 @@
   "buildings": [
     {
       "id": "core:building/apartments_block_120",
-      "class": "unknown",
       "footprint": [
         2,
         2
       ],
       "tags": [
-        "unknown",
-        "unknown",
-        "unknown",
-        "unknown"
+        "residential",
+        "lowrise",
+        "apartment"
       ],
-      "version": 1
+      "version": 1,
+      "name": {
+        "en": "Apartments Block 120",
+        "uk": "Житловий блок 120"
+      },
+      "status": "approved",
+      "category": "residential",
+      "size_px": [
+        64,
+        39,
+        64
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 40,
+        "jobs": 0,
+        "visitors": 2,
+        "freight": 0
+      }
     },
     {
       "id": "core:building/apartments_block_42",
-      "class": "unknown",
       "footprint": [
         2,
         1
       ],
       "tags": [
-        "unknown",
-        "unknown",
-        "unknown",
-        "unknown"
+        "residential",
+        "lowrise",
+        "apartment"
       ],
-      "version": 1
+      "version": 1,
+      "name": {
+        "en": "Apartments Block 42",
+        "uk": "Житловий блок 42"
+      },
+      "status": "approved",
+      "category": "residential",
+      "size_px": [
+        64,
+        36,
+        32
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 40,
+        "jobs": 0,
+        "visitors": 2,
+        "freight": 0
+      }
     },
     {
       "id": "core:building/hrygorenka_19",
-      "class": "unknown",
       "footprint": [
         8,
         7
       ],
       "tags": [
-        "unknown",
-        "unknown",
-        "unknown",
-        "unknown"
+        "residential",
+        "lowrise",
+        "apartment"
       ],
-      "version": 1
+      "version": 1,
+      "name": {
+        "en": "Hrygorenka 19",
+        "uk": "Григоренка 19"
+      },
+      "status": "approved",
+      "category": "residential",
+      "size_px": [
+        256,
+        100,
+        224
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 40,
+        "jobs": 0,
+        "visitors": 2,
+        "freight": 0
+      }
     },
     {
       "id": "core:building/korona_high_36",
-      "class": "unknown",
       "footprint": [
         10,
         10
       ],
       "tags": [
-        "unknown",
-        "unknown",
-        "unknown",
-        "unknown"
+        "commercial",
+        "shopping",
+        "highrise"
       ],
-      "version": 1
+      "version": 1,
+      "name": {
+        "en": "Korona High 36",
+        "uk": "Корона 36"
+      },
+      "status": "approved",
+      "category": "commercial",
+      "size_px": [
+        320,
+        416,
+        320
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 40,
+        "visitors": 120,
+        "freight": 2
+      }
     },
     {
       "id": "core:building/school_large",
-      "class": "civic",
       "footprint": [
         4,
         4
@@ -71,40 +134,115 @@
       "tags": [
         "civic",
         "school",
-        "unknown",
-        "unknown"
+        "education"
       ],
-      "version": 1
+      "version": 1,
+      "class": "civic",
+      "name": {
+        "en": "Large School",
+        "uk": "Велика школа"
+      },
+      "status": "approved",
+      "category": "civic/education",
+      "size_px": [
+        128,
+        45,
+        128
+      ],
+      "preview": "preview.png",
+      "capacity": {
+        "students": 900,
+        "jobs": 60
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 60,
+        "visitors": 900,
+        "freight": 2
+      },
+      "influence": [
+        {
+          "kind": "service",
+          "service": "education_secondary",
+          "radius_tiles": 20,
+          "capacity": 900
+        }
+      ]
     },
     {
       "id": "core:building/senior_school_c49",
-      "class": "unknown",
       "footprint": [
         3,
         3
       ],
       "tags": [
-        "unknown",
-        "unknown",
-        "unknown",
-        "unknown"
+        "civic",
+        "school",
+        "education"
       ],
-      "version": 1
+      "version": 1,
+      "name": {
+        "en": "Senior School C49",
+        "uk": "Середня школа C49"
+      },
+      "status": "approved",
+      "category": "civic/education",
+      "size_px": [
+        96,
+        72,
+        96
+      ],
+      "preview": "preview.png",
+      "capacity": {
+        "students": 600,
+        "jobs": 50
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 50,
+        "visitors": 600,
+        "freight": 2
+      },
+      "influence": [
+        {
+          "kind": "service",
+          "service": "education_secondary",
+          "radius_tiles": 20,
+          "capacity": 900
+        }
+      ]
     },
     {
       "id": "core:building/urlovska_tower_22",
-      "class": "unknown",
       "footprint": [
         6,
         4
       ],
       "tags": [
-        "unknown",
-        "unknown",
-        "unknown",
-        "unknown"
+        "residential",
+        "highrise",
+        "tower",
+        "apartment"
       ],
-      "version": 1
+      "version": 1,
+      "name": {
+        "en": "Urlovska Tower 22",
+        "uk": "Башта на Уловській 22"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        192,
+        238,
+        128
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 220,
+        "jobs": 4,
+        "visitors": 12,
+        "freight": 1
+      }
     }
   ]
 }

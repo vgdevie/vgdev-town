@@ -1,0 +1,25 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/school_large",
+  "name": {
+    "en": "Large School",
+    "uk": "Велика школа"
+  },
+  "status": "approved",
+  "category": "civic/education",
+  "tags": [
+    "civic",
+    "school",
+    "education"
+  ],
+  "capacity": {
+    "students": 900,
+    "jobs": 60
+  },
+  "trip_profile": {
+    "residents": 0,
+    "jobs": 60,
+    "visitors": 900,
+    "freight": 2
+  }
+}

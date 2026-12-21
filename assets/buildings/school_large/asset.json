@@ -26,9 +26,9 @@
   "tags": [
     "civic",
     "school",
-    "unknown",
-    "unknown"
+    "education"
   ],
+  "trip_profile": { "residents": 0, "jobs": 60, "visitors": 900, "freight": 2 },
   "lods": [
     {
       "node": "LOD0",

@@ -17,7 +17,7 @@ import {
 import { createToolSubmenu, type ToolSubmenuRow } from "./submenu";
 
 const buildingLabel = (entry: BuildingCatalogEntry) =>
-  entry.label.replaceAll("_", " ");
+  entry.name?.en ?? entry.label.replaceAll("_", " ");
 
 export const TOOL_CHANGE_EVENT = "toolchange";
 
@@ -315,7 +315,7 @@ export function createBuildToolsPanel(
         button.className = "build-tools__item build-tools__item--building";
         button.dataset.toolId = id;
         button.dataset.kind = "tool";
-        button.setAttribute("aria-label", name);
+        button.setAttribute("aria-label", name.toLocaleLowerCase());
         button.setAttribute("aria-pressed", String(currentTool === id));
         const thumbnail = document.createElement("img");
         thumbnail.className = "build-tools__thumbnail";

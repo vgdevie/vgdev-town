@@ -4,5 +4,8 @@
   "type": "module",
   "bin": {
     "asset-validator": "./cli.mjs"
+  },
+  "dependencies": {
+    "ajv": "8.17.1"
   }
 }
