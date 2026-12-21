@@ -238,6 +238,8 @@ function emptyTrafficFrameStats(): TrafficFrameStats {
       queueWaitSMax: 0,
       tripsWaitingRoute: 0,
       nodesExpanded: 0,
+      routeLocalMs: 0,
+      routePartial: 0,
     },
     stopReasons: {
       intersectionWait: 0,
@@ -1264,6 +1266,8 @@ async function handleMessage(input: unknown): Promise<void> {
       route_queue_wait_s_max: number;
       trips_waiting_route: number;
       route_nodes_expanded: number;
+      route_local_ms: number;
+      route_partial: number;
     };
     const counters = JSON.parse(
       changeWorld(() => currentWorld.transitDebugCounters()),
@@ -1323,6 +1327,8 @@ async function handleMessage(input: unknown): Promise<void> {
         queueWaitSMax: tickStats.route_queue_wait_s_max,
         tripsWaitingRoute: tickStats.trips_waiting_route,
         nodesExpanded: tickStats.route_nodes_expanded,
+        routeLocalMs: tickStats.route_local_ms,
+        routePartial: tickStats.route_partial,
       },
       stopReasons: {
         intersectionWait: counters.stop_reasons?.intersection_wait ?? 0,

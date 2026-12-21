@@ -38,6 +38,10 @@ export function mergeTrafficFrameStats(
       treeMs: previous.routing.treeMs + next.routing.treeMs,
       queueWaitSMax: Math.max(previous.routing.queueWaitSMax, next.routing.queueWaitSMax),
       nodesExpanded: previous.routing.nodesExpanded + next.routing.nodesExpanded,
+      routeLocalMs:
+        (previous.routing.routeLocalMs ?? 0) + (next.routing.routeLocalMs ?? 0),
+      routePartial:
+        (previous.routing.routePartial ?? 0) + (next.routing.routePartial ?? 0),
     },
   };
 }

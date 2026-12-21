@@ -554,6 +554,8 @@ export interface TrafficFrameStats {
     queueWaitSMax: number;
     tripsWaitingRoute: number;
     nodesExpanded: number;
+    routeLocalMs?: number;
+    routePartial?: number;
   };
   stopReasons: TrafficDebugCounters["stopReasons"];
   microAgents: number;

@@ -323,7 +323,9 @@ export function createTrafficDebugPanel(
           `${stats.routing.treeMs.toFixed(2)} ms / ` +
           `${strings.trafficDebugQueueMetric} ${stats.routing.queueLen.toLocaleString()} / ` +
           `${stats.routing.queueWaitSMax.toFixed(2)} s ${strings.trafficDebugMaxWait} / ` +
-          `${stats.routing.tripsWaitingRoute.toLocaleString()} ${strings.trafficDebugWaiting}`;
+          `${stats.routing.tripsWaitingRoute.toLocaleString()} ${strings.trafficDebugWaiting} / ` +
+          `${(stats.routing.routeLocalMs ?? 0).toFixed(2)} ms local / ` +
+          `${(stats.routing.routePartial ?? 0).toLocaleString()} partial`;
       }
     },
     dispose() {

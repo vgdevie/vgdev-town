@@ -351,6 +351,9 @@ pub mod traffic {
     pub const ROUTE_TREE_CLOCK_STRIDE: i32 = 64;
     pub const ROUTE_LANDMARKS: i32 = 4;
     pub const ROUTE_BUDGET_MS: i32 = 2;
+    pub const ROUTE_BUDGET_MAX_MS: i32 = 4;
+    pub const ROUTE_QUEUE_ADAPTIVE_THRESHOLD: i32 = 50;
+    pub const ROUTE_TREE_WAIT_SECONDS: i32 = 1;
     pub const ROUTE_MAX_WAIT_SECONDS: i32 = 10;
     pub const ROUTE_WEIGHT_EPS: f64 = 0.1;
     pub const STUCK_REROUTE_SECONDS: i32 = 60;

@@ -2419,6 +2419,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       route_queue_wait_s_max: trafficStats?.routing.queueWaitSMax,
       trips_waiting_route: trafficStats?.routing.tripsWaitingRoute,
       route_nodes_expanded: trafficStats?.routing.nodesExpanded,
+      route_local_ms: trafficStats?.routing.routeLocalMs,
+      route_partial: trafficStats?.routing.routePartial,
       traffic_stop_intersection_wait:
         trafficStats?.stopReasons.intersectionWait,
       traffic_stop_conflict_zone: trafficStats?.stopReasons.conflictZone,

@@ -744,12 +744,13 @@ impl TrafficSimulation {
         &mut self,
         trip: &PendingCityTrip,
         already_counted: bool,
+        queued_wait_seconds: f64,
         deadline: f64,
         now_ms: &mut impl FnMut() -> f64,
     ) -> TreeRouteLookup {
         let wrap = trip.start.lane == trip.journey.finish.lane
             && trip.start.position >= trip.journey.finish.position;
-        self.route_planner.route_with_budget(
+        self.route_planner.route_with_budget_waited(
             trip.start.lane,
             trip.journey.finish.lane,
             trip.vehicle,
@@ -757,8 +758,21 @@ impl TrafficSimulation {
             wrap,
             true,
             already_counted,
+            queued_wait_seconds,
             deadline,
             now_ms,
+        )
+    }
+
+    pub(super) fn partial_city_route(&mut self, trip: &PendingCityTrip) -> Option<Vec<u32>> {
+        let wrap = trip.start.lane == trip.journey.finish.lane
+            && trip.start.position >= trip.journey.finish.position;
+        self.route_planner.partial_route(
+            trip.start.lane,
+            trip.journey.finish.lane,
+            trip.vehicle,
+            trip.bias,
+            wrap,
         )
     }
 
@@ -783,7 +797,7 @@ impl TrafficSimulation {
         {
             return;
         }
-        let Some(path) = (!expired).then_some(route).flatten() else {
+        let Some(path) = route else {
             self.route_refusals += 1;
             self.city.zones[from].no_target += 1;
             self.city.departures[trip.departure].credit =

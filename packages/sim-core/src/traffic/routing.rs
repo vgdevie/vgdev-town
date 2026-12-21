@@ -14,6 +14,8 @@ pub(crate) struct RouteSearchMetrics {
     pub cache_hits: u64,
     pub cache_misses: u64,
     pub invalidations: u64,
+    pub route_local_ms: f64,
+    pub route_partial: u64,
     pub route_trees: usize,
     pub route_tree_bytes: usize,
     pub route_tree_builds: u64,
@@ -57,6 +59,10 @@ impl Ord for OpenEdge {
 const UNASSIGNED: usize = usize::MAX;
 type Pair = (usize, usize, bool);
 type Cell = (i32, i32);
+
+pub(super) fn adjacent_destination_cells(left: Cell, right: Cell) -> bool {
+    (left.0 - right.0).abs() <= 1 && (left.1 - right.1).abs() <= 1
+}
 
 fn destination_cell(point: GraphPoint) -> Cell {
     let span = f64::from(config::ROUTE_DEST_CELL_TILES * crate::constants::grid::METERS_PER_TILE);
@@ -1373,7 +1379,12 @@ impl RoutePlanner {
                     bias,
                     cell: Some(cell),
                 };
+                let local_started = now_ms();
                 if let Some(suffix) = self.search_until(search, deadline, now_ms)? {
+                    let elapsed = (now_ms() - local_started).max(0.0);
+                    self.metrics.route_local_ms += elapsed;
+                    self.metrics.search_ms += elapsed;
+                    self.metrics.search_ms_max = self.metrics.search_ms_max.max(elapsed);
                     let (prefix_end, suffix_start) = edges[..=index]
                         .iter()
                         .enumerate()
@@ -1388,6 +1399,7 @@ impl RoutePlanner {
                     edges.extend(suffix.into_iter().skip(suffix_start + 1));
                     return Some(edges);
                 }
+                self.metrics.route_local_ms += (now_ms() - local_started).max(0.0);
                 if entrance == anchor {
                     break;
                 }
@@ -1449,6 +1461,33 @@ impl RoutePlanner {
         deadline: f64,
         now_ms: &mut impl FnMut() -> f64,
     ) -> TreeRouteLookup {
+        self.route_with_budget_waited(
+            start,
+            goal,
+            vehicle,
+            bias,
+            wrap,
+            record_metrics,
+            already_counted,
+            0.0,
+            deadline,
+            now_ms,
+        )
+    }
+
+    pub(super) fn route_with_budget_waited(
+        &mut self,
+        start: usize,
+        goal: usize,
+        vehicle: VehicleType,
+        bias: f64,
+        wrap: bool,
+        record_metrics: bool,
+        already_counted: bool,
+        queued_wait_seconds: f64,
+        deadline: f64,
+        now_ms: &mut impl FnMut() -> f64,
+    ) -> TreeRouteLookup {
         let Some((from, to, behind)) = self.graph.pair(start, goal) else {
             return TreeRouteLookup::Ready(None);
         };
@@ -1459,7 +1498,7 @@ impl RoutePlanner {
             cell: None,
         };
         if self.search_request != Some(direct) {
-            if let TreeRouteLookup::Ready(Some(path)) = self.lookup_tree_route(
+            match self.lookup_tree_route(
                 start,
                 goal,
                 vehicle,
@@ -1470,10 +1509,56 @@ impl RoutePlanner {
                 deadline,
                 now_ms,
             ) {
-                return TreeRouteLookup::Ready(Some(path));
+                result @ TreeRouteLookup::Ready(Some(_)) => return result,
+                TreeRouteLookup::Ready(None) => return TreeRouteLookup::Ready(None),
+                TreeRouteLookup::Pending => {
+                    if queued_wait_seconds < f64::from(config::ROUTE_TREE_WAIT_SECONDS)
+                        && !deadline.is_infinite()
+                    {
+                        return TreeRouteLookup::Pending;
+                    }
+                }
             }
         }
         self.direct_route(start, goal, vehicle, bias, wrap, deadline, now_ms)
+    }
+
+    pub(super) fn partial_route(
+        &mut self,
+        start: usize,
+        goal: usize,
+        vehicle: VehicleType,
+        bias: f64,
+        wrap: bool,
+    ) -> Option<Vec<u32>> {
+        let Some((from, to, _behind)) = self.graph.pair(start, goal) else {
+            return None;
+        };
+        let root = self.graph.cell_root(to);
+        let key = (root, self.variant(vehicle));
+        self.touch_tree_if_ready(key);
+        if let Some(tree) = self.trees.get(&key) {
+            if let Some(edges) = route_edges(&tree.steps, &self.graph, from, root, bias, false) {
+                if let Some(path) = project_lanes(
+                    &self.graph,
+                    &mut self.lane_previous,
+                    &mut self.lane_open,
+                    &edges,
+                    start,
+                    goal,
+                ) {
+                    self.metrics.route_partial += 1;
+                    return Some(path);
+                }
+            }
+        }
+        self.find_route_with_wrap(start, goal, vehicle, bias, wrap)
+    }
+
+    fn touch_tree_if_ready(&mut self, key: TreeKey) {
+        if self.trees.contains_key(&key) {
+            self.touch_tree(key);
+        }
     }
 
     fn direct_route(
@@ -1698,7 +1783,10 @@ impl RoutePlanner {
             };
             for &(id, penalty) in &self.graph.edges[current].turns {
                 let edge = &self.graph.edges[id];
-                if cell.is_some_and(|cell| edge.cell != cell || !edge.inside_cell) {
+                if cell.is_some_and(|cell| {
+                    (!edge.inside_cell && id != goal)
+                        || !adjacent_destination_cells(cell, edge.cell)
+                }) {
                     continue;
                 }
                 let cost = current_cost
