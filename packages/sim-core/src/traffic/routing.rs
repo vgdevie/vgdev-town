@@ -1,13 +1,9 @@
-#[cfg(test)]
 use std::cmp::Ordering;
-#[cfg(test)]
-use std::collections::BinaryHeap;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::Serialize;
 
-#[cfg(test)]
 use super::GraphPoint;
 use super::{diagnostic_now_ms, IntersectionControlKind, SimLane, SimManeuver, VehicleType};
 use crate::constants::traffic as config;
@@ -27,7 +23,6 @@ pub(crate) struct RouteSearchMetrics {
     pub nodes_expanded: u64,
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy)]
 struct OpenEdge {
     id: usize,
@@ -35,24 +30,20 @@ struct OpenEdge {
     estimate: f64,
 }
 
-#[cfg(test)]
 impl PartialEq for OpenEdge {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == Ordering::Equal
     }
 }
 
-#[cfg(test)]
 impl Eq for OpenEdge {}
 
-#[cfg(test)]
 impl PartialOrd for OpenEdge {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-#[cfg(test)]
 impl Ord for OpenEdge {
     fn cmp(&self, other: &Self) -> Ordering {
         other
@@ -65,6 +56,85 @@ impl Ord for OpenEdge {
 
 const UNASSIGNED: usize = usize::MAX;
 type Pair = (usize, usize, bool);
+type Cell = (i32, i32);
+
+fn destination_cell(point: GraphPoint) -> Cell {
+    let span = f64::from(config::ROUTE_DEST_CELL_TILES * crate::constants::grid::METERS_PER_TILE);
+    (
+        (point.x / span).floor() as i32,
+        (point.z / span).floor() as i32,
+    )
+}
+
+fn destination_roots(
+    edges: &[RoadEdge],
+    predecessors: &[Vec<(usize, f64)>],
+) -> BTreeMap<Cell, usize> {
+    // Prefer the largest mutually reachable group inside each cell so that
+    // the destination suffix seldom has to fall back to a global search.
+    let rank = |i: usize| {
+        (
+            predecessors[i].is_empty() || edges[i].turns.is_empty(),
+            edges[i].length,
+            i,
+        )
+    };
+    let mut visit = vec![false; edges.len()];
+    let mut finished = Vec::with_capacity(edges.len());
+    let mut stack = Vec::new();
+    for (id, edge) in edges.iter().enumerate() {
+        if !edge.inside_cell || visit[id] {
+            continue;
+        }
+        stack.push((id, false));
+        while let Some((current, expanded)) = stack.pop() {
+            if expanded {
+                finished.push(current);
+            } else if !std::mem::replace(&mut visit[current], true) {
+                stack.push((current, true));
+                stack.extend(edges[current].turns.iter().filter_map(|&(next, _)| {
+                    (edges[next].inside_cell && edges[next].cell == edge.cell && !visit[next])
+                        .then_some((next, false))
+                }));
+            }
+        }
+    }
+    let mut roots = BTreeMap::<Cell, (usize, usize)>::new();
+    for id in finished.into_iter().rev() {
+        if !visit[id] {
+            continue;
+        }
+        let cell = edges[id].cell;
+        let mut representative = id;
+        let mut size = 0;
+        stack.push((id, false));
+        visit[id] = false;
+        while let Some((current, _)) = stack.pop() {
+            size += 1;
+            if rank(current) < rank(representative) {
+                representative = current;
+            }
+            for &(previous, _) in &predecessors[current] {
+                if visit[previous] && edges[previous].cell == cell {
+                    visit[previous] = false;
+                    stack.push((previous, false));
+                }
+            }
+        }
+        if roots.get(&cell).is_none_or(|&(best, root)| {
+            size > best || (size == best && rank(representative) < rank(root))
+        }) {
+            roots.insert(cell, (size, representative));
+        }
+    }
+    for (id, edge) in edges.iter().enumerate() {
+        roots.entry(edge.cell).or_insert((0, id));
+    }
+    roots
+        .into_iter()
+        .map(|(cell, (_, root))| (cell, root))
+        .collect()
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Weights {
@@ -93,12 +163,11 @@ struct RoadEdge {
     signature: u64,
     noise: f64,
     sections: Vec<usize>,
-    #[cfg(test)]
     end: GraphPoint,
-    #[cfg(test)]
+    cell: Cell,
+    inside_cell: bool,
     length: f64,
     internal_penalty: f64,
-    #[cfg(test)]
     free_flow_cost: f64,
     // The actual lane connections are retained in `RoadGraph::incoming`.
     turns: Vec<(usize, f64)>,
@@ -106,7 +175,6 @@ struct RoadEdge {
     last_invalidated_weights: Weights,
 }
 
-#[cfg(test)]
 struct Landmark {
     from: Vec<f64>,
     to: Vec<f64>,
@@ -121,9 +189,8 @@ struct RoadGraph {
     regions: Vec<[i32; 2]>,
     dependencies: Vec<usize>,
     truck_penalty: bool,
-    #[cfg(test)]
+    cell_roots: BTreeMap<Cell, usize>,
     seconds_per_meter: f64,
-    #[cfg(test)]
     landmarks: Vec<Landmark>,
 }
 
@@ -252,7 +319,6 @@ impl RoadGraph {
                 chain.push(to);
                 last = to;
             }
-            #[cfg(test)]
             let length = chain
                 .iter()
                 .map(|&section| {
@@ -262,7 +328,6 @@ impl RoadGraph {
                         .fold(f64::INFINITY, f64::min)
                 })
                 .sum();
-            #[cfg(test)]
             let free_flow_cost = internal_penalty
                 + chain
                     .iter()
@@ -301,20 +366,26 @@ impl RoadGraph {
                 lanes[sections[to][0]].id.hash(&mut signature);
                 penalty.to_bits().hash(&mut signature);
             }
+            let end = *lanes[sections[last][0]]
+                .points
+                .last()
+                .expect("validated lane points");
+            let cell = destination_cell(end);
+            let inside_cell = chain
+                .iter()
+                .flat_map(|&section| &sections[section])
+                .flat_map(|&lane| &lanes[lane].points)
+                .all(|&point| destination_cell(point) == cell);
             edges.push(RoadEdge {
                 key: lanes[sections[head][0]].id.clone(),
                 signature: signature.finish(),
                 noise: route_noise(&lanes[sections[head][0]].id),
                 sections: chain,
-                #[cfg(test)]
-                end: *lanes[sections[last][0]]
-                    .points
-                    .last()
-                    .expect("validated lane points"),
-                #[cfg(test)]
+                end,
+                cell,
+                inside_cell,
                 length,
                 internal_penalty,
-                #[cfg(test)]
                 free_flow_cost,
                 turns: Vec::new(),
                 weights: Weights::default(),
@@ -335,12 +406,9 @@ impl RoadGraph {
                 predecessors[to].push((from, penalty));
             }
         }
-        #[cfg(test)]
         let max_speed =
             f64::from(config::ROUTE_MAX_SEARCH_SPEED_KMH) * config::METERS_PER_SECOND_PER_KMH;
-        #[cfg(test)]
         let mut meters_ratio: f64 = 1.0;
-        #[cfg(test)]
         for edge in &edges {
             for &(to, _) in &edge.turns {
                 let separation = distance(edge.end, edges[to].end);
@@ -353,6 +421,7 @@ impl RoadGraph {
             .iter()
             .flatten()
             .any(|&lane| truck_slow_road(&lanes[lane]));
+        let cell_roots = destination_roots(&edges, &predecessors);
         let mut graph = Self {
             dependencies: vec![UNASSIGNED; lanes.len()],
             edges,
@@ -371,9 +440,8 @@ impl RoadGraph {
             predecessors,
             regions: lanes.iter().map(|lane| lane.region).collect(),
             truck_penalty,
-            #[cfg(test)]
+            cell_roots,
             seconds_per_meter: meters_ratio / max_speed * (1.0 - config::ROUTE_DRIVER_BIAS_SIGMA),
-            #[cfg(test)]
             landmarks: Vec::new(),
         };
         for edge in &graph.edges {
@@ -384,10 +452,7 @@ impl RoadGraph {
             }
         }
         graph.update_weights(lanes);
-        #[cfg(test)]
-        {
-            graph.landmarks = graph.landmark_distances();
-        }
+        graph.landmarks = graph.landmark_distances();
         for edge in &mut graph.edges {
             edge.last_invalidated_weights = edge.weights;
         }
@@ -415,7 +480,6 @@ impl RoadGraph {
         }
     }
 
-    #[cfg(test)]
     fn landmark_distances(&self) -> Vec<Landmark> {
         let count = self.edges.len();
         if count < config::ROUTE_LANDMARKS as usize {
@@ -429,7 +493,7 @@ impl RoadGraph {
                 // Free flow and the most favorable bias bound every live weight below.
                 let cost = turn
                     + target.free_flow_cost
-                        * (1.0 - (target.noise * config::ROUTE_DRIVER_BIAS_SIGMA / 2.0).abs());
+                        * (1.0 - (target.noise * config::ROUTE_DRIVER_BIAS_SIGMA).abs());
                 forward[from].push((to, cost));
                 reverse[to].push((from, cost));
             }
@@ -462,7 +526,6 @@ impl RoadGraph {
         landmarks
     }
 
-    #[cfg(test)]
     fn lower_bound(&self, current: usize, goal: usize) -> f64 {
         let direct =
             distance(self.edges[current].end, self.edges[goal].end) * self.seconds_per_meter;
@@ -472,6 +535,10 @@ impl RoadGraph {
                 .max(landmark.from[goal] - landmark.from[current])
                 .max(landmark.to[current] - landmark.to[goal])
         })
+    }
+
+    fn cell_root(&self, edge: usize) -> usize {
+        self.cell_roots[&self.edges[edge].cell]
     }
 
     fn pair(&self, start: usize, goal: usize) -> Option<Pair> {
@@ -581,10 +648,6 @@ impl IndexedMinHeap {
 const NO_TURN: u8 = u8::MAX;
 const PASSENGER_TREE: usize = 0;
 const TRUCK_TREE: usize = 1;
-const _: () = assert!(
-    config::ROUTE_TREES >= crate::constants::world_format::MAX_TRIP_MARKERS,
-    "every trip marker must fit its own destination tree"
-);
 
 /// Turn indices into `RoadEdge::turns` towards the goal; costs live only in the builder.
 #[derive(Clone, Copy)]
@@ -626,6 +689,14 @@ struct TreeBuilder {
 }
 
 impl TreeBuilder {
+    fn required_bytes(count: usize) -> usize {
+        count.saturating_mul(
+            std::mem::size_of::<f64>()
+                + 2 * std::mem::size_of::<usize>()
+                + std::mem::size_of::<TreeStep>(),
+        )
+    }
+
     fn new(count: usize) -> Self {
         Self {
             key: None,
@@ -667,6 +738,23 @@ struct RouteTree {
 pub(super) enum TreeRouteLookup {
     Pending,
     Ready(Option<Vec<u32>>),
+}
+
+impl TreeRouteLookup {
+    fn ready(self) -> Option<Vec<u32>> {
+        match self {
+            Self::Ready(route) => route,
+            Self::Pending => unreachable!("search without a deadline finishes"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct SearchRequest {
+    pair: Pair,
+    vehicle: VehicleType,
+    bias: f64,
+    cell: Option<Cell>,
 }
 
 fn tree_vehicle(variant: usize) -> VehicleType {
@@ -724,8 +812,8 @@ fn tree_step(
     };
     let alt = second
         .filter(|&(total, next, index)| {
-            let local = graph.edges[edge].turns[index].1
-                + graph.edges[next].weights.for_vehicle(vehicle);
+            let local =
+                graph.edges[edge].turns[index].1 + graph.edges[next].weights.for_vehicle(vehicle);
             total - best_total <= local * config::ROUTE_DRIVER_BIAS_SIGMA / 2.0
         })
         .map_or(NO_TURN, |(_, _, index)| index as u8);
@@ -797,14 +885,13 @@ pub(super) struct RoutePlanner {
     generation: u64,
     refresh_cursor: usize,
     refresh_keys: Vec<TreeKey>,
-    #[cfg(test)]
     costs: Vec<f64>,
-    #[cfg(test)]
+    estimates: Vec<f64>,
     previous: Vec<usize>,
-    #[cfg(test)]
     touched: Vec<usize>,
-    #[cfg(test)]
-    open: BinaryHeap<OpenEdge>,
+    open: IndexedMinHeap,
+    search_request: Option<SearchRequest>,
+    search_elapsed: f64,
     lane_previous: Vec<usize>,
     lane_open: Vec<(usize, usize)>,
     metrics: RouteSearchMetrics,
@@ -831,19 +918,24 @@ impl RoutePlanner {
             warm_queue: VecDeque::new(),
             refresh_queue: VecDeque::new(),
             queued: BTreeMap::new(),
-            builder: TreeBuilder::new(count),
+            builder: TreeBuilder::new(
+                if TreeBuilder::required_bytes(count) < config::ROUTE_TREE_BUDGET_BYTES as usize {
+                    count
+                } else {
+                    0
+                },
+            ),
             lookup: 0,
             generation: 0,
             refresh_cursor: 0,
             refresh_keys: Vec::with_capacity(config::ROUTE_TREE_REFRESH_PER_SAMPLE as usize),
-            #[cfg(test)]
             costs: vec![f64::INFINITY; count],
-            #[cfg(test)]
+            estimates: vec![f64::INFINITY; count],
             previous: vec![UNASSIGNED; count],
-            #[cfg(test)]
             touched: Vec::with_capacity(count),
-            #[cfg(test)]
-            open: BinaryHeap::with_capacity(count),
+            open: IndexedMinHeap::new(count),
+            search_request: None,
+            search_elapsed: 0.0,
             lane_previous: vec![UNASSIGNED; lanes.len() * 2],
             lane_open: Vec::with_capacity(lanes.len()),
             metrics: RouteSearchMetrics::default(),
@@ -862,9 +954,22 @@ impl RoutePlanner {
 
     fn update_tree_metrics(&mut self) {
         self.metrics.route_trees = self.trees.len();
-        self.metrics.route_tree_bytes =
-            self.trees.len() * self.graph.edges.len() * std::mem::size_of::<TreeStep>()
-                + self.builder.bytes();
+        self.metrics.route_tree_bytes = self.trees.len() * self.tree_bytes() + self.builder.bytes();
+    }
+
+    fn tree_bytes(&self) -> usize {
+        self.graph.edges.len() * std::mem::size_of::<TreeStep>()
+            + std::mem::size_of::<(TreeKey, RouteTree)>()
+            + std::mem::size_of::<(u64, TreeKey)>()
+    }
+
+    fn tree_limit(&self) -> usize {
+        if self.builder.steps.is_empty() {
+            return 0;
+        }
+        ((config::ROUTE_TREE_BUDGET_BYTES as usize).saturating_sub(self.builder.bytes())
+            / self.tree_bytes())
+        .min(config::ROUTE_TREES as usize)
     }
 
     pub(super) fn inherit_cache(&mut self, previous: &Self) {
@@ -900,8 +1005,10 @@ impl RoutePlanner {
         self.generation = previous.generation;
         let mut invalidated = 0;
         for (&(goal, variant), old) in &previous.trees {
-            let new_goal =
-                remap[goal].filter(|_| variant == PASSENGER_TREE || self.graph.truck_penalty);
+            let new_goal = remap[goal].filter(|&edge| {
+                self.graph.cell_root(edge) == edge
+                    && (variant == PASSENGER_TREE || self.graph.truck_penalty)
+            });
             let (Some(new_goal), Some(steps)) = (
                 new_goal,
                 new_goal.and_then(|_| self.remap_steps(previous, &remap, &old.steps)),
@@ -910,7 +1017,10 @@ impl RoutePlanner {
                 continue;
             };
             let key = (new_goal, variant);
-            if self.trees.len() >= config::ROUTE_TREES as usize {
+            if self.tree_limit() == 0 {
+                break;
+            }
+            if self.trees.len() >= self.tree_limit() {
                 self.evict_tree();
             }
             self.lru.insert((old.last_used, key));
@@ -963,30 +1073,23 @@ impl RoutePlanner {
     }
 
     pub(super) fn queue_warm_destinations(&mut self, destinations: &[(usize, u64)]) {
-        let mut ordered = destinations.to_vec();
+        let mut capacities = BTreeMap::new();
+        for &(lane, capacity) in destinations {
+            if let Some(&edge) = self
+                .graph
+                .lane_edge
+                .get(lane)
+                .filter(|&&edge| edge != UNASSIGNED)
+            {
+                *capacities.entry(self.graph.cell_root(edge)).or_insert(0) += capacity;
+            }
+        }
+        let mut ordered: Vec<_> = capacities.into_iter().collect();
         ordered.sort_unstable_by(|(lane_a, capacity_a), (lane_b, capacity_b)| {
             capacity_b.cmp(capacity_a).then_with(|| lane_a.cmp(lane_b))
         });
-        let mut queued = 0;
-        for (lane, _) in ordered {
-            let Some(&goal) = self.graph.lane_edge.get(lane) else {
-                continue;
-            };
-            if goal == UNASSIGNED {
-                continue;
-            }
-            let key = (goal, PASSENGER_TREE);
-            if self.trees.contains_key(&key)
-                || self.queued.contains_key(&key)
-                || self.builder.key == Some(key)
-            {
-                continue;
-            }
-            if queued >= config::ROUTE_TREES as usize {
-                return;
-            }
-            queued += 1;
-            self.request_build(key, BuildKind::Warm);
+        for (root, _) in ordered.into_iter().take(self.tree_limit()) {
+            self.request_build((root, PASSENGER_TREE), BuildKind::Warm);
         }
     }
 
@@ -999,6 +1102,9 @@ impl RoutePlanner {
     }
 
     fn request_build(&mut self, key: TreeKey, kind: BuildKind) {
+        if self.tree_limit() == 0 || (kind != BuildKind::Refresh && self.trees.contains_key(&key)) {
+            return;
+        }
         if self.builder.key == Some(key) {
             if kind.rank() > self.builder.kind.rank() {
                 self.builder.kind = kind;
@@ -1047,15 +1153,15 @@ impl RoutePlanner {
         self.advance(deadline, now_ms, false);
     }
 
-    /// Builds only trees that queued trips are waiting for; warm-up and
-    /// congestion refreshes stay paused until the caller serves ready routes.
+    /// Builds only requested trees; warm-up and refreshes wait until after
+    /// route requests have had their share of the deadline.
     pub(super) fn advance_waiting_trees(&mut self, deadline: f64, now_ms: impl FnMut() -> f64) {
         self.advance(deadline, now_ms, true);
     }
 
     fn advance(&mut self, deadline: f64, mut now_ms: impl FnMut() -> f64, waiting_only: bool) {
         while now_ms() < deadline {
-            // Trips wait only for missing trees; warm-up and refreshes yield to them.
+            // Warm-up and refreshes yield to cells used by current trips.
             if self.builder.key.is_some() && self.builder.kind != BuildKind::Waiting {
                 if !self.waiting_queue.is_empty() {
                     self.requeue_builder();
@@ -1135,7 +1241,7 @@ impl RoutePlanner {
             std::mem::swap(&mut tree.steps, &mut self.builder.steps);
             tree.generation = generation;
         } else {
-            let mut steps = if self.trees.len() >= config::ROUTE_TREES as usize {
+            let mut steps = if self.trees.len() >= self.tree_limit() {
                 self.evict_tree()
             } else {
                 vec![NO_STEP; self.graph.edges.len()]
@@ -1165,10 +1271,11 @@ impl RoutePlanner {
     ) -> Option<u64> {
         let (_, to, _) = self.graph.pair(start, goal)?;
         self.trees
-            .get(&(to, self.variant(vehicle)))
+            .get(&(self.graph.cell_root(to), self.variant(vehicle)))
             .map(|tree| tree.generation)
     }
 
+    #[cfg(test)]
     pub(super) fn route_from_tree(
         &mut self,
         start: usize,
@@ -1177,13 +1284,38 @@ impl RoutePlanner {
         bias: f64,
         wrap: bool,
         record_metrics: bool,
-        already_waiting: bool,
+        already_counted: bool,
+    ) -> TreeRouteLookup {
+        self.lookup_tree_route(
+            start,
+            goal,
+            vehicle,
+            bias,
+            wrap,
+            record_metrics,
+            already_counted,
+            f64::INFINITY,
+            &mut || 0.0,
+        )
+    }
+
+    fn lookup_tree_route(
+        &mut self,
+        start: usize,
+        goal: usize,
+        vehicle: VehicleType,
+        bias: f64,
+        wrap: bool,
+        record_metrics: bool,
+        already_counted: bool,
+        deadline: f64,
+        now_ms: &mut impl FnMut() -> f64,
     ) -> TreeRouteLookup {
         let Some((from, to, behind)) = self.graph.pair(start, goal) else {
             return TreeRouteLookup::Ready(None);
         };
         let wrap = from == to && (behind || wrap);
-        let count = record_metrics && !already_waiting;
+        let count = record_metrics && !already_counted;
         if from == to && !wrap {
             if count {
                 self.metrics.cache_hits += 1;
@@ -1197,7 +1329,8 @@ impl RoutePlanner {
                 goal,
             ));
         }
-        let key = (to, self.variant(vehicle));
+        let root = self.graph.cell_root(to);
+        let key = (root, self.variant(vehicle));
         if !self.trees.contains_key(&key) {
             if count {
                 self.metrics.cache_misses += 1;
@@ -1209,7 +1342,58 @@ impl RoutePlanner {
             self.metrics.cache_hits += 1;
         }
         self.touch_tree(key);
-        let edges = route_edges(&self.trees[&key].steps, &self.graph, from, to, bias, wrap);
+        let cell = self.graph.edges[to].cell;
+        let edges = if wrap || (root != to && !self.graph.edges[to].inside_cell) {
+            None
+        } else if self.graph.edges[from].cell == cell {
+            Some(vec![from])
+        } else {
+            route_edges(
+                &self.trees[&key].steps,
+                &self.graph,
+                from,
+                root,
+                bias,
+                false,
+            )
+        };
+        let edges = edges.and_then(|mut edges| {
+            if let Some(exact) = edges.iter().position(|&edge| edge == to) {
+                edges.truncate(exact + 1);
+                return Some(edges);
+            }
+            let entrance = edges
+                .iter()
+                .position(|&edge| self.graph.edges[edge].cell == cell)?;
+            let anchor = edges.len() - 1;
+            for index in [entrance, anchor] {
+                let search = SearchRequest {
+                    pair: (edges[index], to, false),
+                    vehicle,
+                    bias,
+                    cell: Some(cell),
+                };
+                if let Some(suffix) = self.search_until(search, deadline, now_ms)? {
+                    let (prefix_end, suffix_start) = edges[..=index]
+                        .iter()
+                        .enumerate()
+                        .find_map(|(prefix_end, edge)| {
+                            suffix
+                                .iter()
+                                .position(|other| other == edge)
+                                .map(|suffix_start| (prefix_end, suffix_start))
+                        })
+                        .expect("local suffix starts on the tree path");
+                    edges.truncate(prefix_end + 1);
+                    edges.extend(suffix.into_iter().skip(suffix_start + 1));
+                    return Some(edges);
+                }
+                if entrance == anchor {
+                    break;
+                }
+            }
+            None
+        });
         TreeRouteLookup::Ready(edges.and_then(|edges| {
             project_lanes(
                 &self.graph,
@@ -1235,13 +1419,110 @@ impl RoutePlanner {
         if from == to && !(behind || wrap) {
             return true;
         }
-        let key = (to, self.variant(vehicle));
+        let key = (self.graph.cell_root(to), self.variant(vehicle));
         if self.trees.contains_key(&key) {
             return true;
         }
         self.metrics.cache_misses += 1;
         self.request_build(key, BuildKind::Waiting);
         false
+    }
+
+    pub(super) fn has_ready_tree(&self, goal: usize, vehicle: VehicleType) -> bool {
+        self.graph.lane_edge.get(goal).is_some_and(|&edge| {
+            edge != UNASSIGNED
+                && self
+                    .trees
+                    .contains_key(&(self.graph.cell_root(edge), self.variant(vehicle)))
+        })
+    }
+
+    pub(super) fn route_with_budget(
+        &mut self,
+        start: usize,
+        goal: usize,
+        vehicle: VehicleType,
+        bias: f64,
+        wrap: bool,
+        record_metrics: bool,
+        already_counted: bool,
+        deadline: f64,
+        now_ms: &mut impl FnMut() -> f64,
+    ) -> TreeRouteLookup {
+        let Some((from, to, behind)) = self.graph.pair(start, goal) else {
+            return TreeRouteLookup::Ready(None);
+        };
+        let direct = SearchRequest {
+            pair: (from, to, from == to && (behind || wrap)),
+            vehicle,
+            bias,
+            cell: None,
+        };
+        if self.search_request != Some(direct) {
+            if let TreeRouteLookup::Ready(Some(path)) = self.lookup_tree_route(
+                start,
+                goal,
+                vehicle,
+                bias,
+                wrap,
+                record_metrics,
+                already_counted,
+                deadline,
+                now_ms,
+            ) {
+                return TreeRouteLookup::Ready(Some(path));
+            }
+        }
+        self.direct_route(start, goal, vehicle, bias, wrap, deadline, now_ms)
+    }
+
+    fn direct_route(
+        &mut self,
+        start: usize,
+        goal: usize,
+        vehicle: VehicleType,
+        bias: f64,
+        wrap: bool,
+        deadline: f64,
+        now_ms: &mut impl FnMut() -> f64,
+    ) -> TreeRouteLookup {
+        let Some((from, to, behind)) = self.graph.pair(start, goal) else {
+            return TreeRouteLookup::Ready(None);
+        };
+        let request = SearchRequest {
+            pair: (from, to, from == to && (behind || wrap)),
+            vehicle,
+            bias,
+            cell: None,
+        };
+        let started = now_ms();
+        let result = self.search_until(request, deadline, now_ms);
+        let elapsed = (now_ms() - started).max(0.0);
+        self.search_elapsed += elapsed;
+        self.metrics.search_ms += elapsed;
+        self.metrics.search_ms_max = self.metrics.search_ms_max.max(self.search_elapsed);
+        let Some(edges) = result else {
+            return TreeRouteLookup::Pending;
+        };
+        self.metrics.searches += 1;
+        TreeRouteLookup::Ready(edges.and_then(|edges| {
+            project_lanes(
+                &self.graph,
+                &mut self.lane_previous,
+                &mut self.lane_open,
+                &edges,
+                start,
+                goal,
+            )
+        }))
+    }
+
+    pub(super) fn search_pending(&self) -> bool {
+        self.search_request.is_some()
+    }
+
+    pub(super) fn cancel_search(&mut self) {
+        self.search_request = None;
     }
 
     pub(super) fn find_route(
@@ -1262,29 +1543,18 @@ impl RoutePlanner {
         bias: f64,
         wrap: bool,
     ) -> Option<Vec<u32>> {
-        match self.route_from_tree(start, goal, vehicle, bias, wrap, true, false) {
-            TreeRouteLookup::Ready(route) => route,
-            TreeRouteLookup::Pending => {
-                let (_, goal_edge, _) = self.graph.pair(start, goal)?;
-                self.build_tree_now((goal_edge, self.variant(vehicle)));
-                match self.route_from_tree(start, goal, vehicle, bias, wrap, false, true) {
-                    TreeRouteLookup::Ready(route) => route,
-                    TreeRouteLookup::Pending => None,
-                }
-            }
-        }
-    }
-
-    fn build_tree_now(&mut self, key: TreeKey) {
-        if self.builder.key != Some(key) {
-            self.requeue_builder();
-            if let Some(kind) = self.queued.remove(&key) {
-                self.queue_mut(kind).retain(|queued| *queued != key);
-            }
-            self.builder.begin(key, BuildKind::Waiting);
-        }
-        while !self.step_builder(f64::INFINITY, &mut || 0.0) {}
-        self.install_built_tree();
+        self.route_with_budget(
+            start,
+            goal,
+            vehicle,
+            bias,
+            wrap,
+            true,
+            false,
+            f64::INFINITY,
+            &mut diagnostic_now_ms,
+        )
+        .ready()
     }
 
     fn touch_tree(&mut self, key: TreeKey) {
@@ -1312,7 +1582,12 @@ impl RoutePlanner {
         bias: f64,
     ) -> Option<f64> {
         let (from, to, wrap) = self.graph.pair(start, goal)?;
-        let path = self.search((from, to, wrap), vehicle, bias)?;
+        let path = self.search(SearchRequest {
+            pair: (from, to, wrap),
+            vehicle,
+            bias,
+            cell: None,
+        })?;
         let _ = path;
         Some(self.costs[to])
     }
@@ -1329,7 +1604,7 @@ impl RoutePlanner {
     pub(super) fn is_building(&self, goal_lane: usize) -> bool {
         self.builder
             .key
-            .is_some_and(|(goal, _)| self.graph.lane_edge.get(goal_lane) == Some(&goal))
+            .is_some_and(|(goal, _)| self.graph.cell_root(self.graph.lane_edge[goal_lane]) == goal)
     }
 
     /// Cost of the unbiased tree path, measured like the A* oracle.
@@ -1337,8 +1612,9 @@ impl RoutePlanner {
     pub(super) fn tree_cost(&self, start: usize, goal: usize, vehicle: VehicleType) -> Option<f64> {
         let (from, to, wrap) = self.graph.pair(start, goal)?;
         let variant = self.variant(vehicle);
-        let tree = self.trees.get(&(to, variant))?;
-        let path = route_edges(&tree.steps, &self.graph, from, to, 0.0, wrap)?;
+        let root = self.graph.cell_root(to);
+        let tree = self.trees.get(&(root, variant))?;
+        let path = route_edges(&tree.steps, &self.graph, from, root, 0.0, wrap)?;
         Some(
             path.windows(2)
                 .map(|pair| {
@@ -1358,44 +1634,74 @@ impl RoutePlanner {
     }
 
     #[cfg(test)]
-    fn search(
+    fn search(&mut self, request: SearchRequest) -> Option<Vec<usize>> {
+        self.search_until(request, f64::INFINITY, &mut || 0.0)
+            .expect("search without a deadline finishes")
+    }
+
+    // Outer None means the search can resume; inner None means no path exists.
+    fn search_until(
         &mut self,
-        (start, goal, wrap): Pair,
-        vehicle: VehicleType,
-        bias: f64,
-    ) -> Option<Vec<usize>> {
-        for edge in self.touched.drain(..) {
-            self.costs[edge] = f64::INFINITY;
-        }
-        self.open.clear();
-        if !wrap {
-            self.costs[start] = 0.0;
-            self.previous[start] = UNASSIGNED;
-            self.touched.push(start);
-        }
-        self.open.push(OpenEdge {
-            id: start,
-            cost: 0.0,
-            estimate: 0.0,
-        });
-        while let Some(current) = self.open.pop() {
-            if current.cost > self.costs[current.id] {
-                continue;
+        request: SearchRequest,
+        deadline: f64,
+        now_ms: &mut impl FnMut() -> f64,
+    ) -> Option<Option<Vec<usize>>> {
+        let SearchRequest {
+            pair: (start, goal, wrap),
+            vehicle,
+            bias,
+            cell,
+        } = request;
+        if self.search_request != Some(request) {
+            self.search_request = Some(request);
+            self.search_elapsed = 0.0;
+            for edge in self.touched.drain(..) {
+                self.costs[edge] = f64::INFINITY;
             }
-            if current.id == goal && (!wrap || current.cost > 0.0) {
+            self.open.clear();
+            if !wrap {
+                self.costs[start] = 0.0;
+                self.previous[start] = UNASSIGNED;
+                self.touched.push(start);
+            }
+            self.estimates[start] = 0.0;
+            self.open.push_or_decrease(start, &self.estimates);
+        }
+        let stride = config::ROUTE_TREE_CLOCK_STRIDE.max(1) as usize;
+        for expanded in 0.. {
+            if expanded % stride == 0 && now_ms() >= deadline {
+                return None;
+            }
+            let Some(current) = self.open.pop(&self.estimates) else {
+                break;
+            };
+            let initial_loop_edge = wrap && current == start && self.costs[start].is_infinite();
+            if current == goal && !initial_loop_edge {
                 let mut path = vec![goal];
-                let mut cursor = self.previous[goal];
-                while cursor != start {
-                    path.push(cursor);
-                    cursor = self.previous[cursor];
+                if start != goal || wrap {
+                    let mut cursor = self.previous[goal];
+                    while cursor != start {
+                        path.push(cursor);
+                        cursor = self.previous[cursor];
+                    }
+                    path.push(start);
                 }
-                path.push(start);
                 path.reverse();
-                return Some(path);
+                self.search_request = None;
+                return Some(Some(path));
             }
-            for &(id, penalty) in &self.graph.edges[current.id].turns {
+            self.metrics.nodes_expanded += 1;
+            let current_cost = if initial_loop_edge {
+                0.0
+            } else {
+                self.costs[current]
+            };
+            for &(id, penalty) in &self.graph.edges[current].turns {
                 let edge = &self.graph.edges[id];
-                let cost = current.cost
+                if cell.is_some_and(|cell| edge.cell != cell || !edge.inside_cell) {
+                    continue;
+                }
+                let cost = current_cost
                     + penalty
                     + edge.weights.for_vehicle(vehicle) * (1.0 + bias * edge.noise);
                 if cost >= self.costs[id] {
@@ -1409,11 +1715,13 @@ impl RoutePlanner {
                     self.touched.push(id);
                 }
                 self.costs[id] = cost;
-                self.previous[id] = current.id;
-                self.open.push(OpenEdge { id, cost, estimate });
+                self.previous[id] = current;
+                self.estimates[id] = estimate;
+                self.open.push_or_decrease(id, &self.estimates);
             }
         }
-        None
+        self.search_request = None;
+        Some(None)
     }
 
     pub(super) fn path_cost(
@@ -1478,6 +1786,7 @@ impl RoutePlanner {
     }
 
     pub(super) fn update_weights(&mut self, lanes: &[SimLane]) -> bool {
+        self.search_request = None;
         self.graph.update_weights(lanes);
         let mut changed = BTreeSet::new();
         for (id, edge) in self.graph.edges.iter_mut().enumerate() {
@@ -1630,12 +1939,11 @@ fn project_lanes(
     result
 }
 
-#[cfg(test)]
 fn distance(a: GraphPoint, b: GraphPoint) -> f64 {
-    (a.x - b.x).hypot(a.y - b.y).hypot(a.z - b.z)
+    let (x, y, z) = (a.x - b.x, a.y - b.y, a.z - b.z);
+    (x * x + y * y + z * z).sqrt()
 }
 
-#[cfg(test)]
 fn shortest_distances(adjacency: &[Vec<(usize, f64)>], source: usize) -> Vec<f64> {
     let mut costs = vec![f64::INFINITY; adjacency.len()];
     let mut heap = BinaryHeap::new();

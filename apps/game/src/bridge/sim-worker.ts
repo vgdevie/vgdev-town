@@ -839,6 +839,7 @@ async function handleMessage(input: unknown): Promise<void> {
     trafficOrigin = [0, 0];
     trafficNetworkDirty = true;
     lastTrafficFrame = undefined;
+    trafficLostSeconds = 0;
     trafficRegions = undefined;
     disconnectedHighways = "";
     trafficTimeScale = GAME_CONSTANTS.traffic.timeScales[0];
@@ -1197,7 +1198,9 @@ async function handleMessage(input: unknown): Promise<void> {
       rebuildTransitNetwork(currentWorld, benchLoad !== undefined);
     const frameStarted = performance.now();
     const elapsedRaw =
-      lastTrafficFrame === undefined ? 0 : (now - lastTrafficFrame) / 1000;
+      firstBenchFrame || lastTrafficFrame === undefined
+        ? 0
+        : (now - lastTrafficFrame) / 1000;
     const elapsed = Math.min(
       elapsedRaw,
       GAME_CONSTANTS.traffic.maxCatchUpSeconds,
@@ -1350,6 +1353,7 @@ async function handleMessage(input: unknown): Promise<void> {
       },
       [buffer, vehicleIds.buffer],
     );
+    if (firstBenchFrame) lastTrafficFrame = performance.now();
     return;
   }
 

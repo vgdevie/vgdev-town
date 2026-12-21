@@ -63,6 +63,14 @@ describe("traffic bench planning", () => {
     }
   });
 
+  it("uses the full marker budget for the 256/20000 routing stress case", () => {
+    const plan = createTrafficBenchPlan(256, 20000, 42);
+    expect(plan.markers).toHaveLength(GAME_CONSTANTS.worldFormat.maxTripMarkers);
+    expect(new Set(plan.markers.map(({ x, z }) => `${x},${z}`)).size).toBe(
+      plan.markers.length,
+    );
+  });
+
   it("reports marker capacity separately from the vehicle target", () => {
     const plan = createTrafficBenchPlan(128, 2000, 42);
     const units = { home: 40, work: 40, shop: 24, depot: 16 };

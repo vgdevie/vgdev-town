@@ -82,8 +82,9 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
 for (const [size, seed, target] of [
   ["128", "42", "2000"],
   ["256", "18446744073709551615", "10000"],
+  ["256", "42", "20000"],
 ]) {
-  test(`creates the ${size} traffic benchmark with recording available @ui @traffic`, async ({
+  test(`creates the ${size}/${target} traffic benchmark with recording available @ui @traffic`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -102,6 +103,7 @@ for (const [size, seed, target] of [
         },
       });
       let builds = 0;
+      let maxTreeBytes = 0;
       Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {
         apply(post, worker, args) {
           const command = args[0]?.command;
@@ -125,10 +127,18 @@ for (const [size, seed, target] of [
                   if (data.kind === "rebuild_transit") order.push(data.kind);
                 }
                 if (data.t !== "vehicles.frame") return;
-                if (!order.includes(data.t)) order.push(data.t);
+                if (!order.includes(data.t)) {
+                  order.push(data.t);
+                  document.documentElement.dataset.testFirstTrafficLostSeconds =
+                    String(data.stats?.lostSeconds);
+                }
                 if (!data.stats) return;
+                if (data.count > 0) {
+                  document.documentElement.dataset.testTrafficHasVehicles = "true";
+                }
                 builds += data.stats.routing.treeBuilds;
-                document.documentElement.dataset.testTrafficRouteTrees = `${data.stats.routing.trees},${builds},${data.stats.routing.treeBytes}`;
+                maxTreeBytes = Math.max(maxTreeBytes, data.stats.routing.treeBytes);
+                document.documentElement.dataset.testTrafficRouteTrees = `${data.stats.routing.trees},${builds},${maxTreeBytes}`;
               },
             );
           }
@@ -182,6 +192,7 @@ for (const [size, seed, target] of [
     });
     const root = page.locator("html");
     await expect(root).toHaveAttribute("data-test-traffic-requested", "true");
+    await expect(root).toHaveAttribute("data-test-first-traffic-lost-seconds", "0");
     await expect(root).not.toHaveAttribute(
       "data-test-traffic-during-loading",
       "true",
@@ -194,9 +205,15 @@ for (const [size, seed, target] of [
     await expect.poll(async () => (await routeTrees())[1], {
       timeout: 45_000,
     }).toBeGreaterThan(0);
+    if (size === "256" && target === "20000") {
+      await expect(root).toHaveAttribute("data-test-traffic-has-vehicles", "true", {
+        timeout: 45_000,
+      });
+    }
     const [trees, , treeBytes] = await routeTrees();
     expect(trees).toBeGreaterThan(0);
     expect(trees).toBeLessThan(GAME_CONSTANTS.traffic.routeTrees);
+    expect(treeBytes).toBeLessThanOrEqual(GAME_CONSTANTS.traffic.routeTreeBudgetBytes);
     test.info().annotations.push({
       type: "route-trees",
       description: `${trees} trees, ${treeBytes} bytes`,
@@ -205,6 +222,9 @@ for (const [size, seed, target] of [
       .getByRole("button", { name: "Stop performance recording" })
       .click();
     const csv = await page.locator(".perf-log__text").inputValue();
+    expect(csv).toContain(
+      `# route_tree_budget_bytes=${GAME_CONSTANTS.traffic.routeTreeBudgetBytes}\n`,
+    );
     expect(csv).toContain(`# traffic_bench_target_vehicles=${target}\n`);
     expect(csv).toContain(
       `# traffic_bench_hash=${await app.getAttribute("data-traffic-bench-hash")}\n`,
@@ -238,6 +258,9 @@ for (const [size, seed, target] of [
       estimatedTripDurationSeconds: number;
     };
     expect(events.markerSnapshots).toEqual([0, report.markers]);
+    if (size === "256" && target === "20000") {
+      expect(report.markers).toBe(GAME_CONSTANTS.worldFormat.maxTripMarkers);
+    }
     expect(csv).toContain(`# traffic_bench_residents=${report.residents}\n`);
     expect(csv).toContain(`# traffic_bench_markers=${report.markers}\n`);
     expect(

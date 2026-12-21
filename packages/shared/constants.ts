@@ -351,6 +351,8 @@ export const GAME_CONSTANTS = {
     },
     defaultAgentCapacity: 20000,
     routeTrees: 4096,
+    routeDestCellTiles: 16,
+    routeTreeBudgetBytes: 16777216,
     routeTreeRefreshPerSample: 32,
     routeTreeClockStride: 64,
     routeLandmarks: 4,

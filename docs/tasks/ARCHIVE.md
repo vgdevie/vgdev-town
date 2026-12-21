@@ -17,6 +17,8 @@
 | [B-13](B-maps/B-13.md) | Локальный масштаб рек и форм рельефа на больших картах | B | agent | B-06, B-10, B-11 | standard | done |
 | [B-14](B-maps/B-14.md) | Горные хребты без разрывов, масштаб гор и снежные вершины | B | agent | B-06, B-10, B-11, B-13, M1-04 | standard | done |
 | [B-15](B-maps/B-15.md) | Морское побережье и эстуарии | B | agent | B-06, B-10, B-11, B-13, B-14 | standard | done |
+| [B-19](B-maps/B-19.md) | Магистрали на конечной карте | B | agent | B-06, M4-06, M4-17, M4-18, M4-21, M4-37, M4-38 | heavy | done |
+| [B-20](B-maps/B-20.md) | Генерация кольца тумана | B | agent | B-06, B-19 | heavy | done |
 | [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | heavy | done |
 | [M0-01](A-engine/M0-01.md) | Монорепозиторий и инструменты | A | agent | — | standard | done |
 | [M0-02](A-engine/M0-02.md) | Константы и codegen | A | agent | M0-01 | standard | done |
@@ -52,7 +54,12 @@
 | [M4-19](A-engine/M4-19.md) | Перекрёстки разных типов и примыкания к шоссе | A | agent | M4-04, M4-18 | heavy | done |
 | [M4-20](A-engine/M4-20.md) | Перекрёсток диагонали с прямой (T и X под 45°) | A | agent | M4-17, M4-19 | heavy | done |
 | [M4-23](A-engine/M4-23.md) | Подменю инструмента, ✕ и общая отмена | A | agent | M4-22 | standard | done |
+| [M4-27](A-engine/M4-27.md) | Приглушение дорог других уровней | A | agent | M4-25, M4-07, M4-08 | standard | done |
 | [M4-29](A-engine/M4-29.md) | Раздел «Отладка»: метки поездок и отладочные инструменты | A | agent | M4-23 | heavy | done |
 | [M4-31](A-engine/M4-31.md) | Состояние истории ядра в Worker-протоколе | A | agent | M4-23 | heavy | done |
 | [M4-32](A-engine/M4-32.md) | Структурированные причины отказов Worker | A | agent | M4-23 | heavy | done |
 | [M4-34](A-engine/M4-34.md) | Контракт сохранения ручных пропсов | A | agent | B-02 | heavy | done |
+| [M4-35](A-engine/M4-35.md) | Перекрёстки: без разметки, пешеходные переходы, окно перекрёстка | A | agent | M4-19, M4-23 | heavy | done |
+| [M4-36](A-engine/M4-36.md) | Анархия шоссе: пересечения в одном уровне | A | agent | M4-19, M4-20 | heavy | done |
+| [M4-37](A-engine/M4-37.md) | Рампы и высота мостов | A | agent | M4-25, M4-06 | heavy | done |
+| [M4-38](A-engine/M4-38.md) | Общий профиль высоты склеенных и парных проезжих частей | A | agent | M4-18, M4-25 | heavy | done |

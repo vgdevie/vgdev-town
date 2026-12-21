@@ -345,6 +345,8 @@ pub mod traffic {
     }
     pub const DEFAULT_AGENT_CAPACITY: i32 = 20000;
     pub const ROUTE_TREES: i32 = 4096;
+    pub const ROUTE_DEST_CELL_TILES: i32 = 16;
+    pub const ROUTE_TREE_BUDGET_BYTES: i32 = 16777216;
     pub const ROUTE_TREE_REFRESH_PER_SAMPLE: i32 = 32;
     pub const ROUTE_TREE_CLOCK_STRIDE: i32 = 64;
     pub const ROUTE_LANDMARKS: i32 = 4;

@@ -340,7 +340,7 @@ pub struct SelectedVehicleDebugData {
 struct RouteRequest {
     queued_tick: u64,
     work: RouteWork,
-    waiting_for_tree: bool,
+    lookup_counted: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1102,20 +1102,18 @@ impl TrafficSimulation {
     }
 
     fn service_routes(&mut self, mut now_ms: impl FnMut() -> f64) {
-        let deadline = now_ms() + f64::from(traffic_constants::ROUTE_BUDGET_MS);
-        // Budget order: trees that trips wait for, routes from ready trees,
-        // then warm-up and congestion refreshes with whatever time is left.
-        self.route_planner.advance_waiting_trees(deadline, || now_ms());
+        let start = now_ms();
+        let budget = f64::from(traffic_constants::ROUTE_BUDGET_MS);
+        let deadline = start + budget;
+        self.route_planner
+            .advance_waiting_trees(start + budget / 2.0, || now_ms());
         self.serve_route_requests(deadline, &mut now_ms);
         self.route_planner.advance_trees(deadline, || now_ms());
     }
 
     fn serve_route_requests(&mut self, deadline: f64, now_ms: &mut impl FnMut() -> f64) {
-        // A request whose tree is still pending moves to the back, so it never
-        // blocks ready requests behind it; each request is visited once per tick.
-        let mut remaining = self.route_requests.len();
-        while remaining > 0 && now_ms() < deadline {
-            remaining -= 1;
+        // Only an A* interrupted by the clock stays at the head, preserving its frontier.
+        while !self.route_requests.is_empty() && now_ms() < deadline {
             let request = self.route_requests.pop_front().expect("queue is nonempty");
             let queued_wait_seconds = (self.tick.saturating_sub(request.queued_tick) as f64)
                 * traffic_constants::SIMULATION_STEP_SECONDS;
@@ -1125,16 +1123,22 @@ impl TrafficSimulation {
             match request.work {
                 RouteWork::City(trip) => {
                     if expired {
+                        self.route_planner.cancel_search();
                         self.service_city_trip(trip, true, None);
                         continue;
                     }
-                    match self.city_route_from_tree(&trip, request.waiting_for_tree) {
+                    match self.city_route_with_budget(
+                        &trip,
+                        request.lookup_counted,
+                        deadline,
+                        now_ms,
+                    ) {
                         routing::TreeRouteLookup::Pending => {
-                            self.route_requests.push_back(RouteRequest {
-                                waiting_for_tree: true,
+                            self.route_requests.push_front(RouteRequest {
+                                lookup_counted: true,
                                 ..request
                             });
-                            continue;
+                            break;
                         }
                         routing::TreeRouteLookup::Ready(route) => {
                             self.service_city_trip(trip, false, route);
@@ -1152,6 +1156,7 @@ impl TrafficSimulation {
                         || self.vehicle_ids[slot] != vehicle_id
                         || !self.route_pending[slot]
                     {
+                        self.route_planner.cancel_search();
                         continue;
                     }
                     let congestion_only =
@@ -1176,23 +1181,26 @@ impl TrafficSimulation {
                         f64::INFINITY
                     };
                     let route = if start == goal || expired {
+                        self.route_planner.cancel_search();
                         None
                     } else {
-                        match self.route_planner.route_from_tree(
+                        match self.route_planner.route_with_budget(
                             start,
                             goal,
                             vehicle_type,
                             driver_bias,
                             false,
                             true,
-                            request.waiting_for_tree,
+                            request.lookup_counted,
+                            deadline,
+                            now_ms,
                         ) {
                             routing::TreeRouteLookup::Pending => {
-                                self.route_requests.push_back(RouteRequest {
-                                    waiting_for_tree: true,
+                                self.route_requests.push_front(RouteRequest {
+                                    lookup_counted: true,
                                     ..request
                                 });
-                                continue;
+                                break;
                             }
                             routing::TreeRouteLookup::Ready(route) => route,
                         }
@@ -1279,15 +1287,13 @@ impl TrafficSimulation {
         }
         let start = self.lane_id[slot] as usize;
         let goal = self.destination_lane[slot] as usize;
-        let waiting_for_tree = !self.route_planner.request_tree_for_trip(
-            start,
-            goal,
-            self.vehicle_type[slot],
-            false,
-        );
+        let lookup_counted =
+            !self
+                .route_planner
+                .request_tree_for_trip(start, goal, self.vehicle_type[slot], false);
         self.route_requests.push_back(RouteRequest {
             queued_tick: self.tick,
-            waiting_for_tree,
+            lookup_counted,
             work: RouteWork::Reroute {
                 slot,
                 vehicle_id: self.vehicle_ids[slot],
@@ -1595,7 +1601,7 @@ impl TrafficSimulation {
         self.active_regions.hash(&mut hasher);
         for request in &self.route_requests {
             request.queued_tick.hash(&mut hasher);
-            request.waiting_for_tree.hash(&mut hasher);
+            request.lookup_counted.hash(&mut hasher);
             match request.work {
                 RouteWork::Reroute {
                     slot,
@@ -3326,7 +3332,7 @@ mod tests {
         let queue_congestion_route = |simulation: &mut TrafficSimulation| {
             simulation.route_pending[slot] = true;
             simulation.congestion_reroute_requested[slot] = true;
-            let waiting_for_tree = !simulation.route_planner.request_tree_for_trip(
+            let lookup_counted = !simulation.route_planner.request_tree_for_trip(
                 simulation.lane_id[slot] as usize,
                 simulation.destination_lane[slot] as usize,
                 simulation.vehicle_type[slot],
@@ -3334,7 +3340,7 @@ mod tests {
             );
             simulation.route_requests.push_back(RouteRequest {
                 queued_tick: simulation.tick,
-                waiting_for_tree,
+                lookup_counted,
                 work: RouteWork::Reroute {
                     slot,
                     vehicle_id: simulation.vehicle_ids[slot],
@@ -3408,6 +3414,9 @@ mod tests {
             .route_planner
             .find_route(0, 1, VehicleType::CarA, 0.0)
             .is_some());
+        simulation
+            .route_planner
+            .advance_trees(f64::INFINITY, || 0.0);
         let taken = simulation
             .route_planner
             .tree_generation(0, 1, VehicleType::CarA)
@@ -3738,7 +3747,7 @@ mod tests {
     #[test]
     fn destination_tree_matches_a_star_and_resumes_after_budgeted_steps() {
         let start = lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]);
-        let goal = lane("goal", vec![point(110.0, 0.0), point(120.0, 0.0)], [0, 0]);
+        let goal = lane("goal", vec![point(170.0, 0.0), point(180.0, 0.0)], [0, 0]);
         let mut lanes = vec![start, goal];
         let mut connections = Vec::new();
         // More branches than one clock stride, so the budget really interrupts the build.
@@ -3776,6 +3785,41 @@ mod tests {
             .position(|lane| lane.id == "goal")
             .unwrap();
         let bias = 0.0;
+        let mut search_clock = 0.0;
+        assert!(matches!(
+            simulation.route_planner.route_with_budget(
+                start,
+                goal,
+                VehicleType::CarA,
+                bias,
+                false,
+                true,
+                false,
+                3.0,
+                &mut || {
+                    search_clock += 1.0;
+                    search_clock
+                },
+            ),
+            routing::TreeRouteLookup::Pending
+        ));
+        assert!(simulation.route_planner.search_pending());
+        assert!(matches!(
+            simulation.route_planner.route_with_budget(
+                start,
+                goal,
+                VehicleType::CarA,
+                bias,
+                false,
+                true,
+                true,
+                f64::INFINITY,
+                &mut || 0.0,
+            ),
+            routing::TreeRouteLookup::Ready(Some(_))
+        ));
+        assert_eq!(simulation.route_search_metrics().cache_misses, 1);
+        assert_eq!(simulation.route_search_metrics().route_trees, 0);
         assert!(matches!(
             simulation.route_planner.route_from_tree(
                 start,
@@ -3861,12 +3905,63 @@ mod tests {
     }
 
     #[test]
-    fn one_tree_per_destination_and_waiting_builds_preempt_refreshes() {
+    fn two_marker_accesses_in_one_cell_share_a_tree_and_keep_the_exact_destination() {
+        let mut simulation = TrafficSimulation::new(
+            LaneGraph {
+                lanes: [
+                    ("start", 130.0, 150.0),
+                    ("entrance", 150.0, 170.0),
+                    ("first", 170.0, 180.0),
+                    ("second", 180.0, 191.0),
+                ]
+                .into_iter()
+                .map(|(id, from, to)| lane(id, vec![point(from, 0.0), point(to, 0.0)], [0, 0]))
+                .collect(),
+                connections: [
+                    ("start", "entrance"),
+                    ("entrance", "first"),
+                    ("first", "second"),
+                ]
+                .into_iter()
+                .map(|(from, to)| connection(from, to, GraphConnectionKind::Continue))
+                .collect(),
+                ..LaneGraph::default()
+            },
+            7,
+            0,
+        )
+        .unwrap();
+        simulation.route_planner = RoutePlanner::new(
+            &simulation.lanes,
+            &simulation.next_lanes,
+            &simulation.lateral_lanes,
+            &simulation.lane_maneuvers,
+            &simulation.maneuvers,
+            &[0, 1, 2, 3],
+        );
+        for goal in ["first", "second"] {
+            assert!(route_ids(&mut simulation, "start", goal, VehicleType::CarA, 0.0).is_some());
+        }
+        simulation
+            .route_planner
+            .advance_trees(f64::INFINITY, || 0.0);
+        let builds = simulation.route_search_metrics().route_tree_builds;
+        assert_eq!(builds, 1);
+        assert_eq!(
+            route_ids(&mut simulation, "start", "second", VehicleType::CarA, 0.0).unwrap(),
+            ["start", "entrance", "first", "second"]
+        );
+        assert_eq!(simulation.route_search_metrics().cache_hits, 1);
+        assert_eq!(simulation.route_search_metrics().route_tree_builds, builds);
+    }
+
+    #[test]
+    fn prioritized_cell_builds_preempt_refreshes() {
         let branched = |profile: &str| {
             let mut lanes = vec![
                 lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
-                lane("goal", vec![point(110.0, 0.0), point(120.0, 0.0)], [0, 0]),
-                lane("goal-2", vec![point(120.0, 0.0), point(130.0, 0.0)], [0, 0]),
+                lane("goal", vec![point(170.0, 0.0), point(180.0, 0.0)], [0, 0]),
+                lane("goal-2", vec![point(330.0, 0.0), point(340.0, 0.0)], [0, 0]),
             ];
             let mut connections = vec![
                 connection("goal", "goal-2", GraphConnectionKind::Continue),
@@ -3916,11 +4011,13 @@ mod tests {
         ] {
             assert!(route_ids(&mut highway, "start", "goal", vehicle, bias).is_some());
         }
+        highway.route_planner.advance_trees(f64::INFINITY, || 0.0);
         assert_eq!(highway.route_planner.metrics().route_trees, 1);
 
         let mut street = branched("street");
         let (start, goal_2) = (index(&street, "start"), index(&street, "goal-2"));
         assert!(route_ids(&mut street, "start", "goal", VehicleType::CarA, 0.0).is_some());
+        street.route_planner.advance_trees(f64::INFINITY, || 0.0);
         street.route_planner.refresh_all_trees();
         let mut clock = 0.0;
         street.route_planner.advance_trees(4.0, || {
@@ -3947,11 +4044,10 @@ mod tests {
         });
         assert!(street.route_planner.is_building(goal_2));
         assert_eq!(street.route_planner.metrics().route_trees, 1);
-        street
-            .route_planner
-            .advance_trees(f64::INFINITY, || 0.0);
+        street.route_planner.advance_trees(f64::INFINITY, || 0.0);
         assert_eq!(street.route_planner.metrics().route_trees, 2);
         assert!(route_ids(&mut street, "start", "goal", VehicleType::Truck, 0.0).is_some());
+        street.route_planner.advance_trees(f64::INFINITY, || 0.0);
         assert_eq!(street.route_planner.metrics().route_trees, 3);
     }
 
@@ -4052,6 +4148,9 @@ mod tests {
             expected
         );
         let misses = simulation.route_search_metrics().cache_misses;
+        simulation
+            .route_planner
+            .advance_trees(f64::INFINITY, || 0.0);
         route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap();
         assert!(simulation.route_search_metrics().cache_hits > 0);
         assert!(simulation.invalidate_route_cache([[0, 0]]) > 0);
@@ -4066,8 +4165,8 @@ mod tests {
                 lanes: [
                     ("a", 0.0, 0.0),
                     ("b", 10.0, 0.0),
-                    ("c", 0.0, 20.0),
-                    ("d", 10.0, 20.0),
+                    ("c", 0.0, 200.0),
+                    ("d", 10.0, 200.0),
                 ]
                 .into_iter()
                 .map(|(id, x, z)| lane(id, vec![point(x, z), point(x + 10.0, z)], [0, 0]))
@@ -4102,6 +4201,9 @@ mod tests {
         );
         assert!(route_ids(&mut simulation, "a", "b", VehicleType::CarA, 0.0).is_some());
         assert!(route_ids(&mut simulation, "c", "d", VehicleType::CarA, 0.0).is_some());
+        simulation
+            .route_planner
+            .advance_trees(f64::INFINITY, || 0.0);
         simulation.lanes[goal_b].closed = true;
         let mut planner = RoutePlanner::new(
             &simulation.lanes,
@@ -4123,7 +4225,7 @@ mod tests {
     }
 
     #[test]
-    fn road_route_ignores_dead_end_branches_and_caches_one_pair() {
+    fn road_route_ignores_dead_end_branches_with_and_without_a_cell_tree() {
         let mut graph = LaneGraph {
             lanes: vec![
                 lane("start", vec![point(0.0, 0.0), point(10.0, 0.0)], [0, 0]),
@@ -4175,9 +4277,11 @@ mod tests {
             route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap(),
             expected
         );
-        let metrics = simulation.route_search_metrics();
-        let searches = metrics.searches;
-        assert_eq!(metrics.cache_misses, 1);
+        assert_eq!(simulation.route_search_metrics().cache_misses, 1);
+        simulation
+            .route_planner
+            .advance_trees(f64::INFINITY, || 0.0);
+        let searches = simulation.route_search_metrics().searches;
         assert_eq!(
             route_ids(&mut simulation, "start", "goal", VehicleType::CarA, 0.0).unwrap(),
             expected
@@ -4313,7 +4417,7 @@ mod tests {
     }
 
     #[test]
-    fn route_tree_waits_for_build_and_expires_after_maximum_wait() {
+    fn route_request_expires_after_maximum_wait_when_no_budget_was_available() {
         let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 1).unwrap();
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
         simulation.destination_lane[0] = 1;
@@ -4327,14 +4431,14 @@ mod tests {
         );
         simulation.route_requests.clear();
         simulation.route_pending.fill(false);
-        let waiting_for_tree =
+        let lookup_counted =
             !simulation
                 .route_planner
                 .request_tree_for_trip(0, 1, VehicleType::CarA, false);
         simulation.route_pending[0] = true;
         simulation.route_requests.push_back(RouteRequest {
             queued_tick: simulation.tick,
-            waiting_for_tree,
+            lookup_counted,
             work: RouteWork::Reroute {
                 slot: 0,
                 vehicle_id: simulation.vehicle_ids[0],
@@ -4363,7 +4467,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_route_tree_does_not_block_ready_requests_behind_it() {
+    fn cold_cell_routes_are_served_without_waiting_for_a_tree() {
         let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 11, 2).unwrap();
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 0));
         assert!(simulation.spawn_on_lane(VehicleType::CarA, 1));
@@ -4387,17 +4491,15 @@ mod tests {
         simulation.route_pending.fill(false);
         simulation.enqueue_route_search(waiting);
         simulation.enqueue_route_search(ready);
-        assert!(simulation.route_requests[0].waiting_for_tree);
+        assert!(simulation.route_requests[0].lookup_counted);
 
         simulation.serve_route_requests(f64::from(traffic_constants::ROUTE_BUDGET_MS), &mut || 0.0);
 
         assert!(!simulation.route_pending[ready]);
-        assert!(simulation.route_pending[waiting]);
-        assert_eq!(simulation.route_requests.len(), 1);
-        assert!(matches!(
-            simulation.route_requests[0].work,
-            RouteWork::Reroute { slot, .. } if slot == waiting
-        ));
+        assert!(!simulation.route_pending[waiting]);
+        assert!(simulation.route_requests.is_empty());
+        assert_eq!(simulation.routes[waiting], [0, 1]);
+        assert_eq!(simulation.route_search_metrics().route_trees, 0);
     }
 
     #[test]

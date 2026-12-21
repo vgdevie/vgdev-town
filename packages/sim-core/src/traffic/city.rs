@@ -324,6 +324,7 @@ impl CityDemand {
 
 impl TrafficSimulation {
     pub(crate) fn configure_city_trips(&mut self, sites: Vec<TripSite>) {
+        self.route_planner.cancel_search();
         let old_stops = self.city.route_stops();
         self.route_requests
             .retain(|request| matches!(request.work, RouteWork::Reroute { .. }));
@@ -471,10 +472,11 @@ impl TrafficSimulation {
     }
 
     pub(super) fn warm_start_city_trips(&mut self) -> bool {
-        let deadline = diagnostic_now_ms() + f64::from(traffic_constants::ROUTE_BUDGET_MS);
+        let start = diagnostic_now_ms();
+        let budget = f64::from(traffic_constants::ROUTE_BUDGET_MS);
         self.route_planner
-            .advance_trees(deadline, diagnostic_now_ms);
-        self.warm_start_city_trips_until(deadline, diagnostic_now_ms)
+            .advance_trees(start + budget / 2.0, diagnostic_now_ms);
+        self.warm_start_city_trips_until(start + budget, diagnostic_now_ms)
     }
 
     pub(super) fn warm_start_city_trips_until(
@@ -482,7 +484,7 @@ impl TrafficSimulation {
         deadline: f64,
         mut now_ms: impl FnMut() -> f64,
     ) -> bool {
-        if self.city.warm_regions.is_empty() {
+        if self.city.warm_regions.is_empty() || self.route_planner.search_pending() {
             return false;
         }
         let mut spawned = false;
@@ -517,12 +519,28 @@ impl TrafficSimulation {
             }
             let start = self.city.zones[from].access.expect("connected departure");
             let sample = self.random_unit();
-            let Some((to, finish)) = self.city_target(from, purpose, sample) else {
+            let Some(mut target) = self.city_target(from, purpose, sample) else {
                 continue;
             };
             let vehicle = purpose.vehicle(self.random_unit());
+            for _ in 0..traffic_constants::WARM_START_ROUTE_SEARCHES_PER_FRAME {
+                if self.route_planner.has_ready_tree(target.1.lane, vehicle) || now_ms() >= deadline
+                {
+                    break;
+                }
+                let sample = self.random_unit();
+                if let Some(candidate) =
+                    self.city_target(from, purpose, sample).filter(|candidate| {
+                        self.route_planner.has_ready_tree(candidate.1.lane, vehicle)
+                    })
+                {
+                    target = candidate;
+                    break;
+                }
+            }
+            let (to, finish) = target;
             let wrap = start.lane == finish.lane && start.position >= finish.position;
-            let path = match self.route_planner.route_from_tree(
+            let path = match self.route_planner.route_with_budget(
                 start.lane,
                 finish.lane,
                 vehicle,
@@ -530,13 +548,11 @@ impl TrafficSimulation {
                 wrap,
                 false,
                 false,
+                deadline,
+                &mut now_ms,
             ) {
                 TreeRouteLookup::Pending => {
-                    self.city
-                        .warm_regions
-                        .front_mut()
-                        .expect("pending region")
-                        .1 -= 1;
+                    self.route_planner.cancel_search();
                     break;
                 }
                 TreeRouteLookup::Ready(Some(path)) => path,
@@ -703,17 +719,15 @@ impl TrafficSimulation {
                 finish,
             };
             let wrap = start.lane == finish.lane && start.position >= finish.position;
-            let waiting_for_tree = !self.route_planner.request_tree_for_trip(
-                start.lane,
-                finish.lane,
-                vehicle,
-                wrap,
-            );
+            let lookup_counted =
+                !self
+                    .route_planner
+                    .request_tree_for_trip(start.lane, finish.lane, vehicle, wrap);
             self.city.departures[index].pending = true;
             self.city.pending_routes += 1;
             self.route_requests.push_back(RouteRequest {
                 queued_tick: self.tick,
-                waiting_for_tree,
+                lookup_counted,
                 work: RouteWork::City(PendingCityTrip {
                     departure: index,
                     start,
@@ -726,21 +740,25 @@ impl TrafficSimulation {
         }
     }
 
-    pub(super) fn city_route_from_tree(
+    pub(super) fn city_route_with_budget(
         &mut self,
         trip: &PendingCityTrip,
-        already_waiting: bool,
+        already_counted: bool,
+        deadline: f64,
+        now_ms: &mut impl FnMut() -> f64,
     ) -> TreeRouteLookup {
         let wrap = trip.start.lane == trip.journey.finish.lane
             && trip.start.position >= trip.journey.finish.position;
-        self.route_planner.route_from_tree(
+        self.route_planner.route_with_budget(
             trip.start.lane,
             trip.journey.finish.lane,
             trip.vehicle,
             trip.bias,
             wrap,
             true,
-            already_waiting,
+            already_counted,
+            deadline,
+            now_ms,
         )
     }
 

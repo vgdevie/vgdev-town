@@ -2250,6 +2250,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       seed,
       preset,
       map_tiles: mapTiles,
+      route_tree_budget_bytes: GAME_CONSTANTS.traffic.routeTreeBudgetBytes,
       ...(benchTrafficConfig && benchReport && {
         traffic_bench_hash: benchHash,
         traffic_bench_target_vehicles: benchTrafficConfig.vehicles,
