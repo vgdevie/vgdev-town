@@ -216,6 +216,8 @@
 ### Источник геометрии и запечённые фасады (ADR 0029)
 - Необязательное поле верхнего уровня `geometry`:
   - отсутствует или `{ "source": "description" }` — как раньше: массы, крыши и фасады из описания;
-  - `{ "source": "model", "model": "input/visual.glb" }` — маршрут «модель» (`49`): `masses`, `facades`, `details` не указываются (их наличие — ошибка `GEOMETRY_SOURCE_CONFLICT`); `lot`, `sockets`, `trip_profile`, `colors` для участка и `source` — как обычно; footprint — из пакета.
+  - `{ "source": "model", "model": "input/visual.glb" }` — маршрут «модель» (`49`): `masses`, `facades`, `details` не указываются (их наличие — ошибка `GEOMETRY_SOURCE_CONFLICT`); `lot`, `sockets`, `colors` для участка и `source` — как обычно; footprint — из пакета.
 - Фасад отдельной массы может быть `{ "source": "baked" }` вместо модульной раскладки (`49`, «Запечённые фасады»); остальные стороны и массы могут оставаться модульными. Источник разрешён только при `geometry.source` отсутствующем или равном `description` и наличии `visual.glb` в пакете.
 - У запечённого фасада допустимо только поле `source` и необязательное `inferred`; модульные поля, включая `pattern`, `window_module`, `ground_floor`, `copy_of` и `mirror_of`, не задаются. `copy_of`/`mirror_of` модульного фасада также не могут ссылаться на запечённую сторону.
+
+> `trip_profile`, категория, теги и прочие игровые свойства в описании не задаются — они в `gameplay.json` ([41a](41a-gameplay-data.md)).

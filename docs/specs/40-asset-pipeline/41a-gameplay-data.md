@@ -1,0 +1,103 @@
+# 41a. Игровые свойства ассетов: gameplay.json, справочники, наследование
+
+ADR 0033. Баланс и свойства зданий хранятся отдельно от формы и результатов сборки; их правит студия ассетов (`41b`) и агенты.
+
+## Три слоя ассета
+| Слой | Файлы | Пишет | Студия |
+|---|---|---|---|
+| Форма | `description.json`, `input/` | флоу реконструкции (`48`) | читает |
+| Игровые свойства | `gameplay.json`, `assets/registry/*.json` | человек в студии, агенты | правит |
+| Сборка | `asset.json`, `build/`, `assets/buildings/catalog.json` | `pnpm building …` | читает |
+
+- Изменение `gameplay.json` не меняет `description_hash` и не требует пересборки модели; пересобирается только каталог.
+- Сгенерированные файлы вручную не правятся.
+
+## Раскладка
+```
+assets/
+  registry/
+    categories.json      # дерево категорий, названия, цвет, значения по умолчанию
+    tags.json            # разрешённые теги с описанием
+    id-aliases.json      # старый id → новый
+  buildings/<slug>/
+    description.json
+    input/
+    gameplay.json
+    asset.json           # генерируется
+    build/               # генерируется
+  buildings/catalog.json # генерируется: итоговые значения
+packages/shared/schemas/gameplay/
+  building.schema.json
+  categories.schema.json
+  tags.schema.json
+  id-aliases.schema.json
+  defs.schema.json       # общие типы: деньги, радиус, ёмкость, локализованное имя
+```
+
+## gameplay.json
+```json
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/school_large",
+  "name": { "en": "Large School", "uk": "Велика школа" },
+  "status": "approved",
+  "category": "civic/education",
+  "tags": ["school", "1970s"],
+  "capacity": { "students": 900, "jobs": 60 },
+  "trip_profile": { "residents": 0, "jobs": 60, "visitors": 900, "freight": 2 },
+  "influence": [
+    { "kind": "service", "service": "education_secondary", "radius_tiles": 24, "capacity": 900 },
+    { "kind": "noise", "radius_tiles": 4, "strength": 0.3 }
+  ]
+}
+```
+- `id` совпадает с `asset.json`; `<slug>` папки = часть id после `core:building/`.
+- `name` — локализованные строки, обязателен `en`.
+- `status`: `draft` (не в меню строительства, видно в студии), `approved`, `hidden` (не в меню, загружается в старых картах).
+- `category` — ключ из `categories.json`; `tags` — только из `tags.json`.
+- Хранятся только отличия от категории (см. «Наследование»). Поля, которых нет в схеме, — ошибка `GAMEPLAY_UNKNOWN_FIELD`.
+- `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md); переехал из `description.json`, там он больше не допускается.
+- `capacity`, `influence` и остальные игровые блоки v1 — только данные; механики, которые их используют, описываются в своих спеках. Новые блоки добавляются в схему с повышением версии.
+- Порядок ключей при записи — порядок свойств схемы, отступ 2 пробела, перевод строки в конце.
+
+## categories.json
+```json
+{
+  "schema": "building-categories/1",
+  "categories": {
+    "residential":      { "name": { "en": "Residential" }, "palette": 22 },
+    "residential/high": { "name": { "en": "High-rise" } },
+    "civic":            { "name": { "en": "Civic" }, "palette": 41 },
+    "civic/education":  { "name": { "en": "Education" },
+                          "defaults": { "influence": [{ "kind": "service", "service": "education_secondary", "radius_tiles": 20 }] } }
+  }
+}
+```
+- Ключ — путь через `/`, родитель обязан существовать. Цвет — индекс палитры.
+- `defaults` — частичный `gameplay.json` (без `schema`, `id`, `name`, `category`).
+- Удалить категорию с зданиями нельзя (`CATEGORY_IN_USE`); переименование ключа переписывает `category` во всех `gameplay.json`.
+
+## Наследование
+- Итог = корень категории → … → категория здания → `gameplay.json`; каждый уровень — глубокое слияние.
+- Объекты сливаются по ключам; скаляры заменяются; массивы `influence` сливаются по ключу (`kind`, `service`), остальные массивы заменяются целиком.
+- `null` в здании удаляет унаследованное значение.
+- Слияние — одна библиотека `tools/catalog/gameplay.mjs` (`resolveGameplay`), её используют сборка каталога, валидатор и студия.
+
+## Сборка каталога
+- `pnpm building:game-assets` пишет в `catalog.json` для каждого здания итоговые значения: `id`, `name`, `status`, `category`, `tags`, `footprint`, `size_px`, блоки свойств и путь превью.
+- Игра наследование не вычисляет. TypeScript-типы итогового каталога генерируются из схемы.
+
+## Id и переименование
+- Отображаемое имя меняется свободно.
+- Смена id: перенос папки, запись `old → new` в `id-aliases.json`, обновление ссылок в тестовых картах и шаблонах. Цепочки алиасов сворачиваются при записи.
+- Загрузчики карт и сейвов разрешают id через алиасы.
+
+## Валидация
+- `asset-validator` проверяет `gameplay.json` и справочники по схемам, существование категорий и тегов, совпадение id с папкой и `asset.json`, отсутствие циклов в алиасах; коды ошибок в `42`.
+- Неизвестная более новая версия `schema` — ошибка `GAMEPLAY_SCHEMA_NEWER`; миграции — `tools/catalog/migrations/<from>-<to>.mjs`.
+
+## Подсказки для интерфейса в схеме
+- `x-unit`: `tiles`, `px`, `money`, `per_month`, `people`, `ratio`.
+- `x-ui`: `{ "widget": … }` — `number`, `slider` (`min`, `max`, `step` из схемы), `enum`, `tags`, `category`, `radius-on-map`, `localized-text`; без `x-ui` — виджет по типу.
+- `x-group` — группа полей в форме; `x-order` — порядок при отличии от порядка свойств.
+- Студия строит форму только по схеме; новое поле не требует изменения кода студии, кроме нового виджета.
