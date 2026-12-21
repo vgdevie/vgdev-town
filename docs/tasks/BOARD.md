@@ -186,7 +186,7 @@
 | [C-50](C-buildings/C-50.md) | Произвольные формы в плане: проверка пакета, заметки, план масс | C | agent | C-49 | heavy | done |
 | [C-51](C-buildings/C-51.md) | Произвольные формы в плане: UV вдоль стен, LOD2-призмы, галерея | C | agent | C-50 | heavy | review |
 | [C-52](C-buildings/C-52.md) | Игровые свойства зданий: gameplay.json, справочники, наследование, каталог | C | agent | — | standard | review |
-| [C-53](C-buildings/C-53.md) | Студия ассетов: каталог, таблица, карточка с формой и JSON | C | agent | C-52 | heavy | todo |
+| [C-53](C-buildings/C-53.md) | Студия ассетов: каталог, таблица, карточка с формой и JSON | C | agent | C-52 | heavy | review |
 | [C-54](C-buildings/C-54.md) | Студия ассетов: 3D-просмотр здания и виджеты на сцене | C | agent | C-53 | standard | todo |
 
 ### Поток E

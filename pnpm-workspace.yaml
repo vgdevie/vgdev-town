@@ -1,5 +1,6 @@
 packages:
   - apps/game
+  - apps/studio
   - packages/building-gen
   - packages/shared
   - tools/*

@@ -33,6 +33,8 @@
     "test:building-gen": "node --experimental-strip-types --test packages/building-gen/*.test.mjs",
     "test:asset-validator": "node --experimental-strip-types --test tools/asset-validator/*.test.mjs",
     "test:catalog": "node --test tools/catalog/*.test.mjs",
+    "test:studio": "node --test apps/studio/*.test.mjs",
+    "studio": "node apps/studio/server.mjs",
     "test:typescript": "pnpm --filter @vgdev/game test",
     "test:road-catalog": "node --test tools/road-catalog/validate.test.mjs",
     "road-catalog:generate": "node tools/road-catalog/generate.mjs",
