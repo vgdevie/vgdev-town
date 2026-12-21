@@ -1,0 +1,31 @@
+{
+  "id": "core:building/apartments_block_42",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": { "palette": 52 },
+    "entrance_paving": { "palette": 54 }
+  },
+  "footprint_tiles": [
+    2,
+    1
+  ],
+  "lot": {
+    "ground": "paving",
+    "surfaces": [
+      { "material": "entrance_paving", "rect_px": [0, 5, 4, 8] }
+    ],
+    "props": []
+  },
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

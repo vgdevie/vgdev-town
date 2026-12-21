@@ -1,0 +1,72 @@
+{
+  "id": "core:building/apartments_block_42",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    2,
+    1
+  ],
+  "size_px": [
+    64,
+    36,
+    32
+  ],
+  "description_hash": "cf816f9156154a3ce3405dfb9bf153c582d7bc46e4fb79a45e193f5ac553566d",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 694,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          400,
+          412
+        ],
+        "emissive": [
+          400,
+          412
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 22,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          100,
+          103
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [],
+  "sockets": [],
+  "palette": "core"
+}

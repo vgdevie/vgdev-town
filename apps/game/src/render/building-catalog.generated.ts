@@ -10,6 +10,13 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "apartments_block_120",
   },
   {
+    assetId: "core:building/apartments_block_42",
+    directory: `${import.meta.env.BASE_URL}buildings/apartments_block_42`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/apartments_block_42/thumb.png`,
+    size: [2, 1],
+    label: "apartments_block_42",
+  },
+  {
     assetId: "core:building/hrygorenka_19",
     directory: `${import.meta.env.BASE_URL}buildings/hrygorenka_19`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/hrygorenka_19/thumb.png`,
