@@ -49,7 +49,8 @@ th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: le
 th { background: var(--panel-2); position: sticky; top: 0; }
 tr.selected { background: #1d3042; }
 
-.card-layout { display: grid; grid-template-columns: 260px minmax(320px, 1fr) 320px; gap: 12px; }
+.card-layout { display: grid; grid-template-columns: 260px minmax(320px, 1fr) minmax(420px, 520px); gap: 12px; }
+.card-detail-layout { grid-template-columns: 260px minmax(0, 1fr); }
 .preview, .form-panel, .json-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .preview { padding: 12px; }
 .preview img { width: 100%; max-height: 210px; object-fit: contain; }
@@ -61,6 +62,7 @@ tr.selected { background: #1d3042; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 10px 14px; }
 .tabs button.active { color: white; border-bottom-color: var(--accent); }
 .tab-content { padding: 14px; }
+.tab-content textarea { width: 100%; min-height: 68vh; height: calc(100vh - 210px); resize: vertical; border: 1px solid var(--line); outline: 0; background: #0d1318; color: #d8e8f3; font-family: Consolas, monospace; font-size: 12px; padding: 12px; }
 .json-panel textarea { width: 100%; min-height: 510px; resize: vertical; border: 0; outline: 0; background: #0d1318; color: #d8e8f3; font-family: Consolas, monospace; font-size: 12px; padding: 12px; }
 
 .field { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; align-items: center; margin: 8px 0; }

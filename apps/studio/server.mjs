@@ -114,9 +114,7 @@ export async function collectStudioState(root) {
     const asset = existsSync(join(directory, "asset.json"))
       ? await readJson(join(directory, "asset.json"))
       : null;
-    const preview = existsSync(join(directory, "build/preview.png"))
-      ? `/api/preview/${encodeURIComponent(entry.name)}`
-      : null;
+    const preview = `/api/preview/${encodeURIComponent(entry.name)}`;
     const lotPropsPath = join(directory, "build/lot_props.json");
     const lotProps = existsSync(lotPropsPath)
       ? await readJson(lotPropsPath)
@@ -205,13 +203,17 @@ export async function createStudioServer(options = {}) {
       if (url.pathname.startsWith("/api/preview/") && request.method === "GET") {
         const slug = decodeURIComponent(url.pathname.slice("/api/preview/".length));
         const candidates = [
+          join(root, "apps/game/public/buildings", slug, "thumb.png"),
           join(root, "assets/buildings", slug, "build/preview.png"),
           join(root, "assets/buildings", slug, "build/preview.jpg"),
         ];
         const candidate = candidates.find((path) => existsSync(path));
         if (!candidate) return sendJson(response, 404, { ok: false, error: "Preview not found" });
         const bytes = await readFile(candidate);
-        response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+        response.writeHead(200, {
+          "content-type": candidate.toLowerCase().endsWith(".jpg") ? "image/jpeg" : "image/png",
+          "cache-control": "no-store",
+        });
         return response.end(bytes);
       }
       if (/^\/api\/model\/[^/]+\/model\.glb$/.test(url.pathname) && request.method === "GET") {
@@ -223,6 +225,21 @@ export async function createStudioServer(options = {}) {
           "content-type": "model/gltf-binary",
           "cache-control": "no-store",
         });
+        return response.end(bytes);
+      }
+      if (/^\/api\/model\/[^/]+\/[^/]+\.(png|jpg|jpeg|glb)$/.test(url.pathname) && request.method === "GET") {
+        const parts = url.pathname.split("/");
+        const slug = decodeURIComponent(parts[3]);
+        const filename = decodeURIComponent(parts[4]);
+        const assetPath = join(root, "assets/buildings", slug, "build", filename);
+        if (!existsSync(assetPath)) return sendJson(response, 404, { ok: false, code: "ASSET_BUILD_MISSING" });
+        const bytes = await readFile(assetPath);
+        const contentType = filename.toLowerCase().endsWith(".glb")
+          ? "model/gltf-binary"
+          : filename.toLowerCase().endsWith(".png")
+            ? "image/png"
+            : "image/jpeg";
+        response.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
         return response.end(bytes);
       }
       if (url.pathname.startsWith("/api/lotprops/") && request.method === "GET") {

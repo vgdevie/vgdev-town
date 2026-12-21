@@ -221,7 +221,7 @@ function renderCard(root) {
   selectedSlug = building.slug;
   const gameplay = building.gameplay;
   root.innerHTML = `
-    <div class="card-layout">
+    <div class="card-layout card-detail-layout">
       <aside class="preview">
         <div class="scene-shell">
           <canvas id="studio-canvas" data-slug="${escapeHtml(building.slug)}"></canvas>
@@ -503,7 +503,7 @@ async function mountStudioScene(building, canvasOrId) {
   const { Engine, Scene, ArcRotateCamera, Vector3, HemisphericLight, DirectionalLight,
     MeshBuilder, StandardMaterial, Color3, SceneLoader, PointerEventTypes } =
     await import("@babylonjs/core");
-  await import("@babylonjs/loaders/glTF");
+  await import("@babylonjs/loaders/glTF/index.js");
 
   const engine = new Engine(canvas, true, {
     preserveDrawingBuffer: true,
@@ -573,8 +573,16 @@ async function mountStudioScene(building, canvasOrId) {
     }
     const triangles = modelMeshes
       .filter((mesh) => mesh.isEnabled())
-      .reduce((sum, mesh) => sum + (mesh.getTotalIndices?.() ?? 0) / 3, 0);
-    const rounded = Math.round(triangles);
+      .reduce((sum, mesh) => {
+        const indices = mesh.getTotalIndices?.() ?? 0;
+        if (indices > 0) return sum + indices / 3;
+        const vertices = mesh.getTotalVertices?.() ?? 0;
+        return sum + vertices / 3;
+      }, 0);
+    const metadataTriangles = building.asset?.lods?.find(
+      (lod) => lod.node === `LOD${level}`,
+    )?.tris;
+    const rounded = metadataTriangles ?? Math.round(triangles);
     if (lodInfo) {
       lodInfo.textContent = `LOD${level} · ${rounded} triangles`;
       lodInfo.dataset.triangles = String(rounded);
@@ -590,14 +598,16 @@ async function mountStudioScene(building, canvasOrId) {
 
   try {
     const result = await Promise.race([
-      SceneLoader.ImportMeshAsync(
-        "",
+      SceneLoader.LoadAssetContainerAsync(
         `/api/model/${encodeURIComponent(building.slug)}/`,
         "model.glb",
         scene,
+        null,
+        ".glb",
       ),
       new Promise((_, reject) => setTimeout(() => reject(new Error("model load timeout")), 12000)),
     ]);
+    result.addAllToScene();
     modelMeshes = result.meshes.filter((mesh) => mesh.name !== "__root__");
     updateLod(lodLevel);
   } catch {
