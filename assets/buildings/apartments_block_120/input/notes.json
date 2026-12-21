@@ -1,0 +1,932 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "apartments",
+      "bbox_m": [
+        1.25,
+        1.25,
+        17.5,
+        17.5
+      ],
+      "polygon_m": [
+        [
+          1.25,
+          1.25
+        ],
+        [
+          6.25,
+          1.25
+        ],
+        [
+          6.25,
+          2.5
+        ],
+        [
+          13.75,
+          2.5
+        ],
+        [
+          13.75,
+          1.25
+        ],
+        [
+          18.75,
+          1.25
+        ],
+        [
+          18.75,
+          7.5
+        ],
+        [
+          17.5,
+          7.5
+        ],
+        [
+          17.5,
+          12.5
+        ],
+        [
+          18.75,
+          12.5
+        ],
+        [
+          18.75,
+          18.75
+        ],
+        [
+          1.25,
+          18.75
+        ],
+        [
+          1.25,
+          12.5
+        ],
+        [
+          2.5,
+          12.5
+        ],
+        [
+          2.5,
+          7.5
+        ],
+        [
+          1.25,
+          7.5
+        ]
+      ],
+      "floors": 3,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        7,
+        7,
+        7
+      ],
+      "ground_floor": "Парный арочный вход по центру, по три пары окон по сторонам."
+    },
+    "e": {
+      "bays": [
+        5,
+        5,
+        5
+      ],
+      "ground_floor": "Парные окна над полосатым цоколем."
+    },
+    "n": {
+      "bays": [
+        7,
+        7,
+        7
+      ],
+      "ground_floor": "Парные окна над полосатым цоколем."
+    },
+    "w": {
+      "bays": [
+        5,
+        5,
+        5
+      ],
+      "ground_floor": "Парные окна над полосатым цоколем."
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#70574d",
+      "where": "коричневый кирпич"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#665046",
+      "where": "вариации кирпича"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#795e52",
+      "where": "вариации кирпича"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#72584d",
+      "where": "вариации кирпича"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#695149",
+      "where": "вариации кирпича"
+    },
+    {
+      "role": "plinth",
+      "hex": "#443a36",
+      "where": "основание"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#bca48b",
+      "where": "камень подоконников и цоколя"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#958070",
+      "where": "арочные наличники"
+    },
+    {
+      "role": "frame",
+      "hex": "#22282b",
+      "where": "переплёты"
+    },
+    {
+      "role": "glass",
+      "hex": "#495458",
+      "where": "стекло квартир"
+    },
+    {
+      "role": "glass",
+      "hex": "#414e53",
+      "where": "стекло квартир"
+    },
+    {
+      "role": "glass",
+      "hex": "#536063",
+      "where": "стекло квартир"
+    },
+    {
+      "role": "door",
+      "hex": "#302727",
+      "where": "входные створки"
+    },
+    {
+      "role": "roof",
+      "hex": "#938a89",
+      "where": "покрытие крыши"
+    },
+    {
+      "role": "roof",
+      "hex": "#8f8989",
+      "where": "покрытие крыши"
+    },
+    {
+      "role": "roof",
+      "hex": "#918a8a",
+      "where": "покрытие крыши"
+    },
+    {
+      "role": "roof",
+      "hex": "#978e8e",
+      "where": "покрытие крыши"
+    },
+    {
+      "role": "roof",
+      "hex": "#867f7d",
+      "where": "покрытие крыши"
+    },
+    {
+      "role": "roof",
+      "hex": "#a39b92",
+      "where": "покрытие крыши"
+    },
+    {
+      "role": "roof",
+      "hex": "#406348",
+      "where": "технический кабель"
+    },
+    {
+      "role": "parapet",
+      "hex": "#c5af97",
+      "where": "каменная накрывка"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#70574d",
+      "where": "выход на кровлю"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#938a89",
+      "where": "крыша надстройки"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#47535a",
+      "where": "кожухи"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#a9afb0",
+      "where": "трубы"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#26333a",
+      "where": "решётки"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#6e797d",
+      "where": "воздуховод"
+    }
+  ],
+  "details": [
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        1.25,
+        1.25,
+        9.375
+      ],
+      "size_m": [
+        5.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        13.75,
+        1.25,
+        9.375
+      ],
+      "size_m": [
+        5.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        5.9375,
+        1.5625,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        0.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        13.75,
+        1.5625,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        0.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        5.9375,
+        2.5,
+        9.375
+      ],
+      "size_m": [
+        8.125,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        1.25,
+        18.4375,
+        9.375
+      ],
+      "size_m": [
+        17.5,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        1.25,
+        1.5625,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        1.25,
+        12.5,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        1.5625,
+        7.1875,
+        9.375
+      ],
+      "size_m": [
+        1.25,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        1.5625,
+        12.5,
+        9.375
+      ],
+      "size_m": [
+        1.25,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        2.5,
+        7.5,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        5.0,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        18.4375,
+        1.5625,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        18.4375,
+        12.5,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        5.9375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        17.1875,
+        7.1875,
+        9.375
+      ],
+      "size_m": [
+        1.25,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        17.1875,
+        12.5,
+        9.375
+      ],
+      "size_m": [
+        1.25,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        17.1875,
+        7.5,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        5.0,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        5.3125,
+        7.1875,
+        9.375
+      ],
+      "size_m": [
+        3.125,
+        3.125,
+        1.875
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        5.0,
+        6.875,
+        11.25
+      ],
+      "size_m": [
+        3.75,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        5.0,
+        10.3125,
+        11.25
+      ],
+      "size_m": [
+        3.75,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        5.0,
+        7.1875,
+        11.25
+      ],
+      "size_m": [
+        0.3125,
+        3.125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "apartments",
+      "position_m": [
+        8.4375,
+        7.1875,
+        11.25
+      ],
+      "size_m": [
+        0.3125,
+        3.125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        5.3125,
+        7.1875,
+        11.25
+      ],
+      "size_m": [
+        3.125,
+        3.125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.25,
+        7.8125,
+        11.5625
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.25,
+        7.8125,
+        11.875
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        7.1875,
+        7.8125,
+        11.5625
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        7.1875,
+        7.8125,
+        11.875
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        16.5625,
+        8.125,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        16.5625,
+        8.125,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        16.5625,
+        9.0625,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        16.5625,
+        9.0625,
+        9.6875
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        2.1875,
+        15.9375,
+        9.375
+      ],
+      "size_m": [
+        1.5625,
+        1.875,
+        0.9375
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        2.1875,
+        15.9375,
+        10.3125
+      ],
+      "size_m": [
+        1.5625,
+        1.875,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        2.5,
+        15.9375,
+        10.625
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        2.8125,
+        16.25,
+        10.9375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        2.5,
+        16.875,
+        10.625
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        2.8125,
+        17.1875,
+        10.9375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.25,
+        13.125,
+        9.375
+      ],
+      "size_m": [
+        1.5625,
+        1.875,
+        0.9375
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.25,
+        13.125,
+        10.3125
+      ],
+      "size_m": [
+        1.5625,
+        1.875,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.5625,
+        13.125,
+        10.625
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.875,
+        13.4375,
+        10.9375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.5625,
+        14.0625,
+        10.625
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        6.875,
+        14.375,
+        10.9375
+      ],
+      "size_m": [
+        0.3125,
+        0.3125,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        5.0,
+        13.4375,
+        9.375
+      ],
+      "size_m": [
+        1.25,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "apartments",
+      "position_m": [
+        5.625,
+        13.4375,
+        9.6875
+      ],
+      "size_m": [
+        0.625,
+        0.9375,
+        0.3125
+      ],
+      "material": "roof_unit"
+    }
+  ],
+  "approximations": [
+    "Парные арки и каменный декор переданы пиксельной текстурой.",
+    "Боковые и входная ниши углублены до минимального сегмента 1,25 м.",
+    "Вентиляция упрощена, кабель показан на кровле. Координаты деталей от нижнего юго-западного угла."
+  ],
+  "assumptions": [
+    "Северный фасад прямой, с семью парами окон.",
+    "Восточный фасад повторяет западный.",
+    "Пропорции слегка изменены для квадратного участка."
+  ]
+}

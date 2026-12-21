@@ -1,0 +1,31 @@
+{
+  "id": "core:building/apartments_block_120",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "ground_paving": { "sample": "ground_paving" },
+    "entry_paving": { "sample": "entry_paving" }
+  },
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "sockets": [],
+  "confidence": {},
+  "lot": {
+    "ground": "ground_paving",
+    "surfaces": [
+      { "material": "entry_paving", "rect_px": [24, 0, 16, 8] }
+    ],
+    "props": []
+  },
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

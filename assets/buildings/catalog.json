@@ -2,6 +2,21 @@
   "schema": "building-catalog/1",
   "buildings": [
     {
+      "id": "core:building/apartments_block_120",
+      "class": "unknown",
+      "footprint": [
+        2,
+        2
+      ],
+      "tags": [
+        "unknown",
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "version": 1
+    },
+    {
       "id": "core:building/hrygorenka_19",
       "class": "unknown",
       "footprint": [
