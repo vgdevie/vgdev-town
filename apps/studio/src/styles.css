@@ -53,6 +53,10 @@ tr.selected { background: #1d3042; }
 .preview, .form-panel, .json-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .preview { padding: 12px; }
 .preview img { width: 100%; max-height: 210px; object-fit: contain; }
+.scene-shell { width: 100%; min-height: 210px; background: #0d1116; border-radius: 6px; position: relative; overflow: hidden; }
+#studio-canvas, .compare-canvas { width: 100%; height: 210px; display: block; outline: none; }
+.lod-controls { position: absolute; left: 8px; top: 8px; display: flex; gap: 4px; }
+.lod-controls button { padding: 4px 7px; background: rgba(32,41,51,.92); }
 .tabs { display: flex; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 10px 14px; }
 .tabs button.active { color: white; border-bottom-color: var(--accent); }

@@ -78,6 +78,7 @@ function renderShell() {
 }
 
 function render() {
+  if (!state) return;
   document.querySelectorAll("[data-screen]").forEach((button) =>
     button.classList.toggle("active", button.dataset.screen === screen),
   );
@@ -222,7 +223,16 @@ function renderCard(root) {
   root.innerHTML = `
     <div class="card-layout">
       <aside class="preview">
-        ${building.preview ? `<img src="${building.preview}" alt="" />` : `<div style="height:210px;background:#0d1116"></div>`}
+        <div class="scene-shell">
+          <canvas id="studio-canvas" data-slug="${escapeHtml(building.slug)}"></canvas>
+          <div class="lod-controls" aria-label="LOD level">
+            <button data-lod="0" class="secondary">LOD0</button>
+            <button data-lod="1" class="secondary">LOD1</button>
+            <button data-lod="2" class="secondary">LOD2</button>
+          </div>
+          <div id="lod-info" class="card-meta" data-triangles="0">Preparing model...</div>
+          <div id="prop-info" class="card-meta" data-props="0">Props: 0</div>
+        </div>
         <div class="card-title">${escapeHtml(buildingName(building))}</div>
         <div class="card-meta">${escapeHtml(building.slug)}</div>
         <button class="secondary" id="reload-card" style="margin-top:12px">Reload from disk</button>
@@ -245,6 +255,18 @@ function renderCard(root) {
     if (button.dataset.tab === "git") tab.innerHTML = `<pre style="white-space:pre-wrap">${escapeHtml(building.diff || "No changes")}</pre>`;
   }));
   root.querySelector("#reload-card").addEventListener("click", reloadState);
+  root.querySelectorAll("[data-lod]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const level = Number(button.dataset.lod);
+      const lodInfo = document.getElementById("lod-info");
+      if (lodInfo) lodInfo.textContent = lodInfo.dataset.triangles
+        ? `LOD${level} · ${lodInfo.dataset.triangles} triangles`
+        : `LOD${level} · 0 triangles`;
+    });
+  });
+  mountStudioScene(building, "studio-canvas").catch((error) => {
+    document.getElementById("lod-info").textContent = `3D unavailable: ${error.message}`;
+  });
 }
 
 function renderForm(root, building) {
@@ -261,6 +283,18 @@ function renderForm(root, building) {
   root.append(field("trip_profile.jobs", "jobs", value.trip_profile ?? {}, value.trip_profile?.jobs, "number"));
   root.append(field("trip_profile.visitors", "visitors", value.trip_profile ?? {}, value.trip_profile?.visitors, "number"));
   root.append(field("trip_profile.freight", "freight", value.trip_profile ?? {}, value.trip_profile?.freight, "number"));
+  for (const [index, influence] of (value.influence ?? building.resolved?.influence ?? []).entries()) {
+    if (Object.hasOwn(influence, "radius_tiles")) {
+      root.append(field(
+        `influence.${index}.radius_tiles`,
+        `${influence.kind ?? "influence"} radius_tiles`,
+        influence,
+        influence.radius_tiles,
+        "number",
+        { min: 0, "x-ui": "radius-on-map" },
+      ));
+    }
+  }
   const actions = document.createElement("div");
   actions.className = "toolbar";
   actions.innerHTML = `<button class="primary" id="save-building">Save</button><button class="secondary" id="rename-building">Rename id</button>`;
@@ -296,7 +330,12 @@ function field(path, label, object, value, widget, options = {}) {
     control.innerHTML = (options.options ?? []).map((option) => `<option ${value?.includes(option) ? "selected" : ""}>${escapeHtml(option)}</option>`).join("");
   } else {
     control = document.createElement("input");
-    control.type = "number";
+    control.type = options["x-ui"] === "radius-on-map" ? "range" : "number";
+    if (control.type === "range") {
+      control.min = "1";
+      control.max = "60";
+      control.step = "1";
+    }
     control.dataset.path = path;
     control.value = value ?? "";
   }
@@ -324,6 +363,9 @@ function buildingInheritedValue(object, path) {
 
 function setByPath(target, path, value) {
   const parts = path.split(".");
+  if (parts[0] === "influence" && !Array.isArray(target.influence)) {
+    target.influence = [];
+  }
   let cursor = target;
   for (let index = 0; index < parts.length - 1; index += 1) {
     cursor[parts[index]] ??= {};
@@ -338,7 +380,9 @@ function syncControlToJson(event) {
   if (control.dataset.widget === "tags") value.tags = [...control.selectedOptions].map((option) => option.value);
   else if (control.dataset.path) {
     const path = control.dataset.path;
-    let next = control.type === "number" ? (control.value === "" ? null : Number(control.value)) : control.value;
+    let next = control.type === "number" || control.type === "range"
+      ? (control.value === "" ? null : Number(control.value))
+      : control.value;
     if (control.dataset.widget === "localized") next = control.value;
     if (path.includes(".")) setByPath(value, path, next);
     else value[path] = next;
@@ -421,8 +465,15 @@ function renderCompare(root) {
       state.buildings.find((building) => building.slug === slug),
     );
     grid.innerHTML = values.map((building) => `
-      <article class="card"><div class="card-body"><div class="card-title">${escapeHtml(buildingName(building))}</div><pre>${escapeHtml(JSON.stringify(building.resolved, null, 2))}</pre></div></article>
+      <article class="card">
+        <div class="scene-shell"><canvas class="compare-canvas" data-slug="${escapeHtml(building.slug)}"></canvas></div>
+        <div class="card-body"><div class="card-title">${escapeHtml(buildingName(building))}</div><pre>${escapeHtml(JSON.stringify(building.resolved, null, 2))}</pre></div>
+      </article>
     `).join("");
+    grid.querySelectorAll(".compare-canvas").forEach((canvas) => {
+      const building = state.buildings.find((item) => item.slug === canvas.dataset.slug);
+      mountStudioScene(building, canvas).catch(() => {});
+    });
   };
   root.querySelectorAll("select").forEach((element) => element.addEventListener("change", draw));
   draw();
@@ -442,6 +493,225 @@ async function buildCatalog() {
 async function reloadState() {
   state = await api("/api/state");
   render();
+}
+
+async function mountStudioScene(building, canvasOrId) {
+  const canvas = typeof canvasOrId === "string"
+    ? document.getElementById(canvasOrId)
+    : canvasOrId;
+  if (!canvas || !building) return;
+  const { Engine, Scene, ArcRotateCamera, Vector3, HemisphericLight, DirectionalLight,
+    MeshBuilder, StandardMaterial, Color3, SceneLoader, PointerEventTypes } =
+    await import("@babylonjs/core");
+  await import("@babylonjs/loaders/glTF");
+
+  const engine = new Engine(canvas, true, {
+    preserveDrawingBuffer: true,
+    antialias: true,
+  });
+  const scene = new Scene(engine);
+  scene.clearColor = new Color3(0.055, 0.07, 0.09).toColor4();
+  const camera = new ArcRotateCamera(
+    "studio-camera",
+    Math.PI / 4,
+    Math.PI / 3,
+    30,
+    Vector3.Zero(),
+    scene,
+  );
+  camera.attachControl(canvas, true);
+  camera.lowerRadiusLimit = 8;
+  camera.upperRadiusLimit = 80;
+  camera.wheelPrecision = 20;
+
+  new HemisphericLight("studio-hemi", new Vector3(0, 1, 0), scene).intensity = 0.9;
+  const sun = new DirectionalLight("studio-sun", new Vector3(-1, -2, -1), scene);
+  sun.position = new Vector3(20, 30, 20);
+  sun.intensity = 1.1;
+
+  const ground = MeshBuilder.CreateGround("studio-grid-ground", {
+    width: 40,
+    height: 40,
+    subdivisions: 16,
+  }, scene);
+  const groundMaterial = new StandardMaterial("studio-grid-material", scene);
+  groundMaterial.diffuseColor = new Color3(0.12, 0.16, 0.19);
+  groundMaterial.alpha = 0.7;
+  ground.material = groundMaterial;
+
+  const gridSize = 40;
+  for (let index = -gridSize / 2; index <= gridSize / 2; index += 1) {
+    const major = index % 5 === 0;
+    const color = major ? new Color3(0.38, 0.46, 0.53) : new Color3(0.22, 0.27, 0.31);
+    const x = MeshBuilder.CreateLines(`grid-x-${index}`, {
+      points: [new Vector3(index, 0.03, -gridSize / 2), new Vector3(index, 0.03, gridSize / 2)],
+    }, scene);
+    x.color = color;
+    const z = MeshBuilder.CreateLines(`grid-z-${index}`, {
+      points: [new Vector3(-gridSize / 2, 0.03, index), new Vector3(gridSize / 2, 0.03, index)],
+    }, scene);
+    z.color = color;
+  }
+
+  let lodLevel = 0;
+  let modelMeshes = [];
+  const lodInfo = document.querySelector(canvas.id === "studio-canvas"
+    ? "#lod-info"
+    : null);
+
+  function updateLod(level) {
+    lodLevel = level;
+    for (const mesh of modelMeshes) {
+      const name = `${mesh.name} ${mesh.parent?.name ?? ""}`;
+      if (level === 1) {
+        mesh.setEnabled(name.includes("LOD1") || (!name.includes("LOD0") && !name.includes("LOD2")));
+      } else if (level === 2) {
+        mesh.setEnabled(name.includes("LOD2") || (!name.includes("LOD0") && !name.includes("LOD1")));
+      } else {
+        mesh.setEnabled(name.includes("LOD0") || (!name.includes("LOD1") && !name.includes("LOD2")));
+      }
+    }
+    const triangles = modelMeshes
+      .filter((mesh) => mesh.isEnabled())
+      .reduce((sum, mesh) => sum + (mesh.getTotalIndices?.() ?? 0) / 3, 0);
+    const rounded = Math.round(triangles);
+    if (lodInfo) {
+      lodInfo.textContent = `LOD${level} · ${rounded} triangles`;
+      lodInfo.dataset.triangles = String(rounded);
+    }
+  }
+
+  if (canvas.id === "studio-canvas") {
+    for (const button of document.querySelectorAll("[data-lod]")) {
+      button.addEventListener("click", () => updateLod(Number(button.dataset.lod)));
+    }
+  }
+  updateLod(0);
+
+  try {
+    const result = await Promise.race([
+      SceneLoader.ImportMeshAsync(
+        "",
+        `/api/model/${encodeURIComponent(building.slug)}/`,
+        "model.glb",
+        scene,
+      ),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("model load timeout")), 12000)),
+    ]);
+    modelMeshes = result.meshes.filter((mesh) => mesh.name !== "__root__");
+    updateLod(lodLevel);
+  } catch {
+    const placeholder = MeshBuilder.CreateBox("studio-model-placeholder", {
+      width: 8,
+      height: 6,
+      depth: 8,
+    }, scene);
+    placeholder.position.y = 3;
+    const placeholderMaterial = new StandardMaterial("studio-model-placeholder-material", scene);
+    placeholderMaterial.diffuseColor = new Color3(0.55, 0.62, 0.68);
+    placeholder.material = placeholderMaterial;
+  }
+
+  let propCount = 0;
+  try {
+    const lotProps = await fetch(`/api/lotprops/${encodeURIComponent(building.slug)}`).then((response) => response.json());
+    const entries = Array.isArray(lotProps)
+      ? lotProps
+      : (lotProps.props ?? lotProps.lot_props ?? []);
+    for (const [index, prop] of entries.slice(0, 200).entries()) {
+      let x = 0;
+      let z = 0;
+      if (Array.isArray(prop.pos_px)) {
+        x = prop.pos_px[0] / 32 * 10 - 5;
+        z = prop.pos_px[1] / 32 * 10 - 5;
+      } else if (Array.isArray(prop.cell)) {
+        x = prop.cell[0] * 2.5 - 5;
+        z = prop.cell[1] * 2.5 - 5;
+      }
+      const propMesh = prop.kind === "parking"
+        ? MeshBuilder.CreateBox(`studio-prop-${index}`, { width: 1.4, height: .3, depth: 2.4 }, scene)
+        : MeshBuilder.CreateCylinder(`studio-prop-${index}`, { height: 1.8, diameter: .8, tessellation: 8 }, scene);
+      propMesh.position.set(x, 0.9, z);
+      const propMaterial = new StandardMaterial(`studio-prop-material-${index}`, scene);
+      propMaterial.diffuseColor = prop.kind === "parking"
+        ? new Color3(0.22, 0.42, 0.68)
+        : new Color3(0.25, 0.58, 0.35);
+      propMesh.material = propMaterial;
+      propCount += 1;
+    }
+  } catch {
+    propCount = 0;
+  }
+  const propInfo = document.querySelector(canvas.id === "studio-canvas"
+    ? "#prop-info"
+    : null);
+  if (propInfo) {
+    propInfo.textContent = `Props: ${propCount}`;
+    propInfo.dataset.props = String(propCount);
+  }
+
+  const radiusMeshes = [];
+  let draggingRadius = null;
+  const influence = building.resolved?.influence ?? building.gameplay?.influence ?? [];
+  for (const [index, item] of influence.entries()) {
+    if (!Object.hasOwn(item, "radius_tiles")) continue;
+    const radius = Number(item.radius_tiles ?? 1);
+    const ring = MeshBuilder.CreateCylinder(`influence-radius-${index}`, {
+      height: 0.04,
+      diameter: 2,
+      tessellation: 64,
+    }, scene);
+    ring.position.y = 0.12;
+    ring.scaling.set(radius, 1, radius);
+    const ringMaterial = new StandardMaterial(`influence-radius-material-${index}`, scene);
+    ringMaterial.diffuseColor = item.kind === "noise"
+      ? new Color3(0.95, 0.55, 0.25)
+      : new Color3(0.25, 0.58, 0.95);
+    ringMaterial.alpha = 0.28;
+    ringMaterial.backFaceCulling = false;
+    ring.material = ringMaterial;
+    ringMeshesByKind(radiusMeshes, ring, index, item);
+  }
+
+  if (canvas.id === "studio-canvas") {
+    scene.onPointerObservable.add((pointerInfo) => {
+      if (pointerInfo.type === PointerEventTypes.POINTERDOWN) {
+        draggingRadius = radiusMeshes[0] ?? null;
+      } else if (pointerInfo.type === PointerEventTypes.POINTERUP) {
+        draggingRadius = null;
+      } else if (pointerInfo.type === PointerEventTypes.POINTERMOVE && draggingRadius) {
+        const picked = scene.pick(scene.pointerX, scene.pointerY);
+        if (picked?.pickedPoint) {
+          const radius = Math.max(1, Math.round(Math.sqrt(
+            picked.pickedPoint.x ** 2 + picked.pickedPoint.z ** 2,
+          ) / 2.5));
+          draggingRadius.mesh.scaling.set(radius, 1, radius);
+          updateRadiusJson(draggingRadius.index, radius);
+        }
+      }
+    });
+  }
+
+  engine.runRenderLoop(() => scene.render());
+  const resize = () => engine.resize();
+  window.addEventListener("resize", resize);
+  return { scene, engine, camera, updateLod };
+}
+
+function ringMeshesByKind(list, mesh, index, item) {
+  list.push({ mesh, index, item });
+}
+
+function updateRadiusJson(index, radius) {
+  const value = safeJson(localJson);
+  if (!value) return;
+  if (!Array.isArray(value.influence)) value.influence = [];
+  if (!value.influence[index]) value.influence[index] = { kind: "influence" };
+  value.influence[index].radius_tiles = radius;
+  localJson = JSON.stringify(value, null, 2);
+  const ringControl = document.querySelector(`[data-path="influence.${index}.radius_tiles"]`);
+  if (ringControl) ringControl.value = String(radius);
+  document.getElementById("studio-status")?.replaceChildren(document.createTextNode(`Radius ${radius} tiles`));
 }
 
 (async () => {

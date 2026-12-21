@@ -117,6 +117,10 @@ export async function collectStudioState(root) {
     const preview = existsSync(join(directory, "build/preview.png"))
       ? `/api/preview/${encodeURIComponent(entry.name)}`
       : null;
+    const lotPropsPath = join(directory, "build/lot_props.json");
+    const lotProps = existsSync(lotPropsPath)
+      ? await readJson(lotPropsPath)
+      : { schema: "lot-props/1", props: asset?.lot_props ?? [] };
     buildings.push({
       slug: entry.name,
       gameplay,
@@ -125,6 +129,7 @@ export async function collectStudioState(root) {
       description,
       asset,
       preview,
+      lotProps,
       gitStatus: await gitStatus(rootAbsolute, entry.name),
       diff: await gitDiff(rootAbsolute, `assets/buildings/${entry.name}/gameplay.json`),
     });
@@ -208,6 +213,25 @@ export async function createStudioServer(options = {}) {
         const bytes = await readFile(candidate);
         response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
         return response.end(bytes);
+      }
+      if (/^\/api\/model\/[^/]+\/model\.glb$/.test(url.pathname) && request.method === "GET") {
+        const slug = decodeURIComponent(url.pathname.split("/")[3]);
+        const modelPath = join(root, "assets/buildings", slug, "build/model.glb");
+        if (!existsSync(modelPath)) return sendJson(response, 404, { ok: false, code: "ASSET_BUILD_MISSING" });
+        const bytes = await readFile(modelPath);
+        response.writeHead(200, {
+          "content-type": "model/gltf-binary",
+          "cache-control": "no-store",
+        });
+        return response.end(bytes);
+      }
+      if (url.pathname.startsWith("/api/lotprops/") && request.method === "GET") {
+        const slug = decodeURIComponent(url.pathname.slice("/api/lotprops/".length));
+        const state = await collectStudioState(root);
+        const building = state.buildings.find((item) => item.slug === slug);
+        return building
+          ? sendJson(response, 200, building.lotProps)
+          : sendJson(response, 404, { ok: false, code: "ASSET_NOT_FOUND" });
       }
       if (url.pathname.startsWith("/api/gameplay/") && request.method === "PUT") {
         const slug = decodeURIComponent(url.pathname.slice("/api/gameplay/".length));
