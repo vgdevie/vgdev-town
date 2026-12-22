@@ -40,6 +40,7 @@
 | [M1-09](A-engine/M1-09.md) | Инициализация мира и доступ к чанкам в Sim Worker | A | agent | M0-05, M1-01, B-02 | standard | done |
 | [M1-11](A-engine/M1-11.md) | Контракт сохранения ручного типа стены | A | agent | B-02, M1-01, M1-09 | heavy | done |
 | [M1-12](A-engine/M1-12.md) | Слой занятости зданий в мире | A | agent | B-02, M1-09, M4-02 | heavy | done |
+| [M1-13](A-engine/M1-13.md) | Кольцо тумана: стриминг, блокировка, рендер, граница камеры | A | agent | B-20, M1-04 | heavy | done |
 | [M4-01](A-engine/M4-01.md) | Каталог кусков дорог и разъёмов | A | agent | M0-02, M1-01 | heavy | done |
 | [M4-02](A-engine/M4-02.md) | Контракт: секция roads v1 и команды дорог | A | agent | M4-01, B-02, M1-09 | standard | done |
 | [M4-03](A-engine/M4-03.md) | Тайловый слой дорог и автостыковка | A | agent | M4-01, M4-02, M4-16 | heavy | done |
@@ -63,3 +64,5 @@
 | [M4-36](A-engine/M4-36.md) | Анархия шоссе: пересечения в одном уровне | A | agent | M4-19, M4-20 | heavy | done |
 | [M4-37](A-engine/M4-37.md) | Рампы и высота мостов | A | agent | M4-25, M4-06 | heavy | done |
 | [M4-38](A-engine/M4-38.md) | Общий профиль высоты склеенных и парных проезжих частей | A | agent | M4-18, M4-25 | heavy | done |
+| [M4-40](A-engine/M4-40.md) | Постройка поверх по рангам, без меню долгого тапа | A | agent | M4-26 | standard | done |
+| [M4-41](A-engine/M4-41.md) | Снос: переключатель «Под мостом» | A | agent | M4-28 | heavy | done |
