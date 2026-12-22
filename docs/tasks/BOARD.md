@@ -161,12 +161,12 @@
 | [C-27](C-buildings/C-27.md) | Бюджеты LOD в валидаторе и оркестраторе | C | agent | C-26, C-25, C-20 | standard | done |
 | [C-28](C-buildings/C-28.md) | Рендер уровней и раздел «Уровни детализации» в галерее | C | agent | C-26, C-27, C-24 | standard | review |
 | [C-29](C-buildings/C-29.md) | Утопленный первый этаж и отдельные пилоны фасада | C | agent | — | standard | review |
-| [C-30](C-buildings/C-30.md) | Разновысотные фасадные ярусы и межъярусные пояса | C | agent | — | standard | todo |
-| [C-31](C-buildings/C-31.md) | Витраж с непрерывными стойками и спокойными бликами | C | agent | — | standard | todo |
-| [C-32](C-buildings/C-32.md) | Независимый светлый парапет плоской кровли | C | agent | — | standard | todo |
-| [C-33](C-buildings/C-33.md) | Настраиваемый выносной козырёк с опорами | C | agent | — | standard | todo |
-| [C-34](C-buildings/C-34.md) | Модули кровельного оборудования и материалов | C | agent | — | standard | todo |
-| [C-35](C-buildings/C-35.md) | Нейтральная мелкозернистая фактура плоской кровли | C | agent | — | standard | todo |
+| [C-30](C-buildings/C-30.md) | Разновысотные фасадные ярусы и межъярусные пояса | C | agent | — | standard | cancelled |
+| [C-31](C-buildings/C-31.md) | Витраж с непрерывными стойками и спокойными бликами | C | agent | — | standard | cancelled |
+| [C-32](C-buildings/C-32.md) | Независимый светлый парапет плоской кровли | C | agent | — | standard | cancelled |
+| [C-33](C-buildings/C-33.md) | Настраиваемый выносной козырёк с опорами | C | agent | — | standard | cancelled |
+| [C-34](C-buildings/C-34.md) | Модули кровельного оборудования и материалов | C | agent | — | standard | cancelled |
+| [C-35](C-buildings/C-35.md) | Нейтральная мелкозернистая фактура плоской кровли | C | agent | — | standard | cancelled |
 | [C-36](C-buildings/C-36.md) | Трава участка здания как трава рельефа | C | agent | — | standard | review |
 | [C-37](C-buildings/C-37.md) | Подъезд к парковке участка от края footprint | C | agent | — | standard | done |
 | [C-38](C-buildings/C-38.md) | Набросок формы здания OBJ во флоу реконструкции | C | agent | — | heavy | review |
