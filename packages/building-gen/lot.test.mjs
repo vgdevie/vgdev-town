@@ -39,6 +39,8 @@ test("exports an elevated catalog prop without a lot or additional GLB meshes", 
   delete description.lot;
   const smoke = description.sockets.find(({ id }) => id === "smoke1");
   smoke.prop.height_px = 8;
+  const steam = description.sockets.find(({ id }) => id === "steam1");
+  steam.prop.height_px = 20;
   const geometry = buildGeometry(description);
   assert.deepEqual(geometry.lot.props[0], {
     id: "roof-ac1",
@@ -55,6 +57,15 @@ test("exports an elevated catalog prop without a lot or additional GLB meshes", 
       heading: "n",
     },
   );
+  assert.deepEqual(
+    geometry.lot.props.find(({ id }) => id === "roof-steam1"),
+    {
+      id: "roof-steam1",
+      asset: "core:prop/industrial_steam_low",
+      pos_px: [130, 41, 78],
+      heading: "n",
+    },
+  );
   const farProps = assetLotProps(description);
   assert.ok(
     farProps.some(
@@ -64,7 +75,7 @@ test("exports an elevated catalog prop without a lot or additional GLB meshes", 
   );
   assert.ok(
     farProps.every(
-      ({ prop }) => !prop.startsWith("core:prop/industrial_smoke_"),
+      ({ prop }) => !/^core:prop\/industrial_(smoke|steam)_/.test(prop),
     ),
   );
   assert.deepEqual(geometry.sockets[0].pos_px, geometry.lot.props[0].pos_px);

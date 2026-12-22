@@ -305,6 +305,23 @@ async function checkProps(
         .map(({ id }) => id)
         .sort(),
     );
+    if (blender) {
+      const steamProps = metadata.props
+        .filter(({ asset }: { asset: string }) =>
+          asset.startsWith("core:prop/industrial_steam_"),
+        )
+        .map(
+          ({ asset, pos_px }: { asset: string; pos_px: number[] }) =>
+            [asset, pos_px] as const,
+        );
+      expect(
+        steamProps.sort(([left], [right]) => left.localeCompare(right)),
+      ).toEqual([
+        ["core:prop/industrial_steam_high", [160, 37, 110]],
+        ["core:prop/industrial_steam_low", [130, 29, 78]],
+        ["core:prop/industrial_steam_medium", [145, 33, 95]],
+      ]);
+    }
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {

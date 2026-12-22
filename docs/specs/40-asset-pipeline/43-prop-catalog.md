@@ -38,19 +38,20 @@
 | Бассейны | `pool_rectangular`, `pool_round`, `pool_lap` |
 | Ограждения | `fence_concrete`, `fence_mesh`, `fence_hedge` |
 | Чёрный дым (только точки выброса, без труб) | `industrial_smoke_low`, `industrial_smoke_medium`, `industrial_smoke_high` |
-| Пар | `industrial_steam_low`, `industrial_steam_medium`, `industrial_steam_high` |
+| Пар (только точки выброса, без вентилей и труб) | `industrial_steam_low`, `industrial_steam_medium`, `industrial_steam_high` |
 | Чиллеры | `industrial_chiller_twin`, `industrial_chiller_quad` |
 | Мусорные контейнеры | `industrial_dumpster_lidded`, `industrial_dumpster_skip` |
 | Морские контейнеры | `shipping_container_red`, `shipping_container_blue`, `shipping_container_green`, `shipping_container_sand` |
 | Топливные бочки | `fuel_barrel`, `fuel_barrel_pallet` |
 
 К крышам можно крепить кондиционеры, антенны, шпили, чиллеры и точки дыма
-и пара. Остальные модели предназначены для участка. Все модели доступны
+и пара; вентили и трубы моделируются в здании. Остальные модели предназначены
+для участка. Все модели доступны
 в [витрине описания](../../../tools/building-description/fixtures/decorative-props.json).
 
 В [decorations.blend](../../../assets/props/decorations.blend) модели LOD0
-и точки выброса дыма помечены как коллекции-ассеты; рядом разложены LOD1
-моделей с геометрией. Источник геометрии —
+и точки выброса дыма и пара помечены как коллекции-ассеты; рядом разложены
+LOD1 моделей с геометрией. Источник геометрии —
 [скрипт Blender](../../../tools/blender/scripts/decorative_props.py).
 `pnpm blender props` обновляет игровую геометрию, а
 `pnpm blender props --blend` также пересобирает редактируемую сцену.

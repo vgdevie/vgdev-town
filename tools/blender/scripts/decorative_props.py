@@ -235,30 +235,13 @@ def fence(m, style):
             m.beam(METAL, (x - 1.25, .66, 0), (x + 1.25, 6.08, 0), .21)
 
 
-def steam_vent(m, level):
-    width = (2.9, 4.1, 5.5)[level]
-    height = (3.4, 4.9, 6.25)[level]
-    n = 10 if m.detailed else 6
-    m.box(CONCRETE, 0, 0, 0, width + .85, .55, width + .85)
-    m.cylinder(METAL, 0, .55, 0, width, height - .68, n, .83)
-    m.loft(STEEL, 0, 0, [(height - .55, width * .88, width * .88),
-                         (height, width * .89, width * .89),
-                         (height, width * .63, width * .63),
-                         (height - .29, width * .63, width * .63)], n, caps=False)
-    m.cylinder(VENT, 0, height - .29, 0, width * .64, .05, n)
+def emission_point(m, kind, level):
     if m.detailed:
-        for y in (height * .29, height * .76):
-            m.cylinder(STEEL, 0, y, 0, width * (1.04 - .17 * y / height), .27, n)
-    return {"kind": "steam", "height": height, "intensity": level + 1}
-
-
-def smoke_source(m, level):
-    if m.detailed:
-        marker = bpy.data.objects.new("Smoke emission point", None)
+        marker = bpy.data.objects.new(f"{kind.title()} emission point", None)
         marker.empty_display_type = "SPHERE"
         marker.empty_display_size = m.step
         m.collection.objects.link(marker)
-    return {"kind": "smoke", "height": 0, "intensity": level + 1}
+    return {"kind": kind, "height": 0, "intensity": level + 1}
 
 
 def chiller(m, style):
@@ -402,9 +385,10 @@ def generate_props(options):
         add("pool_" + name, "pool", footprint, pool, i)
     for name in ("concrete", "mesh", "hedge"):
         add("fence_" + name, "fence", (2, 1), fence, name)
-    for kind, build in (("smoke", smoke_source), ("steam", steam_vent)):
+    for kind in ("smoke", "steam"):
         for i, intensity in enumerate(("low", "medium", "high")):
-            add(f"industrial_{kind}_{intensity}", "industrial", (1, 1), build, i, roof=True)
+            add(f"industrial_{kind}_{intensity}", "industrial", (1, 1),
+                emission_point, kind, i, roof=True)
     add("industrial_chiller_twin", "industrial", (2, 1), chiller, 0, roof=True)
     add("industrial_chiller_quad", "industrial", (3, 2), chiller, 1, roof=True)
     add("industrial_dumpster_lidded", "bin", (1, 1), dumpster, 0)

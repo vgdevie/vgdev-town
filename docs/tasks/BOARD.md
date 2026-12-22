@@ -187,6 +187,7 @@
 | [C-53](C-buildings/C-53.md) | Студия ассетов: каталог, таблица, карточка с формой и JSON | C | agent | C-52 | heavy | review |
 | [C-54](C-buildings/C-54.md) | Студия ассетов: 3D-просмотр здания и виджеты на сцене | C | agent | C-53 | standard | review |
 | [C-55](C-buildings/C-55.md) | Декоративные Blender-пропсы для крыш, участков и индустрии | C | agent | C-17 | heavy | review |
+| [C-56](C-buildings/C-56.md) | Точки выброса пара для крыш | C | agent | C-55 | standard | review |
 
 ### Поток E
 

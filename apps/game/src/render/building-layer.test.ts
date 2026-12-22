@@ -217,6 +217,19 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
     GAME_CONSTANTS.grid.metersPerTile / GAME_CONSTANTS.building.lotCellsPerTile;
   const geometryProps = PROP_CATALOG.filter((prop) => !isEffectOnlyProp(prop));
   try {
+    const steamSources = PROP_CATALOG.filter(
+      ({ effect }) => effect?.kind === "steam",
+    );
+    expect(steamSources).toHaveLength(3);
+    for (const [index, prop] of steamSources.entries()) {
+      expect(prop.lods, prop.id).toEqual([[], []]);
+      expect(prop.effect, prop.id).toEqual({
+        kind: "steam",
+        height: 0,
+        intensity: index + 1,
+      });
+    }
+
     const [detail, simplified] = [full, simple].map((templates) =>
       placeLotProps(
         templates,

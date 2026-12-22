@@ -128,6 +128,39 @@
       "on": "roof",
       "tags": [],
       "prop": { "asset": "core:prop/industrial_smoke_high", "at_px": [64, 103] }
+    },
+    {
+      "id": "steam1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_low",
+        "at_px": [130, 78],
+        "height_px": 8
+      }
+    },
+    {
+      "id": "steam2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_medium",
+        "at_px": [145, 95],
+        "height_px": 12
+      }
+    },
+    {
+      "id": "steam3",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_high",
+        "at_px": [160, 110],
+        "height_px": 16
+      }
     }
   ],
   "colors": {
@@ -175,24 +208,6 @@
         "id": "fence3",
         "asset": "core:prop/fence_hedge",
         "cell": [7, 4]
-      },
-      {
-        "kind": "prop",
-        "id": "steam1",
-        "asset": "core:prop/industrial_steam_low",
-        "cell": [18, 4]
-      },
-      {
-        "kind": "prop",
-        "id": "steam2",
-        "asset": "core:prop/industrial_steam_medium",
-        "cell": [20, 4]
-      },
-      {
-        "kind": "prop",
-        "id": "steam3",
-        "asset": "core:prop/industrial_steam_high",
-        "cell": [22, 4]
       },
       {
         "kind": "prop",
