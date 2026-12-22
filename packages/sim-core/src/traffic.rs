@@ -22,6 +22,40 @@ use crate::roads::{
 const NO_AGENT: usize = usize::MAX;
 const NO_ZONE: usize = usize::MAX;
 const NO_LANE: u32 = u32::MAX;
+const TRAFFIC_SAVE_MAGIC: &[u8; 4] = b"VGTF";
+
+fn push_u32(bytes: &mut Vec<u8>, value: u32) {
+    bytes.extend_from_slice(&value.to_le_bytes());
+}
+
+fn push_u64(bytes: &mut Vec<u8>, value: u64) {
+    bytes.extend_from_slice(&value.to_le_bytes());
+}
+
+fn push_f64(bytes: &mut Vec<u8>, value: f64) {
+    bytes.extend_from_slice(&value.to_le_bytes());
+}
+
+fn take_u32(bytes: &[u8], offset: &mut usize) -> Option<u32> {
+    let end = (*offset).checked_add(4)?;
+    let value = u32::from_le_bytes(bytes.get(*offset..end)?.try_into().ok()?);
+    *offset = end;
+    Some(value)
+}
+
+fn take_u64(bytes: &[u8], offset: &mut usize) -> Option<u64> {
+    let end = (*offset).checked_add(8)?;
+    let value = u64::from_le_bytes(bytes.get(*offset..end)?.try_into().ok()?);
+    *offset = end;
+    Some(value)
+}
+
+fn take_f64(bytes: &[u8], offset: &mut usize) -> Option<f64> {
+    let end = (*offset).checked_add(8)?;
+    let value = f64::from_le_bytes(bytes.get(*offset..end)?.try_into().ok()?);
+    *offset = end;
+    Some(value)
+}
 
 #[inline]
 pub(crate) fn diagnostic_now_ms() -> f64 {
@@ -212,6 +246,7 @@ pub struct TrafficDebugCounters {
     pub trips_per_minute: usize,
     pub simulation_tick: u64,
     pub stop_reasons: TrafficStopReasonCounts,
+    pub traffic_restore_reason: &'static str,
     pub micro_agents: usize,
     pub meso_agents: usize,
     pub aggregate_agents: usize,
@@ -272,7 +307,18 @@ pub enum TrafficError {
     InvalidTripIntensity,
     InvalidInterpolation,
     InvalidAgentCapacity,
+    InvalidTrafficState,
     FlowBalanceOverflow,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrafficRestoreReason {
+    Restored,
+    Missing,
+    VersionMismatch,
+    NetworkMismatch,
+    Invalid,
 }
 
 impl std::fmt::Display for TrafficError {
@@ -286,6 +332,7 @@ impl std::fmt::Display for TrafficError {
             Self::InvalidTripIntensity => "trip intensity must be finite and between 0 and 5",
             Self::InvalidInterpolation => "interpolation alpha must be between 0 and 1",
             Self::InvalidAgentCapacity => "agent capacity exceeds the supported index range",
+            Self::InvalidTrafficState => "invalid traffic save state",
             Self::FlowBalanceOverflow => "flow-level vehicle balance overflow",
         };
         formatter.write_str(message)
@@ -1818,6 +1865,341 @@ impl TrafficSimulation {
             .map(|slot| (self.vehicle_ids[slot], self.lane_id[slot]))
     }
 
+    pub fn network_hash(&self) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for lane in &self.lanes {
+            lane.id.hash(&mut hasher);
+            lane.profile.hash(&mut hasher);
+            lane.region.hash(&mut hasher);
+            lane.length_meters.to_bits().hash(&mut hasher);
+            lane.closed.hash(&mut hasher);
+            lane.drivable.hash(&mut hasher);
+            lane.priority.hash(&mut hasher);
+            lane.speed_limit_meters_per_second
+                .to_bits()
+                .hash(&mut hasher);
+        }
+        for lane in &self.next_lanes {
+            lane.hash(&mut hasher);
+        }
+        for lane in &self.lateral_lanes {
+            lane.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    pub fn export_traffic_state(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(TRAFFIC_SAVE_MAGIC);
+        push_u32(
+            &mut bytes,
+            crate::constants::autosave::TRAFFIC_SAVE_VERSION as u32,
+        );
+        push_u64(&mut bytes, self.network_hash());
+        push_f64(&mut bytes, self.game_time_seconds);
+        push_u64(&mut bytes, self.tick);
+        push_u32(&mut bytes, self.time_scale);
+        push_f64(&mut bytes, self.trip_intensity);
+        push_u32(&mut bytes, self.random_state);
+        push_u64(&mut bytes, self.next_vehicle_id);
+        push_f64(&mut bytes, self.accumulator_seconds);
+        push_f64(&mut bytes, self.meso_elapsed_seconds);
+
+        let micro_count = self.active.iter().filter(|&&active| active).count();
+        push_u32(&mut bytes, micro_count as u32);
+        for slot in 0..self.capacity {
+            if !self.active[slot] {
+                continue;
+            }
+            push_u64(&mut bytes, self.vehicle_ids[slot]);
+            push_u32(&mut bytes, self.lane_id[slot]);
+            bytes.push(self.vehicle_type[slot] as u8);
+            push_f64(&mut bytes, self.pos_on_lane[slot]);
+            push_f64(&mut bytes, self.speed[slot]);
+            push_f64(&mut bytes, self.accel[slot]);
+            push_f64(&mut bytes, self.driver_bias[slot]);
+            push_u32(&mut bytes, self.destination_lane[slot]);
+            push_u32(&mut bytes, self.route_id[slot]);
+            bytes.push(u8::from(self.scheduled_trip[slot]));
+        }
+
+        let meso_lane_count = self
+            .meso_queues
+            .iter()
+            .filter(|queue| !queue.is_empty())
+            .count();
+        push_u32(&mut bytes, meso_lane_count as u32);
+        for (lane, queue) in self.meso_queues.iter().enumerate() {
+            if queue.is_empty() {
+                continue;
+            }
+            push_u32(&mut bytes, lane as u32);
+            push_u32(&mut bytes, queue.len() as u32);
+            for entry in queue {
+                push_u64(&mut bytes, entry.vehicle_id);
+                bytes.push(entry.vehicle_type as u8);
+                push_u32(&mut bytes, entry.destination_lane);
+                push_u32(&mut bytes, entry.route_step);
+                bytes.push(u8::from(entry.scheduled_trip));
+                push_f64(&mut bytes, entry.elapsed_seconds);
+            }
+        }
+
+        push_u64(&mut bytes, self.transitions_micro_to_meso);
+        push_u64(&mut bytes, self.transitions_meso_to_micro);
+        push_u64(
+            &mut bytes,
+            self.trip_departure_ticks.len().min(u64::MAX as usize) as u64,
+        );
+        for &departure in &self.trip_departure_ticks {
+            push_u64(&mut bytes, departure);
+        }
+        bytes
+    }
+
+    pub fn import_traffic_state(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<TrafficRestoreReason, TrafficError> {
+        if bytes.is_empty() {
+            self.debug_counters.traffic_restore_reason = "missing";
+            return Ok(TrafficRestoreReason::Missing);
+        }
+        if bytes.len() < 4 || &bytes[..4] != TRAFFIC_SAVE_MAGIC {
+            self.debug_counters.traffic_restore_reason = "invalid";
+            return Ok(TrafficRestoreReason::Invalid);
+        }
+        let mut offset = 4;
+        let Some(version) = take_u32(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        if version != crate::constants::autosave::TRAFFIC_SAVE_VERSION as u32 {
+            self.debug_counters.traffic_restore_reason = "version_mismatch";
+            return Ok(TrafficRestoreReason::VersionMismatch);
+        }
+        let Some(network_hash) = take_u64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        if network_hash != self.network_hash() {
+            self.debug_counters.traffic_restore_reason = "network_mismatch";
+            return Ok(TrafficRestoreReason::NetworkMismatch);
+        }
+        let Some(game_time) = take_f64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(tick) = take_u64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(time_scale) = take_u32(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(trip_intensity) = take_f64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(random_state) = take_u32(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(next_vehicle_id) = take_u64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(accumulator) = take_f64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        let Some(meso_elapsed) = take_f64(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        if !game_time.is_finite()
+            || !trip_intensity.is_finite()
+            || !accumulator.is_finite()
+            || !meso_elapsed.is_finite()
+        {
+            return Ok(TrafficRestoreReason::Invalid);
+        }
+        validate_controls(time_scale, trip_intensity)
+            .map_err(|_| TrafficError::InvalidTrafficState)?;
+
+        let Some(micro_count) = take_u32(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        if micro_count as usize > self.capacity {
+            return Ok(TrafficRestoreReason::Invalid);
+        }
+
+        for slot in 0..self.capacity {
+            self.active[slot] = false;
+            self.lane_id[slot] = NO_LANE;
+            self.target_lane[slot] = NO_LANE;
+            self.destination_lane[slot] = NO_LANE;
+            self.route_pending[slot] = false;
+            self.routes[slot].clear();
+        }
+        self.free_slots.clear();
+        self.free_slots.extend((0..self.capacity).rev());
+
+        for _ in 0..micro_count {
+            let Some(vehicle_id) = take_u64(bytes, &mut offset) else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            let Some(lane) = take_u32(bytes, &mut offset) else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            let Some(&vehicle_type_byte) = bytes.get(offset) else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            offset += 1;
+            let Some(vehicle_type) = (match vehicle_type_byte {
+                0 => Some(VehicleType::CarA),
+                1 => Some(VehicleType::CarB),
+                2 => Some(VehicleType::Truck),
+                3 => Some(VehicleType::Bus),
+                _ => None,
+            }) else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            let (Some(position), Some(speed), Some(acceleration), Some(driver_bias)) = (
+                take_f64(bytes, &mut offset),
+                take_f64(bytes, &mut offset),
+                take_f64(bytes, &mut offset),
+                take_f64(bytes, &mut offset),
+            ) else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            let (Some(destination), Some(route_id), Some(&scheduled_byte)) = (
+                take_u32(bytes, &mut offset),
+                take_u32(bytes, &mut offset),
+                bytes.get(offset),
+            ) else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            offset += 1;
+            if scheduled_byte > 1
+                || lane as usize >= self.lanes.len()
+                || !position.is_finite()
+                || !speed.is_finite()
+                || !acceleration.is_finite()
+                || !driver_bias.is_finite()
+                || position < 0.0
+                || position > self.lanes[lane as usize].length_meters
+            {
+                return Ok(TrafficRestoreReason::Invalid);
+            }
+            let Some(slot) = self.free_slots.pop() else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            self.active[slot] = true;
+            self.lane_id[slot] = lane;
+            self.pos_on_lane[slot] = position;
+            self.speed[slot] = speed;
+            self.accel[slot] = acceleration;
+            self.vehicle_type[slot] = vehicle_type;
+            self.driver_bias[slot] = driver_bias;
+            self.route_id[slot] = route_id;
+            self.route_step[slot] = 0;
+            self.destination_lane[slot] = destination;
+            self.scheduled_trip[slot] = scheduled_byte == 1;
+            self.route_pending[slot] = false;
+            self.congestion_reroute_requested[slot] = false;
+            self.target_lane[slot] = NO_LANE;
+            self.reroute_requested[slot] = false;
+            self.merge_started[slot] = None;
+            self.state[slot] = AgentState::Driving;
+            self.stop_reason[slot] = AgentStopReason::None;
+            self.stuck_time[slot] = 0.0;
+            self.stuck_reroute_attempted[slot] = false;
+            self.active_maneuver[slot] = NO_ZONE;
+            self.maneuver_clearance_remaining[slot] = 0.0;
+            self.wait_ticks[slot] = 0;
+            self.vehicle_ids[slot] = vehicle_id;
+            self.routes[slot].clear();
+            self.routes[slot].push(lane);
+            self.register_agent_on_lane(slot, lane as usize);
+        }
+
+        let Some(meso_lane_count) = take_u32(bytes, &mut offset) else {
+            return Ok(TrafficRestoreReason::Invalid);
+        };
+        for queue in &mut self.meso_queues {
+            queue.clear();
+        }
+        for _ in 0..meso_lane_count {
+            let (Some(lane), Some(count)) =
+                (take_u32(bytes, &mut offset), take_u32(bytes, &mut offset))
+            else {
+                return Ok(TrafficRestoreReason::Invalid);
+            };
+            if lane as usize >= self.lanes.len() || count as usize > self.capacity {
+                return Ok(TrafficRestoreReason::Invalid);
+            }
+            for _ in 0..count {
+                let (Some(vehicle_id), Some(&vehicle_type_byte)) =
+                    (take_u64(bytes, &mut offset), bytes.get(offset))
+                else {
+                    return Ok(TrafficRestoreReason::Invalid);
+                };
+                offset += 1;
+                let Some(vehicle_type) = (match vehicle_type_byte {
+                    0 => Some(VehicleType::CarA),
+                    1 => Some(VehicleType::CarB),
+                    2 => Some(VehicleType::Truck),
+                    3 => Some(VehicleType::Bus),
+                    _ => None,
+                }) else {
+                    return Ok(TrafficRestoreReason::Invalid);
+                };
+                let (Some(destination), Some(route_step), Some(&scheduled_byte)) = (
+                    take_u32(bytes, &mut offset),
+                    take_u32(bytes, &mut offset),
+                    bytes.get(offset),
+                ) else {
+                    return Ok(TrafficRestoreReason::Invalid);
+                };
+                offset += 1;
+                let Some(elapsed) = take_f64(bytes, &mut offset) else {
+                    return Ok(TrafficRestoreReason::Invalid);
+                };
+                if scheduled_byte > 1 || !elapsed.is_finite() {
+                    return Ok(TrafficRestoreReason::Invalid);
+                }
+                self.meso_queues[lane as usize].push(MesoQueueEntry {
+                    vehicle_id,
+                    vehicle_type,
+                    route: vec![lane],
+                    route_step,
+                    destination_lane: destination,
+                    scheduled_trip: scheduled_byte == 1,
+                    elapsed_seconds: elapsed,
+                });
+            }
+        }
+
+        if let (Some(micro_to_meso), Some(meso_to_micro)) =
+            (take_u64(bytes, &mut offset), take_u64(bytes, &mut offset))
+        {
+            self.transitions_micro_to_meso = micro_to_meso;
+            self.transitions_meso_to_micro = meso_to_micro;
+        }
+        if let Some(departure_count) = take_u64(bytes, &mut offset) {
+            self.trip_departure_ticks.clear();
+            for _ in 0..departure_count.min(self.capacity as u64) {
+                if let Some(departure) = take_u64(bytes, &mut offset) {
+                    self.trip_departure_ticks.push_back(departure);
+                }
+            }
+        }
+
+        self.game_time_seconds = game_time;
+        self.tick = tick;
+        self.time_scale = time_scale;
+        self.trip_intensity = trip_intensity;
+        self.random_state = random_state;
+        self.next_vehicle_id = next_vehicle_id;
+        self.accumulator_seconds = accumulator;
+        self.meso_elapsed_seconds = meso_elapsed;
+        self.debug_counters.traffic_restore_reason = "restored";
+        self.capture_frame();
+        Ok(TrafficRestoreReason::Restored)
+    }
+
     pub fn state_hash(&self) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.tick.hash(&mut hasher);
@@ -3320,6 +3702,30 @@ impl WasmTrafficSimulation {
     #[wasm_bindgen(js_name = activeCount)]
     pub fn active_count(&self) -> u32 {
         self.simulation.active_count() as u32
+    }
+
+    #[wasm_bindgen(js_name = exportTrafficState)]
+    pub fn export_traffic_state(&self) -> Vec<u8> {
+        self.simulation.export_traffic_state()
+    }
+
+    #[wasm_bindgen(js_name = exportState)]
+    pub fn export_state(&self) -> Vec<u8> {
+        self.simulation.export_traffic_state()
+    }
+
+    #[wasm_bindgen(js_name = importTrafficState)]
+    pub fn import_traffic_state(&mut self, bytes: &[u8]) -> Result<String, JsValue> {
+        let reason = self
+            .simulation
+            .import_traffic_state(bytes)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        serde_json::to_string(&reason).map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = importState)]
+    pub fn import_state(&mut self, bytes: &[u8]) -> Result<String, JsValue> {
+        self.import_traffic_state(bytes)
     }
 
     #[wasm_bindgen(js_name = flowBalance)]
@@ -5234,6 +5640,30 @@ mod tests {
         assert_eq!(simulation.destination_lane[0], destination);
         assert_eq!(simulation.routes[0], route);
         assert_eq!(simulation.debug_counters().transitions_meso_to_micro, 1);
+    }
+
+    #[test]
+    fn traffic_state_roundtrip_preserves_micro_state_and_rejects_network_change() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 29, 8).unwrap();
+        assert_eq!(simulation.spawn_random(1), 1);
+        let vehicle_id = simulation.vehicle_ids[0];
+        let destination = simulation.destination_lane[0];
+        let saved = simulation.export_traffic_state();
+
+        let mut restored = TrafficSimulation::new(loop_graph(1000.0), 29, 8).unwrap();
+        assert_eq!(
+            restored.import_traffic_state(&saved).unwrap(),
+            TrafficRestoreReason::Restored
+        );
+        assert_eq!(restored.active_count(), 1);
+        assert_eq!(restored.vehicle_ids[0], vehicle_id);
+        assert_eq!(restored.destination_lane[0], destination);
+
+        let mut changed = TrafficSimulation::new(loop_graph(1200.0), 29, 8).unwrap();
+        assert_eq!(
+            changed.import_traffic_state(&saved).unwrap(),
+            TrafficRestoreReason::NetworkMismatch
+        );
     }
 
     #[test]

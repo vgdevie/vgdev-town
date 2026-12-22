@@ -57,6 +57,7 @@ let trafficOrigin: [number, number] = [0, 0];
 let trafficNetworkDirty = true;
 let lastTrafficFrame: number | undefined;
 let trafficRegions: Int32Array | undefined;
+let pendingTrafficState: ArrayBuffer | undefined;
 let disconnectedHighways = "";
 let trafficTimeScale: number = GAME_CONSTANTS.traffic.timeScales[0];
 let tripIntensity: number =
@@ -124,6 +125,29 @@ function rebuildTransitNetwork(
   const disconnected = changeWorld(() => currentWorld.rebuildTransit()).join(
     ", ",
   );
+  if (pendingTrafficState !== undefined) {
+    const state = pendingTrafficState;
+    pendingTrafficState = undefined;
+    try {
+      const importState = (
+        currentWorld as typeof currentWorld & {
+          transitImportTrafficState?: (bytes: Uint8Array) => string;
+        }
+      ).transitImportTrafficState;
+      if (typeof importState !== "function") {
+        console.warn("Traffic state restore fallback: unsupported");
+        return;
+      }
+      const reason = JSON.parse(
+        changeWorld(() => importState.call(currentWorld, new Uint8Array(state))),
+      ) as string;
+      if (reason !== "restored") {
+        console.warn("Traffic state restore fallback:", reason);
+      }
+    } catch (error) {
+      console.warn("Traffic state restore fallback:", getErrorMessage(error));
+    }
+  }
   const warmStartStarted = performance.now();
   changeWorld(() =>
     currentWorld.setTransitActiveRegions(JSON.stringify([[0, 0]])),
@@ -728,6 +752,10 @@ async function handleMessage(input: unknown): Promise<void> {
       source.seaLevelSteps >= -seaLevelLimit &&
       source.seaLevelSteps < seaLevelLimit &&
       (source.savedChunks === undefined || Array.isArray(source.savedChunks)) &&
+      (source.trafficState === undefined ||
+        (source.trafficState instanceof ArrayBuffer &&
+          source.trafficState.byteLength <=
+            GAME_CONSTANTS.autosave.trafficSaveMaxBytes)) &&
       (source.regionalLocked === undefined ||
         typeof source.regionalLocked === "boolean");
     const validFlatSource = isRecord(source) && source.kind === "flat";
@@ -808,6 +836,8 @@ async function handleMessage(input: unknown): Promise<void> {
       if (source?.kind === "generated" && source.tripMarkers !== undefined) {
         nextWorld.restoreTripMarkers(JSON.stringify(source.tripMarkers));
       }
+      pendingTrafficState =
+        source?.kind === "generated" ? source.trafficState : undefined;
     } catch (error) {
       const code =
         error instanceof WebAssembly.RuntimeError
@@ -905,6 +935,26 @@ async function handleMessage(input: unknown): Promise<void> {
       const buffer = getChunk(world, cx, cz).slice().buffer;
       chunks.push({ cx, cz, buffer });
     }
+    let trafficState: ArrayBuffer | undefined;
+    const transitExportState =
+      typeof (
+        world as typeof world & {
+          transitExportTrafficState?: () => Uint8Array;
+        }
+      ).transitExportTrafficState === "function"
+        ? (
+            world as typeof world & {
+              transitExportTrafficState: () => Uint8Array;
+            }
+          ).transitExportTrafficState
+        : undefined;
+    if (transitExportState) {
+      try {
+        trafficState = transitExportState.call(world).slice().buffer;
+      } catch {
+        trafficState = undefined;
+      }
+    }
     workerScope.postMessage(
       {
         t: "world.export-result",
@@ -912,8 +962,12 @@ async function handleMessage(input: unknown): Promise<void> {
         requestId: input.command.requestId,
         chunks,
         tripMarkers: JSON.parse(world.tripMarkers()),
+        trafficState,
       },
-      chunks.map((chunk) => chunk.buffer),
+      [
+        ...chunks.map((chunk) => chunk.buffer),
+        ...(trafficState ? [trafficState] : []),
+      ],
     );
     return;
   }
@@ -2161,6 +2215,9 @@ async function handleMessage(input: unknown): Promise<void> {
               ],
               tripsPerMinute: Number(countersJson.trips_per_minute ?? 0),
               simulationTick: Number(countersJson.simulation_tick ?? 0),
+              trafficRestoreReason: String(
+                countersJson.traffic_restore_reason ?? "missing",
+              ),
               microAgents: Number(countersJson.micro_agents ?? 0),
               mesoAgents: Number(countersJson.meso_agents ?? 0),
               aggregateAgents: Number(countersJson.aggregate_agents ?? 0),

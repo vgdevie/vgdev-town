@@ -14,6 +14,7 @@ export interface NewWorldOptions {
     vehicles: number;
   };
   savedChunks?: readonly import("@vgdev/shared").SavedChunk[];
+  trafficState?: ArrayBuffer;
   tripMarkers?: readonly import("@vgdev/shared").TripMarker[];
   seaLevelSteps?: number;
   regionalLocked?: boolean;

@@ -422,7 +422,7 @@ function flushAutosave(): Promise<void> {
       console.error("Previous autosave failed; retrying.", error);
     })
     .then(async () => {
-      const { chunks, tripMarkers } = await client.exportWorld();
+      const { chunks, tripMarkers, trafficState } = await client.exportWorld();
       const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
       const halfMap = mapTiles / 2;
       const slot: SavedWorldMetadata = {
@@ -442,6 +442,7 @@ function flushAutosave(): Promise<void> {
           debug: { trip_markers: tripMarkers },
         },
         chunks,
+        traffic: trafficState,
       };
       await saveAutosave(slot);
       savedSlot = slot;
@@ -593,6 +594,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       regionalLocked,
       savedChunks: options?.savedChunks,
       tripMarkers: options?.tripMarkers,
+      trafficState: options?.trafficState,
     },
   });
   const worldReadyAt = performance.now();
@@ -3159,6 +3161,7 @@ if (isTestMode || waterPreview) {
         preset: world.source.preset,
         mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
         savedChunks: savedSlot.chunks,
+        trafficState: savedSlot.traffic,
         tripMarkers: world.debug?.trip_markers,
         seaLevelSteps: world.sea_level,
         regionalLocked: world.regional_locked ?? false,

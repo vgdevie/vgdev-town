@@ -16,6 +16,10 @@ declare module "*sim_core.js" {
     transitDebugVehicle(vehicleId: string): string;
     transitTripMarkers(): string;
     transitGates(): string;
+    transitExportState(): Uint8Array;
+    transitExportTrafficState(): Uint8Array;
+    transitImportState(bytes: Uint8Array): string;
+    transitImportTrafficState(bytes: Uint8Array): string;
   }
   export class WasmTrafficSimulation {
     constructor(graphJson: string, seed: number);
@@ -37,6 +41,10 @@ declare module "*sim_core.js" {
     frameVehicleIds(interpolation: number): BigUint64Array;
     gameTimeSeconds(): number;
     activeCount(): number;
+    exportTrafficState(): Uint8Array;
+    exportState(): Uint8Array;
+    importTrafficState(bytes: Uint8Array): string;
+    importState(bytes: Uint8Array): string;
     flowBalance(): string;
     debugRoute(vehicleId: bigint): string;
     routeMetrics(): string;

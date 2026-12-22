@@ -1190,6 +1190,37 @@ impl GeneratedWorld {
             .map_or(0, |transit| transit.active_count() as u32))
     }
 
+    #[wasm_bindgen(js_name = transitExportState)]
+    pub fn transit_export_state(&self) -> Result<Vec<u8>, JsValue> {
+        let transit = self
+            .transit
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        Ok(transit.export_traffic_state())
+    }
+
+    #[wasm_bindgen(js_name = transitExportTrafficState)]
+    pub fn transit_export_traffic_state(&self) -> Result<Vec<u8>, JsValue> {
+        self.transit_export_state()
+    }
+
+    #[wasm_bindgen(js_name = transitImportState)]
+    pub fn transit_import_state(&mut self, bytes: &[u8]) -> Result<String, JsValue> {
+        let transit = self
+            .transit
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("transit network has not been initialized"))?;
+        let reason = transit
+            .import_traffic_state(bytes)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        serde_json::to_string(&reason).map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = transitImportTrafficState)]
+    pub fn transit_import_traffic_state(&mut self, bytes: &[u8]) -> Result<String, JsValue> {
+        self.transit_import_state(bytes)
+    }
+
     #[wasm_bindgen(js_name = transitRouteMetrics)]
     pub fn transit_route_metrics(&self) -> Result<String, JsValue> {
         let transit = self

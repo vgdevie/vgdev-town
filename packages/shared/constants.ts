@@ -796,6 +796,8 @@ export const GAME_CONSTANTS = {
   },
   autosave: {
     debounceMs: 500,
+    trafficSaveVersion: 1,
+    trafficSaveMaxBytes: 33554432,
   },
   ui: {
     toastDurationMs: 3000,

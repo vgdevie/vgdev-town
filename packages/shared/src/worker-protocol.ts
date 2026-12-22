@@ -127,6 +127,7 @@ export interface TrafficDebugCounters {
   flowBalance: readonly [number, number, number, number];
   tripsPerMinute: number;
   simulationTick: number;
+  trafficRestoreReason?: string;
   microAgents?: number;
   mesoAgents?: number;
   aggregateAgents?: number;
@@ -348,6 +349,7 @@ export interface WorldInitMessage {
         regionalLocked?: boolean;
         savedChunks?: readonly SavedChunk[];
         tripMarkers?: readonly TripMarker[];
+        trafficState?: ArrayBuffer;
       };
 }
 
@@ -386,6 +388,7 @@ export interface WorldExportMessage {
   requestId: number;
   chunks: readonly SavedChunk[];
   tripMarkers: readonly TripMarker[];
+  trafficState?: ArrayBuffer;
 }
 
 export interface DebugMarkersDataMessage {

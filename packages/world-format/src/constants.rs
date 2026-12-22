@@ -787,6 +787,8 @@ pub mod streaming {
 
 pub mod autosave {
     pub const DEBOUNCE_MS: i32 = 500;
+    pub const TRAFFIC_SAVE_VERSION: i32 = 1;
+    pub const TRAFFIC_SAVE_MAX_BYTES: i32 = 33554432;
 }
 
 pub mod ui {

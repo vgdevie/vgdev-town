@@ -27,6 +27,7 @@ export interface SavedWorldMetadata {
     };
   };
   chunks: readonly SavedChunk[];
+  traffic?: ArrayBuffer;
 }
 
 interface SavedSlotRecord {
@@ -129,7 +130,11 @@ function validateSlot(record: unknown): record is SavedSlotRecord {
       Number.isInteger(chunk.cx) &&
       Number.isInteger(chunk.cz) &&
       chunk.buffer instanceof ArrayBuffer,
-  );
+  ) &&
+    (metadata.traffic === undefined ||
+      (metadata.traffic instanceof ArrayBuffer &&
+        metadata.traffic.byteLength <=
+          GAME_CONSTANTS.autosave.trafficSaveMaxBytes));
 }
 
 export async function loadAutosave(): Promise<SavedWorldMetadata | undefined> {
