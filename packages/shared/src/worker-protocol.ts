@@ -127,6 +127,11 @@ export interface TrafficDebugCounters {
   flowBalance: readonly [number, number, number, number];
   tripsPerMinute: number;
   simulationTick: number;
+  microAgents?: number;
+  mesoAgents?: number;
+  aggregateAgents?: number;
+  transitionsMicroToMeso?: number;
+  transitionsMesoToMicro?: number;
   stopReasons: {
     intersectionWait: number;
     conflictZone: number;

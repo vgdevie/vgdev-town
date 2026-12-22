@@ -296,6 +296,10 @@ pub mod traffic {
     pub const MAX_CATCH_UP_SECONDS: f64 = 0.25;
     pub const ACTIVE_REGION_RINGS: i32 = 1;
     pub const TRIPS_PER_TICK: i32 = 32;
+    pub const MESO_STEP_SECONDS: f64 = 0.5;
+    pub const MESO_SATURATION_FLOW_VPS: f64 = 0.5;
+    pub const MESO_CREDIT_CAP: i32 = 2;
+    pub const MESO_MINOR_SHARE: f64 = 0.35;
     pub mod trip_intensity {
         pub const DEFAULT_MULTIPLIER: i32 = 1;
         pub const MIN_MULTIPLIER: i32 = 0;

@@ -1349,9 +1349,15 @@ async function handleMessage(input: unknown): Promise<void> {
         closedLane: counters.stop_reasons?.closed_lane ?? 0,
         queue: counters.stop_reasons?.queue ?? 0,
       },
-      microAgents: count,
-      mesoAgents: 0,
-      aggregateAgents: 0,
+      microAgents: Number(
+        (counters as unknown as Record<string, unknown>).micro_agents ?? count,
+      ),
+      mesoAgents: Number(
+        (counters as unknown as Record<string, unknown>).meso_agents ?? 0,
+      ),
+      aggregateAgents: Number(
+        (counters as unknown as Record<string, unknown>).aggregate_agents ?? 0,
+      ),
     };
     if (firstBenchFrame) {
       postLoadPhase("first_vehicle_frame", performance.now() - frameStarted);
@@ -2053,6 +2059,11 @@ async function handleMessage(input: unknown): Promise<void> {
               flowBalance: [0, 0, 0, 0],
               tripsPerMinute: 0,
               simulationTick: 0,
+              microAgents: 0,
+              mesoAgents: 0,
+              aggregateAgents: 0,
+              transitionsMicroToMeso: 0,
+              transitionsMesoToMicro: 0,
               stopReasons: {
                 intersectionWait: 0,
                 conflictZone: 0,
@@ -2150,6 +2161,15 @@ async function handleMessage(input: unknown): Promise<void> {
               ],
               tripsPerMinute: Number(countersJson.trips_per_minute ?? 0),
               simulationTick: Number(countersJson.simulation_tick ?? 0),
+              microAgents: Number(countersJson.micro_agents ?? 0),
+              mesoAgents: Number(countersJson.meso_agents ?? 0),
+              aggregateAgents: Number(countersJson.aggregate_agents ?? 0),
+              transitionsMicroToMeso: Number(
+                countersJson.transitions_micro_to_meso ?? 0,
+              ),
+              transitionsMesoToMicro: Number(
+                countersJson.transitions_meso_to_micro ?? 0,
+              ),
               stopReasons: {
                 intersectionWait: Number(
                   (
@@ -2214,6 +2234,11 @@ async function handleMessage(input: unknown): Promise<void> {
               flowBalance: [0, 0, 0, 0],
               tripsPerMinute: 0,
               simulationTick: 0,
+              microAgents: 0,
+              mesoAgents: 0,
+              aggregateAgents: 0,
+              transitionsMicroToMeso: 0,
+              transitionsMesoToMicro: 0,
               stopReasons: {
                 intersectionWait: 0,
                 conflictZone: 0,

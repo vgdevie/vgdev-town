@@ -297,6 +297,10 @@ export const GAME_CONSTANTS = {
     maxCatchUpSeconds: 0.25,
     activeRegionRings: 1,
     tripsPerTick: 32,
+    mesoStepSeconds: 0.5,
+    mesoSaturationFlowVps: 0.5,
+    mesoCreditCap: 2,
+    mesoMinorShare: 0.35,
     tripIntensity: {
       defaultMultiplier: 1,
       minMultiplier: 0,

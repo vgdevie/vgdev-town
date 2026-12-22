@@ -212,6 +212,22 @@ pub struct TrafficDebugCounters {
     pub trips_per_minute: usize,
     pub simulation_tick: u64,
     pub stop_reasons: TrafficStopReasonCounts,
+    pub micro_agents: usize,
+    pub meso_agents: usize,
+    pub aggregate_agents: usize,
+    pub transitions_micro_to_meso: u64,
+    pub transitions_meso_to_micro: u64,
+}
+
+#[derive(Clone, Debug)]
+struct MesoQueueEntry {
+    vehicle_id: u64,
+    vehicle_type: VehicleType,
+    route: Vec<u32>,
+    route_step: u32,
+    destination_lane: u32,
+    scheduled_trip: bool,
+    elapsed_seconds: f64,
 }
 
 pub trait FlowLevel {
@@ -415,6 +431,11 @@ pub struct TrafficSimulation {
     conflict_pairs: Vec<[usize; 2]>,
     conflict_points: Vec<GraphPoint>,
     active_regions: BTreeSet<[i32; 2]>,
+    meso_queues: Vec<Vec<MesoQueueEntry>>,
+    meso_credit: Vec<f64>,
+    meso_elapsed_seconds: f64,
+    transitions_micro_to_meso: u64,
+    transitions_meso_to_micro: u64,
     transit: TransitDemand,
     city: CityDemand,
     flow_level: Box<dyn FlowLevel>,
@@ -710,6 +731,11 @@ impl TrafficSimulation {
             conflict_pairs,
             conflict_points: zone_points,
             active_regions,
+            meso_queues: vec![Vec::new(); lane_count],
+            meso_credit: vec![0.0; lane_count],
+            meso_elapsed_seconds: 0.0,
+            transitions_micro_to_meso: 0,
+            transitions_meso_to_micro: 0,
             transit: TransitDemand::default(),
             city: CityDemand::default(),
             flow_level,
@@ -812,10 +838,100 @@ impl TrafficSimulation {
         if self.active_regions != regions {
             self.update_active_regions(regions)?;
         }
-        if self.warm_start_city_trips() {
+        if !self.active_regions.is_empty() && self.warm_start_city_trips() {
             self.capture_frame();
         }
         Ok(())
+    }
+
+    fn collapse_agent_to_meso(&mut self, slot: usize) -> Result<(), TrafficError> {
+        if !self.active[slot] {
+            return Ok(());
+        }
+        let lane = self.lane_id[slot] as usize;
+        let entry = MesoQueueEntry {
+            vehicle_id: self.vehicle_ids[slot],
+            vehicle_type: self.vehicle_type[slot],
+            route: self.routes[slot].clone(),
+            route_step: self.route_step[slot],
+            destination_lane: self.destination_lane[slot],
+            scheduled_trip: self.scheduled_trip[slot],
+            elapsed_seconds: 0.0,
+        };
+        let scheduled_trip = entry.scheduled_trip;
+        let vehicle_type = entry.vehicle_type;
+        self.meso_queues[lane].push(entry);
+        if !scheduled_trip {
+            self.flow_level.deposit(vehicle_type)?;
+        }
+        self.unlink_agent(slot);
+        self.release_agent_maneuver(slot);
+        self.active[slot] = false;
+        self.lane_id[slot] = NO_LANE;
+        self.target_lane[slot] = NO_LANE;
+        self.destination_lane[slot] = NO_LANE;
+        self.route_pending[slot] = false;
+        self.routes[slot].clear();
+        self.stuck_reroute_attempted[slot] = false;
+        self.free_slots.push(slot);
+        self.transitions_micro_to_meso = self.transitions_micro_to_meso.saturating_add(1);
+        Ok(())
+    }
+
+    fn materialize_meso_entry(
+        &mut self,
+        lane: usize,
+        entry: MesoQueueEntry,
+    ) -> Result<bool, TrafficError> {
+        if self.free_slots.is_empty()
+            || lane >= self.lanes.len()
+            || !self.lanes[lane].drivable
+            || self.lanes[lane].closed
+            || !self.active_regions.contains(&self.lanes[lane].region)
+        {
+            return Ok(false);
+        }
+        if !entry.scheduled_trip && !self.flow_level.withdraw(entry.vehicle_type) {
+            return Ok(false);
+        }
+        let vehicle_length = entry.vehicle_type.length_meters();
+        let position = self.spawn_positions[lane]
+            .min((self.lanes[lane].length_meters - vehicle_length / 2.0).max(0.0));
+        let slot = self.free_slots.pop().expect("checked free slot");
+        self.active[slot] = true;
+        self.lane_id[slot] = lane as u32;
+        self.pos_on_lane[slot] = position;
+        self.speed[slot] = f64::from(self.lanes[lane].speed_limit_meters_per_second);
+        self.accel[slot] = 0.0;
+        self.vehicle_type[slot] = entry.vehicle_type;
+        self.driver_bias[slot] = 0.0;
+        self.route_id[slot] = slot as u32;
+        self.route_step[slot] = entry.route_step;
+        self.destination_lane[slot] = entry.destination_lane;
+        self.scheduled_trip[slot] = entry.scheduled_trip;
+        self.route_pending[slot] = false;
+        self.congestion_reroute_requested[slot] = false;
+        self.target_lane[slot] = NO_LANE;
+        self.reroute_requested[slot] = false;
+        self.merge_started[slot] = None;
+        self.state[slot] = AgentState::Driving;
+        self.stop_reason[slot] = AgentStopReason::None;
+        self.stuck_time[slot] = 0.0;
+        self.stuck_reroute_attempted[slot] = false;
+        self.active_maneuver[slot] = NO_ZONE;
+        self.maneuver_clearance_remaining[slot] = 0.0;
+        self.wait_ticks[slot] = 0;
+        self.vehicle_ids[slot] = entry.vehicle_id;
+        self.routes[slot] = entry.route;
+        if self.routes[slot].is_empty() {
+            self.routes[slot].push(lane as u32);
+            self.route_step[slot] = 0;
+        }
+        self.spawn_positions[lane] =
+            position + vehicle_length + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS);
+        self.register_agent_on_lane(slot, lane);
+        self.transitions_meso_to_micro = self.transitions_meso_to_micro.saturating_add(1);
+        Ok(true)
     }
 
     fn update_active_regions(&mut self, regions: BTreeSet<[i32; 2]>) -> Result<(), TrafficError> {
@@ -827,26 +943,35 @@ impl TrafficSimulation {
             if self.active[slot] {
                 let lane = self.lane_id[slot] as usize;
                 if !self.active_regions.contains(&self.lanes[lane].region) {
-                    self.finish_city_trip(slot, Arrival::Flow);
-                    self.remove_agent(slot, true)?;
+                    self.collapse_agent_to_meso(slot)?;
                 }
             }
         }
-
         for lane in 0..self.lanes.len() {
-            if !self.active_regions.contains(&self.lanes[lane].region)
-                || !self.lanes[lane].drivable
-                || self.lanes[lane].closed
-                || self.lanes[lane].length_meters <= 0.0
+            if self.active_regions.contains(&self.lanes[lane].region)
+                && self.lanes[lane].drivable
+                && !self.lanes[lane].closed
+                && self.lanes[lane].length_meters > 0.0
             {
-                continue;
-            }
-            for vehicle_type in VehicleType::ALL {
-                while self.flow_level.balance()[vehicle_type.index()] > 0
-                    && self.spawn_on_lane(vehicle_type, lane)
-                {
-                    if !self.flow_level.withdraw(vehicle_type) {
-                        break;
+                let entries = std::mem::take(&mut self.meso_queues[lane]);
+                if self.trip_intensity == 0.0 {
+                    self.meso_queues[lane] = entries;
+                } else {
+                    let mut retained = Vec::new();
+                    for entry in entries {
+                        if !self.materialize_meso_entry(lane, entry.clone())? {
+                            retained.push(entry);
+                        }
+                    }
+                    self.meso_queues[lane] = retained;
+                }
+                for vehicle_type in VehicleType::ALL {
+                    while self.flow_level.balance()[vehicle_type.index()] > 0
+                        && self.spawn_on_lane(vehicle_type, lane)
+                    {
+                        if !self.flow_level.withdraw(vehicle_type) {
+                            break;
+                        }
                     }
                 }
             }
@@ -934,6 +1059,87 @@ impl TrafficSimulation {
         self.frame(self.accumulator_seconds / traffic_constants::SIMULATION_STEP_SECONDS)
     }
 
+    fn step_meso(&mut self) {
+        for lane in 0..self.lanes.len() {
+            if self.active_regions.contains(&self.lanes[lane].region)
+                || !self.lanes[lane].drivable
+                || self.lanes[lane].closed
+            {
+                continue;
+            }
+            self.meso_credit[lane] = (self.meso_credit[lane]
+                + traffic_constants::MESO_SATURATION_FLOW_VPS
+                    * traffic_constants::MESO_STEP_SECONDS)
+                .min(f64::from(traffic_constants::MESO_CREDIT_CAP));
+
+            let queue = std::mem::take(&mut self.meso_queues[lane]);
+            let mut retained = Vec::new();
+            for mut entry in queue {
+                entry.elapsed_seconds += traffic_constants::MESO_STEP_SECONDS;
+                let speed = self.lanes[lane].speed_limit_meters_per_second
+                    * self.lanes[lane].congestion_speed_ratio
+                    * traffic_constants::METERS_PER_SECOND_PER_KMH;
+                let travel_seconds = if speed > 0.0 {
+                    self.lanes[lane].length_meters / speed
+                } else {
+                    f64::MAX
+                };
+                if entry.elapsed_seconds + f64::EPSILON < travel_seconds
+                    || self.meso_credit[lane] < 1.0
+                {
+                    retained.push(entry);
+                    continue;
+                }
+
+                let next_step = entry.route_step as usize + 1;
+                let Some(&target_lane) = entry.route.get(next_step) else {
+                    continue;
+                };
+                let target_lane = target_lane as usize;
+                if target_lane >= self.lanes.len()
+                    || !self.lanes[target_lane].drivable
+                    || self.lanes[target_lane].closed
+                {
+                    continue;
+                }
+                let capacity = (self.lanes[target_lane].length_meters
+                    / (entry.vehicle_type.length_meters()
+                        + f64::from(traffic_constants::idm::MINIMUM_GAP_METERS)))
+                .floor()
+                .max(1.0) as usize;
+                if self.meso_queues[target_lane].len() >= capacity {
+                    retained.push(entry);
+                    continue;
+                }
+
+                entry.route_step = next_step as u32;
+                entry.elapsed_seconds = 0.0;
+                if self.trip_intensity > 0.0
+                    && self
+                        .active_regions
+                        .contains(&self.lanes[target_lane].region)
+                {
+                    if self.free_slots.is_empty() {
+                        retained.push(entry);
+                    } else {
+                        let materialized = self
+                            .materialize_meso_entry(target_lane, entry.clone())
+                            .unwrap_or(false);
+                        if !materialized {
+                            retained.push(entry);
+                        } else {
+                            self.meso_credit[lane] -= 1.0;
+                        }
+                    }
+                } else {
+                    self.meso_queues[target_lane].push(entry);
+                    self.meso_credit[lane] -= 1.0;
+                }
+            }
+            self.meso_queues[lane] = retained;
+        }
+    }
+
     pub fn tick(&mut self) -> Result<(), TrafficError> {
         let tick_start = diagnostic_now_ms();
         self.route_refusals = 0;
@@ -1004,6 +1210,12 @@ impl TrafficSimulation {
         let movement_ms = diagnostic_now_ms() - movement_start;
         self.handle_stuck_agents()?;
         self.sample_congestion(delta_seconds);
+        self.meso_elapsed_seconds += delta_seconds;
+        if self.meso_elapsed_seconds + f64::EPSILON >= traffic_constants::MESO_STEP_SECONDS {
+            self.meso_elapsed_seconds =
+                (self.meso_elapsed_seconds - traffic_constants::MESO_STEP_SECONDS).max(0.0);
+            self.step_meso();
+        }
         for slot in 0..self.capacity {
             if self.active[slot] && self.reroute_requested[slot] && !self.route_pending[slot] {
                 self.enqueue_route_search(slot);
@@ -1360,7 +1572,7 @@ impl TrafficSimulation {
     }
 
     pub fn active_count(&self) -> usize {
-        self.capacity - self.free_slots.len()
+        self.active.iter().filter(|&&active| active).count()
     }
 
     pub fn debug_counters(&self) -> TrafficDebugCounters {
@@ -1383,13 +1595,23 @@ impl TrafficSimulation {
         }
 
         TrafficDebugCounters {
-            active_vehicles: self.active_count(),
+            active_vehicles: self.active_count()
+                + self
+                    .meso_queues
+                    .iter()
+                    .map(|queue| queue.len())
+                    .sum::<usize>(),
             stuck_vehicles: (0..self.capacity)
                 .filter(|&slot| self.active[slot] && self.stuck_time[slot] > 0.0)
                 .count(),
             trips_per_minute: self.trip_departure_ticks.len(),
             simulation_tick: self.tick,
             stop_reasons,
+            micro_agents: self.active_count(),
+            meso_agents: self.meso_queues.iter().map(|queue| queue.len()).sum(),
+            aggregate_agents: 0,
+            transitions_micro_to_meso: self.transitions_micro_to_meso,
+            transitions_meso_to_micro: self.transitions_meso_to_micro,
             ..self.debug_counters
         }
     }
@@ -1621,6 +1843,22 @@ impl TrafficSimulation {
         self.debug_counters.stuck_removals.hash(&mut hasher);
         self.debug_counters.removed_lane_agents.hash(&mut hasher);
         self.active_regions.hash(&mut hasher);
+        self.transitions_micro_to_meso.hash(&mut hasher);
+        self.transitions_meso_to_micro.hash(&mut hasher);
+        for queue in &self.meso_queues {
+            for entry in queue {
+                entry.vehicle_id.hash(&mut hasher);
+                entry.vehicle_type.hash(&mut hasher);
+                entry.route.hash(&mut hasher);
+                entry.route_step.hash(&mut hasher);
+                entry.destination_lane.hash(&mut hasher);
+                entry.scheduled_trip.hash(&mut hasher);
+                entry.elapsed_seconds.to_bits().hash(&mut hasher);
+            }
+        }
+        for credit in &self.meso_credit {
+            credit.to_bits().hash(&mut hasher);
+        }
         for request in &self.route_requests {
             request.queued_tick.hash(&mut hasher);
             request.lookup_counted.hash(&mut hasher);
@@ -4975,6 +5213,27 @@ mod tests {
         simulation.set_active_regions([[0, 0]]).unwrap();
         assert_eq!(simulation.active_count(), 1);
         assert_eq!(simulation.flow_balance()[kind.index()], 0);
+    }
+
+    #[test]
+    fn meso_transition_preserves_vehicle_id_route_and_destination() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 23, 8).unwrap();
+        assert_eq!(simulation.spawn_random(1), 1);
+        let vehicle_id = simulation.vehicle_ids[0];
+        let destination = simulation.destination_lane[0];
+        let route = simulation.routes[0].clone();
+
+        simulation.set_active_regions([]).unwrap();
+        assert_eq!(simulation.active_count(), 0);
+        assert_eq!(simulation.debug_counters().transitions_micro_to_meso, 1);
+        assert_eq!(simulation.debug_counters().meso_agents, 1);
+
+        simulation.set_active_regions([[0, 0]]).unwrap();
+        assert_eq!(simulation.active_count(), 1);
+        assert_eq!(simulation.vehicle_ids[0], vehicle_id);
+        assert_eq!(simulation.destination_lane[0], destination);
+        assert_eq!(simulation.routes[0], route);
+        assert_eq!(simulation.debug_counters().transitions_meso_to_micro, 1);
     }
 
     #[test]
