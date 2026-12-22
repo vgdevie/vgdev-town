@@ -8,7 +8,12 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { PROP_CATALOG } from "../../../../assets/props/catalog.mts";
+import {
+  isBlenderProp,
+  isEffectOnlyProp,
+  PROP_CATALOG,
+  type PropDefinition,
+} from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createPropModel } from "./prop-model";
 import {
@@ -28,8 +33,10 @@ interface AtlasFrame {
 export const LEGACY_TREE_BILLBOARD = "legacy-tree";
 
 /** Each cell contains a silhouette and the transparent overhang of its triangle. */
-export function bakeDecorationAtlas(scene: Scene) {
-  const definitions = [...PROP_CATALOG, undefined];
+function bakeAtlas(
+  scene: Scene,
+  definitions: readonly (PropDefinition | undefined)[],
+) {
   const size = GAME_CONSTANTS.vegetation.billboardTexturePixels;
   const cell = 2 * size;
   const columns = Math.ceil(Math.sqrt(definitions.length));
@@ -73,23 +80,51 @@ export function bakeDecorationAtlas(scene: Scene) {
   return { pixels, width, height, frames };
 }
 
+export function bakeDecorationAtlases(scene: Scene) {
+  return {
+    builtIn: bakeAtlas(scene, [
+      ...PROP_CATALOG.filter((prop) => !isBlenderProp(prop)),
+      undefined,
+    ]),
+    blender: bakeAtlas(
+      scene,
+      PROP_CATALOG.filter(
+        (prop) => isBlenderProp(prop) && !isEffectOnlyProp(prop),
+      ),
+    ),
+  };
+}
+
 export class NatureBillboardAtlas {
   readonly material: StandardMaterial;
   private readonly frames: Map<string, AtlasFrame>;
+  private readonly blenderTexture: RawTexture;
 
   constructor(scene: Scene) {
-    const { pixels, width, height, frames } = bakeDecorationAtlas(scene);
-    this.frames = frames;
-    const texture = RawTexture.CreateRGBATexture(
-      pixels,
-      width,
-      height,
-      scene,
-      false,
-      false,
-      Texture.NEAREST_SAMPLINGMODE,
+    const { builtIn, blender } = bakeDecorationAtlases(scene);
+    this.frames = builtIn.frames;
+    for (const [id, frame] of blender.frames) {
+      this.frames.set(id, {
+        ...frame,
+        uvs: frame.uvs.map((uv, index) => (index % 2 === 0 ? -1 - uv : uv)),
+      });
+    }
+    const texture = ({ pixels, width, height }: ReturnType<typeof bakeAtlas>) =>
+      RawTexture.CreateRGBATexture(
+        pixels,
+        width,
+        height,
+        scene,
+        false,
+        false,
+        Texture.NEAREST_SAMPLINGMODE,
+      );
+    this.blenderTexture = texture(blender);
+    this.material = createBillboardMaterial(
+      "nature-billboard-atlas",
+      texture(builtIn),
+      this.blenderTexture,
     );
-    this.material = createBillboardMaterial("nature-billboard-atlas", texture);
   }
 
   frame(prop: string): AtlasFrame {
@@ -100,6 +135,7 @@ export class NatureBillboardAtlas {
 
   dispose(): void {
     this.material.dispose(false, true);
+    this.blenderTexture.dispose();
     this.frames.clear();
   }
 }

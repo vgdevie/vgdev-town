@@ -3,6 +3,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type {
@@ -10,11 +11,22 @@ import type {
   PropPart,
 } from "../../../../assets/props/catalog.mts";
 import { neutralFoliageUvs, treeFoliageUvs } from "./tree-foliage";
+import { surfaceGrainPixels } from "./surface-grain";
 
 const mpp = GAME_CONSTANTS.grid.metersPerPixel;
 
 function buildPart(name: string, part: PropPart, scene: Scene): Mesh {
   switch (part.shape) {
+    case "mesh": {
+      const mesh = new Mesh(name, scene);
+      const data = new VertexData();
+      data.positions = Float32Array.from(part.positions, (p) => p * mpp);
+      data.indices = [...part.indices];
+      data.normals = new Float32Array(data.positions.length);
+      VertexData.ComputeNormals(data.positions, data.indices, data.normals);
+      data.applyToMesh(mesh);
+      return mesh.convertToFlatShadedMesh();
+    }
     case "box":
     case "facet": {
       const [width, height, depth] = part.size;
@@ -94,16 +106,35 @@ export function createPropModel(
       colors.set(color, offset);
     }
     mesh.setVerticesData(VertexBuffer.ColorKind, colors);
-    if (lod === 0 && prop.category === "tree") {
+    if (lod === 0 && (prop.category === "tree" || part.shape === "mesh")) {
       let uvs;
-      if (part.foliage) {
+      if (part.foliage || part.shape === "mesh") {
         const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
         const normals = mesh.getVerticesData(VertexBuffer.NormalKind);
         if (!positions || !normals)
           throw new Error(`Missing crown geometry: ${mesh.name}`);
-        uvs = treeFoliageUvs(positions, normals, 0, mesh.scaling);
+        uvs =
+          part.shape === "mesh"
+            ? grainUvs(positions, normals)
+            : treeFoliageUvs(positions, normals, 0, mesh.scaling);
       } else {
         uvs = neutralFoliageUvs(mesh.getTotalVertices());
+      }
+
+      function grainUvs(
+        positions: ArrayLike<number>,
+        normals: ArrayLike<number>,
+      ) {
+        const uvs = new Float32Array((positions.length / 3) * 2);
+        const tile = surfaceGrainPixels * mpp;
+        for (let i = 0, j = 0; i < positions.length; i += 3, j += 2) {
+          const x = Math.abs(normals[i]);
+          const y = Math.abs(normals[i + 1]);
+          const z = Math.abs(normals[i + 2]);
+          uvs[j] = positions[i + (x > y && x > z ? 2 : 0)] / tile;
+          uvs[j + 1] = positions[i + (y >= x && y >= z ? 2 : 1)] / tile;
+        }
+        return uvs;
       }
       mesh.setVerticesData(VertexBuffer.UVKind, uvs);
     }

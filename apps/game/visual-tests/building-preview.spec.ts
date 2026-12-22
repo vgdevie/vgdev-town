@@ -3,9 +3,9 @@ import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { createPreviewMetadata } from "../../../tools/render-headless/cli.mjs";
-import { PROP_CATALOG } from "../../../assets/props/catalog.mts";
+import { isBlenderProp, PROP_CATALOG } from "../../../assets/props/catalog.mts";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants.ts";
 
 const publicRoot = path.resolve(process.cwd(), "public");
@@ -269,11 +269,14 @@ test("preview renders baked LODs at the requested world-space scale @buildings",
   expect(errors).toEqual([]);
 });
 
-test("catalog props render from compiled lot metadata @buildings", async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(120_000);
-  const showcase = path.join(path.dirname(fixture), "prop-showcase.json");
+async function checkProps(
+  page: Page,
+  testInfo: TestInfo,
+  file: string,
+  blender: boolean,
+) {
+  testInfo.setTimeout(120_000);
+  const showcase = path.join(path.dirname(fixture), file);
   const directory = testInfo.outputPath("showcase");
   const url = `/render-headless-${randomUUID()}`;
   await page.setViewportSize({ width: 1200, height: 900 });
@@ -297,7 +300,11 @@ test("catalog props render from compiled lot metadata @buildings", async ({
     );
     expect(
       metadata.props.map(({ asset }: { asset: string }) => asset).sort(),
-    ).toEqual(PROP_CATALOG.map(({ id }) => id).sort());
+    ).toEqual(
+      PROP_CATALOG.filter((prop) => isBlenderProp(prop) === blender)
+        .map(({ id }) => id)
+        .sort(),
+    );
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -315,9 +322,9 @@ test("catalog props render from compiled lot metadata @buildings", async ({
         await route.fulfill({ path: path.join(directory, file) });
       }
     });
-    const screenshot = async (rotate: number) => {
+    const screenshot = async (rotate: number, night = false) => {
       await page.goto(
-        `/?test=building_preview&asset=${encodeURIComponent(url)}&rotate=${rotate}`,
+        `/?test=building_preview&asset=${encodeURIComponent(url)}&rotate=${rotate}${night ? "&emissiveOnly=1" : ""}`,
       );
       const app = page.locator("#app");
       await expect(app).toHaveAttribute("data-test-ready", "true", {
@@ -357,8 +364,37 @@ test("catalog props render from compiled lot metadata @buildings", async ({
       body: await screenshot(180),
       contentType: "image/png",
     });
+    if (blender) {
+      const night = await screenshot(0, true);
+      await testInfo.attach("prop-catalog-night", {
+        body: night,
+        contentType: "image/png",
+      });
+      const countRedSpots = (image: ReturnType<typeof PNG.sync.read>) => {
+        const redColumns = new Set<number>();
+        for (let i = 0; i < image.data.length; i += 4) {
+          if (
+            image.data[i] > 220 &&
+            image.data[i + 1] < 65 &&
+            image.data[i + 2] < 90
+          )
+            redColumns.add((i / 4) % image.width);
+        }
+        return [...redColumns].filter((x) => !redColumns.has(x - 1)).length;
+      };
+      expect(countRedSpots(withProps)).toBe(0);
+      expect(countRedSpots(PNG.sync.read(night))).toBe(2);
+    }
     expect(errors).toEqual([]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-});
+}
+
+test("catalog props render from compiled lot metadata @buildings", ({
+  page,
+}, testInfo) => checkProps(page, testInfo, "prop-showcase.json", false));
+
+test("Blender props render from compiled lot metadata @buildings", ({
+  page,
+}, testInfo) => checkProps(page, testInfo, "decorative-props.json", true));

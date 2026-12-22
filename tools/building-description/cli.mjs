@@ -366,6 +366,7 @@ export async function runCli(args, io = process) {
         evidence,
         assetDirectory,
         modelMasses: adapted.description.masses,
+        modelOutlines: adapted.meshes.outlines,
       });
       if (modelValidation.errors.length) {
         for (const { code, path, message } of modelValidation.errors)
@@ -426,7 +427,7 @@ export async function runCli(args, io = process) {
     }
     const glb = encodeGlb(geometry);
     await writeFile(outputPath, glb);
-    if (input.lot) {
+    if (input.lot || geometry.lot.props?.length) {
       await writeFile(
         resolve(destination, "lot_props.json"),
         `${JSON.stringify({ schema: "lot-props/1", ...geometry.lot }, null, 2)}\n`,

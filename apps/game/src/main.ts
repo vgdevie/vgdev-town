@@ -884,6 +884,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }
       trafficDebugPanel?.updateFrame(frame.tick, frame.count, frame.stats);
       miniMap?.updateGameTime(frame.gameTimeSeconds);
+      buildingLayer?.setGameTime(frame.gameTimeSeconds);
       if (cityTrafficScene && !cityTrafficVisible) {
         const data = new Float64Array(frame.buffer);
         const tile = GAME_CONSTANTS.grid.metersPerTile;

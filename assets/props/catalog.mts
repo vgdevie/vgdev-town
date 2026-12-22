@@ -1,4 +1,6 @@
 /** Built-in low-poly prop recipes, using core palette swatches. Dimensions are in texture pixels; +Z is forward. */
+import { BLENDER_DECORATIONS } from "./blender-decorations.mts";
+
 type Point = readonly [number, number, number];
 type Box = { shape: "box"; color: string; center: Point; size: Point };
 type Facet = {
@@ -25,16 +27,35 @@ type Beam = {
   width: number;
   depth: number;
 };
-export type PropPart = (Box | Facet | Prism | Beam) & { foliage?: true };
+export interface BlenderMesh {
+  readonly shape: "mesh";
+  readonly color: string;
+  readonly positions: readonly number[];
+  readonly indices: readonly number[];
+}
+export type PropPart = (Box | Facet | Prism | Beam | BlenderMesh) & {
+  foliage?: true;
+};
+
+export type PropEffect =
+  | { readonly kind: "beacon"; readonly height: number }
+  | {
+      readonly kind: "smoke" | "steam";
+      readonly height: number;
+      readonly intensity: 1 | 2 | 3;
+    };
 
 type Nature = "tree" | "shrub" | "grass" | "flower" | "boulder";
-type Yard = "bench" | "bin" | "utility" | "playground";
+type Yard =
+  "bench" | "bin" | "utility" | "playground" | "pool" | "fence" | "industrial";
 type PropId = `core:prop/${string}`;
 
 export interface PropDefinition {
   readonly id: PropId;
   readonly category: Nature | Yard;
   readonly group: "nature" | "yard";
+  readonly roof?: true;
+  readonly effect?: PropEffect;
   /** Unrotated width and depth on the 4×4 prop grid. */
   readonly footprint: readonly [width: number, depth: number];
   readonly lods: readonly [
@@ -635,7 +656,20 @@ export const PROP_CATALOG: readonly PropDefinition[] = [
       sandbox,
     ],
   ),
+  ...BLENDER_DECORATIONS,
 ];
+
+export function isBlenderProp(prop: PropDefinition): boolean {
+  return prop.lods[0][0]?.shape === "mesh" || isEffectOnlyProp(prop);
+}
+
+export function isEffectOnlyProp(prop: PropDefinition): boolean {
+  return (
+    prop.effect !== undefined &&
+    prop.lods[0].length === 0 &&
+    prop.lods[1].length === 0
+  );
+}
 
 export type PropHeading = "n" | "e" | "s" | "w";
 

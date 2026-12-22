@@ -40,6 +40,9 @@ def main(command, options):
     if command == "bake_facades":
         from bake_facades import bake_facades
         return bake_facades(options, load_model)
+    if command == "props":
+        from decorative_props import generate_props
+        return generate_props(options)
     from views import doctor, render_views
     if command == "doctor":
         return doctor(options)

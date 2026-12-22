@@ -1,0 +1,248 @@
+{
+  "schema": "building-description/1",
+  "id": "core:building/decorative_prop_showcase",
+  "class": {
+    "type": "civic",
+    "subtype": "park",
+    "era": "modern",
+    "region_style": "generic"
+  },
+  "footprint_tiles": [6, 4],
+  "masses": [
+    {
+      "id": "hall",
+      "rect_px": [16, 72, 160, 40],
+      "floors": 2,
+      "floor_height_px": 10,
+      "roof": { "type": "flat", "material": "roof", "parapet_px": 1 }
+    }
+  ],
+  "facades": {
+    "s": { "material": "wall_panel_white", "pattern": "D B*15" },
+    "n": { "material": "wall_panel_white", "pattern": "B*16" },
+    "e": { "material": "wall_panel_white", "pattern": "B*4" },
+    "w": { "material": "wall_panel_white", "pattern": "B*4" }
+  },
+  "details": [],
+  "sockets": [
+    {
+      "id": "ac1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_ac_compact", "at_px": [27, 85] }
+    },
+    {
+      "id": "ac2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_ac_twin", "at_px": [44, 85] }
+    },
+    {
+      "id": "ac3",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_ac_tower", "at_px": [62, 85] }
+    },
+    {
+      "id": "antenna1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_antenna_yagi", "at_px": [78, 85] }
+    },
+    {
+      "id": "antenna2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_antenna_dish",
+        "at_px": [96, 85],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "antenna3",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_antenna_cellular", "at_px": [114, 85] }
+    },
+    {
+      "id": "spire1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_spire_needle", "at_px": [140, 80] }
+    },
+    {
+      "id": "spire2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_spire_lattice", "at_px": [164, 85] }
+    },
+    {
+      "id": "chiller1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_twin",
+        "at_px": [76, 100]
+      }
+    },
+    {
+      "id": "chiller2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_quad",
+        "at_px": [113, 100]
+      }
+    },
+    {
+      "id": "smoke1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/industrial_smoke_low", "at_px": [32, 103] }
+    },
+    {
+      "id": "smoke2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_smoke_medium",
+        "at_px": [49, 103]
+      }
+    },
+    {
+      "id": "smoke3",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/industrial_smoke_high", "at_px": [64, 103] }
+    }
+  ],
+  "colors": {
+    "wall_panel_white": { "palette": 89 },
+    "roof": { "palette": 79 },
+    "paving": { "palette": 58 },
+    "grass": { "palette": 8 }
+  },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [{ "material": "grass", "rect_px": [0, 0, 92, 40] }],
+    "props": [
+      {
+        "kind": "prop",
+        "id": "pool1",
+        "asset": "core:prop/pool_rectangular",
+        "cell": [1, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "pool2",
+        "asset": "core:prop/pool_round",
+        "cell": [5, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "pool3",
+        "asset": "core:prop/pool_lap",
+        "cell": [8, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "fence1",
+        "asset": "core:prop/fence_concrete",
+        "cell": [1, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "fence2",
+        "asset": "core:prop/fence_mesh",
+        "cell": [4, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "fence3",
+        "asset": "core:prop/fence_hedge",
+        "cell": [7, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "steam1",
+        "asset": "core:prop/industrial_steam_low",
+        "cell": [18, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "steam2",
+        "asset": "core:prop/industrial_steam_medium",
+        "cell": [20, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "steam3",
+        "asset": "core:prop/industrial_steam_high",
+        "cell": [22, 4]
+      },
+      {
+        "kind": "prop",
+        "id": "container1",
+        "asset": "core:prop/shipping_container_red",
+        "cell": [1, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "container2",
+        "asset": "core:prop/shipping_container_blue",
+        "cell": [5, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "container3",
+        "asset": "core:prop/shipping_container_green",
+        "cell": [9, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "container4",
+        "asset": "core:prop/shipping_container_sand",
+        "cell": [13, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "bin1",
+        "asset": "core:prop/industrial_dumpster_lidded",
+        "cell": [17, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "bin2",
+        "asset": "core:prop/industrial_dumpster_skip",
+        "cell": [19, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "barrel1",
+        "asset": "core:prop/fuel_barrel",
+        "cell": [22, 6]
+      },
+      {
+        "kind": "prop",
+        "id": "barrel2",
+        "asset": "core:prop/fuel_barrel_pallet",
+        "cell": [23, 6]
+      }
+    ]
+  },
+  "confidence": {}
+}

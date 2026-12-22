@@ -7,7 +7,11 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
-import { PROP_CATALOG } from "../../../../assets/props/catalog.mts";
+import {
+  isBlenderProp,
+  isEffectOnlyProp,
+  PROP_CATALOG,
+} from "../../../../assets/props/catalog.mts";
 import {
   LotPropTemplates,
   isBuildingMetadata,
@@ -211,12 +215,13 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
   const simple = new LotPropTemplates(scene, true);
   const cellMeters =
     GAME_CONSTANTS.grid.metersPerTile / GAME_CONSTANTS.building.lotCellsPerTile;
+  const geometryProps = PROP_CATALOG.filter((prop) => !isEffectOnlyProp(prop));
   try {
     const [detail, simplified] = [full, simple].map((templates) =>
       placeLotProps(
         templates,
         {
-          props: PROP_CATALOG.map(({ id }, index) => ({
+          props: geometryProps.map(({ id }, index) => ({
             asset: id,
             id,
             pos_px: [index * 30, 0, index * 30],
@@ -229,11 +234,11 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
         "catalog",
       ),
     );
-    for (const [index, prop] of PROP_CATALOG.entries()) {
+    for (const [index, prop] of geometryProps.entries()) {
       const detailed = detail[index];
       const coarse = simplified[index];
       expect(detailed.material?.getActiveTextures(), prop.id).toHaveLength(
-        prop.category === "tree" ? 1 : 0,
+        prop.category === "tree" || isBlenderProp(prop) ? 1 : 0,
       );
       expect(coarse.material?.getActiveTextures(), prop.id).toHaveLength(0);
       expect(coarse.getTotalIndices(), prop.id).toBeGreaterThan(0);
@@ -270,6 +275,115 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
   } finally {
     full.dispose();
     simple.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("lights spires only at night and keeps plumes out of simplified meshes", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const templates = new LotPropTemplates(scene);
+  const simple = new LotPropTemplates(scene, true);
+  try {
+    const spire = templates.createProp(
+      "spire",
+      "core:prop/roof_spire_needle",
+      null,
+    );
+    const beacon = spire.getChildMeshes()[0];
+    expect(beacon.isEnabled()).toBe(false);
+    templates.setGameTime(0);
+    expect(beacon.isEnabled()).toBe(true);
+    spire.setEnabled(false);
+    expect(beacon.isEnabled()).toBe(false);
+    spire.setEnabled(true);
+    templates.setGameTime(GAME_CONSTANTS.traffic.gameDaySeconds / 2);
+    expect(beacon.isEnabled()).toBe(false);
+    for (const kind of ["smoke", "steam"]) {
+      const counts = ["low", "medium", "high"].map((intensity) => {
+        const id = `core:prop/industrial_${kind}_${intensity}`;
+        expect(
+          simple.createProp("simplified", id, null).getChildMeshes(),
+        ).toHaveLength(0);
+        const prop = templates.createProp("detail", id, null);
+        if (kind === "smoke") expect(prop.getTotalVertices()).toBe(0);
+        const [plume] = prop.getChildMeshes();
+        if (!(plume instanceof Mesh)) throw new Error("Missing plume mesh");
+        return plume.thinInstanceCount;
+      });
+      expect(counts[0]).toBeGreaterThan(0);
+      expect(counts[1]).toBeGreaterThan(counts[0]);
+      expect(counts[2]).toBeGreaterThan(counts[1]);
+    }
+  } finally {
+    templates.dispose();
+    simple.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("batches Blender decoration by asset and keeps roof height after a world-origin shift", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const layer = new BuildingLayer(
+    scene,
+    0,
+    (error) => {
+      throw error;
+    },
+    () => {},
+  );
+  const near = MeshBuilder.CreateBox("near-prop", {}, scene);
+  near.position.set(1, 8, 2);
+  const metadata = { props: [{ asset: "core:prop/roof_ac_compact" }] };
+  const instance: PlacedBuildingInstance = {
+    assetId: "core:building/test",
+    originX: 16,
+    originZ: 0,
+    width: 1,
+    depth: 1,
+    baseHeight: 0,
+    rotation: 1,
+  };
+  const node = { instance, propMeshes: [[near], []], propSizeBands: [10] };
+  const chunkX = GAME_CONSTANTS.grid.metersPerChunkEdge;
+  const build: (
+    key: string,
+    x: number,
+    z: number,
+    nodes: unknown[],
+    loaded: unknown[],
+  ) => void = Reflect.get(layer, "buildPropBatch");
+  try {
+    build.call(
+      layer,
+      "1,0",
+      chunkX,
+      0,
+      [node, { ...node, instance: { ...instance, originZ: 1 } }],
+      [{ metadata }, { metadata }],
+    );
+    const mesh = scene.getMeshByName(
+      `building-chunk-1,0-props-1-${metadata.props[0].asset}`,
+    );
+    if (!(mesh instanceof Mesh)) throw new Error("Missing roof prop batch.");
+    expect(mesh.isEnabled()).toBe(false);
+    layer.setViewHeight(100, 1000, 100, 80);
+    expect(mesh.isEnabled()).toBe(true);
+    expect(mesh.thinInstanceCount).toBe(2);
+    expect(
+      mesh.thinInstanceGetWorldMatrices()[0].getTranslation().asArray(),
+    ).toEqual([7, 8, 4]);
+    layer.setOrigin(chunkX, 0);
+    expect(mesh.getAbsolutePosition().x).toBe(0);
+    layer.setViewHeight(160, 1000, 100, 80);
+    expect(mesh.isEnabled()).toBe(false);
+    layer.removeChunk(1, 0);
+    expect(mesh.isDisposed()).toBe(true);
+  } finally {
+    layer.dispose();
     scene.dispose();
     engine.dispose();
   }

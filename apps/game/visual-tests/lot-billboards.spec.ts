@@ -95,12 +95,15 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
       let placed: () => void;
       let rejectPlacement: (error: Error) => void;
       let expectedCount = 1;
+      let lotBillboards: readonly NatureBillboardInstance[] = [];
       const buildings = new BuildingLayer(
         scene,
         0,
         (error: Error) => rejectPlacement(error),
-        (key: string, entries: readonly NatureBillboardInstance[]) =>
-          meshes.setLotBillboards(key, entries),
+        (key: string, entries: readonly NatureBillboardInstance[]) => {
+          if (key === "0,0") lotBillboards = entries;
+          meshes.setLotBillboards(key, entries);
+        },
         (count: number) => {
           if (count === expectedCount) placed();
         },
@@ -303,11 +306,28 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           scene.getTransformNodeByName(vehicleBatchName);
         const rebuiltVehicleMeshes =
           rebuiltVehicleRoot?.getChildMeshes(false) ?? [];
+        const replaced = await draw();
+        meshes.setLotBillboards("0,0", [
+          ...lotBillboards,
+          {
+            prop: "core:prop/shipping_container_red",
+            x: grid.metersPerChunkEdge * 0.65,
+            y: 0,
+            z: grid.metersPerChunkEdge * 0.65,
+            scale: 2,
+            tint: [1, 1, 1],
+            groundCover: false,
+            sizeBand: 32,
+          },
+        ]);
+        const mixedDrawRanges = scene.getMeshByName(meshName)?.subMeshes.length;
         return {
           withLot,
           withoutLot,
-          replaced: await draw(),
+          replaced,
+          withBlender: await draw(),
           drawRanges,
+          mixedDrawRanges,
           closeVehicleCount: closeVehicleMeshes.length,
           vehicleModelCount,
           vehicleBatchCount: vehicleBatchMeshes.length,
@@ -371,6 +391,8 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   expect(result.removed).toBe(true);
   expect(result.withLot).not.toBe(result.withoutLot);
   expect(result.replaced).toBe(result.withLot);
+  expect(result.mixedDrawRanges).toBe(1);
+  expect(result.withBlender).not.toBe(result.replaced);
   expect(errors).toEqual([]);
   await testInfo.attach("far-school-and-lot", {
     body: Buffer.from(result.withLot, "base64"),

@@ -3,9 +3,13 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
-import { PROP_CATALOG } from "../../../../assets/props/catalog.mts";
 import {
-  bakeDecorationAtlas,
+  isBlenderProp,
+  isEffectOnlyProp,
+  PROP_CATALOG,
+} from "../../../../assets/props/catalog.mts";
+import {
+  bakeDecorationAtlases,
   LEGACY_TREE_BILLBOARD,
   NatureBillboardAtlas,
   NatureBillboardBatch,
@@ -16,31 +20,41 @@ it("bakes every catalog silhouette and the legacy tree into separate padded cell
   const engine = new NullEngine();
   const scene = new Scene(engine);
   try {
-    const { frames, pixels, width, height } = bakeDecorationAtlas(scene);
-    const ids = [...PROP_CATALOG.map(({ id }) => id), LEGACY_TREE_BILLBOARD];
-    expect([...frames.keys()]).toEqual(ids);
-    const occupied = new Set<number>();
+    const ids = [
+      ...PROP_CATALOG.filter((prop) => !isEffectOnlyProp(prop)).map(
+        ({ id }) => id,
+      ),
+      LEGACY_TREE_BILLBOARD,
+    ];
+    const baked: string[] = [];
     const size = GAME_CONSTANTS.vegetation.billboardTexturePixels;
-    for (const [id, { uvs }] of frames) {
-      const x0 = Math.round(uvs[0] * width);
-      const y0 = Math.round(uvs[1] * height);
-      const x1 = Math.round(uvs[2] * width);
-      const y1 = Math.round(uvs[5] * height);
-      expect([x1 - x0, y1 - y0], id).toEqual([2 * size, 2 * size]);
-      let opaque = 0;
-      for (let y = y0; y < y1; y++) {
-        for (let x = x0; x < x1; x++) {
-          const pixel = y * width + x;
-          if (occupied.has(pixel)) throw new Error(`Overlapping cell: ${id}`);
-          occupied.add(pixel);
-          if (!pixels[pixel * 4 + 3]) continue;
-          expect(x - x0, id).toBeLessThan(size);
-          expect(y - y0, id).toBeLessThan(size);
-          opaque++;
+    for (const { frames, pixels, width, height } of Object.values(
+      bakeDecorationAtlases(scene),
+    )) {
+      const occupied = new Set<number>();
+      for (const [id, { uvs }] of frames) {
+        baked.push(id);
+        const x0 = Math.round(uvs[0] * width);
+        const y0 = Math.round(uvs[1] * height);
+        const x1 = Math.round(uvs[2] * width);
+        const y1 = Math.round(uvs[5] * height);
+        expect([x1 - x0, y1 - y0], id).toEqual([2 * size, 2 * size]);
+        let opaque = 0;
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) {
+            const pixel = y * width + x;
+            if (occupied.has(pixel)) throw new Error(`Overlapping cell: ${id}`);
+            occupied.add(pixel);
+            if (!pixels[pixel * 4 + 3]) continue;
+            expect(x - x0, id).toBeLessThan(size);
+            expect(y - y0, id).toBeLessThan(size);
+            opaque++;
+          }
         }
+        expect(opaque, id).toBeGreaterThan(0);
       }
-      expect(opaque, id).toBeGreaterThan(0);
     }
+    expect(baked.sort()).toEqual(ids.sort());
   } finally {
     scene.dispose();
     engine.dispose();
@@ -52,12 +66,16 @@ it("keeps a deterministic mixed batch and one draw range as both groups shrink",
   const scene = new Scene(engine);
   try {
     const atlas = new NatureBillboardAtlas(scene);
+    const blender = PROP_CATALOG.find(
+      (prop) => isBlenderProp(prop) && !isEffectOnlyProp(prop),
+    );
+    if (!blender) throw new Error("Missing Blender silhouette");
     const entry = (
       x: number,
       sizeBand: number,
       groundCover = false,
     ): NatureBillboardInstance => ({
-      prop: groundCover ? PROP_CATALOG[0].id : LEGACY_TREE_BILLBOARD,
+      prop: groundCover ? blender.id : LEGACY_TREE_BILLBOARD,
       x,
       y: 0,
       z: 0,

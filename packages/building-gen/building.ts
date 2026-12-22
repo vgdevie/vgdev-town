@@ -14,10 +14,10 @@ import type { FacadeAtlas, FacadeEvidence, FacadeRegion } from "./facades.ts";
 import { buildMassShell } from "./mass.ts";
 import type { PointXZ, PointXYZ } from "./mass.ts";
 import { buildRoofMesh, maximumRoofRise } from "./roof.ts";
-import { buildLotMeshes, buildLotProps } from "./lot.ts";
+import { buildLotMeshes, buildLotProps, roofPropPlacement } from "./lot.ts";
 import { lotSurfaceKind } from "./lot-surface.ts";
 import { massFacade, resolveMassFacade } from "./pattern.ts";
-import type { LotProps } from "./lot.ts";
+import type { LotCatalogPropOutput, LotProps } from "./lot.ts";
 
 export interface BuildingLod {
   readonly name: "LOD0" | "LOD1" | "LOD2";
@@ -937,16 +937,29 @@ export function buildBuildingGeometry(
     minZ = Math.min(minZ, 0);
     maxZ = Math.max(maxZ, depthPx);
   }
-  const massById = new Map(description.masses.map((mass) => [mass.id, mass]));
+  const massById = new Map(
+    description.masses.map((mass, index) => [mass.id, { mass, index }]),
+  );
+  const lot = buildLotProps(description);
+  const roofProps: LotCatalogPropOutput[] = [];
   const sockets = description.sockets.map((socket) => {
-    const mass = massById.get(socket.mass);
-    if (!mass)
+    const target = massById.get(socket.mass);
+    if (!target)
       throw new Error(
         `Socket ${socket.id} references missing mass ${socket.mass}`,
       );
+    const mount =
+      socket.prop &&
+      roofPropPlacement(
+        socket,
+        target.mass,
+        model?.prisms[target.index].height,
+        model?.outlines?.[target.index],
+      );
+    if (mount) roofProps.push(mount.prop);
     return {
       id: socket.id,
-      pos_px: socketPosition(socket, mass),
+      pos_px: mount ? mount.prop.pos_px : socketPosition(socket, target.mass),
       tags: socket.tags,
     };
   });
@@ -965,7 +978,9 @@ export function buildBuildingGeometry(
       { name: "LOD2", meshes: [mergeMeshData("LOD2-box", lod2Parts)] },
     ],
     sockets,
-    lot: buildLotProps(description),
+    lot: roofProps.length
+      ? { ...lot, props: [...(lot.props ?? []), ...roofProps] }
+      : lot,
     size_px: [maxX - minX, maxY, maxZ - minZ],
   };
 }

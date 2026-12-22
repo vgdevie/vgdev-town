@@ -7,6 +7,7 @@ export type SurfaceGrainKind = "grass" | "paving" | "asphalt" | "roof";
 
 /** Texture side in world pixels; matches `treeFoliageUvs`, which projects 16 px per repeat. */
 const size = 16;
+export { size as surfaceGrainPixels };
 const neutral = 220;
 
 export interface SurfaceGrainAtlasLayer {

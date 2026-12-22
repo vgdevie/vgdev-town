@@ -462,6 +462,22 @@
           "maxItems": 8,
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+        },
+        "prop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["asset"],
+          "properties": {
+            "asset": { "type": "string", "pattern": "^core:prop/[a-z0-9_]+$" },
+            "at_px": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 0 }
+            },
+            "height_px": { "type": "integer", "minimum": 0, "maximum": 640 },
+            "heading": { "enum": ["n", "e", "s", "w"] }
+          }
         }
       }
     },

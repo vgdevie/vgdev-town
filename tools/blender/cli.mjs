@@ -677,7 +677,7 @@ async function adaptAsset(directory, destination) {
 async function main(args) {
   const [command, ...tail] = args;
   const usage =
-    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | bake-facades <bundle-dir> --masses <shape.json> --out <dir> | views <glb|blend> --out <dir> [--preset <n>] | run <workspace/buildings/<id>/blender/script.py> [-- args…]";
+    "Usage: pnpm blender doctor | check <bundle-dir> | adapt <bundle-dir> --out <dir> | bake-facades <bundle-dir> --masses <shape.json> --out <dir> | views <glb|blend> --out <dir> [--preset <n>] | props [--blend] | run <workspace/buildings/<id>/blender/script.py> [-- args…]";
   if (command === "doctor" && tail.length === 0) {
     return invoke(command, {
       pixels: building.blenderDoctorPixels,
@@ -688,6 +688,16 @@ async function main(args) {
   if (command === "run" && tail.length > 0 && !tail[0].startsWith("--")) {
     const [file, ...rest] = tail;
     return runScript(file, rest[0] === "--" ? rest.slice(1) : rest);
+  }
+  if (
+    command === "props" &&
+    (tail.length === 0 || (tail.length === 1 && tail[0] === "--blend"))
+  ) {
+    return invoke(command, {
+      output: resolve(import.meta.dirname, "../../assets/props"),
+      step: grid.metersPerPixel,
+      blend: tail[0] === "--blend",
+    });
   }
   if (command === "check" && tail.length === 1 && !tail[0].startsWith("--")) {
     return checkBundle(tail[0]);

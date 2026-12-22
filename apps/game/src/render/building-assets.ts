@@ -15,9 +15,14 @@ import type {
   LotCatalogPropOutput,
   LotParkingOutput,
 } from "@vgdev/building-gen/lot";
-import { propCatalogEntry } from "../../../../assets/props/catalog.mts";
+import {
+  isBlenderProp,
+  isEffectOnlyProp,
+  propCatalogEntry,
+} from "../../../../assets/props/catalog.mts";
 import { createTreeTemplate } from "../streaming/vegetation";
 import { createPropModel } from "./prop-model";
+import { PropEffects, propNight } from "./prop-effects";
 import {
   createSurfaceGrainAtlas,
   createSurfaceGrainTexture,
@@ -684,16 +689,19 @@ function projectTerrainUvs(mesh: AbstractMesh): void {
 /** Lazily created templates shared by all lot props of a scene. */
 export class LotPropTemplates {
   private tree?: Mesh;
+  private effects?: PropEffects;
+  private gameTime?: number;
   private readonly vehicles = new Map<string, Mesh>();
   private readonly models = new Map<string, Mesh>();
   private readonly propMaterials = new Map<
-    "flat" | "foliage",
+    "flat" | "foliage" | "grain",
     StandardMaterial
   >();
 
   constructor(
     private readonly scene: Scene,
     private readonly simplified = false,
+    private readonly preview?: "day" | "night",
   ) {}
 
   createTree(name: string, parent: TransformNode | null): Mesh {
@@ -721,8 +729,22 @@ export class LotPropTemplates {
 
   createProp(name: string, asset: string, parent: TransformNode | null): Mesh {
     const mesh = this.propTemplate(asset).clone(name, parent);
+    const effect = propCatalogEntry(asset)?.effect;
+    if (!this.simplified && effect) {
+      if (!this.effects) {
+        this.effects = new PropEffects(this.scene, this.preview);
+        if (this.gameTime !== undefined)
+          this.effects.setNight(propNight(this.gameTime));
+      }
+      this.effects.attach(mesh, effect);
+    }
     mesh.setEnabled(true);
     return mesh;
+  }
+
+  setGameTime(seconds: number): void {
+    this.gameTime = seconds;
+    this.effects?.setNight(propNight(seconds));
   }
 
   private propTemplate(asset: string): Mesh {
@@ -730,9 +752,21 @@ export class LotPropTemplates {
     if (!template) {
       const prop = propCatalogEntry(asset);
       if (!prop) throw new Error(`Unknown prop asset: ${asset}`);
+      if (isEffectOnlyProp(prop)) {
+        template = new Mesh(asset, this.scene);
+        template.isPickable = false;
+        template.setEnabled(false);
+        this.models.set(asset, template);
+        return template;
+      }
       template = createPropModel(this.scene, prop, this.simplified ? 1 : 0);
-      const kind =
-        !this.simplified && prop.category === "tree" ? "foliage" : "flat";
+      const kind = this.simplified
+        ? "flat"
+        : prop.category === "tree"
+          ? "foliage"
+          : isBlenderProp(prop)
+            ? "grain"
+            : "flat";
       let material = this.propMaterials.get(kind);
       if (!material) {
         material = new StandardMaterial(`catalog-props-${kind}`, this.scene);
@@ -743,6 +777,11 @@ export class LotPropTemplates {
         );
         if (kind === "foliage")
           material.diffuseTexture = createTreeFoliageTexture(this.scene);
+        if (kind === "grain")
+          material.diffuseTexture = createSurfaceGrainTexture(
+            this.scene,
+            "asphalt",
+          );
         this.propMaterials.set(kind, material);
       }
       template.material = material;
@@ -752,6 +791,7 @@ export class LotPropTemplates {
   }
 
   dispose(): void {
+    this.effects?.dispose();
     this.tree?.dispose(false, true);
     for (const template of this.vehicles.values())
       template.dispose(false, true);

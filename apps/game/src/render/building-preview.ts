@@ -125,7 +125,6 @@ export async function createBuildingPreview(
   if (meshes.length === 0) {
     throw new Error("Building GLB contains no renderable meshes.");
   }
-  const { minimum, maximum } = previewBounds(meshes);
   for (const mesh of meshes) {
     mesh.isPickable = false;
     if (!emissiveOnly) materials?.assign(mesh);
@@ -134,15 +133,17 @@ export async function createBuildingPreview(
   if (emissiveOnly) {
     materials?.assignEmissiveOnly(meshes);
     scene.clearColor.set(0, 0, 0, 1);
-  } else if (lod === 0) {
+  }
+  let framed = meshes;
+  if (lod === 0) {
     await materials?.ready;
     const root = container.meshes[0];
     root.computeWorldMatrix(true);
     const world = root.getWorldMatrix();
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
-    placeLotProps(
-      new LotPropTemplates(scene),
-      metadata,
+    const placed = placeLotProps(
+      new LotPropTemplates(scene, false, emissiveOnly ? "night" : "day"),
+      emissiveOnly ? { props: metadata.props } : metadata,
       ([x, y, z]) =>
         Vector3.TransformCoordinates(
           new Vector3(
@@ -163,6 +164,17 @@ export async function createBuildingPreview(
       null,
       "building-lot",
     );
+    if (emissiveOnly) {
+      for (const mesh of placed) mesh.isVisible = false;
+    }
+    framed = [
+      ...meshes,
+      ...placed.filter(
+        (mesh) =>
+          mesh.getTotalVertices() > 0 &&
+          mesh.name.startsWith("building-lot-prop-roof-"),
+      ),
+    ];
   } else {
     fullRoot.setEnabled(false);
   }
@@ -175,6 +187,7 @@ export async function createBuildingPreview(
   if (visibleMeshes.length === 0) {
     throw new Error(`Building GLB has no renderable meshes in ${selectedLod}.`);
   }
+  const { minimum, maximum } = previewBounds(framed);
   const center = minimum.add(maximum).scale(0.5);
   if (!emissiveOnly) addPreviewLights(scene);
   return {

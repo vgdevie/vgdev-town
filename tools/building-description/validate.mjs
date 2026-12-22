@@ -11,6 +11,7 @@ import {
   propFootprint,
 } from "../../assets/props/catalog.mts";
 import { lotSurfaceKind } from "../../packages/building-gen/lot-surface.ts";
+import { roofPropPlacement } from "../../packages/building-gen/lot.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const shared = resolve(root, "packages/shared");
@@ -437,7 +438,7 @@ function parkingAccessIssues(
   }
 }
 
-function semanticIssues(description, evidence, evidenceIsValid) {
+function semanticIssues(description, evidence, evidenceIsValid, modelOutlines) {
   const errors = [];
   const warnings = [];
   const error = (code, path, message) => errors.push({ code, path, message });
@@ -682,6 +683,7 @@ function semanticIssues(description, evidence, evidenceIsValid) {
     }
   }
   const socketIds = new Set();
+  const roofMounts = new Map();
   for (const [index, socket] of description.sockets.entries()) {
     const path = `/sockets/${index}`;
     if (socketIds.has(socket.id)) {
@@ -694,6 +696,44 @@ function semanticIssues(description, evidence, evidenceIsValid) {
         `${path}/mass`,
         `mass "${socket.mass}" does not exist`,
       );
+      continue;
+    }
+    if (socket.prop) {
+      const massIndex = description.masses.findIndex(
+        ({ id }) => id === socket.mass,
+      );
+      let rect;
+      try {
+        ({ rect } = roofPropPlacement(
+          socket,
+          description.masses[massIndex],
+          undefined,
+          modelOutlines?.[massIndex],
+        ));
+      } catch (issue) {
+        if (!(issue instanceof RangeError)) throw issue;
+        error("INVALID_SOCKET", `${path}/prop`, issue.message);
+        continue;
+      }
+      if (!rect[2] || !rect[3]) continue;
+      const occupied = roofMounts.get(socket.mass) ?? [];
+      const conflict =
+        occupied.some((footprint) => rectsOverlap(footprint, rect)) ||
+        description.details.some(
+          (detail) =>
+            detail.kind === "roof_unit" &&
+            detail.mass === socket.mass &&
+            rectsOverlap(detail.rect_px, rect),
+        );
+      if (conflict) {
+        error(
+          "INVALID_SOCKET",
+          `${path}/prop`,
+          "roof prop overlaps another roof prop or roof unit",
+        );
+      }
+      occupied.push(rect);
+      roofMounts.set(socket.mass, occupied);
     }
   }
 
@@ -985,6 +1025,7 @@ export async function validateBuildingDescription(description, options = {}) {
             : description,
           evidence,
           evidenceIsValid,
+          options.modelOutlines,
         );
   errors.push(...semantic.errors);
   warnings.push(...semantic.warnings);

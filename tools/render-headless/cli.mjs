@@ -279,6 +279,12 @@ export async function createPreviewMetadata(
     Object.values(materialColors)[0] ?? Array.from(palette.subarray(0, 3));
   const preview = { roofColors, detailColor };
   const lot = description.value.lot;
+  const lotPropsPath = path.join(assetDirectory, "lot_props.json");
+  const lotProps =
+    lot || description.value.sockets?.some(({ prop }) => prop)
+      ? JSON.parse(await readFile(lotPropsPath, "utf8"))
+      : undefined;
+  if (lotProps?.props) preview.props = lotProps.props;
   if (lot) {
     const lotColors = {};
     for (const material of [
@@ -290,8 +296,6 @@ export async function createPreviewMetadata(
       }
       lotColors[material] = materialColors[material];
     }
-    const lotPropsPath = path.join(assetDirectory, "lot_props.json");
-    const lotProps = JSON.parse(await readFile(lotPropsPath, "utf8"));
     const constants = JSON.parse(
       await readFile(
         path.join(
@@ -310,7 +314,6 @@ export async function createPreviewMetadata(
       palette.subarray(markingOffset, markingOffset + 3),
     );
     preview.trees = lotProps.trees;
-    if (lotProps.props) preview.props = lotProps.props;
     if (game) {
       preview.parking = lotProps.parking;
     } else {

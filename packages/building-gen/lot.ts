@@ -1,4 +1,5 @@
 import {
+  isEffectOnlyProp,
   propCatalogEntry,
   propFootprint,
 } from "../../assets/props/catalog.mts";
@@ -7,6 +8,8 @@ import { MeshBuilder } from "./mesh.ts";
 import type { MeshData } from "./mesh.ts";
 import type {
   BuildingDescription,
+  BuildingMass,
+  BuildingSocket,
   LotParking,
   ParkingVehicleClass,
 } from "./description.ts";
@@ -73,9 +76,19 @@ export function assetLotProps(description: BuildingDescription) {
         entries.set(model, "lod1_instances");
       }
     } else if (prop.kind === "prop") {
-      const simplified = propCatalogEntry(prop.asset)?.lods[1];
-      entries.set(prop.asset, simplified?.length ? "silhouette" : null);
+      const entry = propCatalogEntry(prop.asset);
+      if (entry && isEffectOnlyProp(entry)) continue;
+      entries.set(prop.asset, entry?.lods[1].length ? "silhouette" : null);
     }
+  }
+  for (const { prop } of description.sockets) {
+    if (!prop) continue;
+    const entry = propCatalogEntry(prop.asset);
+    if (entry?.roof && isEffectOnlyProp(entry)) continue;
+    entries.set(
+      prop.asset,
+      entry?.roof && entry.lods[1].length ? "silhouette" : null,
+    );
   }
   return Array.from(entries, ([prop, far]) => ({ prop, far }));
 }
@@ -85,6 +98,76 @@ function cellPixels(): number {
     GAME_CONSTANTS.grid.texturePixelsPerTile /
     GAME_CONSTANTS.building.lotCellsPerTile
   );
+}
+
+export function roofPropPlacement(
+  socket: BuildingSocket,
+  mass: BuildingMass,
+  modelHeight?: number,
+  modelOutline?: readonly PointXZ[],
+) {
+  const mount = socket.prop;
+  if (!mount) throw new Error(`Socket ${socket.id} has no prop`);
+  const asset = propCatalogEntry(mount.asset);
+  if (
+    !asset?.roof ||
+    socket.on !== "roof" ||
+    mass.roof.type !== "flat" ||
+    (mass.shape && mass.shape !== "box")
+  ) {
+    throw new RangeError(
+      `Socket ${socket.id} requires a roof prop and a flat rectangular roof`,
+    );
+  }
+  const [x, z, width, depth] = mass.rect_px;
+  if (
+    modelOutline &&
+    (modelOutline.length !== 4 ||
+      modelOutline.some(
+        ([mx, mz]) =>
+          (mx !== x && mx !== x + width) || (mz !== z && mz !== z + depth),
+      ))
+  ) {
+    throw new RangeError(
+      `Socket ${socket.id} requires a rectangular roof outline`,
+    );
+  }
+  const inset = mass.setback_px ?? 0;
+  const [px, pz] = mount.at_px ?? [x + width / 2, z + depth / 2];
+  const heading = mount.heading ?? "n";
+  const effectOnly = isEffectOnlyProp(asset);
+  if (mount.height_px !== undefined && !effectOnly) {
+    throw new RangeError(
+      `Socket ${socket.id}: height_px is only allowed on geometry-free effects`,
+    );
+  }
+  const [w, d] = (effectOnly ? [0, 0] : propFootprint(asset, heading)).map(
+    (cells) => cells * cellPixels(),
+  );
+  const rect = [px - w / 2, pz - d / 2, w, d] as const;
+  if (
+    rect[0] < x + inset ||
+    rect[1] < z + inset ||
+    px + w / 2 > x + width - inset ||
+    pz + d / 2 > z + depth - inset
+  ) {
+    throw new RangeError(
+      `Prop "${mount.asset}" must fit entirely inside the roof of "${mass.id}"`,
+    );
+  }
+  const prop: LotCatalogPropOutput = {
+    id: `roof-${socket.id}`,
+    asset: mount.asset,
+    pos_px: [
+      px,
+      (modelHeight ??
+        buildMassShell(mass).eaveHeightPx + (mass.roof.parapet_px ?? 0)) +
+        (mount.height_px ?? 0),
+      pz,
+    ],
+    heading,
+  };
+  return { prop, rect };
 }
 
 export function parkingStallCells(

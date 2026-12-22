@@ -190,6 +190,33 @@ test("validates catalog ids and rotated prop bounds against the lot, masses and 
   }
 });
 
+test("validates mounted roof props against the roof and neighboring mounts", async () => {
+  const showcase = JSON.parse(
+    await readFile(resolve(fixtures, "decorative-props.json")),
+  );
+  delete showcase.lot;
+  assert.deepEqual((await validateBuildingDescription(showcase)).errors, []);
+  for (const [changes, message] of [
+    [{ prop: { asset: "core:prop/not_in_catalog" } }, /roof prop/],
+    [{ on: "ground" }, /flat rectangular roof/],
+    [
+      { prop: { ...showcase.sockets[0].prop, at_px: [16, 85] } },
+      /fit entirely/,
+    ],
+    [{ prop: { ...showcase.sockets[0].prop, at_px: [44, 85] } }, /overlaps/],
+  ]) {
+    const description = structuredClone(showcase);
+    Object.assign(description.sockets[0], changes);
+    const { errors } = await validateBuildingDescription(description);
+    assert.ok(
+      errors.some(
+        ({ code, message: error }) =>
+          code === "INVALID_SOCKET" && message.test(error),
+      ),
+    );
+  }
+});
+
 test("accepts the valid description fixture with no warnings", async () => {
   const result = await validateBuildingDescription(validDescription);
   assert.deepEqual(result, { errors: [], warnings: [] });
@@ -742,7 +769,10 @@ test("validates a baked mass facade alongside modular building facades", async (
   const assetDirectory = await mkdtemp(resolve(tmpdir(), "baked-facade-"));
   t.after(() => rm(assetDirectory, { recursive: true, force: true }));
   await mkdir(resolve(assetDirectory, "input"), { recursive: true });
-  await writeFile(resolve(assetDirectory, "input", "visual.glb"), "checked model");
+  await writeFile(
+    resolve(assetDirectory, "input", "visual.glb"),
+    "checked model",
+  );
 
   const mixed = structuredClone(validDescription);
   mixed.details = [];
@@ -761,8 +791,8 @@ test("validates a baked mass facade alongside modular building facades", async (
   const withPattern = structuredClone(mixed);
   withPattern.masses[0].facades.s.pattern = "W*3";
   assert.ok(
-    (await validateBuildingDescription(withPattern, { assetDirectory }))
-      .errors.length > 0,
+    (await validateBuildingDescription(withPattern, { assetDirectory })).errors
+      .length > 0,
   );
   const copied = structuredClone(mixed);
   copied.masses[0].facades.n = { copy_of: "s" };
@@ -835,8 +865,5 @@ test("building CLI loads baked facade pixels into the shared atlas", async (t) =
     await readFile(resolve(outputDirectory, "facade_atlas.json"), "utf8"),
   );
   const south = metadata.regions.find(({ facade }) => facade === "s");
-  assert.equal(
-    atlas.pixels[south.y * atlas.width + south.x],
-    sourceIndex,
-  );
+  assert.equal(atlas.pixels[south.y * atlas.width + south.x], sourceIndex);
 });

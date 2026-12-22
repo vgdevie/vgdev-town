@@ -20,6 +20,10 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fillParking, parkingSeed } from "@vgdev/building-gen/lot";
 import {
+  isBlenderProp,
+  propCatalogEntry,
+} from "../../../../assets/props/catalog.mts";
+import {
   BuildingMaterials,
   LotPropTemplates,
   loadBuildingMetadata,
@@ -70,6 +74,7 @@ interface PlacedNode {
   props: readonly [TransformNode, TransformNode];
   propMeshes: readonly Mesh[][];
   propSizeBands: readonly number[];
+  simplePropSizeBands: readonly number[];
   vehicles: TransformNode;
   lotVehicles: readonly LotVehiclePlacement[];
 }
@@ -91,6 +96,18 @@ interface LotVehicleInstanceGroup {
 interface ChunkLotVehicleBatch {
   root: TransformNode;
   groups: readonly LotVehicleInstanceGroup[];
+}
+
+interface ChunkPropBatch {
+  root: TransformNode;
+  groups: { mesh: Mesh; sizeBands: number[] }[];
+  x: number;
+  z: number;
+}
+
+function isBatchedProp(asset: string): boolean {
+  const prop = propCatalogEntry(asset);
+  return prop !== undefined && isBlenderProp(prop);
 }
 
 export function buildingLod(
@@ -141,6 +158,7 @@ export class BuildingLayer {
   private readonly assets = new Map<string, Promise<LoadedBuilding>>();
   private readonly chunks = new Map<string, PlacedNode[]>();
   private readonly lotVehicleBatches = new Map<string, ChunkLotVehicleBatch>();
+  private readonly propBatches = new Map<string, ChunkPropBatch>();
   private readonly versions = new Map<string, number>();
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
@@ -173,6 +191,10 @@ export class BuildingLayer {
     this.fill.specular.setAll(0);
     this.templates = new LotPropTemplates(scene);
     this.simpleTemplates = new LotPropTemplates(scene, true);
+  }
+
+  setGameTime(seconds: number): void {
+    this.templates.setGameTime(seconds);
   }
 
   setViewHeight(
@@ -231,6 +253,7 @@ export class BuildingLayer {
     for (const nodes of this.chunks.values()) {
       for (const node of nodes) this.updateLod(node);
     }
+    for (const batch of this.propBatches.values()) this.updatePropBatch(batch);
   }
 
   /** Placed buildings and active LOD levels, for performance diagnostics. */
@@ -283,6 +306,7 @@ export class BuildingLayer {
           nodes.flatMap((node) => node.lotVehicles),
         );
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+        this.buildPropBatch(key, cx * size, cz * size, nodes, loaded);
         this.setLotBillboards(
           key,
           nodes.flatMap(({ instance, propMeshes, propSizeBands }, index) => {
@@ -298,22 +322,27 @@ export class BuildingLayer {
               ...(trees ?? []).map(() => LEGACY_TREE_BILLBOARD),
               ...(props ?? []).map(({ asset }) => asset),
             ];
-            return propMeshes[0].map((mesh, i): NatureBillboardInstance => {
-              const { x, y, z } = Vector3.TransformCoordinates(
-                mesh.position,
-                transform,
-              );
-              return {
-                prop: ids[i],
-                x,
-                y,
-                z,
-                scale: 1,
-                tint: [1, 1, 1],
-                groundCover: false,
-                sizeBand: propSizeBands[i],
-              };
-            });
+            return propMeshes[0].flatMap(
+              (mesh, i): NatureBillboardInstance[] => {
+                if (!mesh.getTotalVertices()) return [];
+                const { x, y, z } = Vector3.TransformCoordinates(
+                  mesh.position,
+                  transform,
+                );
+                return [
+                  {
+                    prop: ids[i],
+                    x,
+                    y,
+                    z,
+                    scale: 1,
+                    tint: [1, 1, 1],
+                    groundCover: false,
+                    sizeBand: propSizeBands[i],
+                  },
+                ];
+              },
+            );
           }),
         );
         void this.whenDrawn(nodes).then(() => {
@@ -340,6 +369,9 @@ export class BuildingLayer {
     }
     for (const batch of this.lotVehicleBatches.values()) {
       for (const group of batch.groups) this.updateLotVehicleMatrices(group);
+    }
+    for (const batch of this.propBatches.values()) {
+      batch.root.position.set(batch.x - originX, 0, batch.z - originZ);
     }
   }
 
@@ -636,11 +668,18 @@ export class BuildingLayer {
         parkingIndex,
       }),
     );
+    const { trees, props: catalogProps } = loaded.metadata;
     const propMeshes = ([0, 1] as const).map((level) => {
       const templates = level === 0 ? this.templates : this.simpleTemplates;
       const meshes = placeLotProps(
         templates,
-        { trees: loaded.metadata.trees, props: loaded.metadata.props },
+        {
+          trees,
+          props:
+            level === 0
+              ? catalogProps
+              : catalogProps?.filter(({ asset }) => !isBatchedProp(asset)),
+        },
         localPosition,
         headingAngle,
         props[level],
@@ -673,6 +712,16 @@ export class BuildingLayer {
         .filter(
           (mesh) => mesh.getTotalVertices() > 0 && !mesh.name.includes("-lot_"),
         );
+    const propSizeBands = propMeshes[0].map((mesh) =>
+      mesh.getTotalVertices()
+        ? decorationSizeBand(mesh)
+        : Math.max(
+            0,
+            ...mesh
+              .getChildMeshes()
+              .map((effect) => decorationSizeBand(effect)),
+          ),
+    );
     const node: PlacedNode = {
       anchor,
       instance,
@@ -680,7 +729,15 @@ export class BuildingLayer {
       casters: [casters(levels[0]), casters(levels[1])],
       props,
       propMeshes,
-      propSizeBands: propMeshes[0].map((mesh) => decorationSizeBand(mesh)),
+      propSizeBands,
+      simplePropSizeBands: [
+        ...propSizeBands.slice(0, trees?.length ?? 0),
+        ...(catalogProps ?? []).flatMap(({ asset }, index) =>
+          isBatchedProp(asset)
+            ? []
+            : [propSizeBands[(trees?.length ?? 0) + index]],
+        ),
+      ],
       vehicles,
       lotVehicles,
     };
@@ -690,8 +747,10 @@ export class BuildingLayer {
   }
 
   private updateLod(node: PlacedNode): void {
+    const bands =
+      this.propLod === 0 ? node.propSizeBands : node.simplePropSizeBands;
     node.propMeshes[this.propLod]?.forEach((mesh, index) =>
-      mesh.setEnabled(node.propSizeBands[index] > this.propCullBand),
+      mesh.setEnabled(bands[index] > this.propCullBand),
     );
     for (const level of [0, 1] as const) {
       node.props[level].setEnabled(level === this.propLod);
@@ -728,7 +787,74 @@ export class BuildingLayer {
       node.anchor.dispose(false, false);
     }
     this.removeLotVehicleBatch(key);
+    this.propBatches.get(key)?.root.dispose(false, false);
+    this.propBatches.delete(key);
     if (this.chunks.delete(key) && !this.disposed) this.reportCount();
+  }
+
+  private buildPropBatch(
+    key: string,
+    x: number,
+    z: number,
+    nodes: readonly PlacedNode[],
+    loaded: readonly LoadedBuilding[],
+  ): void {
+    const groups = new Map<string, { matrix: Matrix; sizeBand: number }[]>();
+    for (const [index, node] of nodes.entries()) {
+      const { trees, props } = loaded[index].metadata;
+      const anchor = buildingAnchor(node.instance, x, z);
+      const transform = Matrix.RotationY(anchor.rotationY);
+      transform.setTranslationFromFloats(anchor.x, anchor.y, anchor.z);
+      for (const [i, { asset }] of (props ?? []).entries()) {
+        if (!isBatchedProp(asset)) continue;
+        const meshIndex = (trees?.length ?? 0) + i;
+        const mesh = node.propMeshes[0][meshIndex];
+        if (!mesh.getTotalVertices()) continue;
+        const matrix = Matrix.RotationY(mesh.rotation.y)
+          .setTranslation(mesh.position)
+          .multiply(transform);
+        const placement = { matrix, sizeBand: node.propSizeBands[meshIndex] };
+        const group = groups.get(asset);
+        if (group) group.push(placement);
+        else groups.set(asset, [placement]);
+      }
+    }
+    if (!groups.size) return;
+    const root = new TransformNode(`building-chunk-${key}-props-1`, this.scene);
+    root.position.set(x - this.originX, 0, z - this.originZ);
+    const batch: ChunkPropBatch = { root, groups: [], x, z };
+    for (const [asset, placements] of groups) {
+      const mesh = this.simpleTemplates.createProp(
+        `${root.name}-${asset}`,
+        asset,
+        root,
+      );
+      mesh.layerMask |= buildingLightMask;
+      mesh.receiveShadows = true;
+      mesh.makeGeometryUnique();
+      const matrices = new Float32Array(placements.length * 16);
+      placements
+        .sort((a, b) => b.sizeBand - a.sizeBand)
+        .forEach(({ matrix }, i) => matrix.copyToArray(matrices, i * 16));
+      mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
+      batch.groups.push({
+        mesh,
+        sizeBands: placements.map(({ sizeBand }) => sizeBand),
+      });
+    }
+    this.propBatches.set(key, batch);
+    this.updatePropBatch(batch);
+  }
+
+  private updatePropBatch(batch: ChunkPropBatch): void {
+    batch.root.setEnabled(this.propLod === 1);
+    if (this.propLod !== 1) return;
+    for (const { mesh, sizeBands } of batch.groups) {
+      const hidden = sizeBands.findIndex((band) => band <= this.propCullBand);
+      const count = hidden < 0 ? sizeBands.length : hidden;
+      mesh.setEnabled(count > 0);
+      mesh.thinInstanceCount = count;
+    }
   }
 
   private rebuildLotVehicleBatch(

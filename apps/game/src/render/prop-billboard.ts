@@ -13,8 +13,11 @@ import { GAME_CONSTANTS } from "@vgdev/shared";
 /** Vertex attribute with a merged billboard corner offset from its pivot, in meters. */
 export const BILLBOARD_CORNER_KIND = "propCorner";
 
-class BillboardOrientation extends MaterialPluginBase {
-  constructor(material: StandardMaterial) {
+class BillboardMaterialPlugin extends MaterialPluginBase {
+  constructor(
+    material: StandardMaterial,
+    private readonly blenderTexture: Texture,
+  ) {
     super(material, "PropBillboard", 100, undefined, true, true);
   }
 
@@ -33,16 +36,44 @@ class BillboardOrientation extends MaterialPluginBase {
     attributes.push(BILLBOARD_CORNER_KIND);
   }
 
+  override getSamplers(samplers: string[]): void {
+    samplers.push("blenderPropAtlas");
+  }
+
   override bindForSubMesh(buffer: UniformBuffer, scene: Scene): void {
     buffer.updateMatrix("propView", scene.getViewMatrix());
+    buffer.setTexture("blenderPropAtlas", this.blenderTexture);
   }
 
   override getCustomCode(
     shaderType: string,
     language?: ShaderLanguage,
   ): Record<string, string> | null {
-    if (shaderType !== "vertex") return null;
     const wgsl = language === ShaderLanguage.WGSL;
+    if (shaderType === "fragment") {
+      // Negative U selects the second atlas before Babylon's alpha test.
+      return wgsl
+        ? {
+            CUSTOM_FRAGMENT_DEFINITIONS: `
+              var blenderPropAtlasSampler: sampler;
+              var blenderPropAtlas: texture_2d<f32>;`,
+            "!baseColor=textureSample\\(diffuseSampler,diffuseSamplerSampler,fragmentInputs\\.vDiffuseUV\\+uvOffset\\);": `
+              let atlasUV = fragmentInputs.vDiffuseUV;
+              baseColor = select(
+                textureSample(diffuseSampler, diffuseSamplerSampler, atlasUV + uvOffset),
+                textureSample(blenderPropAtlas, blenderPropAtlasSampler, vec2f(-1.0 - atlasUV.x, atlasUV.y)),
+                atlasUV.x < 0.0
+              );`,
+          }
+        : {
+            CUSTOM_FRAGMENT_DEFINITIONS: "uniform sampler2D blenderPropAtlas;",
+            "!baseColor=texture2D\\(diffuseSampler,vDiffuseUV\\+uvOffset\\);": `
+              baseColor = vDiffuseUV.x < 0.0
+                ? texture2D(blenderPropAtlas, vec2(-1.0 - vDiffuseUV.x, vDiffuseUV.y))
+                : texture2D(diffuseSampler, vDiffuseUV + uvOffset);`,
+          };
+    }
+    if (shaderType !== "vertex") return null;
     const vec3 = wgsl ? "vec3f" : "vec3";
     const vec4 = wgsl ? "vec4f" : "vec4";
     const view = wgsl ? "uniforms.propView" : "propView";
@@ -104,11 +135,14 @@ export function silhouetteRadius({
 export function createBillboardMaterial(
   name: string,
   texture: Texture,
+  blenderTexture: Texture,
 ): StandardMaterial {
   const scene = texture.getScene();
   if (!scene) throw new Error(`Billboard texture has no scene: ${name}`);
-  texture.wrapU = Texture.CLAMP_ADDRESSMODE;
-  texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+  for (const atlas of [texture, blenderTexture]) {
+    atlas.wrapU = Texture.CLAMP_ADDRESSMODE;
+    atlas.wrapV = Texture.CLAMP_ADDRESSMODE;
+  }
   texture.hasAlpha = true;
   const material = new StandardMaterial(name, scene);
   material.diffuseTexture = texture;
@@ -118,7 +152,7 @@ export function createBillboardMaterial(
   material.linkEmissiveWithDiffuse = true;
   material.emissiveColor = Color3.White();
   material.backFaceCulling = false;
-  new BillboardOrientation(material);
+  new BillboardMaterialPlugin(material, blenderTexture);
   return material;
 }
 

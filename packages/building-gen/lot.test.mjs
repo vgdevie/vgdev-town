@@ -11,6 +11,7 @@ import {
   parkingSeed,
 } from "./index.ts";
 import { GAME_CONSTANTS } from "../shared/constants.ts";
+import { assetLotProps } from "./lot.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const palette = new Uint8Array(
@@ -25,6 +26,53 @@ const base = JSON.parse(
 const mpp = GAME_CONSTANTS.grid.metersPerPixel;
 const buildGeometry = (description) =>
   buildBuildingGeometry(description, undefined, palette);
+
+test("exports an elevated catalog prop without a lot or additional GLB meshes", async () => {
+  const description = JSON.parse(
+    await readFile(
+      resolve(
+        root,
+        "tools/building-description/fixtures/decorative-props.json",
+      ),
+    ),
+  );
+  delete description.lot;
+  const smoke = description.sockets.find(({ id }) => id === "smoke1");
+  smoke.prop.height_px = 8;
+  const geometry = buildGeometry(description);
+  assert.deepEqual(geometry.lot.props[0], {
+    id: "roof-ac1",
+    asset: "core:prop/roof_ac_compact",
+    pos_px: [27, 21, 85],
+    heading: "n",
+  });
+  assert.deepEqual(
+    geometry.lot.props.find(({ id }) => id === "roof-smoke1"),
+    {
+      id: "roof-smoke1",
+      asset: "core:prop/industrial_smoke_low",
+      pos_px: [32, 29, 103],
+      heading: "n",
+    },
+  );
+  const farProps = assetLotProps(description);
+  assert.ok(
+    farProps.some(
+      ({ prop, far }) =>
+        prop === "core:prop/roof_ac_compact" && far === "silhouette",
+    ),
+  );
+  assert.ok(
+    farProps.every(
+      ({ prop }) => !prop.startsWith("core:prop/industrial_smoke_"),
+    ),
+  );
+  assert.deepEqual(geometry.sockets[0].pos_px, geometry.lot.props[0].pos_px);
+  assert.deepEqual(
+    geometry.lods,
+    buildGeometry({ ...description, sockets: [] }).lods,
+  );
+});
 
 function lotDescription() {
   const description = structuredClone(base);

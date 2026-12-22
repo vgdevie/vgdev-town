@@ -96,6 +96,12 @@ export interface BuildingSocket {
   readonly on:
     "roof" | "facade_n" | "facade_e" | "facade_s" | "facade_w" | "ground";
   readonly tags: readonly string[];
+  readonly prop?: {
+    readonly asset: string;
+    readonly at_px?: readonly [x: number, z: number];
+    readonly heading?: PropHeading;
+    readonly height_px?: number;
+  };
 }
 
 export interface BuildingAwning {
