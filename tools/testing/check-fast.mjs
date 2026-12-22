@@ -203,6 +203,9 @@ if (normalized.some((file) => file.startsWith("tools/testing/"))) {
 if (normalized.some((file) => file.startsWith("tools/road-catalog/"))) {
   run("road catalog tests", "pnpm", ["test:road-catalog"]);
 }
+if (normalized.some((file) => file.startsWith("apps/studio/"))) {
+  run("studio tests", "pnpm", ["test:studio"]);
+}
 if (normalized.some((file) => file.startsWith("tools/building-description/"))) {
   run("building description tests", "pnpm", ["test:building-description"]);
 }
@@ -213,6 +216,15 @@ if (normalized.some((file) => file.startsWith("packages/building-gen/"))) {
     "exec",
     "tsc",
   ]);
+}
+if (
+  normalized.some(
+    (file) =>
+      file.startsWith("packages/building-gen/") ||
+      file.startsWith("assets/props/") ||
+      file === "docs/agents/blender-building-and-lot-prompt.md",
+  )
+) {
   run("building geometry tests", "pnpm", ["test:building-gen"]);
 }
 if (!quiet) console.log("\ncheck:fast passed.");

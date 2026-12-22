@@ -36,3 +36,52 @@ test("studio card renders Babylon model, LOD and influence radius", async ({ pag
   await expect(page.locator(".compare-canvas")).toHaveCount(2);
   await page.screenshot({ path: "screenshots/comparison.png", fullPage: true });
 });
+
+test("catalog copies the latest Blender prompt and reports clipboard errors", async ({ page }) => {
+  let version = "first prompt";
+  await page.route("**/api/blender-prompt", (route) =>
+    route.fulfill({ json: { text: version } }),
+  );
+  await page.addInitScript(() => {
+    window.copiedPrompt = "";
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text) => { window.copiedPrompt = text; } },
+      configurable: true,
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blender agent prompt" }).click();
+  await expect(page.getByLabel("Blender agent prompt")).toHaveValue("first prompt");
+  version = "updated prompt";
+  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await expect(page.getByRole("status")).toHaveText("Prompt copied.");
+  expect(await page.evaluate(() => window.copiedPrompt)).toBe("updated prompt");
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error("Permission denied"); };
+  });
+  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await expect(page.getByRole("status")).toContainText("Permission denied");
+  await expect(page.getByLabel("Blender agent prompt")).toHaveValue("updated prompt");
+});
+
+test("catalog reports prompt loading errors", async ({ page }) => {
+  await page.route("**/api/blender-prompt", (route) =>
+    route.fulfill({ status: 500, json: { message: "Prompt unavailable" } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blender agent prompt" }).click();
+  await expect(page.getByRole("status")).toContainText("Prompt unavailable");
+  await expect(page.getByRole("button", { name: "Copy prompt" })).toBeDisabled();
+});
+
+test("catalog copies the real prompt into the system clipboard", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const prompt = await (await page.request.get("/api/blender-prompt")).json();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blender agent prompt" }).click();
+  await expect(page.getByLabel("Blender agent prompt")).toHaveValue(prompt.text);
+  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await expect(page.getByRole("status")).toHaveText("Prompt copied.");
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replaceAll("\r\n", "\n")).toBe(prompt.text.replaceAll("\r\n", "\n"));
+});

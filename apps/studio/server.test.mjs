@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { allowedStudioWrite, atomicWriteJson, assertStudioSha, sha256 } from "./server-lib.mjs";
+import { allowedStudioWrite, atomicWriteJson, assertStudioSha, readBlenderPrompt, sha256 } from "./server-lib.mjs";
 
 test("studio allowlist rejects paths outside gameplay and registries", () => {
   const root = "C:/repo";
@@ -29,4 +29,18 @@ test("SHA conflict rejects stale writes", async () => {
     (error) => error.code === "STUDIO_CONFLICT",
   );
   assert.doesNotThrow(() => assertStudioSha(sha256("disk"), "disk"));
+});
+
+test("prompt is read from the selected root each time and missing files fail", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "vgdev-studio-prompt-"));
+  t.after(() => rm(root, { recursive: true }));
+  const directory = join(root, "docs", "agents");
+  await mkdir(directory, { recursive: true });
+  const file = join(directory, "blender-building-and-lot-prompt.md");
+  await writeFile(file, "first");
+  assert.equal(await readBlenderPrompt(root), "first");
+  await writeFile(file, "updated");
+  assert.equal(await readBlenderPrompt(root), "updated");
+  await rm(file);
+  await assert.rejects(readBlenderPrompt(root), { code: "ENOENT" });
 });

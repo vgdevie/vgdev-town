@@ -20,12 +20,20 @@ export function allowedStudioWrite(root, target) {
   const rel = relative(absoluteRoot, absoluteTarget).split(sep).join("/");
   if (rel.startsWith("../") || rel === ".." || rel.includes("\0")) return false;
   if (/^assets\/buildings\/[^/]+\/gameplay\.json$/.test(rel)) return true;
-  if (/^assets\/registry\/(categories|tags|id-aliases)\.json$/.test(rel)) return true;
+  if (/^assets\/registry\/(categories|tags|id-aliases)\.json$/.test(rel))
+    return true;
   return false;
 }
 
 export async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
+}
+
+export async function readBlenderPrompt(root) {
+  return readFile(
+    resolve(root, "docs/agents/blender-building-and-lot-prompt.md"),
+    "utf8",
+  );
 }
 
 export async function atomicWriteJson(target, value, options = {}) {

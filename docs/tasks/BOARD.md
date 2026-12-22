@@ -188,6 +188,7 @@
 | [C-54](C-buildings/C-54.md) | Студия ассетов: 3D-просмотр здания и виджеты на сцене | C | agent | C-53 | standard | review |
 | [C-55](C-buildings/C-55.md) | Декоративные Blender-пропсы для крыш, участков и индустрии | C | agent | C-17 | heavy | review |
 | [C-56](C-buildings/C-56.md) | Точки выброса пара для крыш | C | agent | C-55 | standard | review |
+| [C-57](C-buildings/C-57.md) | Промпт Blender-агента в студии ассетов | C | agent | C-56 | standard | review |
 
 ### Поток E
 

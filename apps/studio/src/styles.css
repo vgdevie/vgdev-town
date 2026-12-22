@@ -115,6 +115,9 @@ tr.selected { background: #1d3042; }
 .dialog { border: 1px solid var(--line); border-radius: 8px; background: #171e26; color: white; width: 520px; }
 .dialog::backdrop { background: rgba(0,0,0,.6); }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.prompt-dialog { width: min(900px, 90vw); }
+.prompt-dialog textarea { width: 100%; height: 55vh; resize: vertical; background: #0d1318; color: #d8e8f3; border: 1px solid var(--line); padding: 12px; }
+.prompt-dialog p { color: var(--muted); }
 .primary { border: 0; background: var(--accent); color: #08111a; border-radius: 5px; padding: 8px 12px; }
 .secondary { border: 1px solid var(--line); background: var(--panel-2); color: white; border-radius: 5px; padding: 8px 12px; }
 

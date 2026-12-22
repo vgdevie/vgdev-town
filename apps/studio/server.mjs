@@ -9,6 +9,7 @@ import { createServer as createViteServer } from "vite";
 import {
   allowedStudioWrite,
   atomicWriteJson,
+  readBlenderPrompt,
   readJson,
   sha256,
 } from "./server-lib.mjs";
@@ -165,6 +166,9 @@ export async function createStudioServer(options = {}) {
       const url = new URL(request.url, `http://${request.headers.host ?? "127.0.0.1"}`);
       if (url.pathname === "/api/state" && request.method === "GET") {
         return sendJson(response, 200, await collectStudioState(root));
+      }
+      if (url.pathname === "/api/blender-prompt" && request.method === "GET") {
+        return sendJson(response, 200, { text: await readBlenderPrompt(root) });
       }
       if (url.pathname === "/api/catalog" && request.method === "GET") {
         return sendJson(response, 200, await readJson(join(root, "assets/buildings/catalog.json")));

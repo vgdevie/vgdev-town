@@ -69,6 +69,16 @@ function renderShell() {
         </div>
       </form>
     </dialog>
+    <dialog id="blender-prompt-dialog" class="dialog prompt-dialog">
+      <h2>Blender agent prompt</h2>
+      <p>Copy this instruction and send it with your reference images.</p>
+      <textarea id="blender-prompt-text" aria-label="Blender agent prompt" readonly></textarea>
+      <p id="blender-prompt-status" role="status"></p>
+      <div class="dialog-actions">
+        <button id="copy-blender-prompt" class="primary">Copy prompt</button>
+        <button id="close-blender-prompt" class="secondary">Close</button>
+      </div>
+    </dialog>
   `;
   document.querySelectorAll("[data-screen]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -103,9 +113,11 @@ function renderCatalog(root) {
       <input id="search" placeholder="Search buildings" />
       <select id="category-filter"><option value="">All categories</option>${Object.keys(state.categories.categories).map((key) => `<option>${key}</option>`).join("")}</select>
       <select id="status-filter"><option value="">All statuses</option><option>draft</option><option>approved</option><option>hidden</option></select>
+      <button id="open-blender-prompt" class="secondary">Blender agent prompt</button>
     </div>
     <div class="grid" id="catalog-grid"></div>
   `;
+  root.querySelector("#open-blender-prompt").addEventListener("click", openBlenderPrompt);
   const draw = () => {
     const query = document.getElementById("search").value.trim().toLowerCase();
     const category = document.getElementById("category-filter").value;
@@ -135,6 +147,40 @@ function renderCatalog(root) {
   root.querySelectorAll("input,select").forEach((element) => element.addEventListener("input", draw));
   draw();
 }
+
+async function openBlenderPrompt() {
+  const dialog = document.getElementById("blender-prompt-dialog");
+  const text = document.getElementById("blender-prompt-text");
+  const status = document.getElementById("blender-prompt-status");
+  const copy = document.getElementById("copy-blender-prompt");
+  text.value = "";
+  status.textContent = "Loading prompt…";
+  copy.disabled = true;
+  dialog.showModal();
+  try {
+    text.value = (await api("/api/blender-prompt")).text;
+    status.textContent = "";
+    copy.disabled = false;
+  } catch (error) {
+    status.textContent = `Unable to load prompt: ${error.message}`;
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  if (event.target.id === "close-blender-prompt") {
+    document.getElementById("blender-prompt-dialog").close();
+  }
+  if (event.target.id !== "copy-blender-prompt") return;
+  const text = document.getElementById("blender-prompt-text");
+  const status = document.getElementById("blender-prompt-status");
+  try {
+    text.value = (await api("/api/blender-prompt")).text;
+    await navigator.clipboard.writeText(text.value);
+    status.textContent = "Prompt copied.";
+  } catch (error) {
+    status.textContent = `Unable to copy the latest prompt: ${error.message}. Reload the prompt and copy it manually.`;
+  }
+});
 
 function renderTable(root) {
   root.innerHTML = `
