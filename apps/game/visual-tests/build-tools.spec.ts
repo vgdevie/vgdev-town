@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { GAME_CONSTANTS } from "../../../packages/shared/constants.ts";
 import type {
   SimWorkerCommand,
   TripMarker,
@@ -1014,6 +1015,58 @@ test("building tool previews and places buildings with LODs @ui", async ({
   expect(
     await page.evaluate(() => Reflect.get(window, "placementFogReady")),
   ).toBe(true);
+  const originalOrigin = await page.evaluate((metersPerTile) => {
+    const preview = [...window.buildToolTestState.commands]
+      .reverse()
+      .find((command) => command.t === "building.preview");
+    if (!preview || preview.t !== "building.preview")
+      throw new Error("Missing building preview.");
+    const layer = Reflect.get(
+      window,
+      "placementLayer",
+    ) as import("../src/render/building-layer").BuildingLayer;
+    const scene = Reflect.get(
+      layer,
+      "scene",
+    ) as import("@babylonjs/core/scene.js").Scene;
+    const camera =
+      scene.activeCamera as import("@babylonjs/core/Cameras/arcRotateCamera.js").ArcRotateCamera;
+    camera.target.x += metersPerTile * 4;
+    return [...preview.origin];
+  }, GAME_CONSTANTS.grid.metersPerTile);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const preview = [...window.buildToolTestState.commands]
+          .reverse()
+          .find((command) => command.t === "building.preview");
+        return preview?.t === "building.preview" ? preview.origin : undefined;
+      }),
+    )
+    .not.toEqual(originalOrigin);
+  await page.evaluate((metersPerTile) => {
+    const layer = Reflect.get(
+      window,
+      "placementLayer",
+    ) as import("../src/render/building-layer").BuildingLayer;
+    const scene = Reflect.get(
+      layer,
+      "scene",
+    ) as import("@babylonjs/core/scene.js").Scene;
+    const camera =
+      scene.activeCamera as import("@babylonjs/core/Cameras/arcRotateCamera.js").ArcRotateCamera;
+    camera.target.x -= metersPerTile * 4;
+  }, GAME_CONSTANTS.grid.metersPerTile);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const preview = [...window.buildToolTestState.commands]
+          .reverse()
+          .find((command) => command.t === "building.preview");
+        return preview?.t === "building.preview" ? preview.origin : undefined;
+      }),
+    )
+    .toEqual(originalOrigin);
   const dragToStatus = async (valid: boolean) => {
     const points = await page.evaluate(async (valid) => {
       const layer = Reflect.get(

@@ -29,6 +29,8 @@ export function createBuildingTool(
   let repeat = false;
   let tile: readonly [number, number] = [0, 0];
   let baseHeight = 0;
+  let cameraTile: readonly [number, number] = [0, 0];
+  let cameraHeight = 0;
   let ghost: BuildingGhost | undefined;
   let valid: boolean | undefined;
   let reason: string | undefined;
@@ -147,6 +149,22 @@ export function createBuildingTool(
       ],
       height: Math.round(target.y / GAME_CONSTANTS.terrain.heightStepMeters),
     };
+  };
+  const followCamera = () => {
+    if (!entry || !ghost || pointer || busy) return;
+    const next = centre();
+    if (
+      next.tile[0] === cameraTile[0] &&
+      next.tile[1] === cameraTile[1] &&
+      next.height === cameraHeight
+    )
+      return;
+    cameraTile = next.tile;
+    cameraHeight = next.height;
+    tile = next.tile;
+    baseHeight = next.height;
+    position();
+    refresh();
   };
   const confirm = () => {
     if (!entry || !ghost || valid !== true || busy || canvas.inert) return;
@@ -269,6 +287,8 @@ export function createBuildingTool(
     const initial = centre();
     tile = initial.tile;
     baseHeight = initial.height;
+    cameraTile = initial.tile;
+    cameraHeight = initial.height;
     const currentGeneration = generation;
     const placement = instance();
     void layer
@@ -289,7 +309,10 @@ export function createBuildingTool(
       });
     refresh();
   };
-  const beforeRender = scene.onBeforeRenderObservable.add(position);
+  const beforeRender = scene.onBeforeRenderObservable.add(() => {
+    followCamera();
+    position();
+  });
   const unsubscribeDelta = client.onWorldDelta(scheduleRefresh);
   const unsubscribeChunk = client.onChunkData(() => {
     if (reason === "chunk_not_loaded") scheduleRefresh();
