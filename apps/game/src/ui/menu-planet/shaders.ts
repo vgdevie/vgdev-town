@@ -81,12 +81,13 @@ export const surfaceFragment = `${sphereHeader}
 uniform vec3 uCities[${MENU_PLANET.cityCount}];
 const float shore = ${MENU_PLANET.landThreshold};
 const float coast = ${MENU_PLANET.coastWidth};
+const float coastBlend = ${MENU_PLANET.coastBlendWidth};
 void main() {
   vec3 n = normalize(vDirection);
   vec3 p = uOrientation * n;
   float height = elevation(p);
   float latitude = abs(p.y);
-  float land = smoothstep(shore - coast, shore + coast, height);
+  float land = smoothstep(shore - coastBlend, shore + coastBlend, height);
   float detail = noise3(p * 58.0);
   vec3 water = mix(ocean, shallows, smoothstep(shore - 0.09, shore + coast, height));
   vec3 ground = mix(sand, plains, smoothstep(shore, shore + 0.12, height + latitude * 0.022));
@@ -98,7 +99,6 @@ void main() {
   float day = daylight(n);
   float shadow = clouds(uOrientation * normalize(n + uLight * 0.045));
   vec3 color = albedo * (0.095 + day * (0.97 - 0.31 * shadow));
-  color += atmosphere * (0.036 + day * 0.10) * pow(1.0 - abs(n.z), 2.5);
   if (day < 0.32 && land > 0.18) {
     float lights = 0.0;
     for (int i = 0; i < ${MENU_PLANET.cityCount}; i++) {
@@ -121,11 +121,13 @@ void main() {
 export const atmosphereFragment = `${sphereHeader}
 void main() {
   vec3 n = normalize(vDirection);
-  float angle = abs(n.z);
+  // Use projected radius so the same falloff covers the surface limb and space.
+  float radius = length(vDirection.xy);
   float sun = dot(n, uLight);
   float day = smoothstep(-0.27, 0.51, sun);
-  float edge = pow(1.0 - angle, 3.4) * smoothstep(0.0, 0.22, angle);
+  float edge = smoothstep(${MENU_PLANET.atmosphereInnerRadius}, 1.0, radius)
+             * (1.0 - smoothstep(1.0, ${MENU_PLANET.atmosphereRadius}, radius));
   float terminator = (1.0 - smoothstep(0.02, 0.29, abs(sun + 0.04))) * 0.8;
-  vec3 color = mix(atmosphere * (0.20 + 0.80 * day), sunset, terminator);
-  gl_FragColor = vec4(color, edge * (0.33 + 0.62 * day + 0.25 * terminator));
+  vec3 color = mix(mix(space, atmosphere, 0.06 + 0.58 * day), sunset, terminator * 0.55);
+  gl_FragColor = vec4(color, edge * (0.78 + 0.19 * day + 0.03 * terminator));
 }`;

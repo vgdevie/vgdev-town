@@ -4,10 +4,12 @@ export const MENU_PLANET = {
   latitudeSegments: 32,
   cloudRadius: 1.015,
   atmosphereRadius: 1.045,
+  atmosphereInnerRadius: 0.87,
   light: [-0.68, 0.42, -0.32],
   terrainFrequency: 2.45,
   landThreshold: 0.545,
   coastWidth: 0.025,
+  coastBlendWidth: 0.016,
   colors: {
     space: [0.025, 0.035, 0.063],
     ocean: [0.058, 0.14, 0.255],
