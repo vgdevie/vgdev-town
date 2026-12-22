@@ -1,4 +1,5 @@
 export const PLANET_SEED = 1703;
+export const PLANET_MIN_CITY_DISTANCE_DEG = 4;
 
 export const MENU_PLANET = {
   latitudeSegments: 32,

@@ -21,6 +21,7 @@ export interface MiniMap {
   updateCamera(globalX: number, globalZ: number): void;
   updateGameTime(seconds: number): void;
   refresh(): void;
+  createSnapshot(): string;
   dispose(): void;
 }
 
@@ -366,6 +367,25 @@ export function createMiniMap(
       marker.style.top = `${y * 100}%`;
     },
     refresh,
+    createSnapshot() {
+      draw();
+      const thumbnail = document.createElement("canvas");
+      thumbnail.width = 96;
+      thumbnail.height = 96;
+      const thumbnailContext = thumbnail.getContext("2d");
+      if (!thumbnailContext) {
+        throw new Error("Unable to create the saved mini-map thumbnail.");
+      }
+      thumbnailContext.imageSmoothingEnabled = false;
+      thumbnailContext.drawImage(
+        canvas,
+        0,
+        0,
+        thumbnail.width,
+        thumbnail.height,
+      );
+      return thumbnail.toDataURL("image/webp", 0.65);
+    },
     dispose() {
       disposed = true;
       if (drawRequest !== undefined) cancelAnimationFrame(drawRequest);

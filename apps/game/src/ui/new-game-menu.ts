@@ -1,6 +1,7 @@
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { UI_STRINGS } from "./strings";
 import { createIcon } from "./icons";
+import type { SavedCitySlot } from "./autosave";
 
 export const MAP_PRESETS = ["plain", "coast", "river-valley"] as const;
 
@@ -9,6 +10,7 @@ export type MapPreset = (typeof MAP_PRESETS)[number];
 export interface NewWorldOptions {
   seed: string;
   preset: MapPreset;
+  cityName?: string;
   mapTiles: number;
   trafficBench?: {
     vehicles: number;
@@ -24,7 +26,12 @@ export interface NewGameMenu {
   root: HTMLElement;
   show(): void;
   hide(): void;
-  setSaveState(canContinue: boolean, hasSave: boolean): void;
+  setSaveState(canContinue: boolean): void;
+  setCities(
+    cities: readonly SavedCitySlot[],
+    onSelect: (id: string) => void,
+    selectedId?: string,
+  ): void;
   setLocked(locked: boolean): void;
   dispose(): void;
 }
@@ -58,12 +65,12 @@ export function createNewGameMenu(
   onCreate: (options: NewWorldOptions) => void,
   onContinue: () => void,
   hasContinue = false,
-  hasSave = hasContinue,
 ): NewGameMenu {
   const strings = localeStrings();
   const root = document.createElement("main");
   root.id = "new-game-menu";
   root.className = "new-game-menu";
+  root.classList.add("new-game-menu--planet");
   root.setAttribute("aria-label", strings.mainMenu);
   const preventPinch = (event: TouchEvent) => {
     if (event.touches.length > 1) event.preventDefault();
@@ -88,6 +95,14 @@ export function createNewGameMenu(
   continueButton.textContent = strings.newGameContinue;
   continueButton.disabled = !hasContinue;
   continueButton.addEventListener("click", onContinue);
+  const cityList = document.createElement("section");
+  cityList.className = "new-game-menu__cities";
+  cityList.setAttribute("aria-label", strings.savedCities);
+  const cityListTitle = document.createElement("h2");
+  cityListTitle.textContent = strings.savedCities;
+  const cityListItems = document.createElement("div");
+  cityListItems.className = "new-game-menu__city-list";
+  cityList.append(cityListTitle, cityListItems);
   const newMapButton = document.createElement("button");
   newMapButton.id = "new-map";
   newMapButton.type = "button";
@@ -96,7 +111,7 @@ export function createNewGameMenu(
   settingsButton.id = "settings";
   settingsButton.type = "button";
   settingsButton.textContent = strings.settings;
-  home.append(continueButton, newMapButton, settingsButton);
+  home.append(continueButton, cityList, newMapButton, settingsButton);
 
   const form = document.createElement("form");
   form.className = "new-game-menu__form";
@@ -174,6 +189,16 @@ export function createNewGameMenu(
   seedRow.append(seedInput, randomButton);
   seedLabel.append(seedRow);
 
+  const cityNameLabel = document.createElement("label");
+  cityNameLabel.textContent = strings.newGameCityName;
+  const cityNameInput = document.createElement("input");
+  cityNameInput.name = "city-name";
+  cityNameInput.type = "text";
+  cityNameInput.maxLength = 40;
+  cityNameInput.autocomplete = "off";
+  cityNameInput.value = strings.newGameDefaultCityName;
+  cityNameLabel.append(cityNameInput);
+
   const seedError = document.createElement("p");
   seedError.id = "seed-error";
   seedError.className = "new-game-menu__error";
@@ -242,6 +267,7 @@ export function createNewGameMenu(
   actions.append(createButton);
   form.append(
     presetFieldset,
+    cityNameLabel,
     seedLabel,
     seedError,
     sizeLabel,
@@ -271,6 +297,7 @@ export function createNewGameMenu(
     const options: NewWorldOptions = {
       seed: seedInput.value,
       preset,
+      cityName: cityNameInput.value.trim() || strings.newGameDefaultCityName,
       mapTiles: Number(sizeSelect.value),
       regionalLocked: regionalLockInput.checked,
       ...(trafficBenchInput.checked
@@ -281,9 +308,6 @@ export function createNewGameMenu(
           }
         : {}),
     };
-    if (hasSave) {
-      if (!window.confirm(strings.confirmReplaceWorld)) return;
-    }
     onCreate(options);
   });
 
@@ -297,9 +321,34 @@ export function createNewGameMenu(
     hide() {
       root.hidden = true;
     },
-    setSaveState(canContinue, saved) {
+    setSaveState(canContinue) {
       continueButton.disabled = !canContinue;
-      hasSave = saved;
+    },
+    setCities(cities, onSelect, selectedId) {
+      cityListItems.replaceChildren();
+      cityList.hidden = cities.length === 0;
+      for (const city of cities) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "new-game-menu__city";
+        button.dataset.cityId = city.id;
+        button.setAttribute("aria-pressed", String(city.id === selectedId));
+        const thumbnail = document.createElement("img");
+        thumbnail.alt = "";
+        thumbnail.setAttribute("aria-hidden", "true");
+        if (city.thumbnail) thumbnail.src = city.thumbnail;
+        const label = document.createElement("span");
+        label.textContent = city.name;
+        button.append(thumbnail, label);
+        button.addEventListener("click", () => {
+          for (const item of cityListItems.querySelectorAll("button")) {
+            item.setAttribute("aria-pressed", "false");
+          }
+          button.setAttribute("aria-pressed", "true");
+          onSelect(city.id);
+        });
+        cityListItems.append(button);
+      }
     },
     setLocked(locked) {
       home.inert = locked;

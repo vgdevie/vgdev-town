@@ -61,11 +61,24 @@ import {
 } from "./ui/new-game-menu";
 import {
   AUTOSAVE_GENERATOR_FINGERPRINT,
+  createCityId,
   isAutosaveGeneratorCompatible,
-  loadAutosave,
+  loadCitySlots,
+  loadCurrentCityId,
+  saveCitySlot,
   saveAutosave,
+  selectCurrentCity,
+  type NewCitySlot,
+  type SavedCameraState,
+  type SavedCitySlot,
   type SavedWorldMetadata,
 } from "./ui/autosave";
+import {
+  choosePlanetLocation,
+  type CityPreset,
+  type PlanetLocation,
+} from "./ui/menu-planet/city-location";
+import { createCityMenu, type CityMenu } from "./ui/menu-planet/city-menu";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum.js";
 import { LaneOverlay } from "./render/lane-overlay";
@@ -367,7 +380,13 @@ let activeRenderer: Awaited<ReturnType<typeof createRenderer>> | undefined;
 let mainMenuButton: ReturnType<typeof createMainMenuButton> | undefined;
 let timeControls: ReturnType<typeof createTimeControls> | undefined;
 let newGameMenu: NewGameMenu | undefined;
-let savedSlot: SavedWorldMetadata | undefined;
+let savedSlot: SavedCitySlot | undefined;
+let savedCities: SavedCitySlot[] = [];
+let currentCityId = "";
+let currentCityName = "";
+let cityPlanetMenu: CityMenu | undefined;
+let activeMiniMap: MiniMap | undefined;
+let cameraStateSnapshot: (() => SavedCameraState) | undefined;
 let autosaveTimer: number | undefined;
 let autosaveQueue: Promise<void> = Promise.resolve();
 let activeWorldParameters:
@@ -393,6 +412,70 @@ loadingProgress.setAttribute("aria-labelledby", loadingStatus.id);
 loadingScreen.append(loadingStatus, loadingProgress);
 app.append(loadingScreen);
 
+function cityPreset(preset: string): CityPreset {
+  return preset === "coast" || preset === "river-valley" ? preset : "plain";
+}
+
+async function restoreCityLocations(
+  cities: readonly SavedCitySlot[],
+): Promise<SavedCitySlot[]> {
+  const locations: PlanetLocation[] = [];
+  const updated: SavedCitySlot[] = [];
+  for (const city of [...cities].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  )) {
+    const world = city.metadata.worldJson;
+    let planet = world?.planet;
+    if (
+      !planet &&
+      world?.source?.kind === "generated" &&
+      /^\d+$/.test(world.source.seed) &&
+      typeof world.source.preset === "string"
+    ) {
+      planet = choosePlanetLocation(
+        world.source.seed,
+        cityPreset(world.source.preset),
+        locations,
+      );
+      const withLocation: SavedCitySlot = {
+        ...city,
+        metadata: {
+          ...city.metadata,
+          worldJson: { ...world, planet },
+        },
+      };
+      await saveCitySlot(withLocation);
+      updated.push(withLocation);
+    } else {
+      updated.push(city);
+    }
+    if (planet) locations.push(planet);
+  }
+  return updated.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+function showCityPlanetMenu(): void {
+  cityPlanetMenu?.dispose();
+  cityPlanetMenu = createCityMenu(
+    applicationRoot,
+    savedCities,
+    selectSavedCity,
+  );
+  cityPlanetMenu.setCities(savedCities, savedSlot?.id);
+}
+
+function selectSavedCity(id: string): void {
+  const city = savedCities.find((candidate) => candidate.id === id);
+  if (!city) return;
+  savedSlot = city;
+  currentCityId = city.id;
+  currentCityName = city.name;
+  cityPlanetMenu?.setCities(savedCities, city.id);
+  newGameMenu?.setCities(savedCities, selectSavedCity, city.id);
+  newGameMenu?.setSaveState(isAutosaveGeneratorCompatible(city.metadata));
+  void selectCurrentCity(city.id).catch(reportSaveError);
+}
+
 function stopCurrentGame(): void {
   loadingScreen.hidden = true;
   perfMeta = undefined;
@@ -408,6 +491,10 @@ function stopCurrentGame(): void {
   activeRenderer?.engine.stopRenderLoop();
   activeRenderer?.engine.dispose();
   activeRenderer = undefined;
+  activeMiniMap = undefined;
+  cameraStateSnapshot = undefined;
+  cityPlanetMenu?.dispose();
+  cityPlanetMenu = undefined;
   canvas.hidden = true;
   canvas.inert = false;
   applicationRoot.dataset.worldStatus = "menu";
@@ -425,6 +512,22 @@ function flushAutosave(): Promise<void> {
       const { chunks, tripMarkers, trafficState } = await client.exportWorld();
       const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
       const halfMap = mapTiles / 2;
+      const currentCity =
+        savedCities.find((city) => city.id === currentCityId) ?? savedSlot;
+      const presetForLocation = preset as CityPreset;
+      const planet =
+        currentCity?.metadata.worldJson.planet ??
+        choosePlanetLocation(
+          seed,
+          presetForLocation,
+          savedCities
+            .filter((city) => city.id !== currentCityId)
+            .flatMap((city) =>
+              city.metadata.worldJson.planet
+                ? [city.metadata.worldJson.planet]
+                : [],
+            ),
+        );
       const slot: SavedWorldMetadata = {
         generatorFingerprint: AUTOSAVE_GENERATOR_FINGERPRINT,
         worldJson: {
@@ -437,6 +540,7 @@ function flushAutosave(): Promise<void> {
             max_z: halfMap - 1,
           },
           sea_level: seaLevelSteps,
+          planet,
           regional_locked: regionalLocked,
           source: { kind: "generated", seed, preset },
           debug: { trip_markers: tripMarkers },
@@ -444,9 +548,21 @@ function flushAutosave(): Promise<void> {
         chunks,
         traffic: trafficState,
       };
-      await saveAutosave(slot);
-      savedSlot = slot;
-      newGameMenu?.setSaveState(true, true);
+      const city: NewCitySlot = {
+        id: currentCityId || (currentCityId = createCityId()),
+        name: currentCityName || uiStrings.newGameDefaultCityName,
+        camera: cameraStateSnapshot?.(),
+        thumbnail: activeMiniMap?.createSnapshot(),
+      };
+      await saveAutosave(slot, city);
+      savedCities = await loadCitySlots();
+      savedSlot = savedCities.find(({ id }) => id === city.id);
+      cityPlanetMenu?.setCities(savedCities, city.id);
+      newGameMenu?.setCities(savedCities, selectSavedCity, city.id);
+      newGameMenu?.setSaveState(
+        savedSlot !== undefined &&
+          isAutosaveGeneratorCompatible(savedSlot.metadata),
+      );
     });
   autosaveQueue = save;
   return save;
@@ -703,7 +819,6 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       }, GAME_CONSTANTS.autosave.debounceMs);
     };
     client.onWorldDelta(scheduleAutosave);
-    void flushAutosave().catch(reportSaveError);
   }
 
   const terrainArt = await sharedTerrainArt();
@@ -803,6 +918,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
 
   let originX = 0;
   let originZ = 0;
+  cameraStateSnapshot = () => ({
+    x: camera.target.x + originX,
+    z: camera.target.z + originZ,
+    alpha: camera.alpha,
+    zoom: camera.radius,
+  });
   let lastTrafficView = -Infinity;
   let trafficFramePending = false;
   let originRevision = 0;
@@ -1209,7 +1330,11 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           },
         )
       : undefined;
+  activeMiniMap = miniMap;
   if (!benchTrafficScene) miniMap?.startScan();
+  if (testScene === null && !waterPreview) {
+    void flushAutosave().catch(reportSaveError);
+  }
   disposeStreaming = () => {
     unsubscribeClientError();
     unsubscribeVehicleFrames();
@@ -1223,6 +1348,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     buildingTool?.dispose();
     buildTools?.dispose();
     miniMap?.dispose();
+    if (activeMiniMap === miniMap) activeMiniMap = undefined;
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
     shadows.dispose();
@@ -2223,13 +2349,13 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       if (
         restoreFromSave &&
         (!savedSlot ||
-          !isAutosaveGeneratorCompatible(savedSlot) ||
-          savedSlot.worldJson.source.seed !== seed ||
-          savedSlot.worldJson.source.preset !== preset ||
-          savedSlot.worldJson.sea_level !== seaLevelSteps ||
-          savedSlot.worldJson.regional_locked !== regionalLocked ||
-          savedSlot.worldJson.bounds.max_x -
-            savedSlot.worldJson.bounds.min_x +
+          !isAutosaveGeneratorCompatible(savedSlot.metadata) ||
+          savedSlot.metadata.worldJson.source.seed !== seed ||
+          savedSlot.metadata.worldJson.source.preset !== preset ||
+          savedSlot.metadata.worldJson.sea_level !== seaLevelSteps ||
+          savedSlot.metadata.worldJson.regional_locked !== regionalLocked ||
+          savedSlot.metadata.worldJson.bounds.max_x -
+            savedSlot.metadata.worldJson.bounds.min_x +
             1 !==
             mapTiles)
       ) {
@@ -2240,8 +2366,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       const { chunks, tripMarkers } =
         restoreFromSave && savedSlot
           ? {
-              chunks: savedSlot.chunks,
-              tripMarkers: savedSlot.worldJson.debug?.trip_markers,
+              chunks: savedSlot.metadata.chunks,
+              tripMarkers: savedSlot.metadata.worldJson.debug?.trip_markers,
             }
           : await client.exportWorld();
       if (restoreFromSave)
@@ -3124,6 +3250,7 @@ document.addEventListener("visibilitychange", () => {
 
 function reportStartError(error: unknown): void {
   stopCurrentGame();
+  if (!shouldStartDirectly) showCityPlanetMenu();
   newGameMenu?.show();
   const message = error instanceof Error ? error.message : String(error);
   console.error(error);
@@ -3147,25 +3274,46 @@ if (isTestMode || waterPreview) {
   void startGame().catch(reportStartError);
 } else {
   canvas.hidden = true;
-  const openMenu = (slot: SavedWorldMetadata | undefined, hasSave: boolean) => {
-    savedSlot = slot;
+  const openMenu = (cities: readonly SavedCitySlot[]) => {
+    savedCities = [...cities];
+    const currentId = savedCities.some((city) => city.id === currentCityId)
+      ? currentCityId
+      : savedCities[0]?.id;
+    savedSlot = savedCities.find((city) => city.id === currentId);
+    currentCityId = savedSlot?.id ?? createCityId();
+    currentCityName = savedSlot?.name ?? uiStrings.newGameDefaultCityName;
     const hasContinue =
-      slot !== undefined && isAutosaveGeneratorCompatible(slot);
-    if (slot && !hasContinue) {
+      savedSlot !== undefined &&
+      isAutosaveGeneratorCompatible(savedSlot.metadata);
+    if (savedSlot && !hasContinue) {
       overlay.showNotice(uiStrings.autosaveMismatch);
     }
+    if (!shouldStartDirectly) showCityPlanetMenu();
     const continueWorld = () => {
-      if (!savedSlot || !isAutosaveGeneratorCompatible(savedSlot)) return;
-      const world = savedSlot.worldJson;
+      if (!savedSlot || !isAutosaveGeneratorCompatible(savedSlot.metadata))
+        return;
+      const world = savedSlot.metadata.worldJson;
+      const selectedSlot = savedSlot;
       const options: WorldStartOptions = {
         seed: world.source.seed,
         preset: world.source.preset,
         mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
-        savedChunks: savedSlot.chunks,
-        trafficState: savedSlot.traffic,
+        savedChunks: selectedSlot.metadata.chunks,
+        trafficState: selectedSlot.metadata.traffic,
         tripMarkers: world.debug?.trip_markers,
         seaLevelSteps: world.sea_level,
         regionalLocked: world.regional_locked ?? false,
+        cityName: selectedSlot.name,
+        ...(selectedSlot.camera
+          ? {
+              camera: {
+                x: selectedSlot.camera.x,
+                z: selectedSlot.camera.z,
+                alpha: selectedSlot.camera.alpha,
+                radius: selectedSlot.camera.zoom,
+              },
+            }
+          : {}),
       };
       stopCurrentGame();
       newGameMenu?.hide();
@@ -3174,14 +3322,18 @@ if (isTestMode || waterPreview) {
     newGameMenu = createNewGameMenu(
       applicationRoot,
       (options) => {
+        currentCityId = createCityId();
+        currentCityName =
+          options.cityName?.trim() || uiStrings.newGameDefaultCityName;
+        savedSlot = undefined;
         stopCurrentGame();
         newGameMenu?.hide();
         void startGame(options).catch(reportStartError);
       },
       continueWorld,
       hasContinue,
-      hasSave,
     );
+    newGameMenu.setCities(savedCities, selectSavedCity, currentCityId);
     const settings =
       newGameMenu.root.querySelector<HTMLElement>("#settings-menu");
     if (!settings) throw new Error("Settings menu was not found.");
@@ -3194,22 +3346,24 @@ if (isTestMode || waterPreview) {
     newGameMenu.setLocked(toolsLocked);
     graphicsPanel.root.inert = toolsLocked;
     if (shouldStartDirectly) {
+      currentCityId = createCityId();
+      currentCityName = uiStrings.newGameDefaultCityName;
       newGameMenu.hide();
       void startGame().catch(reportStartError);
-    } else if (hasContinue) {
-      newGameMenu.hide();
-      continueWorld();
     } else {
       newGameMenu.show();
     }
   };
-  void loadAutosave()
-    .then((slot) => openMenu(slot, slot !== undefined))
+  void Promise.all([loadCitySlots(), loadCurrentCityId()])
+    .then(async ([cities, currentId]) => {
+      currentCityId = currentId ?? "";
+      openMenu(await restoreCityLocations(cities));
+    })
     .catch((error: unknown) => {
       const message =
-        error instanceof Error ? error.message : "Unable to read the autosave.";
-      console.error("Unable to read the autosave.", error);
+        error instanceof Error ? error.message : "Unable to read city saves.";
+      console.error("Unable to read city saves.", error);
       overlay.showNotice(`${uiStrings.errorNotice}: ${message}`);
-      openMenu(undefined, true);
+      openMenu([]);
     });
 }

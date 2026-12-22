@@ -1,0 +1,75 @@
+.city-planet-menu {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  background: #060910;
+}
+
+.city-planet-menu__canvas,
+.city-planet-menu__markers {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.city-planet-menu__canvas {
+  display: block;
+  touch-action: none;
+}
+
+.city-planet-menu__markers {
+  pointer-events: none;
+}
+
+.city-planet-menu__marker {
+  position: absolute;
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff0c0;
+  font:
+    0.8rem system-ui,
+    sans-serif;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.city-planet-menu__marker::before {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff0c0;
+  border-radius: 50%;
+  background: #f5a74c;
+  box-shadow: 0 0 12px 4px rgb(255 191 94 / 75%);
+  content: "";
+  animation: city-planet-pulse 1.8s ease-in-out infinite;
+}
+
+.city-planet-menu__marker span {
+  position: absolute;
+  inset-block-start: calc(100% - 4px);
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.25rem;
+  background: rgb(6 9 16 / 85%);
+  white-space: nowrap;
+}
+
+.city-planet-menu__marker:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+@keyframes city-planet-pulse {
+  50% {
+    box-shadow: 0 0 18px 7px rgb(255 191 94 / 95%);
+    transform: scale(1.25);
+  }
+}

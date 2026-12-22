@@ -6,32 +6,40 @@ async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   await page.evaluate(
     (savedPreset) =>
       new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open("vgdev-town", 1);
+        const request = indexedDB.open("vgdev-town", 2);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const database = request.result;
           const transaction = database.transaction("world-slot", "readwrite");
-          transaction.objectStore("world-slot").put(
-            {
+          const store = transaction.objectStore("world-slot");
+          const metadata = {
+            generatorFingerprint: "vgdev-town-generator-b14-2026-11-28",
+            worldJson: {
               version: 1,
-              metadata: {
-                generatorFingerprint: "vgdev-town-generator-b14-2026-11-28",
-                worldJson: {
-                  version: 1,
-                  type: "finite",
-                  bounds: { min_x: -64, min_z: -64, max_x: 63, max_z: 63 },
-                  sea_level: 0,
-                  source: {
-                    kind: "generated",
-                    seed: "42",
-                    preset: savedPreset,
-                  },
-                },
-                chunks: [],
+              type: "finite",
+              bounds: { min_x: -64, min_z: -64, max_x: 63, max_z: 63 },
+              sea_level: 0,
+              source: {
+                kind: "generated",
+                seed: "42",
+                preset: savedPreset,
               },
             },
-            "autosave",
+            chunks: [],
+          };
+          store.put({ version: 1, metadata }, "autosave");
+          store.put(
+            {
+              version: 2,
+              id: "legacy-autosave",
+              name: "City 1",
+              createdAt: "2026-12-23T00:00:00.000Z",
+              updatedAt: "2026-12-23T00:00:00.000Z",
+              metadata,
+            },
+            "city:legacy-autosave",
           );
+          store.put("legacy-autosave", "current-city");
           transaction.oncomplete = () => {
             database.close();
             resolve();
@@ -463,6 +471,9 @@ test("an existing islands save still opens @ui", async ({ page }) => {
   await expect(page.locator("#new-game-menu")).toBeVisible();
   await storeLegacyAutosave(page, "islands");
   await page.reload();
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await expect(page.locator("#continue-world")).toBeEnabled();
+  await page.locator("#continue-world").click();
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
@@ -485,7 +496,7 @@ test("an older highway autosave is preserved and not loaded @ui", async ({
   const saved = await page.evaluate(
     () =>
       new Promise<string>((resolve, reject) => {
-        const request = indexedDB.open("vgdev-town", 1);
+        const request = indexedDB.open("vgdev-town", 2);
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const database = request.result;
@@ -535,6 +546,9 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
     timeout: 30_000,
   });
   await page.reload();
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await expect(page.locator("#continue-world")).toBeEnabled();
+  await page.locator("#continue-world").click();
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
@@ -714,7 +728,7 @@ for (const size of [256, 512]) {
   });
 }
 
-test("autosaved city opens automatically and survives returning to menu @ui", async ({
+test("autosaved city can be reopened from its slot after returning to menu @ui", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -769,6 +783,9 @@ test("autosaved city opens automatically and survives returning to menu @ui", as
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();
+  await expect(page.locator("#new-game-menu")).toBeVisible();
+  await expect(page.locator("#continue-world")).toBeEnabled();
+  await page.locator("#continue-world").click();
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",

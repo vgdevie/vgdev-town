@@ -11,6 +11,7 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
   let vy = 0;
   let releaseTime = -Infinity;
   let pointerTime = 0;
+  let focusTarget: { yaw: number; pitch: number } | undefined;
   const pointers = new Map<number, Pick<PointerEvent, "clientX" | "clientY">>();
 
   function pinchDistance() {
@@ -32,8 +33,31 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
     get pose() {
       return { pitch, yaw, zoom };
     },
+    focus(direction: readonly [number, number, number]) {
+      const baseYaw = Math.asin(clamp(direction[0], -1, 1));
+      const yaw = direction[2] < 0 ? baseYaw : Math.PI - baseYaw;
+      const cosine = Math.cos(yaw);
+      focusTarget = {
+        yaw,
+        pitch: Math.atan2(-direction[1] / cosine, -direction[2] / cosine),
+      };
+      vx = vy = 0;
+      releaseTime = -Infinity;
+    },
     advance(now: number, seconds: number) {
       if (pointers.size) return;
+      if (focusTarget) {
+        const step = Math.min(1, seconds * 3);
+        yaw += angleDelta(focusTarget.yaw, yaw) * step;
+        pitch += (focusTarget.pitch - pitch) * step;
+        if (step === 1 || Math.abs(angleDelta(focusTarget.yaw, yaw)) < 0.001) {
+          yaw = focusTarget.yaw;
+          pitch = focusTarget.pitch;
+          focusTarget = undefined;
+        }
+        releaseTime = now;
+        return;
+      }
       const damping = Math.exp(-MENU_PLANET.inertiaDecay * seconds);
       const integral = (1 - damping) / MENU_PLANET.inertiaDecay;
       const orbitTime = Math.min(
@@ -54,6 +78,7 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
           if (event.button !== 0 || pointers.size >= 2) return;
           canvas.setPointerCapture(event.pointerId);
           pointers.set(event.pointerId, event);
+          focusTarget = undefined;
           pointerTime = event.timeStamp;
           vx = vy = 0;
         },
@@ -115,4 +140,8 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
       }
     },
   };
+
+  function angleDelta(target: number, current: number): number {
+    return Math.atan2(Math.sin(target - current), Math.cos(target - current));
+  }
 }
