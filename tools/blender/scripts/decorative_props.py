@@ -115,6 +115,34 @@ def ac(m, style):
         m.box(BLUE, w * .36, 1.3, -d * .495, .62, .64, .18)
 
 
+def solar_panel(m, style):
+    columns, rows = ((1, 1), (2, 1), (3, 2))[style]
+    width, depth, spacing = 6.9, 6.2, 7.35
+    slope = .18
+
+    def tilted_box(color, x, y, z, w, h, d, center_z):
+        obj = m.box(color, x, y, z, w, h, d)
+        for vertex in obj.data.vertices:
+            vertex.co.z += (-vertex.co.y / m.step - center_z) * slope * m.step
+
+    for row in range(rows):
+        z = (row - (rows - 1) / 2) * spacing
+        for column in range(columns):
+            x = (column - (columns - 1) / 2) * spacing
+            for dz in (-2.25, 2.25):
+                height = 1.08 + dz * slope
+                m.box(STEEL, x, 0, z + dz, 4.8, height, .26)
+            tilted_box(STEEL, x, 1.08, z, width, .22, depth, z)
+            if m.detailed:
+                for cell_z in range(3):
+                    for cell_x in range(3):
+                        color = BLUE if (cell_x + cell_z) % 2 else WATER
+                        tilted_box(color, x + (cell_x - 1) * 2.12, 1.3,
+                                   z + (cell_z - 1) * 1.85, 1.96, .08, 1.68, z)
+            else:
+                tilted_box(BLUE, x, 1.3, z, width - .4, .08, depth - .4, z)
+
+
 def antenna(m, style):
     height = (8, 6, 13)[style]
     m.box(CONCRETE, 0, 0, 0, 2.4, .65, 2.4)
@@ -377,6 +405,8 @@ def generate_props(options):
 
     for i, (name, footprint) in enumerate((("compact", (1, 1)), ("twin", (2, 1)), ("tower", (1, 1)))):
         add("roof_ac_" + name, "utility", footprint, ac, i, roof=True)
+    for i, (name, footprint) in enumerate((("single", (1, 1)), ("pair", (2, 1)), ("array", (3, 2)))):
+        add("roof_solar_" + name, "utility", footprint, solar_panel, i, roof=True)
     for i, name in enumerate(("yagi", "dish", "cellular")):
         add("roof_antenna_" + name, "utility", (1, 1), antenna, i, roof=True)
     add("roof_spire_needle", "utility", (1, 1), spire, False, roof=True)

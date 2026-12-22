@@ -7,24 +7,49 @@
     "era": "modern",
     "region_style": "generic"
   },
-  "footprint_tiles": [6, 4],
+  "footprint_tiles": [8, 4],
   "masses": [
     {
       "id": "hall",
-      "rect_px": [16, 72, 160, 40],
+      "rect_px": [16, 72, 224, 40],
       "floors": 2,
       "floor_height_px": 10,
       "roof": { "type": "flat", "material": "roof", "parapet_px": 1 }
     }
   ],
   "facades": {
-    "s": { "material": "wall_panel_white", "pattern": "D B*15" },
-    "n": { "material": "wall_panel_white", "pattern": "B*16" },
+    "s": { "material": "wall_panel_white", "pattern": "D B*21" },
+    "n": { "material": "wall_panel_white", "pattern": "B*22" },
     "e": { "material": "wall_panel_white", "pattern": "B*4" },
     "w": { "material": "wall_panel_white", "pattern": "B*4" }
   },
   "details": [],
   "sockets": [
+    {
+      "id": "solar1",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_solar_single", "at_px": [185, 80] }
+    },
+    {
+      "id": "solar2",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_pair",
+        "at_px": [199, 80],
+        "heading": "e"
+      }
+    },
+    {
+      "id": "solar3",
+      "mass": "hall",
+      "on": "roof",
+      "tags": [],
+      "prop": { "asset": "core:prop/roof_solar_array", "at_px": [222, 91] }
+    },
     {
       "id": "ac1",
       "mass": "hall",

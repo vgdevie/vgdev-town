@@ -33,6 +33,7 @@
 | Набор | Имена |
 |---|---|
 | Кондиционеры | `roof_ac_compact`, `roof_ac_twin`, `roof_ac_tower` |
+| Солнечные панели для плоских крыш | `roof_solar_single`, `roof_solar_pair`, `roof_solar_array` |
 | Антенны | `roof_antenna_yagi`, `roof_antenna_dish`, `roof_antenna_cellular` |
 | Шпили с красным ночным огнём | `roof_spire_needle`, `roof_spire_lattice` |
 | Бассейны | `pool_rectangular`, `pool_round`, `pool_lap` |
@@ -44,7 +45,7 @@
 | Морские контейнеры | `shipping_container_red`, `shipping_container_blue`, `shipping_container_green`, `shipping_container_sand` |
 | Топливные бочки | `fuel_barrel`, `fuel_barrel_pallet` |
 
-К крышам можно крепить кондиционеры, антенны, шпили, чиллеры и точки дыма
+К крышам можно крепить кондиционеры, солнечные панели, антенны, шпили, чиллеры и точки дыма
 и пара; вентили и трубы моделируются в здании. Остальные модели предназначены
 для участка. Все модели доступны
 в [витрине описания](../../../tools/building-description/fixtures/decorative-props.json).

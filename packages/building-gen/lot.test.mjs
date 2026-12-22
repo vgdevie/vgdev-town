@@ -12,6 +12,7 @@ import {
 } from "./index.ts";
 import { GAME_CONSTANTS } from "../shared/constants.ts";
 import { assetLotProps } from "./lot.ts";
+import { PROP_CATALOG } from "../../assets/props/catalog.mts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const palette = new Uint8Array(
@@ -42,12 +43,15 @@ test("exports an elevated catalog prop without a lot or additional GLB meshes", 
   const steam = description.sockets.find(({ id }) => id === "steam1");
   steam.prop.height_px = 20;
   const geometry = buildGeometry(description);
-  assert.deepEqual(geometry.lot.props[0], {
-    id: "roof-ac1",
-    asset: "core:prop/roof_ac_compact",
-    pos_px: [27, 21, 85],
-    heading: "n",
-  });
+  assert.deepEqual(
+    geometry.lot.props.find(({ id }) => id === "roof-ac1"),
+    {
+      id: "roof-ac1",
+      asset: "core:prop/roof_ac_compact",
+      pos_px: [27, 21, 85],
+      heading: "n",
+    },
+  );
   assert.deepEqual(
     geometry.lot.props.find(({ id }) => id === "roof-smoke1"),
     {
@@ -73,6 +77,30 @@ test("exports an elevated catalog prop without a lot or additional GLB meshes", 
         prop === "core:prop/roof_ac_compact" && far === "silhouette",
     ),
   );
+  const solar = [
+    ["single", [185, 21, 80], "n"],
+    ["pair", [199, 21, 80], "e"],
+    ["array", [222, 21, 91], "n"],
+  ];
+  for (const [index, [name, position, heading]] of solar.entries()) {
+    const asset = `core:prop/roof_solar_${name}`;
+    assert.deepEqual(
+      geometry.lot.props.find((prop) => prop.asset === asset),
+      {
+        id: `roof-solar${index + 1}`,
+        asset,
+        pos_px: position,
+        heading,
+      },
+    );
+    assert.ok(
+      farProps.some((prop) => prop.prop === asset && prop.far === "silhouette"),
+    );
+    const model = PROP_CATALOG.find((prop) => prop.id === asset);
+    assert.ok(model);
+    assert.equal(model.roof, true);
+    assert.ok(new Set(model.lods[1].map((part) => part.color)).size <= 2);
+  }
   assert.ok(
     farProps.every(
       ({ prop }) => !/^core:prop\/industrial_(smoke|steam)_/.test(prop),

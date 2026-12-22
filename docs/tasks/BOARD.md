@@ -189,6 +189,7 @@
 | [C-55](C-buildings/C-55.md) | Декоративные Blender-пропсы для крыш, участков и индустрии | C | agent | C-17 | heavy | review |
 | [C-56](C-buildings/C-56.md) | Точки выброса пара для крыш | C | agent | C-55 | standard | review |
 | [C-57](C-buildings/C-57.md) | Промпт Blender-агента в студии ассетов | C | agent | C-56 | standard | review |
+| [C-58](C-buildings/C-58.md) | Солнечные панели для плоских крыш | C | agent | C-57 | standard | review |
 
 ### Поток E
 
