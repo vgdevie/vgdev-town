@@ -21,6 +21,8 @@ test("studio card renders Babylon model, LOD and influence radius", async ({ pag
   await page.goto("/");
   await page.getByRole("button", { name: "Card", exact: true }).click();
   await expect(page.locator("#studio-canvas")).toBeVisible();
+  await expect(page.locator("#viewer-loading")).toBeHidden({ timeout: 20000 });
+  await expect(page.locator("#viewer-loading")).not.toHaveClass(/error/);
   await expect(page.getByRole("button", { name: "LOD1", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "LOD1", exact: true }).click();
   await expect(page.locator("#lod-info")).toContainText("LOD1");

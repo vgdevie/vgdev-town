@@ -216,30 +216,29 @@ export async function createStudioServer(options = {}) {
         });
         return response.end(bytes);
       }
-      if (/^\/api\/model\/[^/]+\/model\.glb$/.test(url.pathname) && request.method === "GET") {
-        const slug = decodeURIComponent(url.pathname.split("/")[3]);
-        const modelPath = join(root, "assets/buildings", slug, "build/model.glb");
-        if (!existsSync(modelPath)) return sendJson(response, 404, { ok: false, code: "ASSET_BUILD_MISSING" });
-        const bytes = await readFile(modelPath);
-        response.writeHead(200, {
-          "content-type": "model/gltf-binary",
-          "cache-control": "no-store",
-        });
-        return response.end(bytes);
-      }
-      if (/^\/api\/model\/[^/]+\/[^/]+\.(png|jpg|jpeg|glb)$/.test(url.pathname) && request.method === "GET") {
+      if (/^\/api\/model\/[^/]+\/[^/]+$/.test(url.pathname) && request.method === "GET") {
         const parts = url.pathname.split("/");
         const slug = decodeURIComponent(parts[3]);
         const filename = decodeURIComponent(parts[4]);
-        const assetPath = join(root, "assets/buildings", slug, "build", filename);
-        if (!existsSync(assetPath)) return sendJson(response, 404, { ok: false, code: "ASSET_BUILD_MISSING" });
+        const contentTypes = {
+          ".glb": "model/gltf-binary",
+          ".png": "image/png",
+          ".jpg": "image/jpeg",
+          ".jpeg": "image/jpeg",
+          ".json": "application/json",
+        };
+        const extension = filename.slice(filename.lastIndexOf(".")).toLowerCase();
+        if (!/^[\w-]+$/.test(slug) || !/^[\w.-]+$/.test(filename) || filename.includes("..") || !contentTypes[extension]) {
+          return sendJson(response, 400, { ok: false, code: "ASSET_PATH_INVALID" });
+        }
+        // The game ships these files; fall back to the raw build output for unpublished buildings.
+        const assetPath = [
+          join(root, "apps/game/public/buildings", slug, filename),
+          join(root, "assets/buildings", slug, "build", filename),
+        ].find((path) => existsSync(path));
+        if (!assetPath) return sendJson(response, 404, { ok: false, code: "ASSET_BUILD_MISSING" });
         const bytes = await readFile(assetPath);
-        const contentType = filename.toLowerCase().endsWith(".glb")
-          ? "model/gltf-binary"
-          : filename.toLowerCase().endsWith(".png")
-            ? "image/png"
-            : "image/jpeg";
-        response.writeHead(200, { "content-type": contentType, "cache-control": "no-store" });
+        response.writeHead(200, { "content-type": contentTypes[extension], "cache-control": "no-store" });
         return response.end(bytes);
       }
       if (url.pathname.startsWith("/api/lotprops/") && request.method === "GET") {
