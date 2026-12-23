@@ -1,0 +1,94 @@
+{
+  "id": "core:building/commercial_glass_2x2",
+  "schema": "building-description/1",
+  "class": {
+    "type": "commercial",
+    "subtype": "office",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "lot_paving": {
+      "sample": "lot_paving"
+    },
+    "lot_sand": {
+      "palette": 58
+    }
+  },
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "lot_paving",
+    "surfaces": [
+      {
+        "material": "lot_sand",
+        "rect_px": [
+          0,
+          8,
+          64,
+          8
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "shrub_1",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          0,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "shrub_2",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          2,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "shrub_3",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          4,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "shrub_4",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          5,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "shrub_5",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          7,
+          1
+        ],
+        "heading": "s"
+      }
+    ]
+  }
+}

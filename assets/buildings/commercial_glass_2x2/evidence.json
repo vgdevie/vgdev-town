@@ -1,0 +1,24 @@
+{
+  "schema": "building-evidence/1",
+  "images": {
+    "ref1": {
+      "path": "input/glass_office_ref.png",
+      "sha256": "5228f9b70e04065b8b9c1154a9081dd7df9839b7d3addd864a9778fb95c7355d"
+    }
+  },
+  "samples": {
+    "lot_paving": {
+      "image": "ref1",
+      "px": [
+        372,
+        607
+      ],
+      "radius": 0,
+      "rgb": [
+        111,
+        108,
+        99
+      ]
+    }
+  }
+}

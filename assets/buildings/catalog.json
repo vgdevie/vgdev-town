@@ -64,6 +64,37 @@
       }
     },
     {
+      "id": "core:building/commercial_glass_2x2",
+      "footprint": [
+        2,
+        2
+      ],
+      "tags": [
+        "commercial",
+        "lowrise"
+      ],
+      "version": 1,
+      "class": "commercial",
+      "name": {
+        "en": "Small Glass Office",
+        "uk": "Малий скляний офіс"
+      },
+      "status": "approved",
+      "category": "commercial",
+      "size_px": [
+        64,
+        46,
+        64
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 40,
+        "visitors": 120,
+        "freight": 2
+      }
+    },
+    {
       "id": "core:building/hrygorenka_19",
       "footprint": [
         8,

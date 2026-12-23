@@ -25,6 +25,17 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     tags: ["residential","lowrise","apartment"],
   },
   {
+    assetId: "core:building/commercial_glass_2x2",
+    directory: `${import.meta.env.BASE_URL}buildings/commercial_glass_2x2`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/commercial_glass_2x2/thumb.png`,
+    size: [2, 2],
+    label: "Small Glass Office",
+    name: {"en":"Small Glass Office","uk":"Малий скляний офіс"},
+    status: "approved",
+    category: "commercial",
+    tags: ["commercial","lowrise"],
+  },
+  {
     assetId: "core:building/hrygorenka_19",
     directory: `${import.meta.env.BASE_URL}buildings/hrygorenka_19`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/hrygorenka_19/thumb.png`,

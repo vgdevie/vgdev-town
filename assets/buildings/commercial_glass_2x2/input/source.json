@@ -1,0 +1,30 @@
+{
+  "images": [
+    {
+      "file": "glass_office_ref.png",
+      "sha256": "5228f9b70e04065b8b9c1154a9081dd7df9839b7d3addd864a9778fb95c7355d"
+    },
+    {
+      "file": "iso.png",
+      "sha256": "4981a4a5cf43b986a2d59d06b9cb9baa7c5bc5be76fd60d8a5ee1a64036b04ff"
+    }
+  ],
+  "hints": {
+    "footprint_tiles": [
+      2,
+      2
+    ]
+  },
+  "bbox": {},
+  "shape": {
+    "file": "shape.obj",
+    "sha256": "eb2a7ef52aac0a2f5f6869f7703dedf4a09d1ab67d23f0e03537bad763401e09",
+    "scale": 1,
+    "anchor": "origin",
+    "footprint_tiles": [
+      2,
+      2
+    ],
+    "from_bundle": true
+  }
+}

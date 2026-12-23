@@ -1,0 +1,77 @@
+{
+  "id": "core:building/commercial_glass_2x2",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "size_px": [
+    64,
+    46,
+    64
+  ],
+  "description_hash": "bf3188026735fc52e8e2adf76d9db7f34a5d9e99d11319369dd28947691bf0f1",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "commercial",
+    "office",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 296,
+      "meshes": 4,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          312,
+          328
+        ],
+        "emissive": [
+          312,
+          328
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 80,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          78,
+          82
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 38,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}

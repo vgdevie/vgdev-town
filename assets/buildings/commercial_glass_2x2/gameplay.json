@@ -1,0 +1,14 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/commercial_glass_2x2",
+  "name": {
+    "en": "Small Glass Office",
+    "uk": "Малий скляний офіс"
+  },
+  "status": "approved",
+  "category": "commercial",
+  "tags": [
+    "commercial",
+    "lowrise"
+  ]
+}

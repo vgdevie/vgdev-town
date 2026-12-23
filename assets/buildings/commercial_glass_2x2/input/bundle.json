@@ -1,0 +1,46 @@
+{
+  "files": [
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "eb2a7ef52aac0a2f5f6869f7703dedf4a09d1ab67d23f0e03537bad763401e09",
+      "size": 1540,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "1e0967447be6bc7cf0e5582cc0ef3d8f4b6c0dab68342cbb954664745f835a5a",
+      "size": 35652,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    },
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "7f23bb10fabb559552166d15b5e4753b76444304dbd91635a3bff6f617a502ad",
+      "size": 107083,
+      "used": "metadata"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "4981a4a5cf43b986a2d59d06b9cb9baa7c5bc5be76fd60d8a5ee1a64036b04ff",
+      "size": 1465604,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "0ff7e551e90b6be01c26168091ccc108b41686dd4394439b44e38b238b34ba5f",
+      "size": 9471,
+      "used": "notes",
+      "archived_file": "notes.json"
+    }
+  ],
+  "warnings": [],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}
