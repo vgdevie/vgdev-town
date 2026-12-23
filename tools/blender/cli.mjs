@@ -38,23 +38,12 @@ import { encodeIndexedPng } from "../building-description/indexed-png.mjs";
 import { getCameraPreset } from "../render-headless/camera-presets.mjs";
 import { readReferenceModel } from "../render-headless/reference-model.mjs";
 import { stylizePixel } from "./stylize.mjs";
+import { materialRoles, modelCheckRules } from "./check-rules.mjs";
 
 const exec = promisify(execFile);
 const { building, grid } = GAME_CONSTANTS;
 const script = join(import.meta.dirname, "scripts", "main.py");
 const prefix = "VGDEV_BLENDER_RESULT ";
-const materialRoles = [
-  "wall_main",
-  "wall_accent",
-  "glass",
-  "frame",
-  "plinth",
-  "roof",
-  "parapet",
-  "canopy",
-  "door",
-  "roof_unit",
-];
 const issue = (code, message) => ({ code, message });
 
 class BlenderError extends Error {
@@ -222,21 +211,7 @@ export async function checkBundle(directory, { exportsOnly = false } = {}) {
       })),
     detailsExpected: Boolean(notes?.details?.length),
     roles: declaredRoles.filter((role) => materialRoles.includes(role)),
-    rules: {
-      step: grid.metersPerPixel,
-      tile: grid.metersPerTile,
-      floor: building.defaultFloorHeightMeters,
-      minSide: building.minMassSidePixels * grid.metersPerPixel,
-      maxTiles: building.maxFootprintTiles,
-      maxTriangles: building.referenceModelMaxTriangles,
-      epsilon: building.blenderEpsilonMeters,
-      snapTolerance: building.blenderSnapToleranceMeters,
-      minWall: building.modelMinWallMeters,
-      minWallAngleDeg: building.modelMinWallAngleDeg,
-      maxPolygonVertices: building.modelMaxPolygonVertices,
-      materialRoles,
-      pitches: building.shapeRoofPitchRatios,
-    },
+    rules: modelCheckRules,
   });
   return {
     ...result,

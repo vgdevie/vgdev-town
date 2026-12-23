@@ -71,11 +71,12 @@ function renderShell() {
     </dialog>
     <dialog id="blender-prompt-dialog" class="dialog prompt-dialog">
       <h2>Blender agent prompt</h2>
-      <p>Copy this instruction and send it with your reference images.</p>
+      <p>Copy or download this instruction and send it with your reference images.</p>
       <textarea id="blender-prompt-text" aria-label="Blender agent prompt" readonly></textarea>
       <p id="blender-prompt-status" role="status"></p>
       <div class="dialog-actions">
         <button id="copy-blender-prompt" class="primary">Copy prompt</button>
+        <button id="download-blender-prompt" class="secondary">Download prompt</button>
         <button id="close-blender-prompt" class="secondary">Close</button>
       </div>
     </dialog>
@@ -153,14 +154,17 @@ async function openBlenderPrompt() {
   const text = document.getElementById("blender-prompt-text");
   const status = document.getElementById("blender-prompt-status");
   const copy = document.getElementById("copy-blender-prompt");
+  const download = document.getElementById("download-blender-prompt");
   text.value = "";
   status.textContent = "Loading prompt…";
   copy.disabled = true;
+  download.disabled = true;
   dialog.showModal();
   try {
     text.value = (await api("/api/blender-prompt")).text;
     status.textContent = "";
     copy.disabled = false;
+    download.disabled = false;
   } catch (error) {
     status.textContent = `Unable to load prompt: ${error.message}`;
   }
@@ -170,15 +174,25 @@ document.addEventListener("click", async (event) => {
   if (event.target.id === "close-blender-prompt") {
     document.getElementById("blender-prompt-dialog").close();
   }
-  if (event.target.id !== "copy-blender-prompt") return;
+  if (!["copy-blender-prompt", "download-blender-prompt"].includes(event.target.id)) return;
   const text = document.getElementById("blender-prompt-text");
   const status = document.getElementById("blender-prompt-status");
   try {
     text.value = (await api("/api/blender-prompt")).text;
-    await navigator.clipboard.writeText(text.value);
-    status.textContent = "Prompt copied.";
+    if (event.target.id === "copy-blender-prompt") {
+      await navigator.clipboard.writeText(text.value);
+      status.textContent = "Prompt copied.";
+    } else {
+      const url = URL.createObjectURL(new Blob([text.value], { type: "text/markdown;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "blender-building-and-lot-prompt.md";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = "Prompt downloaded.";
+    }
   } catch (error) {
-    status.textContent = `Unable to copy the latest prompt: ${error.message}. Reload the prompt and copy it manually.`;
+    status.textContent = `Unable to ${event.target.id === "copy-blender-prompt" ? "copy" : "download"} the latest prompt: ${error.message}. Reload the prompt and copy it manually.`;
   }
 });
 

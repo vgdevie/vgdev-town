@@ -72,6 +72,27 @@ test("catalog reports prompt loading errors", async ({ page }) => {
   await page.getByRole("button", { name: "Blender agent prompt" }).click();
   await expect(page.getByRole("status")).toContainText("Prompt unavailable");
   await expect(page.getByRole("button", { name: "Copy prompt" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Download prompt" })).toBeDisabled();
+});
+
+test("catalog downloads the latest prompt as a Markdown file", async ({ page }) => {
+  let version = "first prompt";
+  await page.route("**/api/blender-prompt", (route) =>
+    route.fulfill({ json: { text: version } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blender agent prompt" }).click();
+  await expect(page.getByLabel("Blender agent prompt")).toHaveValue("first prompt");
+  version = "updated prompt\nwith scripts";
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download prompt" }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe("blender-building-and-lot-prompt.md");
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  expect(Buffer.concat(chunks).toString("utf8")).toBe(version);
+  await expect(page.getByRole("status")).toHaveText("Prompt downloaded.");
+  await expect(page.getByLabel("Blender agent prompt")).toHaveValue(version);
 });
 
 test("catalog copies the real prompt into the system clipboard", async ({ page, context }) => {

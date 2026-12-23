@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
+import { modelCheckRules } from "../../tools/blender/check-rules.mjs";
 
 export function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -30,10 +31,29 @@ export async function readJson(path) {
 }
 
 export async function readBlenderPrompt(root) {
-  return readFile(
+  const prompt = await readFile(
     resolve(root, "docs/agents/blender-building-and-lot-prompt.md"),
     "utf8",
   );
+  const scripts = resolve(root, "tools/blender/scripts");
+  const schema = await readFile(
+    resolve(root, "packages/shared/schemas/building-ref-notes.schema.json"),
+    "utf8",
+  );
+  const files = await Promise.all(
+    ["external_check.py", "main.py", "check.py", "material_roles.py"].map(
+      async (name) => {
+        let content = await readFile(resolve(scripts, name), "utf8");
+        if (name === "external_check.py") {
+          content = content
+            .replace("__VGDEV_RULES__", JSON.stringify(JSON.stringify(modelCheckRules)))
+            .replace("__VGDEV_NOTES_SCHEMA__", JSON.stringify(JSON.stringify(JSON.parse(schema))));
+        }
+        return `### ${name}\n\n\`\`\`python\n${content.trimEnd()}\n\`\`\``;
+      },
+    ),
+  );
+  return `${prompt.trimEnd()}\n\n## Скрипты автономной проверки\n\n${files.join("\n\n")}\n`.replaceAll("\r\n", "\n");
 }
 
 export async function atomicWriteJson(target, value, options = {}) {
