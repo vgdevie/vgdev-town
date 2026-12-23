@@ -71,6 +71,8 @@ test("three saved cities can be selected on the planet or from the city list @ui
   const east = page.locator('.new-game-menu__city[data-city-id="city-east"]');
   await east.click();
   await expect(east).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#world-loading-title")).toContainText("East City");
+  await expect(page.locator("#world-loading-cancel")).toBeVisible();
 
   const southMarker = page.locator(
     '.city-planet-menu__marker[data-city-id="city-south"]',
@@ -79,5 +81,8 @@ test("three saved cities can be selected on the planet or from the city list @ui
   await southMarker.click();
   const south = page.locator('.new-game-menu__city[data-city-id="city-south"]');
   await expect(south).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#world-loading-title")).toContainText(
+    "South City",
+  );
   expect(errors).toEqual([]);
 });

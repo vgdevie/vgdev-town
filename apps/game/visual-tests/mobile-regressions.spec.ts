@@ -140,6 +140,10 @@ for (const loseSimulation of [false, true]) {
       await page.locator("#main-menu").click();
       await expect(page.locator("#continue-world")).toBeVisible();
       await page.locator("#continue-world").click();
+      await expect(page.locator("#world-loading-enter")).toBeVisible({
+        timeout: 60000,
+      });
+      await page.locator("#world-loading-enter").click();
       await expect(page.locator(".world-loading")).toBeHidden({
         timeout: 60000,
       });

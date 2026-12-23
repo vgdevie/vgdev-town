@@ -503,8 +503,10 @@ export function buildBridgeGeometry(
           grid.metersPerTile,
       };
     });
-    const midX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
-    const midZ = points.reduce((sum, point) => sum + point.z, 0) / points.length;
+    const midX =
+      points.reduce((sum, point) => sum + point.x, 0) / points.length;
+    const midZ =
+      points.reduce((sum, point) => sum + point.z, 0) / points.length;
     if (pier.x === pier.deckX && pier.z === pier.deckZ) return [midX, midZ];
     const toward = points.find(
       ({ side }) =>

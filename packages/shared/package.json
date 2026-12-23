@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./worker-runtime": "./src/worker-runtime.ts"
   },
   "devDependencies": {
     "typescript": "5.9.3"

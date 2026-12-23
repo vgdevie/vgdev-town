@@ -25,6 +25,7 @@ export interface NewWorldOptions {
 export interface NewGameMenu {
   root: HTMLElement;
   show(): void;
+  showNewMap(): void;
   hide(): void;
   setSaveState(canContinue: boolean): void;
   setCities(
@@ -129,12 +130,14 @@ export function createNewGameMenu(
     back.hidden = true;
     title.textContent = strings.mainMenu;
   };
-  newMapButton.addEventListener("click", () => {
+  const showNewMap = () => {
     home.hidden = true;
     form.hidden = false;
+    settings.hidden = true;
     back.hidden = false;
     title.textContent = strings.newMap;
-  });
+  };
+  newMapButton.addEventListener("click", showNewMap);
   settingsButton.addEventListener("click", () => {
     home.hidden = true;
     settings.hidden = false;
@@ -315,6 +318,11 @@ export function createNewGameMenu(
     root,
     show() {
       showHome();
+      root.hidden = false;
+      title.focus({ preventScroll: true });
+    },
+    showNewMap() {
+      showNewMap();
       root.hidden = false;
       title.focus({ preventScroll: true });
     },

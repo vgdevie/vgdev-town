@@ -1,4 +1,7 @@
-import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  type WorldBounds,
+} from "@vgdev/shared/worker-runtime";
 
 export function activeTrafficRegions(
   frustum: Float32Array,

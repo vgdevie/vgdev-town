@@ -5,7 +5,7 @@ import { createRenderer } from "./render/engine";
 import { createGameScene } from "./render/scene";
 import { createDebugOverlay } from "./ui/debug-overlay";
 import { UI_STRINGS } from "./ui/strings";
-import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
+import { GAME_CONSTANTS, MENU_PLANET, ROAD_PROFILES } from "@vgdev/shared";
 import type {
   DemolishResultMessage,
   RoadPreviewResult,
@@ -79,6 +79,10 @@ import {
   type PlanetLocation,
 } from "./ui/menu-planet/city-location";
 import { createCityMenu, type CityMenu } from "./ui/menu-planet/city-menu";
+import {
+  createWorldLoadingPanel,
+  type WorldLoadStage,
+} from "./ui/world-loading";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum.js";
 import { LaneOverlay } from "./render/lane-overlay";
@@ -141,6 +145,14 @@ type WorldStartOptions = Omit<NewWorldOptions, "preset"> & {
   preset: string;
   camera?: { x: number; z: number; alpha: number; radius: number };
 };
+
+interface BackgroundCityLoad {
+  cityId: string;
+  cityName: string;
+  generation: number;
+  status: "loading" | "ready";
+  enter?: () => void;
+}
 
 function isSupportedMapPreset(
   preset: string,
@@ -385,6 +397,7 @@ let savedCities: SavedCitySlot[] = [];
 let currentCityId = "";
 let currentCityName = "";
 let cityPlanetMenu: CityMenu | undefined;
+let retainedCity: { id: string; resume: () => void } | undefined;
 let activeMiniMap: MiniMap | undefined;
 let cameraStateSnapshot: (() => SavedCameraState) | undefined;
 let autosaveTimer: number | undefined;
@@ -398,19 +411,14 @@ let activeWorldParameters:
       regionalLocked: boolean;
     }
   | undefined;
-
-const loadingScreen = document.createElement("section");
-loadingScreen.className = "world-loading";
-loadingScreen.hidden = true;
-const loadingStatus = document.createElement("span");
-loadingStatus.id = "world-loading-status";
-loadingStatus.setAttribute("role", "status");
-loadingStatus.textContent = uiStrings.worldLoading;
-const loadingProgress = document.createElement("progress");
-loadingProgress.className = "world-loading__progress";
-loadingProgress.setAttribute("aria-labelledby", loadingStatus.id);
-loadingScreen.append(loadingStatus, loadingProgress);
-app.append(loadingScreen);
+let backgroundLoadGeneration = 0;
+let backgroundCityLoad: BackgroundCityLoad | undefined;
+const worldLoading = createWorldLoadingPanel(app, {
+  onCancel: cancelBackgroundCityLoad,
+  onEnter: enterBackgroundCity,
+  onCreateCity: createNewCityAfterLoadError,
+});
+const loadingScreen = worldLoading.root;
 
 function cityPreset(preset: string): CityPreset {
   return preset === "coast" || preset === "river-valley" ? preset : "plain";
@@ -474,16 +482,53 @@ function selectSavedCity(id: string): void {
   newGameMenu?.setCities(savedCities, selectSavedCity, city.id);
   newGameMenu?.setSaveState(isAutosaveGeneratorCompatible(city.metadata));
   void selectCurrentCity(city.id).catch(reportSaveError);
+  beginBackgroundCityLoad(city);
 }
 
-function stopCurrentGame(): void {
-  loadingScreen.hidden = true;
+function savedCityStartOptions(city: SavedCitySlot): WorldStartOptions {
+  const world = city.metadata.worldJson;
+  return {
+    seed: world.source.seed,
+    preset: world.source.preset,
+    mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
+    savedChunks: city.metadata.chunks,
+    trafficState: city.metadata.traffic,
+    tripMarkers: world.debug?.trip_markers,
+    seaLevelSteps: world.sea_level,
+    regionalLocked: world.regional_locked ?? false,
+    cityName: city.name,
+    ...(city.camera
+      ? {
+          camera: {
+            x: city.camera.x,
+            z: city.camera.z,
+            alpha: city.camera.alpha,
+            radius: city.camera.zoom,
+          },
+        }
+      : {}),
+  };
+}
+
+function stopCurrentGame(
+  options: { preserveMenu?: boolean; preserveSimulation?: boolean } = {},
+): void {
+  backgroundLoadGeneration++;
+  backgroundCityLoad = undefined;
+  retainedCity = undefined;
+  worldLoading.hide();
   perfMeta = undefined;
   if (perfPanel) perfPanel.button.hidden = true;
   disposeStreaming?.();
   disposeStreaming = undefined;
-  simulationClient?.dispose();
-  simulationClient = undefined;
+  if (options.preserveSimulation) {
+    if (simulationClient?.isReady()) {
+      simulationClient.sendCommand({ t: "sim.speed", value: 0 });
+    }
+  } else {
+    simulationClient?.dispose();
+    simulationClient = undefined;
+  }
   mainMenuButton?.dispose();
   mainMenuButton = undefined;
   timeControls?.dispose();
@@ -493,11 +538,112 @@ function stopCurrentGame(): void {
   activeRenderer = undefined;
   activeMiniMap = undefined;
   cameraStateSnapshot = undefined;
-  cityPlanetMenu?.dispose();
-  cityPlanetMenu = undefined;
+  if (!options.preserveMenu) {
+    cityPlanetMenu?.dispose();
+    cityPlanetMenu = undefined;
+  }
   canvas.hidden = true;
   canvas.inert = false;
+  overlay.root.style.display = "";
   applicationRoot.dataset.worldStatus = "menu";
+}
+
+function beginBackgroundCityLoad(city: SavedCitySlot): void {
+  if (
+    backgroundCityLoad?.cityId === city.id &&
+    backgroundCityLoad.status !== "ready"
+  )
+    return;
+  if (
+    backgroundCityLoad?.cityId === city.id &&
+    backgroundCityLoad.status === "ready"
+  )
+    return;
+
+  const canResumeRetainedCity =
+    retainedCity?.id === city.id && simulationClient?.isReady() === true;
+  if (canResumeRetainedCity) {
+    backgroundLoadGeneration++;
+    backgroundCityLoad = undefined;
+    worldLoading.hide();
+  } else {
+    stopCurrentGame({ preserveMenu: true });
+  }
+  const generation = backgroundLoadGeneration;
+  newGameMenu?.show();
+  cityPlanetMenu?.focusCity(city.id);
+  if (!isAutosaveGeneratorCompatible(city.metadata)) {
+    worldLoading.setError(city.name, uiStrings.autosaveMismatch);
+    return;
+  }
+
+  backgroundCityLoad = {
+    cityId: city.id,
+    cityName: city.name,
+    generation,
+    status: "loading",
+  };
+  worldLoading.start(city.name);
+  if (canResumeRetainedCity && retainedCity) {
+    backgroundCityLoad.enter = retainedCity.resume;
+    backgroundCityLoad.status = "ready";
+    worldLoading.setReady();
+    return;
+  }
+  canvas.inert = true;
+  void startGame(savedCityStartOptions(city), generation).catch(
+    (error: unknown) => reportStartError(error, generation),
+  );
+}
+
+function reportBackgroundLoadError(error: Error, generation: number): void {
+  const load = backgroundCityLoad;
+  if (!load || load.generation !== generation) return;
+  stopCurrentGame({ preserveMenu: true });
+  worldLoading.setError(load.cityName, error.message);
+}
+
+function cancelBackgroundCityLoad(): void {
+  if (!backgroundCityLoad) {
+    worldLoading.hide();
+    return;
+  }
+  if (retainedCity?.id === backgroundCityLoad.cityId) {
+    backgroundCityLoad = undefined;
+    worldLoading.hide();
+    return;
+  }
+  stopCurrentGame({ preserveMenu: true });
+}
+
+function enterBackgroundCity(): void {
+  const load = backgroundCityLoad;
+  if (!load || load.status !== "ready") return;
+  backgroundCityLoad = undefined;
+  worldLoading.hide();
+  applicationRoot.dataset.worldStatus = "ready";
+  newGameMenu?.hide();
+  cityPlanetMenu?.dispose();
+  cityPlanetMenu = undefined;
+  canvas.inert = false;
+  canvas.hidden = false;
+  overlay.root.style.display = "";
+  roadTools?.setLocked(toolsLocked);
+  demolitionTool?.setLocked(toolsLocked);
+  if (buildTools) buildTools.root.inert = toolsLocked;
+  if (timeControls) timeControls.root.hidden = false;
+  if (mainMenuButton) {
+    mainMenuButton.root.hidden = false;
+    mainMenuButton.root.disabled = false;
+  }
+  load.enter?.();
+  retainedCity = undefined;
+}
+
+function createNewCityAfterLoadError(): void {
+  if (backgroundCityLoad) stopCurrentGame({ preserveMenu: true });
+  worldLoading.hide();
+  newGameMenu?.showNewMap();
 }
 
 function flushAutosave(): Promise<void> {
@@ -574,7 +720,12 @@ function reportSaveError(error: unknown): void {
   overlay.showNotice(`${uiStrings.autosaveFailed}: ${message}`);
 }
 
-async function startGame(options?: WorldStartOptions): Promise<void> {
+async function startGame(
+  options?: WorldStartOptions,
+  backgroundGeneration?: number,
+): Promise<void> {
+  const background = backgroundGeneration !== undefined;
+  let backgroundEntered = !background;
   const loadStartedAt = performance.now();
   const testScene = parameters.get("test");
   if (testScene === "building_preview") {
@@ -592,9 +743,8 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     );
     return;
   }
-  if (!isTestMode && !waterPreview) {
-    loadingProgress.removeAttribute("value");
-    loadingScreen.hidden = false;
+  if (!isTestMode && !waterPreview && !background) {
+    worldLoading.showBlocking();
   }
   const waterScene =
     previewScene ?? waterScenes.find((scene) => scene === testScene);
@@ -662,13 +812,35 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   graphicsSettings.decorationDensityPercent = treeDensityPercent;
   graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
-  simulationClient = new SimulationClient();
-  simulationClient.onWorkerEvent((event) => {
-    if (!benchTrafficScene || event.kind !== "load_phase") return;
-    loadWorkMs[event.phase] = event.durationMs;
-  });
-  await simulationClient.waitUntilReady();
-  const ping = await simulationClient.ping();
+  const client = simulationClient ?? new SimulationClient();
+  simulationClient = client;
+  const clientSubscriptions: Array<() => void> = [];
+  const trackClientSubscription = (unsubscribe: () => void): (() => void) => {
+    clientSubscriptions.push(unsubscribe);
+    return unsubscribe;
+  };
+  const disposeClientSubscriptions = () => {
+    for (const unsubscribe of clientSubscriptions.splice(0)) unsubscribe();
+  };
+  const previousDisposeStreaming = disposeStreaming;
+  disposeStreaming = () => {
+    disposeClientSubscriptions();
+    previousDisposeStreaming?.();
+  };
+  if (benchTrafficScene) {
+    trackClientSubscription(
+      client.onWorkerEvent((event) => {
+        if (event.kind !== "load_phase") return;
+        loadWorkMs[event.phase] = event.durationMs;
+      }),
+    );
+  }
+  await client.waitUntilReady();
+  if (background && backgroundCityLoad?.generation !== backgroundGeneration)
+    return;
+  const ping = await client.ping();
+  if (background && backgroundCityLoad?.generation !== backgroundGeneration)
+    return;
   console.info("Simulation core ready.", {
     version: ping.coreVersion,
     timestampMs: ping.timestampMs,
@@ -690,7 +862,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     maxZ: worldBounds.maxZ + ringTiles,
   };
   applicationRoot.dataset.worldStatus = "generating";
-  overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
+  if (!background) overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
   // The mesh worker loads its module and WASM while the benchmark city is built.
   const earlyMeshWorker = benchTrafficScene
     ? new Worker(new URL("./streaming/mesh-worker.ts", import.meta.url), {
@@ -699,7 +871,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       })
     : undefined;
   const worldStartedAt = performance.now();
-  await simulationClient.initializeWorld({
+  await client.initializeWorld({
     bounds: worldBounds,
     profileTrafficLoad: benchTrafficScene,
     source: {
@@ -713,28 +885,32 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       trafficState: options?.trafficState,
     },
   });
+  if (background && backgroundCityLoad?.generation !== backgroundGeneration)
+    return;
   const worldReadyAt = performance.now();
   applicationRoot.dataset.worldStatus = "ready";
-  overlay.setStatus("Generated world ready");
+  if (!background) overlay.setStatus("Generated world ready");
 
-  const client = simulationClient;
   let fatalWorkerError: SimulationError | undefined;
   client.sendCommand({
     t: "sim.intensity",
     value: graphicsSettings.tripIntensity,
   });
+  if (background) client.sendCommand({ t: "sim.speed", value: 0 });
   let reportWorkerFailure = (error: SimulationError) => {
     fatalWorkerError = error;
   };
-  const unsubscribeClientError = client.onError((error) => {
-    if (error.fatal) {
-      reportWorkerFailure(error);
-    } else {
-      overlay.showNotice(
-        `${uiStrings.errorNotice}: ${workerErrorReason(error, uiStrings)}`,
-      );
-    }
-  });
+  const unsubscribeClientError = trackClientSubscription(
+    client.onError((error) => {
+      if (error.fatal) {
+        reportWorkerFailure(error);
+      } else {
+        overlay.showNotice(
+          `${uiStrings.errorNotice}: ${workerErrorReason(error, uiStrings)}`,
+        );
+      }
+    }),
+  );
   const cityTrafficScene = testScene === "traffic_city";
   if (cityTrafficScene) {
     let setupError: SimulationError | undefined;
@@ -818,10 +994,12 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         void flushAutosave().catch(reportSaveError);
       }, GAME_CONSTANTS.autosave.debounceMs);
     };
-    client.onWorldDelta(scheduleAutosave);
+    trackClientSubscription(client.onWorldDelta(scheduleAutosave));
   }
 
   const terrainArt = await sharedTerrainArt();
+  if (background && backgroundCityLoad?.generation !== backgroundGeneration)
+    return;
   if (fatalWorkerError) throw fatalWorkerError;
   const isFixture =
     testScene === "chunk_seams" ||
@@ -859,9 +1037,26 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     benchTrafficScene ||
     cityTrafficScene;
   const renderer = await createRenderer(canvas, graphicsSettings);
+  if (background && backgroundCityLoad?.generation !== backgroundGeneration) {
+    renderer.engine.dispose();
+    return;
+  }
   activeRenderer = renderer;
+  const gameMaxFps = renderer.engine.maxFPS;
+  if (background) {
+    renderer.engine.maxFPS = MENU_PLANET.maxFps;
+    if (backgroundCityLoad?.generation === backgroundGeneration) {
+      backgroundCityLoad.enter = () => {
+        backgroundEntered = true;
+        renderer.engine.maxFPS = gameMaxFps;
+        client.sendCommand({ t: "sim.speed", value: 1 });
+      };
+    }
+  }
   if (fatalWorkerError) throw fatalWorkerError;
   canvas.hidden = false;
+  canvas.inert = background;
+  if (background) overlay.root.style.display = "none";
   const { scene, ground, gridTexture } = createGameScene(
     renderer.engine,
     isStreaming
@@ -943,94 +1138,98 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let perfWorkerRebuildLostVehicles = 0;
   let perfWorkerLatestEventMs: number | undefined;
   const vehicleRenderer = new VehicleRenderer(scene);
-  client.onWorkerEvent((event: WorkerEventMessage) => {
-    if (!perfRecorder.recording) return;
-    perfWorkerLatestEventMs = event.atMs;
-    if (event.kind === "chunk_batch") perfWorkerChunkEvents++;
-    if (event.kind === "rebuild_transit") {
-      perfWorkerRebuildEvents++;
-      perfWorkerRebuildLostVehicles += event.vehiclesLost ?? 0;
-    }
-  });
-  const unsubscribeVehicleFrames = client.onVehicleFrame((frame) => {
-    trafficFramePending = false;
-    if (benchTrafficScene && loadSummary === undefined) {
-      const firstVehicleAt = performance.now();
-      if (
-        initialChunksStartedAt === undefined ||
-        initialChunksReadyAt === undefined
-      )
-        throw new Error("Incomplete traffic benchmark load timeline.");
-      loadSummary = JSON.stringify({
-        totalMs: firstVehicleAt - loadStartedAt,
-        stagesMs: {
-          startup: worldStartedAt - loadStartedAt,
-          world: worldReadyAt - worldStartedAt,
-          commands: commandsReadyAt - worldReadyAt,
-          renderer: initialChunksStartedAt - commandsReadyAt,
-          initialChunks: initialChunksReadyAt - initialChunksStartedAt,
-          firstVehicleFrame: firstVehicleAt - initialChunksReadyAt,
-        },
-        workMs: loadWorkMs,
-      });
-      console.info(`load_phases=${loadSummary}`);
-      if (perfPanel) perfPanel.button.hidden = false;
-      miniMap?.startScan();
-    }
-    if (
-      perfRecorder.recording &&
-      activePerfRevision === perfRecordingRevision
-    ) {
-      perfVehicleFrames++;
-      const { count, tick, gameTimeSeconds } = frame;
-      perfTrafficFrame = {
-        count,
-        tick,
-        gameTimeSeconds,
-        stats: frame.stats
-          ? mergeTrafficFrameStats(perfTrafficFrame?.stats, frame.stats)
-          : perfTrafficFrame?.stats,
-      };
-    }
-    if (acknowledgedOrigin !== originRevision) return;
-    try {
-      if (vehicleRenderer.update(frame, camera.target)) {
-        latestVehicleFrame = frame;
-        if (
-          testScene === "traffic_transit" ||
-          benchTrafficScene ||
-          cityTrafficScene
-        )
-          overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+  trackClientSubscription(
+    client.onWorkerEvent((event: WorkerEventMessage) => {
+      if (!perfRecorder.recording) return;
+      perfWorkerLatestEventMs = event.atMs;
+      if (event.kind === "chunk_batch") perfWorkerChunkEvents++;
+      if (event.kind === "rebuild_transit") {
+        perfWorkerRebuildEvents++;
+        perfWorkerRebuildLostVehicles += event.vehiclesLost ?? 0;
       }
-      trafficDebugPanel?.updateFrame(frame.tick, frame.count, frame.stats);
-      miniMap?.updateGameTime(frame.gameTimeSeconds);
-      buildingLayer?.setGameTime(frame.gameTimeSeconds);
-      if (cityTrafficScene && !cityTrafficVisible) {
-        const data = new Float64Array(frame.buffer);
-        const tile = GAME_CONSTANTS.grid.metersPerTile;
-        for (
-          let offset = 0;
-          offset < data.length;
-          offset += GAME_CONSTANTS.traffic.vehicleFrameComponents
-        ) {
+    }),
+  );
+  const unsubscribeVehicleFrames = trackClientSubscription(
+    client.onVehicleFrame((frame) => {
+      trafficFramePending = false;
+      if (benchTrafficScene && loadSummary === undefined) {
+        const firstVehicleAt = performance.now();
+        if (
+          initialChunksStartedAt === undefined ||
+          initialChunksReadyAt === undefined
+        )
+          throw new Error("Incomplete traffic benchmark load timeline.");
+        loadSummary = JSON.stringify({
+          totalMs: firstVehicleAt - loadStartedAt,
+          stagesMs: {
+            startup: worldStartedAt - loadStartedAt,
+            world: worldReadyAt - worldStartedAt,
+            commands: commandsReadyAt - worldReadyAt,
+            renderer: initialChunksStartedAt - commandsReadyAt,
+            initialChunks: initialChunksReadyAt - initialChunksStartedAt,
+            firstVehicleFrame: firstVehicleAt - initialChunksReadyAt,
+          },
+          workMs: loadWorkMs,
+        });
+        console.info(`load_phases=${loadSummary}`);
+        if (perfPanel) perfPanel.button.hidden = false;
+        miniMap?.startScan();
+      }
+      if (
+        perfRecorder.recording &&
+        activePerfRevision === perfRecordingRevision
+      ) {
+        perfVehicleFrames++;
+        const { count, tick, gameTimeSeconds } = frame;
+        perfTrafficFrame = {
+          count,
+          tick,
+          gameTimeSeconds,
+          stats: frame.stats
+            ? mergeTrafficFrameStats(perfTrafficFrame?.stats, frame.stats)
+            : perfTrafficFrame?.stats,
+        };
+      }
+      if (acknowledgedOrigin !== originRevision) return;
+      try {
+        if (vehicleRenderer.update(frame, camera.target)) {
+          latestVehicleFrame = frame;
           if (
-            data[offset + 5] ===
-              GAME_CONSTANTS.traffic.vehicles.truck.typeIndex &&
-            Math.abs(data[offset] + originX) <= 2 * tile &&
-            Math.abs(data[offset + 2] + originZ) <= tile
+            testScene === "traffic_transit" ||
+            benchTrafficScene ||
+            cityTrafficScene
+          )
+            overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
+        }
+        trafficDebugPanel?.updateFrame(frame.tick, frame.count, frame.stats);
+        miniMap?.updateGameTime(frame.gameTimeSeconds);
+        buildingLayer?.setGameTime(frame.gameTimeSeconds);
+        if (cityTrafficScene && !cityTrafficVisible) {
+          const data = new Float64Array(frame.buffer);
+          const tile = GAME_CONSTANTS.grid.metersPerTile;
+          for (
+            let offset = 0;
+            offset < data.length;
+            offset += GAME_CONSTANTS.traffic.vehicleFrameComponents
           ) {
-            cityTrafficVisible = true;
-            break;
+            if (
+              data[offset + 5] ===
+                GAME_CONSTANTS.traffic.vehicles.truck.typeIndex &&
+              Math.abs(data[offset] + originX) <= 2 * tile &&
+              Math.abs(data[offset + 2] + originZ) <= tile
+            ) {
+              cityTrafficVisible = true;
+              break;
+            }
           }
         }
+      } catch (error) {
+        reportActionError(
+          error instanceof Error ? error : new Error(String(error)),
+        );
       }
-    } catch (error) {
-      reportActionError(
-        error instanceof Error ? error : new Error(String(error)),
-      );
-    }
-  });
+    }),
+  );
   const sendOrigin = () => {
     vehicleRenderer.setOrigin(originX, originZ);
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
@@ -1068,7 +1267,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let miniMap: MiniMap | undefined;
   const reportMeshError = (error: Error) => {
     console.error(error);
-    loadingScreen.hidden = true;
+    if (
+      backgroundGeneration !== undefined &&
+      backgroundCityLoad?.generation === backgroundGeneration
+    ) {
+      reportBackgroundLoadError(error, backgroundGeneration);
+      return;
+    }
+    worldLoading.hide();
     unsubscribeChunkData?.();
     miniMap?.dispose();
     miniMap = undefined;
@@ -1143,7 +1349,9 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let laneBuffers: readonly ArrayBuffer[] = [];
   let trafficDebugData: TrafficDebugData | undefined;
   const unsubscribeMarkers = markerOverlay
-    ? client.onDebugMarkers((markers) => markerOverlay.setMarkers(markers))
+    ? trackClientSubscription(
+        client.onDebugMarkers((markers) => markerOverlay.setMarkers(markers)),
+      )
     : undefined;
   let laneGraphVisible =
     parameters.get("lanes") === "1" || testScene === "traffic_congestion";
@@ -1189,20 +1397,22 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   };
   if (laneOverlay) {
     const activeOverlay = laneOverlay;
-    const unsubscribe = client.onDebugLanes((message) => {
-      if (!laneGraphVisible) return;
-      try {
-        laneBuffers = message.buffers;
-        updateTrafficLaneOverlay();
-      } catch (error) {
-        activeOverlay.dispose();
-        laneGraphVisible = false;
-        buildTools?.setToggle("road-graph", false);
-        reportActionError(
-          error instanceof Error ? error : new Error(String(error)),
-        );
-      }
-    });
+    const unsubscribe = trackClientSubscription(
+      client.onDebugLanes((message) => {
+        if (!laneGraphVisible) return;
+        try {
+          laneBuffers = message.buffers;
+          updateTrafficLaneOverlay();
+        } catch (error) {
+          activeOverlay.dispose();
+          laneGraphVisible = false;
+          buildTools?.setToggle("road-graph", false);
+          reportActionError(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        }
+      }),
+    );
     scene.onDisposeObservable.addOnce(() => {
       unsubscribe();
       activeOverlay.dispose();
@@ -1252,20 +1462,22 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       );
     }
   };
-  const unsubscribeTrafficDebug = client.onDebugTraffic(({ data }) => {
-    trafficDebugPending = false;
-    trafficDebugData = data;
-    trafficDebugPanel?.update(data);
-    markerOverlay?.setMarkers([...data.sources, ...data.targets]);
-    gateOverlay?.setGates(data.gates);
-    try {
-      updateTrafficLaneOverlay();
-    } catch (error) {
-      reportActionError(
-        error instanceof Error ? error : new Error(String(error)),
-      );
-    }
-  });
+  const unsubscribeTrafficDebug = trackClientSubscription(
+    client.onDebugTraffic(({ data }) => {
+      trafficDebugPending = false;
+      trafficDebugData = data;
+      trafficDebugPanel?.update(data);
+      markerOverlay?.setMarkers([...data.sources, ...data.targets]);
+      gateOverlay?.setGates(data.gates);
+      try {
+        updateTrafficLaneOverlay();
+      } catch (error) {
+        reportActionError(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
+    }),
+  );
   if (meshQueue) {
     gridTexture.uScale = 1;
     gridTexture.vScale = 1;
@@ -1335,6 +1547,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   if (testScene === null && !waterPreview) {
     void flushAutosave().catch(reportSaveError);
   }
+  const disposeBeforeScene = disposeStreaming;
   disposeStreaming = () => {
     unsubscribeClientError();
     unsubscribeVehicleFrames();
@@ -1352,6 +1565,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     if (streamer) streamer.dispose();
     else meshQueue?.dispose();
     shadows.dispose();
+    disposeBeforeScene?.();
   };
   if (isFixture && meshQueue) {
     const chunks = waterScene
@@ -1448,36 +1662,40 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
     overlay.setVehicleDrawCalls(vehicleRenderer.drawCallCount);
   }
   if (streamer) {
-    unsubscribeChunkData = client.onChunkData((message) => {
-      const startedAt = perfRecorder.recording ? performance.now() : undefined;
-      if (startedAt !== undefined) perfChunkMessages++;
-      try {
-        const encoded = message.buffers[0];
-        if (miniMap && encoded instanceof ArrayBuffer) {
-          miniMap.receiveChunk(message, encoded.slice(0));
-        }
-        if (streamedBuildings && encoded instanceof ArrayBuffer) {
-          const { cx, cz } = message;
-          streamedBuildings.receive(
-            cx,
-            cz,
-            decodeChunkBuildings(encoded.slice(0), cx, cz),
+    unsubscribeChunkData = trackClientSubscription(
+      client.onChunkData((message) => {
+        const startedAt = perfRecorder.recording
+          ? performance.now()
+          : undefined;
+        if (startedAt !== undefined) perfChunkMessages++;
+        try {
+          const encoded = message.buffers[0];
+          if (miniMap && encoded instanceof ArrayBuffer) {
+            miniMap.receiveChunk(message, encoded.slice(0));
+          }
+          if (streamedBuildings && encoded instanceof ArrayBuffer) {
+            const { cx, cz } = message;
+            streamedBuildings.receive(
+              cx,
+              cz,
+              decodeChunkBuildings(encoded.slice(0), cx, cz),
+            );
+          }
+          streamer.receive(message);
+        } catch (error) {
+          meshQueue?.dispose();
+          reportMeshError(
+            error instanceof Error ? error : new Error(String(error)),
           );
+        } finally {
+          if (startedAt !== undefined) {
+            const elapsed = performance.now() - startedAt;
+            perfChunkHandleMs += elapsed;
+            perfChunkHandleMaxMs = Math.max(perfChunkHandleMaxMs, elapsed);
+          }
         }
-        streamer.receive(message);
-      } catch (error) {
-        meshQueue?.dispose();
-        reportMeshError(
-          error instanceof Error ? error : new Error(String(error)),
-        );
-      } finally {
-        if (startedAt !== undefined) {
-          const elapsed = performance.now() - startedAt;
-          perfChunkHandleMs += elapsed;
-          perfChunkHandleMaxMs = Math.max(perfChunkHandleMaxMs, elapsed);
-        }
-      }
-    });
+      }),
+    );
   }
 
   const graphics = new GraphicsController(
@@ -2003,33 +2221,35 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
   let unsubscribeHistory: (() => void) | undefined;
   if (buildTools) {
     buildTools.root.inert = toolsLocked;
-    unsubscribeHistory = client.onHistoryState((history) => {
-      buildTools?.setHistoryRow({
-        id: "history",
-        label: uiStrings.buildToolUndoRedo,
-        buttons: (["undo", "redo"] as const).map((command) => ({
-          id: command,
-          label: uiStrings[command],
-          icon: command,
-          unavailableReason: !history
-            ? uiStrings.buildToolHistoryUnavailable
-            : !(command === "undo" ? history.canUndo : history.canRedo)
-              ? command === "undo"
-                ? uiStrings.buildToolNothingToUndo
-                : uiStrings.buildToolNothingToRedo
-              : undefined,
-          onPress: () => {
-            try {
-              client.sendCommand({ t: command });
-            } catch (error) {
-              reportActionError(
-                error instanceof Error ? error : new Error(String(error)),
-              );
-            }
-          },
-        })),
-      });
-    });
+    unsubscribeHistory = trackClientSubscription(
+      client.onHistoryState((history) => {
+        buildTools?.setHistoryRow({
+          id: "history",
+          label: uiStrings.buildToolUndoRedo,
+          buttons: (["undo", "redo"] as const).map((command) => ({
+            id: command,
+            label: uiStrings[command],
+            icon: command,
+            unavailableReason: !history
+              ? uiStrings.buildToolHistoryUnavailable
+              : !(command === "undo" ? history.canUndo : history.canRedo)
+                ? command === "undo"
+                  ? uiStrings.buildToolNothingToUndo
+                  : uiStrings.buildToolNothingToRedo
+                : undefined,
+            onPress: () => {
+              try {
+                client.sendCommand({ t: command });
+              } catch (error) {
+                reportActionError(
+                  error instanceof Error ? error : new Error(String(error)),
+                );
+              }
+            },
+          })),
+        });
+      }),
+    );
   }
 
   const detachCamera = attachCameraControls(
@@ -2174,12 +2394,14 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       (value) => client.sendCommand({ t: "sim.speed", value }),
       reportActionError,
     );
+    timeControls.root.hidden = background;
     timeControls.root.inert = toolsLocked;
     mainMenuButton?.dispose();
     mainMenuButton = createMainMenuButton(applicationRoot, () => {
       if (mainMenuButton) mainMenuButton.root.disabled = true;
       canvas.inert = true;
       tools?.cancel();
+      buildTools?.setCurrentTool(null);
       roadTools?.setLocked(true);
       demolitionTool?.setLocked(true);
       if (buildTools) {
@@ -2190,9 +2412,35 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
         window.clearTimeout(autosaveTimer);
         autosaveTimer = undefined;
       }
+      const returnGeneration = backgroundLoadGeneration;
       void flushAutosave()
         .then(() => {
-          stopCurrentGame();
+          if (backgroundLoadGeneration !== returnGeneration) return;
+          const renderer = activeRenderer;
+          const gameMaxFps = renderer?.engine.maxFPS;
+          if (!renderer || !simulationClient?.isReady() || !currentCityId) {
+            stopCurrentGame();
+          } else {
+            simulationClient.sendCommand({ t: "sim.speed", value: 0 });
+            renderer.engine.maxFPS = MENU_PLANET.maxFps;
+            retainedCity = {
+              id: currentCityId,
+              resume: () => {
+                if (activeRenderer === renderer && gameMaxFps !== undefined) {
+                  renderer.engine.maxFPS = gameMaxFps;
+                  renderer.engine.resize();
+                }
+                if (simulationClient?.isReady()) {
+                  simulationClient.sendCommand({ t: "sim.speed", value: 1 });
+                }
+              },
+            };
+            canvas.hidden = true;
+            canvas.inert = false;
+            overlay.root.style.display = "none";
+            applicationRoot.dataset.worldStatus = "menu";
+          }
+          showCityPlanetMenu();
           newGameMenu?.show();
         })
         .catch((error: unknown) => {
@@ -2204,6 +2452,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });
     });
+    mainMenuButton.root.hidden = background;
   }
 
   if (testScene === null && !waterPreview && liveTraffic) {
@@ -2701,7 +2950,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       if (benchTrafficScene) initialChunksStartedAt ??= performance.now();
       // Behind the loading screen chunks mesh back to back, not one per frame.
       meshQueue?.setEager(
-        !loadingScreen.hidden ||
+        (!background && !loadingScreen.hidden) ||
           (benchTrafficScene && initialChunksReadyAt === undefined),
       );
       streamer.update(
@@ -2719,6 +2968,7 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       // Load the first chunks before sharing their worker with benchmark traffic.
       const canUpdateTraffic =
         liveTraffic &&
+        (!background || backgroundEntered) &&
         (!benchTrafficScene || initialChunksReadyAt !== undefined);
       if (
         canUpdateTraffic &&
@@ -2781,19 +3031,28 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
           },
         });
       }
-      if (!loadingScreen.hidden) {
-        const { completed, total } = streamer.getLoadingProgress();
-        if (total > 0) {
-          // Reserve the final step for a rendered frame with the scene ready.
-          const max = total + 1;
-          if (loadingProgress.max !== max) loadingProgress.max = max;
+      const retainedCityPreload =
+        retainedCity !== undefined &&
+        backgroundCityLoad?.cityId === retainedCity.id;
+      if (!loadingScreen.hidden && !retainedCityPreload) {
+        const progress = streamer.getLoadingProgress();
+        if (background) {
           if (
-            loadingProgress.position < 0 ||
-            loadingProgress.value !== completed
-          )
-            loadingProgress.value = completed;
+            backgroundCityLoad?.generation === backgroundGeneration &&
+            backgroundCityLoad.status === "loading"
+          ) {
+            const progress = streamer.getStageProgress();
+            const stage: Exclude<WorldLoadStage, "metadata"> =
+              progress.chunks.total === 0 ||
+              progress.chunks.completed < progress.chunks.total
+                ? "chunks"
+                : "meshes";
+            worldLoading.setStage(stage, progress[stage]);
+          }
+        } else {
+          worldLoading.setBlockingProgress(progress.completed, progress.total);
         }
-        loadingFinished = streamer.isReady() && scene.isReady();
+        loadingFinished = streamer.isVisibleReady();
       }
       if (
         benchTrafficScene &&
@@ -2864,8 +3123,23 @@ async function startGame(options?: WorldStartOptions): Promise<void> {
       previousPerfFrameEnd = undefined;
     }
     if (loadingFinished) {
-      loadingProgress.value = loadingProgress.max;
-      loadingScreen.hidden = true;
+      if (
+        background &&
+        backgroundCityLoad?.generation === backgroundGeneration
+      ) {
+        if (backgroundCityLoad.status !== "ready") {
+          backgroundCityLoad.status = "ready";
+          worldLoading.setReady();
+        }
+      } else if (
+        retainedCity !== undefined &&
+        backgroundCityLoad?.cityId === retainedCity.id
+      ) {
+        worldLoading.setReady();
+      } else {
+        worldLoading.setBlockingProgress(1, 1);
+        worldLoading.hide();
+      }
     }
     if (isTestMode || waterPreview) {
       applicationRoot.dataset.renderFrame = String(++renderedFrame);
@@ -3248,7 +3522,12 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-function reportStartError(error: unknown): void {
+function reportStartError(error: unknown, backgroundGeneration?: number): void {
+  if (backgroundGeneration !== undefined) {
+    const message = error instanceof Error ? error.message : String(error);
+    reportBackgroundLoadError(new Error(message), backgroundGeneration);
+    return;
+  }
   stopCurrentGame();
   if (!shouldStartDirectly) showCityPlanetMenu();
   newGameMenu?.show();
@@ -3292,32 +3571,11 @@ if (isTestMode || waterPreview) {
     const continueWorld = () => {
       if (!savedSlot || !isAutosaveGeneratorCompatible(savedSlot.metadata))
         return;
-      const world = savedSlot.metadata.worldJson;
-      const selectedSlot = savedSlot;
-      const options: WorldStartOptions = {
-        seed: world.source.seed,
-        preset: world.source.preset,
-        mapTiles: world.bounds.max_x - world.bounds.min_x + 1,
-        savedChunks: selectedSlot.metadata.chunks,
-        trafficState: selectedSlot.metadata.traffic,
-        tripMarkers: world.debug?.trip_markers,
-        seaLevelSteps: world.sea_level,
-        regionalLocked: world.regional_locked ?? false,
-        cityName: selectedSlot.name,
-        ...(selectedSlot.camera
-          ? {
-              camera: {
-                x: selectedSlot.camera.x,
-                z: selectedSlot.camera.z,
-                alpha: selectedSlot.camera.alpha,
-                radius: selectedSlot.camera.zoom,
-              },
-            }
-          : {}),
-      };
-      stopCurrentGame();
-      newGameMenu?.hide();
-      void startGame(options).catch(reportStartError);
+      if (backgroundCityLoad?.cityId === savedSlot.id) {
+        if (backgroundCityLoad.status === "ready") enterBackgroundCity();
+        return;
+      }
+      beginBackgroundCityLoad(savedSlot);
     };
     newGameMenu = createNewGameMenu(
       applicationRoot,

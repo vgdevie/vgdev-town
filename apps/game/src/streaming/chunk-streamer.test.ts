@@ -257,9 +257,14 @@ describe("chunk streaming", () => {
     const first = want.mock.calls[0]?.[0]?.[0];
     if (!first) throw new Error("Expected a chunk request.");
     const [cx, cz] = first;
-    const total =
-      want.mock.calls[0][0].length + planChunks(camera, 1024).length;
+    const chunkTotal = want.mock.calls[0][0].length;
+    const meshTotal = planChunks(camera, 1024).length;
+    const total = chunkTotal + meshTotal;
     expect(streamer.getLoadingProgress()).toEqual({ completed: 0, total });
+    expect(streamer.getStageProgress()).toEqual({
+      chunks: { completed: 0, total: chunkTotal },
+      meshes: { completed: 0, total: meshTotal },
+    });
     expect(streamer.diagnostics).toEqual({
       loading: want.mock.calls[0][0].length,
       resident: 0,
@@ -284,10 +289,12 @@ describe("chunk streaming", () => {
       expect.any(ArrayBuffer),
     );
     expect(streamer.getLoadingProgress()).toEqual({ completed: 1, total });
+    expect(streamer.getStageProgress().chunks.completed).toBe(1);
     expect(streamer.diagnostics.resident).toBe(1);
     expect(streamer.diagnostics.loading).toBe(want.mock.calls[0][0].length - 1);
     isRendered.mockImplementation((x, z) => x === cx && z === cz);
     expect(streamer.getLoadingProgress()).toEqual({ completed: 2, total });
+    expect(streamer.getStageProgress().meshes.completed).toBe(1);
     streamer.update({ ...camera, x: 5000 });
     expect(streamer.hasChunk(cx, cz)).toBe(false);
     expect(remove).toHaveBeenCalledWith(cx, cz);
@@ -302,6 +309,48 @@ describe("chunk streaming", () => {
     });
     expect(setChunk).toHaveBeenCalledTimes(1);
     expect(streamer.getLoadingProgress().completed).toBe(0);
+    streamer.dispose();
+  });
+
+  it("allows entry when the visible chunks are ready before preload meshes", () => {
+    const visibleIds = new Set(
+      planChunks(camera, 128, 0)
+        .filter((zone) => zone.visible)
+        .map(({ cx, cz }) => `${cx},${cz}`),
+    );
+    const rendered = new Set(visibleIds);
+    const streamer = new ChunkStreamer(
+      128,
+      {
+        want: (list) => {
+          for (const [cx, cz] of list) {
+            streamer.receive({
+              t: "chunk.data",
+              worldId: 0,
+              cx,
+              cz,
+              kinds: ["terrain"],
+              buffers: [new ArrayBuffer(1), buildingMask()],
+            });
+          }
+        },
+        release: vi.fn(),
+      },
+      {
+        setChunk: vi.fn(),
+        setRenderable: vi.fn(),
+        remove: vi.fn(),
+        updateCamera: vi.fn(),
+        isRendered: (cx, cz) => rendered.has(`${cx},${cz}`),
+        isIdle: () => false,
+        dispose: vi.fn(),
+      },
+    );
+
+    streamer.update(camera);
+
+    expect(streamer.isVisibleReady()).toBe(true);
+    expect(streamer.isReady()).toBe(false);
     streamer.dispose();
   });
 

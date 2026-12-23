@@ -1,4 +1,7 @@
-import { GAME_CONSTANTS, type TileCoordinate } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  type TileCoordinate,
+} from "@vgdev/shared/worker-runtime";
 
 export interface BuiltInRoadTemplatePiece {
   id: string;

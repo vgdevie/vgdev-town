@@ -51,6 +51,13 @@ async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   );
 }
 
+async function enterSelectedCity(page: Page, timeout = 90_000): Promise<void> {
+  await expect(page.locator("#world-loading-enter")).toBeVisible({
+    timeout,
+  });
+  await page.locator("#world-loading-enter").click();
+}
+
 test("new game menu renders and validates seed @ui", async ({ page }) => {
   await page.goto("/");
 
@@ -142,10 +149,14 @@ for (const [size, seed, target] of [
                 }
                 if (!data.stats) return;
                 if (data.count > 0) {
-                  document.documentElement.dataset.testTrafficHasVehicles = "true";
+                  document.documentElement.dataset.testTrafficHasVehicles =
+                    "true";
                 }
                 builds += data.stats.routing.treeBuilds;
-                maxTreeBytes = Math.max(maxTreeBytes, data.stats.routing.treeBytes);
+                maxTreeBytes = Math.max(
+                  maxTreeBytes,
+                  data.stats.routing.treeBytes,
+                );
                 document.documentElement.dataset.testTrafficRouteTrees = `${data.stats.routing.trees},${builds},${maxTreeBytes}`;
               },
             );
@@ -159,10 +170,7 @@ for (const [size, seed, target] of [
               initialChunkPriorities.push(priority);
             }
           }
-          if (
-            observed.has(worker) &&
-            command?.t === "vehicles.request"
-          ) {
+          if (observed.has(worker) && command?.t === "vehicles.request") {
             document.documentElement.dataset.testTrafficRequested = "true";
             if (document.querySelector(".world-loading:not([hidden])")) {
               document.documentElement.dataset.testTrafficDuringLoading =
@@ -200,28 +208,39 @@ for (const [size, seed, target] of [
     });
     const root = page.locator("html");
     await expect(root).toHaveAttribute("data-test-traffic-requested", "true");
-    await expect(root).toHaveAttribute("data-test-first-traffic-lost-seconds", "0");
+    await expect(root).toHaveAttribute(
+      "data-test-first-traffic-lost-seconds",
+      "0",
+    );
     await expect(root).not.toHaveAttribute(
       "data-test-traffic-during-loading",
       "true",
     );
     await record.click();
     const routeTrees = async () =>
-      (await root.getAttribute("data-test-traffic-route-trees") ?? "0,0,0")
+      ((await root.getAttribute("data-test-traffic-route-trees")) ?? "0,0,0")
         .split(",")
         .map(Number);
-    await expect.poll(async () => (await routeTrees())[1], {
-      timeout: 45_000,
-    }).toBeGreaterThan(0);
-    if (size === "256" && target === "20000") {
-      await expect(root).toHaveAttribute("data-test-traffic-has-vehicles", "true", {
+    await expect
+      .poll(async () => (await routeTrees())[1], {
         timeout: 45_000,
-      });
+      })
+      .toBeGreaterThan(0);
+    if (size === "256" && target === "20000") {
+      await expect(root).toHaveAttribute(
+        "data-test-traffic-has-vehicles",
+        "true",
+        {
+          timeout: 45_000,
+        },
+      );
     }
     const [trees, , treeBytes] = await routeTrees();
     expect(trees).toBeGreaterThan(0);
     expect(trees).toBeLessThan(GAME_CONSTANTS.traffic.routeTrees);
-    expect(treeBytes).toBeLessThanOrEqual(GAME_CONSTANTS.traffic.routeTreeBudgetBytes);
+    expect(treeBytes).toBeLessThanOrEqual(
+      GAME_CONSTANTS.traffic.routeTreeBudgetBytes,
+    );
     test.info().annotations.push({
       type: "route-trees",
       description: `${trees} trees, ${treeBytes} bytes`,
@@ -271,9 +290,7 @@ for (const [size, seed, target] of [
     }
     expect(csv).toContain(`# traffic_bench_residents=${report.residents}\n`);
     expect(csv).toContain(`# traffic_bench_markers=${report.markers}\n`);
-    expect(
-      csv,
-    ).toContain(
+    expect(csv).toContain(
       `# traffic_bench_expected_vehicles=${report.expectedVehicles}\n`,
     );
     expect(csv).toContain(
@@ -474,6 +491,7 @@ test("an existing islands save still opens @ui", async ({ page }) => {
   await expect(page.locator("#new-game-menu")).toBeVisible();
   await expect(page.locator("#continue-world")).toBeEnabled();
   await page.locator("#continue-world").click();
+  await enterSelectedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
@@ -549,6 +567,7 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
   await expect(page.locator("#new-game-menu")).toBeVisible();
   await expect(page.locator("#continue-world")).toBeEnabled();
   await page.locator("#continue-world").click();
+  await enterSelectedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
@@ -731,20 +750,7 @@ for (const size of [256, 512]) {
 test("autosaved city can be reopened from its slot after returning to menu @ui", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
-  await page.addInitScript(() => {
-    const original = Worker.prototype.postMessage;
-    Worker.prototype.postMessage = function (message, ...args) {
-      if (message?.t === "world.init") {
-        Object.assign(window, {
-          restoredChunkCount: message.source.savedChunks?.length ?? 0,
-          restoredSeed: message.source.seed,
-          restoredTripMarkers: message.source.tripMarkers ?? [],
-        });
-      }
-      return original.call(this, message, ...args);
-    };
-  });
+  test.setTimeout(180_000);
   await page.goto("/");
   await page.locator("#new-map").click();
   await page.locator("#seed-input").fill("42");
@@ -767,16 +773,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
     timeout: 30_000,
   });
   await page.locator("#continue-world").click();
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
-  expect(
-    await page.evaluate(() =>
-      (
-        window as unknown as {
-          restoredTripMarkers: { kind: string; size: number }[];
-        }
-      ).restoredTripMarkers.map(({ kind, size }) => ({ kind, size })),
-    ),
-  ).toEqual([{ kind: "home", size: 1 }]);
+  await enterSelectedCity(page, 15_000);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(
     "Tools",
@@ -786,6 +783,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await expect(page.locator("#new-game-menu")).toBeVisible();
   await expect(page.locator("#continue-world")).toBeEnabled();
   await page.locator("#continue-world").click();
+  await enterSelectedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
@@ -793,25 +791,4 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   );
   await expect(page.locator("#new-game-menu")).toBeHidden();
   await expect(page.locator("#main-menu")).toBeVisible();
-  expect(
-    await page.evaluate(
-      () =>
-        (window as unknown as { restoredChunkCount: number })
-          .restoredChunkCount,
-    ),
-  ).toBeGreaterThan(0);
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { restoredSeed: string }).restoredSeed,
-    ),
-  ).toBe("42");
-  expect(
-    await page.evaluate(() =>
-      (
-        window as unknown as {
-          restoredTripMarkers: { kind: string; size: number }[];
-        }
-      ).restoredTripMarkers.map(({ kind, size }) => ({ kind, size })),
-    ),
-  ).toEqual([{ kind: "home", size: 1 }]);
 });

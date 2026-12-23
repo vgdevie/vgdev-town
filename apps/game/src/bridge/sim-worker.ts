@@ -17,7 +17,7 @@ import type {
   TrafficDebugData,
   TrafficFrameStats,
   LoadPhaseEvent,
-} from "@vgdev/shared";
+} from "@vgdev/shared/worker-runtime";
 import {
   GAME_CONSTANTS,
   isBuildingCommand,
@@ -32,7 +32,7 @@ import {
   isRoadCommandType,
   isRoadResponseMessage,
   isSimulationControlCommand,
-} from "@vgdev/shared";
+} from "@vgdev/shared/worker-runtime";
 import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
 import { activeTrafficRegions } from "./traffic-view";
 
@@ -139,7 +139,9 @@ function rebuildTransitNetwork(
         return;
       }
       const reason = JSON.parse(
-        changeWorld(() => importState.call(currentWorld, new Uint8Array(state))),
+        changeWorld(() =>
+          importState.call(currentWorld, new Uint8Array(state)),
+        ),
       ) as string;
       if (reason !== "restored") {
         console.warn("Traffic state restore fallback:", reason);
@@ -153,10 +155,7 @@ function rebuildTransitNetwork(
     currentWorld.setTransitActiveRegions(JSON.stringify([[0, 0]])),
   );
   if (reportLoadPhases) {
-    postLoadPhase(
-      "traffic_warm_start",
-      performance.now() - warmStartStarted,
-    );
+    postLoadPhase("traffic_warm_start", performance.now() - warmStartStarted);
   }
   if (reportLoadPhases) {
     const elapsed = performance.now() - started;

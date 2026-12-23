@@ -254,6 +254,37 @@ export class ChunkStreamer {
     return { completed, total };
   }
 
+  getStageProgress(): {
+    chunks: { completed: number; total: number };
+    meshes: { completed: number; total: number };
+  } {
+    let chunksCompleted = 0;
+    let meshesCompleted = 0;
+    let meshesTotal = 0;
+    for (const { state, render, zone } of this.entries.values()) {
+      if (state === "resident") chunksCompleted++;
+      if (render) {
+        meshesTotal++;
+        if (this.meshes.isRendered(zone.cx, zone.cz)) meshesCompleted++;
+      }
+    }
+    return {
+      chunks: { completed: chunksCompleted, total: this.entries.size },
+      meshes: { completed: meshesCompleted, total: meshesTotal },
+    };
+  }
+
+  isVisibleReady(): boolean {
+    let total = 0;
+    for (const { state, zone } of this.entries.values()) {
+      if (!zone.visible) continue;
+      total++;
+      if (state !== "resident" || !this.meshes.isRendered(zone.cx, zone.cz))
+        return false;
+    }
+    return total > 0;
+  }
+
   isReady(): boolean {
     return (
       this.entries.size > 0 &&
