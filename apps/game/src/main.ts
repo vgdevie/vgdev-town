@@ -79,6 +79,7 @@ import {
   type PlanetLocation,
 } from "./ui/menu-planet/city-location";
 import { createCityMenu, type CityMenu } from "./ui/menu-planet/city-menu";
+import { createCitySelection } from "./ui/menu-planet/city-selection";
 import {
   createWorldLoadingPanel,
   type WorldLoadStage,
@@ -394,6 +395,8 @@ let timeControls: ReturnType<typeof createTimeControls> | undefined;
 let newGameMenu: NewGameMenu | undefined;
 let savedSlot: SavedCitySlot | undefined;
 let savedCities: SavedCitySlot[] = [];
+const citySelection = createCitySelection();
+let lastEnteredCityId: string | undefined;
 let currentCityId = "";
 let currentCityName = "";
 let cityPlanetMenu: CityMenu | undefined;
@@ -464,24 +467,29 @@ async function restoreCityLocations(
 
 function showCityPlanetMenu(): void {
   cityPlanetMenu?.dispose();
-  cityPlanetMenu = createCityMenu(
-    applicationRoot,
-    savedCities,
-    selectSavedCity,
+  cityPlanetMenu = createCityMenu(applicationRoot, selectSavedCity);
+  renderCitySelection();
+}
+
+function renderCitySelection(): void {
+  const selection = citySelection.snapshot;
+  cityPlanetMenu?.setCities(selection.cities, selection.selected?.id);
+  newGameMenu?.setCities(selection, selectSavedCity);
+  newGameMenu?.setSaveState(
+    selection.selected !== undefined &&
+      isAutosaveGeneratorCompatible(selection.selected.metadata),
   );
-  cityPlanetMenu.setCities(savedCities, savedSlot?.id);
 }
 
 function selectSavedCity(id: string): void {
-  const city = savedCities.find((candidate) => candidate.id === id);
-  if (!city) return;
-  savedSlot = city;
-  currentCityId = city.id;
-  currentCityName = city.name;
-  cityPlanetMenu?.setCities(savedCities, city.id);
-  newGameMenu?.setCities(savedCities, selectSavedCity, city.id);
-  newGameMenu?.setSaveState(isAutosaveGeneratorCompatible(city.metadata));
-  void selectCurrentCity(city.id).catch(reportSaveError);
+  const alreadySelected = id === citySelection.snapshot.selected?.id;
+  const city = citySelection.select(id);
+  if (!city) {
+    console.warn("Cannot select a city that is no longer saved.", id);
+    return;
+  }
+  renderCitySelection();
+  if (alreadySelected) cityPlanetMenu?.focusCity(id);
   beginBackgroundCityLoad(city);
 }
 
@@ -619,6 +627,13 @@ function cancelBackgroundCityLoad(): void {
 function enterBackgroundCity(): void {
   const load = backgroundCityLoad;
   if (!load || load.status !== "ready") return;
+  const city = citySelection.snapshot.selected;
+  if (city?.id !== load.cityId) return;
+  savedSlot = city;
+  currentCityId = city.id;
+  currentCityName = city.name;
+  lastEnteredCityId = city.id;
+  void selectCurrentCity(city.id).catch(reportSaveError);
   backgroundCityLoad = undefined;
   worldLoading.hide();
   applicationRoot.dataset.worldStatus = "ready";
@@ -649,7 +664,8 @@ function createNewCityAfterLoadError(): void {
 function flushAutosave(): Promise<void> {
   const client = simulationClient;
   const world = activeWorldParameters;
-  if (!client || !world || isTestMode || waterPreview) return autosaveQueue;
+  if (!client || !world || backgroundCityLoad || isTestMode || waterPreview)
+    return autosaveQueue;
   const save = autosaveQueue
     .catch((error: unknown) => {
       console.error("Previous autosave failed; retrying.", error);
@@ -703,12 +719,9 @@ function flushAutosave(): Promise<void> {
       await saveAutosave(slot, city);
       savedCities = await loadCitySlots();
       savedSlot = savedCities.find(({ id }) => id === city.id);
-      cityPlanetMenu?.setCities(savedCities, city.id);
-      newGameMenu?.setCities(savedCities, selectSavedCity, city.id);
-      newGameMenu?.setSaveState(
-        savedSlot !== undefined &&
-          isAutosaveGeneratorCompatible(savedSlot.metadata),
-      );
+      lastEnteredCityId = city.id;
+      citySelection.update(savedCities, lastEnteredCityId);
+      renderCitySelection();
     });
   autosaveQueue = save;
   return save;
@@ -2441,6 +2454,7 @@ async function startGame(
             overlay.root.style.display = "none";
             applicationRoot.dataset.worldStatus = "menu";
           }
+          citySelection.select(currentCityId);
           showCityPlanetMenu();
           newGameMenu?.show();
         })
@@ -3556,27 +3570,32 @@ if (isTestMode || waterPreview) {
   canvas.hidden = true;
   const openMenu = (cities: readonly SavedCitySlot[]) => {
     savedCities = [...cities];
-    const currentId = savedCities.some((city) => city.id === currentCityId)
-      ? currentCityId
-      : savedCities[0]?.id;
-    savedSlot = savedCities.find((city) => city.id === currentId);
+    citySelection.update(savedCities, lastEnteredCityId);
+    savedSlot = citySelection.snapshot.selected;
     currentCityId = savedSlot?.id ?? createCityId();
     currentCityName = savedSlot?.name ?? uiStrings.newGameDefaultCityName;
     const hasContinue =
       savedSlot !== undefined &&
       isAutosaveGeneratorCompatible(savedSlot.metadata);
-    if (savedSlot && !hasContinue) {
+    if (
+      (!hasContinue && savedCities.length > 0) ||
+      savedCities.some(
+        (city) =>
+          city.id === lastEnteredCityId &&
+          !isAutosaveGeneratorCompatible(city.metadata),
+      )
+    ) {
       overlay.showNotice(uiStrings.autosaveMismatch);
     }
     if (!shouldStartDirectly) showCityPlanetMenu();
     const continueWorld = () => {
-      if (!savedSlot || !isAutosaveGeneratorCompatible(savedSlot.metadata))
-        return;
-      if (backgroundCityLoad?.cityId === savedSlot.id) {
+      const city = citySelection.snapshot.selected;
+      if (!city || !isAutosaveGeneratorCompatible(city.metadata)) return;
+      if (backgroundCityLoad?.cityId === city.id) {
         if (backgroundCityLoad.status === "ready") enterBackgroundCity();
         return;
       }
-      beginBackgroundCityLoad(savedSlot);
+      beginBackgroundCityLoad(city);
     };
     newGameMenu = createNewGameMenu(
       applicationRoot,
@@ -3592,7 +3611,7 @@ if (isTestMode || waterPreview) {
       continueWorld,
       hasContinue,
     );
-    newGameMenu.setCities(savedCities, selectSavedCity, currentCityId);
+    renderCitySelection();
     const settings =
       newGameMenu.root.querySelector<HTMLElement>("#settings-menu");
     if (!settings) throw new Error("Settings menu was not found.");
@@ -3615,7 +3634,7 @@ if (isTestMode || waterPreview) {
   };
   void Promise.all([loadCitySlots(), loadCurrentCityId()])
     .then(async ([cities, currentId]) => {
-      currentCityId = currentId ?? "";
+      lastEnteredCityId = currentId;
       openMenu(await restoreCityLocations(cities));
     })
     .catch((error: unknown) => {

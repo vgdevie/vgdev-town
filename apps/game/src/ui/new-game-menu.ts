@@ -3,6 +3,7 @@ import musicUrl from "./menu-planet/menu-theme.mp3?url";
 import { UI_STRINGS } from "./strings";
 import { createIcon } from "./icons";
 import type { SavedCitySlot } from "./autosave";
+import type { CitySelection } from "./menu-planet/city-selection";
 
 export const MAP_PRESETS = ["plain", "coast", "river-valley"] as const;
 
@@ -29,11 +30,7 @@ export interface NewGameMenu {
   showNewMap(): void;
   hide(): void;
   setSaveState(canContinue: boolean): void;
-  setCities(
-    cities: readonly SavedCitySlot[],
-    onSelect: (id: string) => void,
-    selectedId?: string,
-  ): void;
+  setCities(selection: CitySelection, onSelect: (id: string) => void): void;
   setLocked(locked: boolean): void;
   dispose(): void;
 }
@@ -407,9 +404,8 @@ export function createNewGameMenu(
     { signal },
   );
 
-  let cities: readonly SavedCitySlot[] = [];
+  let selection: CitySelection = { cities: [] };
   let onSelectCity: ((id: string) => void) | undefined;
-  let selectedCityId: string | undefined;
   let nameScrollRevision = 0;
   let nameScrollTimer: number | undefined;
   let nameAnimation: Animation | undefined;
@@ -489,17 +485,14 @@ export function createNewGameMenu(
   }
 
   function updateCityControls() {
-    const foundIndex = cities.findIndex((city) => city.id === selectedCityId);
-    const selectedIndex = foundIndex < 0 ? 0 : foundIndex;
-    const selected = cities[selectedIndex] ?? cities[0];
-    if (selected) selectedCityId = selected.id;
+    const { selected, previousId, nextId, cities } = selection;
     const hasMultipleCities = cities.length >= 2;
     previousCity.setAttribute("aria-hidden", String(!hasMultipleCities));
     nextCity.setAttribute("aria-hidden", String(!hasMultipleCities));
     previousCity.disabled =
-      menuLocked || !hasMultipleCities || selectedIndex <= 0;
+      menuLocked || !hasMultipleCities || previousId === undefined;
     nextCity.disabled =
-      menuLocked || !hasMultipleCities || selectedIndex >= cities.length - 1;
+      menuLocked || !hasMultipleCities || nextId === undefined;
     selectedCity.dataset.selectedCityId = selected?.id ?? "";
     selectedCity.disabled =
       menuLocked || (selected !== undefined && !canContinueSelected);
@@ -507,11 +500,9 @@ export function createNewGameMenu(
   }
 
   function selectAdjacentCity(direction: -1 | 1) {
-    const currentIndex = cities.findIndex((city) => city.id === selectedCityId);
-    const nextIndex = currentIndex + direction;
-    const city = cities[nextIndex];
+    const id = direction < 0 ? selection.previousId : selection.nextId;
     const control = direction < 0 ? previousCity : nextCity;
-    if (city && !control.disabled) onSelectCity?.(city.id);
+    if (id && !control.disabled) onSelectCity?.(id);
   }
 
   previousCity.addEventListener("click", () => selectAdjacentCity(-1), {
@@ -521,7 +512,7 @@ export function createNewGameMenu(
   selectedCity.addEventListener(
     "click",
     () => {
-      if (cities.length === 0) showNewMap();
+      if (!selection.selected) showNewMap();
       else onContinue();
     },
     { signal },
@@ -565,10 +556,10 @@ export function createNewGameMenu(
         menuOptions.focus({ preventScroll: true });
         return;
       }
-      if (event.key === "ArrowLeft" && cities.length > 1) {
+      if (event.key === "ArrowLeft" && selection.cities.length > 1) {
         event.preventDefault();
         selectAdjacentCity(-1);
-      } else if (event.key === "ArrowRight" && cities.length > 1) {
+      } else if (event.key === "ArrowRight" && selection.cities.length > 1) {
         event.preventDefault();
         selectAdjacentCity(1);
       }
@@ -641,35 +632,36 @@ export function createNewGameMenu(
       continueButton.disabled = !canContinue;
       updateCityControls();
     },
-    setCities(nextCities, onSelect, selectedId) {
-      cities = nextCities;
+    setCities(next, onSelect) {
+      const rebuild = next.cities !== selection.cities;
+      selection = next;
       onSelectCity = onSelect;
-      selectedCityId = nextCities.some((city) => city.id === selectedId)
-        ? selectedId
-        : nextCities[0]?.id;
-      cityListItems.replaceChildren();
-      cityList.hidden = nextCities.length === 0;
-      for (const city of nextCities) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "new-game-menu__city";
-        button.dataset.cityId = city.id;
-        button.setAttribute("aria-pressed", String(city.id === selectedCityId));
-        const thumbnail = document.createElement("img");
-        thumbnail.alt = "";
-        thumbnail.setAttribute("aria-hidden", "true");
-        if (city.thumbnail) thumbnail.src = city.thumbnail;
-        const label = document.createElement("span");
-        label.textContent = city.name;
-        button.append(thumbnail, label);
-        button.addEventListener("click", () => {
-          for (const item of cityListItems.querySelectorAll("button")) {
-            item.setAttribute("aria-pressed", "false");
-          }
-          button.setAttribute("aria-pressed", "true");
-          onSelect(city.id);
-        });
-        cityListItems.append(button);
+      if (rebuild) {
+        cityListItems.replaceChildren();
+        cityList.hidden = next.cities.length === 0;
+        for (const city of next.cities) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "new-game-menu__city";
+          button.dataset.cityId = city.id;
+          const thumbnail = document.createElement("img");
+          thumbnail.alt = "";
+          thumbnail.setAttribute("aria-hidden", "true");
+          if (city.thumbnail) thumbnail.src = city.thumbnail;
+          const label = document.createElement("span");
+          label.textContent = city.name;
+          button.append(thumbnail, label);
+          button.addEventListener("click", () => onSelectCity?.(city.id), {
+            signal,
+          });
+          cityListItems.append(button);
+        }
+      }
+      for (const item of cityListItems.querySelectorAll("button")) {
+        item.setAttribute(
+          "aria-pressed",
+          String(item.dataset.cityId === next.selected?.id),
+        );
       }
       updateCityControls();
     },

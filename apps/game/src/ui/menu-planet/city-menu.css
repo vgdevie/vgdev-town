@@ -4,6 +4,7 @@
   inset: 0;
   overflow: hidden;
   background: #060910;
+  touch-action: none;
 }
 
 .city-planet-menu__canvas,
@@ -16,7 +17,6 @@
 
 .city-planet-menu__canvas {
   display: block;
-  touch-action: none;
   image-rendering: pixelated;
 }
 
@@ -65,6 +65,7 @@
   border-radius: 0.25rem;
   background: rgb(6 9 16 / 85%);
   white-space: nowrap;
+  pointer-events: none;
 }
 
 .city-planet-menu__marker:focus-visible {

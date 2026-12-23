@@ -2,6 +2,7 @@ export const PLANET_SEED = 1703;
 export const PLANET_MIN_CITY_DISTANCE_DEG = 4;
 
 export const MENU_PLANET = {
+  markerDragThreshold: 6,
   latitudeSegments: 32,
   cloudRadius: 1.015,
   atmosphereRadius: 1.045,

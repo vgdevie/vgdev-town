@@ -26,7 +26,7 @@ test("three saved cities can be selected on the planet or from the city list @ui
     const cities = [
       ["city-coast", "Coast City", 10, 0],
       ["city-east", "East City", 10, 8],
-      ["city-south", "South City", 10, 16],
+      ["city-south", "South City", 10, 12],
     ] as const;
     for (const [id, name, lat, lon] of cities) {
       store.put(
@@ -118,9 +118,73 @@ test("three saved cities can be selected on the planet or from the city list @ui
   await expect(page.locator("#world-loading-title")).toContainText(
     "South City",
   );
+  await page.locator("#world-loading-cancel").click();
+  await expect(page.locator(".world-loading")).toBeHidden();
   expect(await cityControlRects()).toEqual(initialControlRects);
   await expectFocusedMarker("city-south");
   await page.setViewportSize({ width: 844, height: 390 });
   await expectFocusedMarker("city-south");
+  const overlap = await page.evaluate(() => {
+    const markers = ["city-east", "city-south"].map((id) => {
+      const button = document.querySelector(
+        `.city-planet-menu__marker[data-city-id="${id}"]`,
+      );
+      if (!button) throw new Error(`Missing marker ${id}`);
+      return button.getBoundingClientRect();
+    });
+    const left = Math.max(...markers.map((bounds) => bounds.left));
+    const right = Math.min(...markers.map((bounds) => bounds.right));
+    const top = Math.max(...markers.map((bounds) => bounds.top));
+    const bottom = Math.min(...markers.map((bounds) => bounds.bottom));
+    const x = (left + right) / 2;
+    const y = (top + bottom) / 2;
+    const hit = document.elementFromPoint(x, y);
+    return {
+      x,
+      y,
+      width: right - left,
+      id: hit?.getAttribute("data-city-id"),
+      hit: hit?.outerHTML.slice(0, 100),
+    };
+  });
+  expect(overlap.width).toBeGreaterThan(0);
+  expect(overlap.id, overlap.hit).toBe("city-south");
+  await page.mouse.move(overlap.x, overlap.y);
+  await page.mouse.down();
+  await page.mouse.move(overlap.x + 35, overlap.y, { steps: 4 });
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      southMarker.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        return Math.abs(rect.left + rect.width / 2 - innerWidth / 2);
+      }),
+    )
+    .toBeGreaterThan(10);
+  await expect(southMarker).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#selected-city")).toHaveAttribute(
+    "data-selected-city-id",
+    "city-south",
+  );
+  const storedId = await page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open("vgdev-town", 2);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const database = open.result;
+          const request = database
+            .transaction("world-slot")
+            .objectStore("world-slot")
+            .get("current-city");
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            database.close();
+            resolve(request.result);
+          };
+        };
+      }),
+  );
+  expect(storedId).toBe("city-coast");
   expect(errors).toEqual([]);
 });

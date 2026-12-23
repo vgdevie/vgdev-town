@@ -4,7 +4,9 @@ import { expect, test, vi } from "vitest";
 import { planetMotion } from "./gestures";
 import { cityDirections, elevation } from "./terrain";
 
-function input() {
+function input(
+  options?: Parameters<ReturnType<typeof planetMotion>["listen"]>[2],
+) {
   const canvas = document.createElement("canvas");
   Object.defineProperties(canvas, {
     clientWidth: { value: 600 },
@@ -12,7 +14,7 @@ function input() {
   });
   canvas.setPointerCapture = vi.fn();
   const motion = planetMotion();
-  motion.listen(canvas, new AbortController().signal);
+  motion.listen(canvas, new AbortController().signal, options);
   return {
     motion,
     pointer(type: string, id: number, x: number, y = 0) {
@@ -78,6 +80,10 @@ test("the latest city stays focused across the yaw seam until a drag takes over"
   motion.advance(2_100, 0.1);
   expect(motion.pose.yaw).toBeGreaterThan(angle);
   expect(motion.pose.yaw - angle).toBeLessThan(0.1);
+  motion.advance(3_100, 1);
+  const focused = motion.pose;
+  motion.advance(3_100 + MENU_PLANET.orbitIdleMs + 1_000, 1);
+  expect(motion.pose).toEqual(focused);
 
   pointer("pointerdown", 1, 100);
   pointer("pointermove", 1, 150, 10);
@@ -85,6 +91,31 @@ test("the latest city stays focused across the yaw seam until a drag takes over"
   const released = pointer("pointercancel", 1, 150, 10);
   motion.advance(released + 1_000, 1);
   expect(motion.pose).toEqual(dragged);
+});
+
+test("marker touches select on release, while dragging or pinching never selects", () => {
+  const select = vi.fn();
+  const { motion, pointer } = input({
+    onGrab: vi.fn(),
+    tapAction: () => select,
+  });
+  pointer("pointerdown", 1, 100);
+  pointer("pointermove", 1, 102);
+  pointer("pointerup", 1, 102);
+  expect(select).toHaveBeenCalledOnce();
+
+  const original = motion.pose;
+  pointer("pointerdown", 1, 100);
+  pointer("pointermove", 1, 155);
+  pointer("pointerup", 1, 155);
+  expect(motion.pose.yaw).not.toBe(original.yaw);
+  pointer("pointerdown", 1, 100);
+  pointer("pointerdown", 2, 120);
+  pointer("pointermove", 2, 180);
+  pointer("pointerup", 2, 180);
+  pointer("pointerup", 1, 100);
+  expect(motion.pose.zoom).toBeGreaterThan(1);
+  expect(select).toHaveBeenCalledOnce();
 });
 
 test("the seeded globe has roughly 35% land and at least 20 dry-land lights", () => {

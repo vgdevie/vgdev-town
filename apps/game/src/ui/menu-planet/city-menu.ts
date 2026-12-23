@@ -14,7 +14,6 @@ export interface CityMenu {
 
 export function createCityMenu(
   container: HTMLElement,
-  cities: readonly SavedCitySlot[],
   onSelect: (id: string) => void,
 ): CityMenu {
   const root = document.createElement("section");
@@ -38,6 +37,8 @@ export function createCityMenu(
   engine.renderEvenInBackground = false;
   const planet = createMenuPlanetScene(engine, canvas, MENU_PLANET.initialYaw);
   const markerButtons = new Map<string, HTMLButtonElement>();
+  let cities: readonly SavedCitySlot[] = [];
+  let displayedSelectionId: string | undefined;
   let focusedCityId: string | undefined;
   const resize = new ResizeObserver(() => {
     engine.setSize(
@@ -48,36 +49,33 @@ export function createCityMenu(
   });
   resize.observe(canvas);
 
-  function setCities(
-    nextCities: readonly SavedCitySlot[],
-    selectedId?: string,
-  ) {
+  function rebuildMarkers(nextCities: readonly SavedCitySlot[]) {
     markers.replaceChildren();
     markerButtons.clear();
     for (const city of nextCities) {
-      if (!city.metadata.worldJson.planet) continue;
+      if (!city.metadata.worldJson?.planet) continue;
       const marker = document.createElement("button");
       marker.type = "button";
       marker.className = "city-planet-menu__marker";
       marker.hidden = true;
       marker.dataset.cityId = city.id;
       marker.setAttribute("aria-label", city.name);
-      marker.setAttribute("aria-pressed", String(city.id === selectedId));
       marker.title = city.name;
       const label = document.createElement("span");
       label.textContent = city.name;
       marker.append(label);
-      marker.addEventListener("click", () => onSelect(city.id));
+      marker.addEventListener("click", (event) => {
+        if (event.detail === 0) onSelect(city.id);
+      });
       markers.append(marker);
       markerButtons.set(city.id, marker);
     }
-    focusedCityId = undefined;
-    if (selectedId) focusCity(selectedId);
   }
 
   function focusCity(id: string) {
     const city = cities.find((candidate) => candidate.id === id);
-    if (!city?.metadata.worldJson.planet) return;
+    const location = city?.metadata.worldJson?.planet;
+    if (!location) return;
     focusedCityId = id;
     const { horizon, viewHeight } = planetFraming(
       canvas.clientWidth,
@@ -86,7 +84,7 @@ export function createCityMenu(
     );
     const targetHeight = MENU_PLANET.cityMarkerTargetHeight;
     planet.motion.focus(
-      planetDirection(city.metadata.worldJson.planet),
+      planetDirection(location),
       1 - (targetHeight - horizon) * viewHeight,
     );
   }
@@ -103,7 +101,7 @@ export function createCityMenu(
     const scale = height / viewHeight;
     for (const city of cities) {
       const marker = markerButtons.get(city.id);
-      const location = city.metadata.worldJson.planet;
+      const location = city.metadata.worldJson?.planet;
       if (!marker || !location) continue;
       const [x, y, z] = planetDirection(location);
       // The shader maps view to planet space; its transpose projects markers back.
@@ -123,10 +121,7 @@ export function createCityMenu(
       if (!visible) continue;
       marker.style.left = `${screenX}px`;
       marker.style.top = `${screenY}px`;
-      marker.style.zIndex = String(
-        1000 -
-          Math.round(Math.hypot(screenX - width / 2, screenY - height / 2)),
-      );
+      marker.style.zIndex = String(Math.round(-viewZ * scale));
     }
   }
 
@@ -142,23 +137,35 @@ export function createCityMenu(
     updateMarkers();
   });
   const life = new AbortController();
-  planet.motion.listen(canvas, life.signal);
-  canvas.addEventListener(
-    "pointerdown",
-    (event) => {
-      if (event.button === 0) focusedCityId = undefined;
+  planet.motion.listen(root, life.signal, {
+    onGrab() {
+      focusedCityId = undefined;
     },
-    { signal: life.signal },
-  );
+    tapAction(event) {
+      if (!(event.target instanceof HTMLElement)) return undefined;
+      const marker = event.target.closest<HTMLElement>(
+        ".city-planet-menu__marker",
+      );
+      const id = marker?.dataset.cityId;
+      return id ? () => onSelect(id) : undefined;
+    },
+  });
   void planet.ready().catch((error: unknown) => {
     console.error("Unable to compile the city planet menu.", error);
   });
-  setCities(cities);
-
   return {
     setCities(nextCities, selectedId) {
+      if (cities !== nextCities) rebuildMarkers(nextCities);
       cities = nextCities;
-      setCities(nextCities, selectedId);
+      for (const [id, marker] of markerButtons) {
+        marker.setAttribute("aria-pressed", String(id === selectedId));
+      }
+      if (selectedId !== displayedSelectionId) {
+        focusedCityId = undefined;
+        if (selectedId) focusCity(selectedId);
+        if (!focusedCityId) planet.motion.clearFocus();
+        displayedSelectionId = selectedId;
+      }
     },
     focusCity,
     dispose() {

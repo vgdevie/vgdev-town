@@ -8,6 +8,7 @@ import {
   validateSeed,
 } from "./new-game-menu";
 import { AUTOSAVE_GENERATOR_FINGERPRINT, type SavedCitySlot } from "./autosave";
+import { createCitySelection } from "./menu-planet/city-selection";
 
 function citySlot(id: string, name: string): SavedCitySlot {
   return {
@@ -136,7 +137,10 @@ describe("new game seed", () => {
       citySlot("b", "Beta"),
       citySlot("c", "Gamma"),
     ];
-    menu.setCities(cities.slice(0, 1), (id) => (selectedId = id), "a");
+    const selection = createCitySelection();
+    const onSelect = (id: string) => (selectedId = id);
+    selection.update(cities.slice(0, 1), "a");
+    menu.setCities(selection.snapshot, onSelect);
     expect(
       menu.root.querySelector("#previous-city")?.getAttribute("aria-hidden"),
     ).toBe("true");
@@ -146,7 +150,8 @@ describe("new game seed", () => {
     menu.root.querySelector<HTMLButtonElement>("#selected-city")?.click();
     expect(continued).toBe(1);
 
-    menu.setCities(cities, (id) => (selectedId = id), "a");
+    selection.update(cities);
+    menu.setCities(selection.snapshot, onSelect);
     const previous =
       menu.root.querySelector<HTMLButtonElement>("#previous-city");
     const next = menu.root.querySelector<HTMLButtonElement>("#next-city");
@@ -156,12 +161,12 @@ describe("new game seed", () => {
     expect(selectedId).toBe("b");
     expect(previous?.disabled).toBe(true);
     expect(next?.disabled).toBe(false);
-    menu.setCities(cities, (id) => (selectedId = id), "b");
+    selection.select("b");
+    menu.setCities(selection.snapshot, onSelect);
     expect(previous?.disabled).toBe(false);
     expect(next?.disabled).toBe(false);
     previous?.click();
     expect(selectedId).toBe("a");
-    menu.setCities(cities, (id) => (selectedId = id), "b");
     menu.root.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
     );
@@ -186,14 +191,11 @@ describe("new game seed", () => {
       () => {},
       true,
     );
-    const cities = [citySlot("coast-city", "Coast City")];
-    menu.setCities(
-      cities,
-      (id) => {
-        selectedId = id;
-      },
-      "coast-city",
-    );
+    const selection = createCitySelection();
+    selection.update([citySlot("coast-city", "Coast City")]);
+    menu.setCities(selection.snapshot, (id) => {
+      selectedId = id;
+    });
     const city = menu.root.querySelector<HTMLButtonElement>(
       '[data-city-id="coast-city"]',
     );
@@ -214,5 +216,44 @@ describe("new game seed", () => {
       ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     expect(createdName).toBe("Hilltown");
     menu.dispose();
+  });
+
+  describe("city selection", () => {
+    it("keeps the opened order when ten cities with identical names and dates are refreshed", () => {
+      const selection = createCitySelection();
+      const cities = Array.from({ length: 10 }, (_, i) =>
+        citySlot(`city-${i}`, "Same name"),
+      );
+      selection.update(cities, "city-3");
+      selection.select("city-4");
+      selection.update(
+        [...cities].reverse().map((city) => ({ ...city })),
+        "city-3",
+      );
+      expect(selection.snapshot.selected?.id).toBe("city-4");
+      expect(selection.snapshot.previousId).toBe("city-3");
+      expect(selection.snapshot.nextId).toBe("city-5");
+      expect(selection.select("missing")).toBeUndefined();
+      expect(selection.snapshot.selected?.id).toBe("city-4");
+    });
+
+    it("falls back to the last entered compatible city, then the newest compatible city or none", () => {
+      const selection = createCitySelection();
+      const entered = citySlot("entered", "Entered");
+      const newest = {
+        ...citySlot("newest", "Newest"),
+        updatedAt: "2026-12-24T00:00:00.000Z",
+      };
+      const unsupported = citySlot("unsupported", "Unsupported");
+      unsupported.metadata.generatorFingerprint = "unsupported";
+      selection.update([newest, unsupported, entered], entered.id);
+      selection.select(unsupported.id);
+      selection.update([newest, entered], entered.id);
+      expect(selection.snapshot.selected?.id).toBe(entered.id);
+      selection.update([unsupported, newest], entered.id);
+      expect(selection.snapshot.selected?.id).toBe(newest.id);
+      selection.update([unsupported], entered.id);
+      expect(selection.snapshot.selected).toBeUndefined();
+    });
   });
 });

@@ -12,6 +12,8 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
   let releaseTime = -Infinity;
   let pointerTime = 0;
   let focusTarget: { yaw: number; pitch: number } | undefined;
+  let followingCity = false;
+  let tap: { id: number; action: () => void } | undefined;
   const pointers = new Map<number, Pick<PointerEvent, "clientX" | "clientY">>();
 
   function pinchDistance() {
@@ -38,12 +40,19 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
       return { pitch, yaw, zoom };
     },
     focus([x, y, z]: readonly [number, number, number], viewY: number) {
+      followingCity = true;
       focusTarget = {
         yaw: Math.atan2(-x, -z),
         pitch: Math.atan2(y, Math.hypot(x, z)) - Math.asin(clamp(viewY, -1, 1)),
       };
       vx = vy = 0;
       releaseTime = -Infinity;
+    },
+    clearFocus() {
+      if (!followingCity) return;
+      followingCity = false;
+      focusTarget = undefined;
+      releaseTime = performance.now();
     },
     advance(now: number, seconds: number) {
       if (pointers.size) return;
@@ -60,9 +69,9 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
           pitch = focusTarget.pitch;
           focusTarget = undefined;
         }
-        releaseTime = now;
         return;
       }
+      if (followingCity) return;
       const damping = Math.exp(-MENU_PLANET.inertiaDecay * seconds);
       const integral = (1 - damping) / MENU_PLANET.inertiaDecay;
       const orbitTime = Math.min(
@@ -76,24 +85,45 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
       vx *= damping;
       vy *= damping;
     },
-    listen(canvas: HTMLCanvasElement, signal: AbortSignal) {
-      canvas.addEventListener(
+    listen(
+      surface: HTMLElement,
+      signal: AbortSignal,
+      input?: {
+        onGrab: () => void;
+        tapAction: (event: PointerEvent) => (() => void) | undefined;
+      },
+    ) {
+      surface.addEventListener(
         "pointerdown",
         (event) => {
           if (event.button !== 0 || pointers.size >= 2) return;
-          canvas.setPointerCapture(event.pointerId);
+          surface.setPointerCapture(event.pointerId);
+          const action = !pointers.size ? input?.tapAction(event) : undefined;
+          tap = action ? { id: event.pointerId, action } : undefined;
           pointers.set(event.pointerId, event);
           focusTarget = undefined;
+          followingCity = false;
+          input?.onGrab();
           pointerTime = event.timeStamp;
           vx = vy = 0;
         },
         { signal },
       );
-      canvas.addEventListener(
+      surface.addEventListener(
         "pointermove",
         (event) => {
           const previous = pointers.get(event.pointerId);
           if (!previous) return;
+          if (tap?.id === event.pointerId) {
+            if (
+              Math.hypot(
+                event.clientX - previous.clientX,
+                event.clientY - previous.clientY,
+              ) < MENU_PLANET.markerDragThreshold
+            )
+              return;
+            tap = undefined;
+          }
           const distance = pinchDistance();
           pointers.set(event.pointerId, event);
           if (pointers.size === 2) {
@@ -106,7 +136,7 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
           } else {
             const scale =
               MENU_PLANET.gestureRadians /
-              Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
+              Math.max(1, Math.min(surface.clientWidth, surface.clientHeight));
             const dx = (event.clientX - previous.clientX) * scale;
             const dy = (event.clientY - previous.clientY) * scale;
             const seconds = Math.max(1, event.timeStamp - pointerTime) / 1000;
@@ -127,7 +157,11 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
         { signal },
       );
       function release(event: PointerEvent) {
-        if (!pointers.delete(event.pointerId)) return;
+        const previous = pointers.get(event.pointerId);
+        if (!previous) return;
+        pointers.delete(event.pointerId);
+        const action = tap?.id === event.pointerId ? tap.action : undefined;
+        tap = undefined;
         if (pointers.size || event.type !== "pointerup") vx = vy = 0;
         const idleDamping = Math.exp(
           (-MENU_PLANET.inertiaDecay * (event.timeStamp - pointerTime)) / 1000,
@@ -135,13 +169,21 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
         vx *= idleDamping;
         vy *= idleDamping;
         releaseTime = pointerTime = event.timeStamp;
+        if (
+          event.type === "pointerup" &&
+          Math.hypot(
+            event.clientX - previous.clientX,
+            event.clientY - previous.clientY,
+          ) < MENU_PLANET.markerDragThreshold
+        )
+          action?.();
       }
       for (const event of [
         "pointerup",
         "pointercancel",
         "lostpointercapture",
       ] as const) {
-        canvas.addEventListener(event, release, { signal });
+        surface.addEventListener(event, release, { signal });
       }
     },
   };
