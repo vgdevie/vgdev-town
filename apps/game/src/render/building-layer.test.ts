@@ -20,7 +20,11 @@ import {
   validateLod1MaterialBudget,
 } from "./building-assets";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
-import { BuildingLayer, buildingLod } from "./building-layer";
+import {
+  BuildingLayer,
+  buildingLod,
+  buildingThreeLod,
+} from "./building-layer";
 import { buildingLodBlend } from "./building-lod-dither";
 
 it("keeps parked-vehicle instance bindings independent across chunks and removal", () => {
@@ -109,6 +113,29 @@ it("switches between detailed and simplified LOD with hysteresis", () => {
   expect(buildingLod(lodViewHeightMeters * 100, 1)).toBe(1);
   expect(buildingLod(100, 0, 80)).toBe(1);
   expect(buildingLod(100, 1, 200)).toBe(0);
+});
+
+it("switches between LOD0, LOD1 and one chunk LOD2 with hysteresis", () => {
+  const { lodViewHeightMeters, lod2ViewHeightMeters, lodHysteresisFraction } =
+    GAME_CONSTANTS.building;
+  expect(buildingThreeLod(lodViewHeightMeters - 1, 0)).toBe(0);
+  expect(buildingThreeLod(lodViewHeightMeters, 0)).toBe(1);
+  expect(
+    buildingThreeLod(lod2ViewHeightMeters - 1, 1),
+  ).toBe(1);
+  expect(buildingThreeLod(lod2ViewHeightMeters, 1)).toBe(2);
+  expect(
+    buildingThreeLod(
+      lod2ViewHeightMeters * (1 - lodHysteresisFraction),
+      2,
+    ),
+  ).toBe(1);
+  expect(
+    buildingThreeLod(
+      lodViewHeightMeters * (1 - lodHysteresisFraction) - 1,
+      1,
+    ),
+  ).toBe(0);
 });
 
 it("blends LODs across the hysteresis band in either zoom direction", () => {

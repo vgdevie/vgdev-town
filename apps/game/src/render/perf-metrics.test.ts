@@ -39,6 +39,9 @@ describe("perf metrics", () => {
     expect(
       meshCategory(fakeMesh("building-3,4-mass_a", ["LOD0", "building-3,4"])),
     ).toBe("buildings");
+    expect(meshCategory(fakeMesh("building-lod2-3,4"))).toBe(
+      "buildings_lod2",
+    );
     expect(meshCategory(fakeMesh("brush-preview"))).toBe("other");
   });
 

@@ -1258,6 +1258,7 @@ async function startGame(
           isFixture
             ? GAME_CONSTANTS.vegetation.densityMinPercent
             : treeDensityPercent,
+          mapTiles,
         )
       : undefined;
   if (testScene === "road_levels" && meshes) {

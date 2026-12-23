@@ -55,6 +55,7 @@ interface LoadedBuilding {
   materials: BuildingMaterials;
   metadata: BuildingMetadata;
   lod1Meshes: readonly Mesh[];
+  lod2Mesh: Mesh | undefined;
   transitionMaterials: readonly StandardMaterial[];
 }
 
@@ -70,7 +71,7 @@ interface PlacedNode {
   instance: PlacedBuildingInstance;
   levels: readonly [TransformNode, TransformNode];
   casters: readonly [AbstractMesh[], AbstractMesh[]];
-  casterLod?: 0 | 1;
+  casterLod?: 0 | 1 | 2;
   props: readonly [TransformNode, TransformNode];
   propMeshes: readonly Mesh[][];
   propSizeBands: readonly number[];
@@ -105,6 +106,14 @@ interface ChunkPropBatch {
   z: number;
 }
 
+interface ChunkLod2Batch {
+  root: TransformNode;
+  mesh: Mesh;
+  material: StandardMaterial;
+  x: number;
+  z: number;
+}
+
 function isBatchedProp(asset: string): boolean {
   const prop = propCatalogEntry(asset);
   return prop !== undefined && isBlenderProp(prop);
@@ -119,6 +128,35 @@ export function buildingLod(
   const threshold =
     lodViewHeightMeters * (current === 1 ? 1 - lodHysteresisFraction : 1);
   return viewHeight >= threshold ? 1 : 0;
+}
+
+export function buildingThreeLod(
+  viewHeight: number,
+  current: 0 | 1 | 2,
+  lodViewHeightMeters: number = GAME_CONSTANTS.building.lodViewHeightMeters,
+  lod2ViewHeightMeters: number = GAME_CONSTANTS.building.lod2ViewHeightMeters,
+): 0 | 1 | 2 {
+  const { lodHysteresisFraction } = GAME_CONSTANTS.building;
+  if (
+    current === 2 &&
+    viewHeight <
+      lod2ViewHeightMeters * (1 - lodHysteresisFraction)
+  ) {
+    return viewHeight >=
+      lodViewHeightMeters * (1 - lodHysteresisFraction)
+      ? 1
+      : 0;
+  }
+  if (
+    current === 1 &&
+    viewHeight <
+      lodViewHeightMeters * (1 - lodHysteresisFraction)
+  ) {
+    return 0;
+  }
+  if (viewHeight >= lod2ViewHeightMeters) return 2;
+  if (viewHeight >= lodViewHeightMeters) return 1;
+  return 0;
 }
 
 // MSFT_lod progressively replaces meshes after loading; expose both roots before cloning.
@@ -159,11 +197,12 @@ export class BuildingLayer {
   private readonly chunks = new Map<string, PlacedNode[]>();
   private readonly lotVehicleBatches = new Map<string, ChunkLotVehicleBatch>();
   private readonly propBatches = new Map<string, ChunkPropBatch>();
+  private readonly lod2Batches = new Map<string, ChunkLod2Batch>();
   private readonly versions = new Map<string, number>();
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
   private readonly fill: HemisphericLight;
-  private lod: 0 | 1 = 0;
+  private lod: 0 | 1 | 2 = 0;
   private readonly lodBlend = { fraction: 0 };
   private propLod: DecorationLod = 0;
   private propCullBand = 0;
@@ -204,6 +243,7 @@ export class BuildingLayer {
     propThreshold: number = GAME_CONSTANTS.vegetation.lodViewHeightMeters,
     vehicleThreshold: number = GAME_CONSTANTS.traffic.vehicleRender
       .rectLodViewHeightMeters,
+    lod2Threshold: number = GAME_CONSTANTS.building.lod2ViewHeightMeters,
   ): void {
     if (
       !Number.isFinite(height) ||
@@ -215,13 +255,20 @@ export class BuildingLayer {
       !Number.isFinite(propThreshold) ||
       propThreshold <= 0 ||
       !Number.isFinite(vehicleThreshold) ||
-      vehicleThreshold <= 0
+      vehicleThreshold <= 0 ||
+      !Number.isFinite(lod2Threshold) ||
+      lod2Threshold <= 0
     ) {
       throw new RangeError(
         "Building LOD view heights must be finite and positive.",
       );
     }
-    const lod = buildingLod(height, this.lod, buildingThreshold);
+    const lod = buildingThreeLod(
+      height,
+      this.lod,
+      buildingThreshold,
+      lod2Threshold,
+    );
     const previousBlend = this.lodBlend.fraction;
     this.lodBlend.fraction = buildingLodBlend(height, buildingThreshold);
     const propLod = decorationLod(height, this.propLod, propThreshold);
@@ -245,9 +292,15 @@ export class BuildingLayer {
     this.propLod = propLod;
     this.propCullBand = propCullBand;
     this.vehicleLod = vehicleLod;
+    for (const batch of this.lod2Batches.values()) {
+      batch.root.setEnabled(this.lod === 2);
+    }
+    for (const batch of this.lotVehicleBatches.values()) {
+      batch.root.setEnabled(this.vehicleLod === 1 && this.lod !== 2);
+    }
     if (vehicleLodChanged) {
       for (const batch of this.lotVehicleBatches.values()) {
-        batch.root.setEnabled(this.vehicleLod === 1);
+        batch.root.setEnabled(this.vehicleLod === 1 && lod !== 2);
       }
     }
     for (const nodes of this.chunks.values()) {
@@ -259,7 +312,7 @@ export class BuildingLayer {
   /** Placed buildings and active LOD levels, for performance diagnostics. */
   get diagnostics(): {
     buildings: number;
-    buildingLod: 0 | 1;
+    buildingLod: 0 | 1 | 2;
     propLod: DecorationLod;
     propCullBand: number;
     lotVehicleLod: 0 | 1;
@@ -307,6 +360,7 @@ export class BuildingLayer {
         );
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
         this.buildPropBatch(key, cx * size, cz * size, nodes, loaded);
+        this.buildLod2Batch(key, cx * size, cz * size, nodes, loaded);
         this.setLotBillboards(
           key,
           nodes.flatMap(({ instance, propMeshes, propSizeBands }, index) => {
@@ -371,6 +425,9 @@ export class BuildingLayer {
       for (const group of batch.groups) this.updateLotVehicleMatrices(group);
     }
     for (const batch of this.propBatches.values()) {
+      batch.root.position.set(batch.x - originX, 0, batch.z - originZ);
+    }
+    for (const batch of this.lod2Batches.values()) {
       batch.root.position.set(batch.x - originX, 0, batch.z - originZ);
     }
   }
@@ -478,8 +535,9 @@ export class BuildingLayer {
     this.fill.dispose();
     for (const asset of this.assets.values()) {
       void asset.then(
-        ({ container, materials, transitionMaterials }) => {
+        ({ container, materials, transitionMaterials, lod2Mesh }) => {
           container.dispose();
+          lod2Mesh?.dispose(false, false);
           materials.dispose();
           for (const material of transitionMaterials) material.dispose();
         },
@@ -535,6 +593,36 @@ export class BuildingLayer {
         );
         if (!(lod0Root instanceof TransformNode)) {
           throw new Error("Building GLB is missing the LOD0 transform node.");
+        }
+        const lod2Root = container.transformNodes.find(
+          (node) => node.name === "LOD2",
+        );
+        let lod2Mesh: Mesh | undefined;
+        if (lod2Root instanceof TransformNode) {
+          const lod2Meshes = lod2Root
+            .getChildMeshes(false)
+            .filter((mesh): mesh is Mesh =>
+              mesh instanceof Mesh && mesh.getTotalVertices() > 0,
+            )
+            .map((mesh) => mesh.clone(`${assetId}-lod2-template`));
+          if (lod2Meshes.length > 0) {
+            lod2Mesh =
+              lod2Meshes.length === 1
+                ? lod2Meshes[0]
+                : Mesh.MergeMeshes(
+                    lod2Meshes,
+                    true,
+                    true,
+                    undefined,
+                    false,
+                    false,
+                  ) ?? undefined;
+            if (!lod2Mesh) {
+              throw new Error(`Could not merge building LOD2 ${assetId}.`);
+            }
+            lod2Mesh.name = `${assetId}-lod2-template`;
+            lod2Mesh.setEnabled(false);
+          }
         }
         const nearMaterials = new Set(
           lod0Root
@@ -594,6 +682,7 @@ export class BuildingLayer {
           materials,
           metadata,
           lod1Meshes: mergedMeshes,
+          lod2Mesh,
           transitionMaterials,
         };
       })();
@@ -747,6 +836,18 @@ export class BuildingLayer {
   }
 
   private updateLod(node: PlacedNode): void {
+    if (this.lod === 2) {
+      for (const level of [0, 1] as const) {
+        node.props[level].setEnabled(false);
+        node.levels[level].setEnabled(false);
+      }
+      node.vehicles.setEnabled(false);
+      if (node.casterLod !== 2) {
+        this.removeCasters(node);
+        node.casterLod = 2;
+      }
+      return;
+    }
     const bands =
       this.propLod === 0 ? node.propSizeBands : node.simplePropSizeBands;
     node.propMeshes[this.propLod]?.forEach((mesh, index) =>
@@ -767,7 +868,7 @@ export class BuildingLayer {
   }
 
   private removeCasters(node: PlacedNode): void {
-    if (node.casterLod === undefined) return;
+    if (node.casterLod === undefined || node.casterLod === 2) return;
     for (const mesh of node.casters[node.casterLod]) this.shadows?.remove(mesh);
   }
 
@@ -789,7 +890,77 @@ export class BuildingLayer {
     this.removeLotVehicleBatch(key);
     this.propBatches.get(key)?.root.dispose(false, false);
     this.propBatches.delete(key);
+    const oldLod2 = this.lod2Batches.get(key);
+    oldLod2?.root.dispose(false, false);
+    oldLod2?.material.dispose();
+    this.lod2Batches.delete(key);
     if (this.chunks.delete(key) && !this.disposed) this.reportCount();
+  }
+
+  private buildLod2Batch(
+    key: string,
+    x: number,
+    z: number,
+    nodes: readonly PlacedNode[],
+    loaded: readonly LoadedBuilding[],
+  ): void {
+    const lod2Batch = this.lod2Batches.get(key);
+    lod2Batch?.root.dispose(false, false);
+    lod2Batch?.material.dispose();
+    this.lod2Batches.delete(key);
+    const templates = loaded
+      .map((building) => building.lod2Mesh)
+      .filter((mesh): mesh is Mesh => mesh !== undefined);
+    if (templates.length === 0) return;
+    const parts: Mesh[] = [];
+    const tile = GAME_CONSTANTS.grid.metersPerTile;
+    for (const [index, node] of nodes.entries()) {
+      const template = loaded[index]?.lod2Mesh;
+      if (!template) continue;
+      const halfWidth = (node.instance.width * tile) / 2;
+      const halfDepth = (node.instance.depth * tile) / 2;
+      const anchor = buildingAnchor(node.instance, x, z);
+      const offset = Vector3.TransformCoordinates(
+        new Vector3(-halfWidth, 0, -halfDepth),
+        Matrix.RotationY(anchor.rotationY),
+      );
+      const clone = template.clone(
+        `building-lod2-${key}-${node.instance.originX}-${node.instance.originZ}`,
+      );
+      clone.position.set(
+        anchor.x + offset.x,
+        anchor.y + offset.y,
+        anchor.z + offset.z,
+      );
+      clone.rotation.y = anchor.rotationY;
+      clone.bakeCurrentTransformIntoVertices();
+      clone.useVertexColors = true;
+      parts.push(clone);
+    }
+    if (parts.length === 0) return;
+    const merged =
+      parts.length === 1
+        ? parts[0]
+        : Mesh.MergeMeshes(parts, true, true, undefined, false, false);
+    if (!merged) {
+      throw new Error(`Could not build building LOD2 batch ${key}.`);
+    }
+    const material = new StandardMaterial(
+      `building-lod2-material-${key}`,
+      this.scene,
+    );
+    material.specularColor.setAll(0);
+    merged.material = material;
+    merged.useVertexColors = true;
+    merged.name = `building-lod2-${key}`;
+    merged.isPickable = false;
+    merged.receiveShadows = false;
+    merged.layerMask |= buildingLightMask;
+    const root = new TransformNode(`building-lod2-root-${key}`, this.scene);
+    root.position.set(x - this.originX, 0, z - this.originZ);
+    merged.parent = root;
+    root.setEnabled(this.lod === 2);
+    this.lod2Batches.set(key, { root, mesh: merged, material, x, z });
   }
 
   private buildPropBatch(
@@ -847,7 +1018,7 @@ export class BuildingLayer {
   }
 
   private updatePropBatch(batch: ChunkPropBatch): void {
-    batch.root.setEnabled(this.propLod === 1);
+    batch.root.setEnabled(this.propLod === 1 && this.lod !== 2);
     if (this.propLod !== 1) return;
     for (const { mesh, sizeBands } of batch.groups) {
       const hidden = sizeBands.findIndex((band) => band <= this.propCullBand);

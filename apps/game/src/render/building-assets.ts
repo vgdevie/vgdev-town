@@ -301,6 +301,11 @@ export class BuildingMaterials {
       (mesh) => mesh.name === "LOD1-facade" || mesh.name === "LOD1-surfaces",
     );
     if (meshes.length > 0 && baked) return this.useBakedLod1(meshes);
+    if (meshes.length > 0) {
+      console.warn(
+        `[building-assets] ${this.assetDirectory} has no baked LOD1-facade/LOD1-surfaces pair; using the legacy merged LOD1 fallback.`,
+      );
+    }
     const facadeMeshes: Mesh[] = [];
     const flatMeshes: Mesh[] = [];
     for (const mesh of meshes) {

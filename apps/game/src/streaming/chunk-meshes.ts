@@ -19,7 +19,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial.js";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh.js";
 import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
-import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { GAME_CONSTANTS, type RoadProfileId } from "@vgdev/shared";
 import {
   createChunkTerrainMaterial,
@@ -54,6 +54,7 @@ import type {
   RoadLevelGroup,
   RoadWallGeometry,
 } from "./road-geometry";
+import { planChunks, type CameraFootprint } from "./chunk-plan";
 
 interface RenderedRoads {
   mesh: Mesh;
@@ -104,6 +105,7 @@ export class ChunkMeshSet {
     readonly RoadLevelGroup[]
   >();
   private readonly chunks = new Map<string, RenderedChunk>();
+  private readonly loadingCoverage = new Map<string, Mesh>();
   private readonly lotBillboards = new Map<
     string,
     readonly NatureBillboardInstance[]
@@ -137,6 +139,7 @@ export class ChunkMeshSet {
     private readonly seed: bigint = 0n,
     treeDensityPercent: number = GAME_CONSTANTS.vegetation
       .defaultDensityPercent,
+    private readonly mapTiles: number = 0,
   ) {
     this.validateTreeDensity(treeDensityPercent);
     this.treeDensityPercent = treeDensityPercent;
@@ -165,6 +168,7 @@ export class ChunkMeshSet {
       throw new Error("Invalid vegetation suppression mask.");
     }
     const id = `${cx},${cz}`;
+    this.removeLoadingCoverage(cx, cz);
     const existing = this.chunks.get(id);
     if (existing) {
       this.applyGeometry(existing.ground, geometry);
@@ -284,11 +288,86 @@ export class ChunkMeshSet {
     this.chunks.delete(id);
   }
 
+  updateCamera(camera: CameraFootprint): void {
+    if (
+      this.mapTiles <= 0 ||
+      !Number.isInteger(this.mapTiles) ||
+      this.mapTiles % (GAME_CONSTANTS.grid.tilesPerChunkEdge * 2) !== 0
+    ) {
+      return;
+    }
+    const desired = new Set<string>();
+    for (const zone of planChunks(camera, this.mapTiles, 0)) {
+      if (!zone.visible) continue;
+      const id = `${zone.cx},${zone.cz}`;
+      desired.add(id);
+      if (!this.chunks.has(id) && !this.loadingCoverage.has(id)) {
+        const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+        const mesh = MeshBuilder.CreateGround(
+          `chunk-loading-${id}`,
+          { width: size, height: size },
+          this.scene,
+        );
+        const material = new StandardMaterial(
+          `chunk-loading-material-${id}`,
+          this.scene,
+        );
+        material.disableLighting = true;
+        material.diffuseColor.set(0.32, 0.36, 0.42);
+        material.emissiveColor.set(0.32, 0.36, 0.42);
+        material.backFaceCulling = false;
+        material.alpha = 0.9;
+        mesh.material = material;
+        mesh.isPickable = false;
+        mesh.position.set(
+          (zone.cx + 0.5) * size - this.originX,
+          0.25,
+          (zone.cz + 0.5) * size - this.originZ,
+        );
+        this.loadingCoverage.set(id, mesh);
+      }
+    }
+    for (const [id, mesh] of this.loadingCoverage) {
+      if (desired.has(id) && !this.chunks.has(id)) continue;
+      mesh.material?.dispose();
+      mesh.dispose();
+      this.loadingCoverage.delete(id);
+    }
+  }
+
+  clearLoadingCoverage(): void {
+    for (const mesh of this.loadingCoverage.values()) {
+      mesh.material?.dispose();
+      mesh.dispose();
+    }
+    this.loadingCoverage.clear();
+  }
+
+  private removeLoadingCoverage(cx: number, cz: number): void {
+    const id = `${cx},${cz}`;
+    const mesh = this.loadingCoverage.get(id);
+    if (!mesh) return;
+    mesh.material?.dispose();
+    mesh.dispose();
+    this.loadingCoverage.delete(id);
+  }
+
   setOrigin(x: number, z: number): void {
     this.originX = x;
     this.originZ = z;
     for (const chunk of this.chunks.values()) {
       this.position(chunk);
+    }
+    for (const [id, mesh] of this.loadingCoverage) {
+      const separator = id.indexOf(",");
+      const cx = Number(id.slice(0, separator));
+      const cz = Number(id.slice(separator + 1));
+      const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+      mesh.position.set(
+        (cx + 0.5) * size - x,
+        0.25,
+        (cz + 0.5) * size - z,
+      );
     }
   }
 
@@ -464,6 +543,7 @@ export class ChunkMeshSet {
   }
 
   dispose(): void {
+    this.clearLoadingCoverage();
     for (const { cx, cz } of [...this.chunks.values()]) {
       this.remove(cx, cz);
     }

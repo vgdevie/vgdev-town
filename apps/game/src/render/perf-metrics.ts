@@ -10,6 +10,7 @@ export const MESH_CATEGORIES = [
   "nature",
   "nature_far",
   "buildings",
+  "buildings_lod2",
   "lot_props",
   "lot_vehicles",
   "vehicles",
@@ -27,6 +28,7 @@ const NAME_RULES: readonly (readonly [RegExp, MeshCategory])[] = [
   [/^(roads|bridgeSurface)-/, "roads"],
   [/^(walls|roadBarriers|bridgeBarriers|bridgeStructure)-/, "walls"],
   [/^water-/, "water"],
+  [/^building-lod2-/, "buildings_lod2"],
 ];
 
 const MAX_PARENT_DEPTH = 8;

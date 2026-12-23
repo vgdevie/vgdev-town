@@ -1269,7 +1269,7 @@ test("building tool previews and places buildings with LODs @ui", async ({
       };
       const near = sample(1);
       const nearCasters = shadowCasters();
-      const far = sample(640, undefined, undefined, undefined, 320);
+      const far = sample(600, undefined, undefined, undefined, 320);
       const farCasters = shadowCasters();
       const litLod1 = node.anchor
         .getChildMeshes()

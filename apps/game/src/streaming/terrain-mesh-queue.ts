@@ -23,6 +23,8 @@ interface MeshTarget {
     water: WaterGeometry,
   ): void;
   remove(cx: number, cz: number): void;
+  updateCamera?(camera: CameraFootprint): void;
+  clearLoadingCoverage?(): void;
   dispose?(): void;
 }
 
@@ -158,6 +160,7 @@ export class TerrainMeshQueue {
   updateCamera(camera: CameraFootprint): void {
     this.assertActive();
     this.lastCamera = camera;
+    this.target.updateCamera?.(camera);
     this.dispatch(camera);
   }
 
