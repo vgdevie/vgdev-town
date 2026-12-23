@@ -65,7 +65,7 @@ import {
   isAutosaveGeneratorCompatible,
   loadCitySlots,
   loadCurrentCityId,
-  saveCitySlot,
+  saveCityLocation,
   saveAutosave,
   selectCurrentCity,
   type NewCitySlot,
@@ -396,6 +396,7 @@ let newGameMenu: NewGameMenu | undefined;
 let savedSlot: SavedCitySlot | undefined;
 let savedCities: SavedCitySlot[] = [];
 const citySelection = createCitySelection();
+const damagedCityNotices = new Set<string>();
 let lastEnteredCityId: string | undefined;
 let currentCityId = "";
 let currentCityName = "";
@@ -439,6 +440,7 @@ async function restoreCityLocations(
     let planet = world?.planet;
     if (
       !planet &&
+      isAutosaveGeneratorCompatible(city.metadata) &&
       world?.source?.kind === "generated" &&
       /^\d+$/.test(world.source.seed) &&
       typeof world.source.preset === "string"
@@ -455,7 +457,7 @@ async function restoreCityLocations(
           worldJson: { ...world, planet },
         },
       };
-      await saveCitySlot(withLocation);
+      await saveCityLocation(city.id, planet);
       updated.push(withLocation);
     } else {
       updated.push(city);
@@ -524,6 +526,11 @@ function stopCurrentGame(
   backgroundLoadGeneration++;
   backgroundCityLoad = undefined;
   retainedCity = undefined;
+  activeWorldParameters = undefined;
+  if (autosaveTimer !== undefined) {
+    window.clearTimeout(autosaveTimer);
+    autosaveTimer = undefined;
+  }
   worldLoading.hide();
   perfMeta = undefined;
   if (perfPanel) perfPanel.button.hidden = true;
@@ -557,16 +564,7 @@ function stopCurrentGame(
 }
 
 function beginBackgroundCityLoad(city: SavedCitySlot): void {
-  if (
-    backgroundCityLoad?.cityId === city.id &&
-    backgroundCityLoad.status !== "ready"
-  )
-    return;
-  if (
-    backgroundCityLoad?.cityId === city.id &&
-    backgroundCityLoad.status === "ready"
-  )
-    return;
+  if (backgroundCityLoad?.cityId === city.id) return;
 
   const canResumeRetainedCity =
     retainedCity?.id === city.id && simulationClient?.isReady() === true;
@@ -629,11 +627,19 @@ function enterBackgroundCity(): void {
   if (!load || load.status !== "ready") return;
   const city = citySelection.snapshot.selected;
   if (city?.id !== load.cityId) return;
+  if (!load.enter || !simulationClient?.isReady()) {
+    reportBackgroundLoadError(
+      new Error("The prepared city is no longer ready."),
+      load.generation,
+    );
+    return;
+  }
+  load.enter();
   savedSlot = city;
   currentCityId = city.id;
   currentCityName = city.name;
   lastEnteredCityId = city.id;
-  void selectCurrentCity(city.id).catch(reportSaveError);
+  void queueAutosave(() => selectCurrentCity(city.id)).catch(reportSaveError);
   backgroundCityLoad = undefined;
   worldLoading.hide();
   applicationRoot.dataset.worldStatus = "ready";
@@ -651,7 +657,6 @@ function enterBackgroundCity(): void {
     mainMenuButton.root.hidden = false;
     mainMenuButton.root.disabled = false;
   }
-  load.enter?.();
   retainedCity = undefined;
 }
 
@@ -664,67 +669,88 @@ function createNewCityAfterLoadError(): void {
 function flushAutosave(): Promise<void> {
   const client = simulationClient;
   const world = activeWorldParameters;
-  if (!client || !world || backgroundCityLoad || isTestMode || waterPreview)
+  if (
+    !client?.isReady() ||
+    !world ||
+    !currentCityId ||
+    !cameraStateSnapshot ||
+    backgroundCityLoad ||
+    isTestMode ||
+    waterPreview
+  )
     return autosaveQueue;
+  const city: NewCitySlot = {
+    id: currentCityId,
+    name: currentCityName,
+    camera: cameraStateSnapshot(),
+    thumbnail: activeMiniMap?.createSnapshot(),
+  };
+  return queueAutosave(async () => {
+    const { chunks, tripMarkers, trafficState } = await client.exportWorld();
+    const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
+    const halfMap = mapTiles / 2;
+    const currentCity = savedCities.find((entry) => entry.id === city.id);
+    const presetForLocation = preset as CityPreset;
+    const planet =
+      currentCity?.metadata.worldJson?.planet ??
+      choosePlanetLocation(
+        seed,
+        presetForLocation,
+        savedCities
+          .filter((entry) => entry.id !== city.id)
+          .flatMap(({ metadata }) =>
+            metadata.worldJson?.planet ? [metadata.worldJson.planet] : [],
+          ),
+      );
+    const slot: SavedWorldMetadata = {
+      generatorFingerprint: AUTOSAVE_GENERATOR_FINGERPRINT,
+      worldJson: {
+        version: 1,
+        type: "finite",
+        bounds: {
+          min_x: -halfMap,
+          min_z: -halfMap,
+          max_x: halfMap - 1,
+          max_z: halfMap - 1,
+        },
+        sea_level: seaLevelSteps,
+        planet,
+        regional_locked: regionalLocked,
+        source: { kind: "generated", seed, preset },
+        debug: { trip_markers: tripMarkers },
+      },
+      chunks,
+      traffic: trafficState,
+    };
+    const enteringNewCity =
+      client === simulationClient &&
+      city.id === currentCityId &&
+      city.id !== lastEnteredCityId;
+    await saveAutosave(slot, city, enteringNewCity);
+    savedCities = await loadCitySlots(reportDamagedCity);
+    if (client === simulationClient && city.id === currentCityId) {
+      savedSlot = savedCities.find(({ id }) => id === city.id);
+      if (enteringNewCity) lastEnteredCityId = city.id;
+    }
+    citySelection.update(savedCities, lastEnteredCityId);
+    renderCitySelection();
+  });
+}
+
+function queueAutosave(write: () => Promise<void>): Promise<void> {
   const save = autosaveQueue
     .catch((error: unknown) => {
-      console.error("Previous autosave failed; retrying.", error);
+      console.error("Previous save failed.", error);
     })
-    .then(async () => {
-      const { chunks, tripMarkers, trafficState } = await client.exportWorld();
-      const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
-      const halfMap = mapTiles / 2;
-      const currentCity =
-        savedCities.find((city) => city.id === currentCityId) ?? savedSlot;
-      const presetForLocation = preset as CityPreset;
-      const planet =
-        currentCity?.metadata.worldJson.planet ??
-        choosePlanetLocation(
-          seed,
-          presetForLocation,
-          savedCities
-            .filter((city) => city.id !== currentCityId)
-            .flatMap((city) =>
-              city.metadata.worldJson.planet
-                ? [city.metadata.worldJson.planet]
-                : [],
-            ),
-        );
-      const slot: SavedWorldMetadata = {
-        generatorFingerprint: AUTOSAVE_GENERATOR_FINGERPRINT,
-        worldJson: {
-          version: 1,
-          type: "finite",
-          bounds: {
-            min_x: -halfMap,
-            min_z: -halfMap,
-            max_x: halfMap - 1,
-            max_z: halfMap - 1,
-          },
-          sea_level: seaLevelSteps,
-          planet,
-          regional_locked: regionalLocked,
-          source: { kind: "generated", seed, preset },
-          debug: { trip_markers: tripMarkers },
-        },
-        chunks,
-        traffic: trafficState,
-      };
-      const city: NewCitySlot = {
-        id: currentCityId || (currentCityId = createCityId()),
-        name: currentCityName || uiStrings.newGameDefaultCityName,
-        camera: cameraStateSnapshot?.(),
-        thumbnail: activeMiniMap?.createSnapshot(),
-      };
-      await saveAutosave(slot, city);
-      savedCities = await loadCitySlots();
-      savedSlot = savedCities.find(({ id }) => id === city.id);
-      lastEnteredCityId = city.id;
-      citySelection.update(savedCities, lastEnteredCityId);
-      renderCitySelection();
-    });
+    .then(write);
   autosaveQueue = save;
   return save;
+}
+
+function reportDamagedCity(error: Error): void {
+  if (damagedCityNotices.has(error.message)) return;
+  damagedCityNotices.add(error.message);
+  reportSaveError(error);
 }
 
 function reportSaveError(error: unknown): void {
@@ -805,13 +831,14 @@ async function startGame(
     treeDensityPercent,
     regionalLocked,
   } = worldParameters;
-  activeWorldParameters = {
+  const autosaveParameters = {
     seed,
     preset,
     mapTiles,
     seaLevelSteps,
     regionalLocked,
   };
+  if (!background) activeWorldParameters = autosaveParameters;
   const benchTrafficConfig =
     trafficBenchOptions ??
     (options?.trafficBench
@@ -874,8 +901,10 @@ async function startGame(
     maxX: worldBounds.maxX + ringTiles,
     maxZ: worldBounds.maxZ + ringTiles,
   };
-  applicationRoot.dataset.worldStatus = "generating";
-  if (!background) overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
+  if (!background) {
+    applicationRoot.dataset.worldStatus = "generating";
+    overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
+  }
   // The mesh worker loads its module and WASM while the benchmark city is built.
   const earlyMeshWorker = benchTrafficScene
     ? new Worker(new URL("./streaming/mesh-worker.ts", import.meta.url), {
@@ -901,8 +930,10 @@ async function startGame(
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
     return;
   const worldReadyAt = performance.now();
-  applicationRoot.dataset.worldStatus = "ready";
-  if (!background) overlay.setStatus("Generated world ready");
+  if (!background) {
+    applicationRoot.dataset.worldStatus = "ready";
+    overlay.setStatus("Generated world ready");
+  }
 
   let fatalWorkerError: SimulationError | undefined;
   client.sendCommand({
@@ -915,6 +946,12 @@ async function startGame(
   };
   const unsubscribeClientError = trackClientSubscription(
     client.onError((error) => {
+      if (
+        background &&
+        !backgroundEntered &&
+        backgroundCityLoad?.generation !== backgroundGeneration
+      )
+        return;
       if (error.fatal) {
         reportWorkerFailure(error);
       } else {
@@ -1001,6 +1038,7 @@ async function startGame(
   const commandsReadyAt = performance.now();
   if (testScene === null && !waterPreview) {
     const scheduleAutosave = () => {
+      if (!backgroundEntered || client !== simulationClient) return;
       if (autosaveTimer !== undefined) window.clearTimeout(autosaveTimer);
       autosaveTimer = window.setTimeout(() => {
         autosaveTimer = undefined;
@@ -1061,6 +1099,7 @@ async function startGame(
     if (backgroundCityLoad?.generation === backgroundGeneration) {
       backgroundCityLoad.enter = () => {
         backgroundEntered = true;
+        activeWorldParameters = autosaveParameters;
         renderer.engine.maxFPS = gameMaxFps;
         client.sendCommand({ t: "sim.speed", value: 1 });
       };
@@ -1281,10 +1320,7 @@ async function startGame(
   let miniMap: MiniMap | undefined;
   const reportMeshError = (error: Error) => {
     console.error(error);
-    if (
-      backgroundGeneration !== undefined &&
-      backgroundCityLoad?.generation === backgroundGeneration
-    ) {
+    if (backgroundGeneration !== undefined && !backgroundEntered) {
       reportBackgroundLoadError(error, backgroundGeneration);
       return;
     }
@@ -1558,7 +1594,7 @@ async function startGame(
       : undefined;
   activeMiniMap = miniMap;
   if (!benchTrafficScene) miniMap?.startScan();
-  if (testScene === null && !waterPreview) {
+  if (testScene === null && !waterPreview && !background) {
     void flushAutosave().catch(reportSaveError);
   }
   const disposeBeforeScene = disposeStreaming;
@@ -3571,12 +3607,10 @@ if (isTestMode || waterPreview) {
   const openMenu = (cities: readonly SavedCitySlot[]) => {
     savedCities = [...cities];
     citySelection.update(savedCities, lastEnteredCityId);
-    savedSlot = citySelection.snapshot.selected;
-    currentCityId = savedSlot?.id ?? createCityId();
-    currentCityName = savedSlot?.name ?? uiStrings.newGameDefaultCityName;
+    const selected = citySelection.snapshot.selected;
     const hasContinue =
-      savedSlot !== undefined &&
-      isAutosaveGeneratorCompatible(savedSlot.metadata);
+      selected !== undefined &&
+      isAutosaveGeneratorCompatible(selected.metadata);
     if (
       (!hasContinue && savedCities.length > 0) ||
       savedCities.some(
@@ -3632,7 +3666,7 @@ if (isTestMode || waterPreview) {
       newGameMenu.show();
     }
   };
-  void Promise.all([loadCitySlots(), loadCurrentCityId()])
+  void Promise.all([loadCitySlots(reportDamagedCity), loadCurrentCityId()])
     .then(async ([cities, currentId]) => {
       lastEnteredCityId = currentId;
       openMenu(await restoreCityLocations(cities));

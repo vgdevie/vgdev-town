@@ -246,7 +246,8 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
 
 async function readCityRecords(
   database: IDBDatabase,
-): Promise<SavedCitySlot[]> {
+  onDamaged?: (error: Error) => void,
+): Promise<{ slots: SavedCitySlot[]; hasCityRecords: boolean }> {
   const transaction = database.transaction(STORE_NAME, "readonly");
   const done = transactionDone(transaction);
   const store = transaction.objectStore(STORE_NAME);
@@ -256,14 +257,22 @@ async function readCityRecords(
   ]);
   await done;
   const slots: SavedCitySlot[] = [];
+  let hasCityRecords = false;
   for (let index = 0; index < keys.length; index += 1) {
     const key = keys[index];
     if (typeof key !== "string" || !key.startsWith(CITY_SLOT_PREFIX)) continue;
+    hasCityRecords = true;
     const record = records[index];
-    if (!validateCitySlot(record)) {
-      throw new Error(
+    if (
+      !validateCitySlot(record) ||
+      key !== `${CITY_SLOT_PREFIX}${record.id}`
+    ) {
+      const error = new Error(
         `City save "${key}" is damaged or incomplete. It has not been deleted.`,
       );
+      if (!onDamaged) throw error;
+      onDamaged(error);
+      continue;
     }
     slots.push({
       id: record.id,
@@ -275,14 +284,20 @@ async function readCityRecords(
       metadata: record.metadata,
     });
   }
-  return slots.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  slots.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { slots, hasCityRecords };
 }
 
-export async function loadCitySlots(): Promise<SavedCitySlot[]> {
+export async function loadCitySlots(
+  onDamaged?: (error: Error) => void,
+): Promise<SavedCitySlot[]> {
   const database = await openDatabase();
   try {
-    const slots = await readCityRecords(database);
-    if (slots.length) return slots;
+    const { slots, hasCityRecords } = await readCityRecords(
+      database,
+      onDamaged,
+    );
+    if (hasCityRecords) return slots;
     const transaction = database.transaction(STORE_NAME, "readonly");
     const done = transactionDone(transaction);
     const legacy = await requestResult(
@@ -328,26 +343,37 @@ export async function selectCurrentCity(id: string): Promise<void> {
   }
 }
 
-export async function saveCitySlot(city: SavedCitySlot): Promise<void> {
+export async function saveCityLocation(
+  id: string,
+  planet: PlanetLocation,
+): Promise<void> {
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readwrite");
     const done = transactionDone(transaction);
-    const previousRequest = transaction
-      .objectStore(STORE_NAME)
-      .get(`${CITY_SLOT_PREFIX}${city.id}`);
+    const store = transaction.objectStore(STORE_NAME);
+    const key = `${CITY_SLOT_PREFIX}${id}`;
+    const previousRequest = store.get(key);
     previousRequest.onsuccess = () => {
-      const previous = validateCitySlot(previousRequest.result)
-        ? previousRequest.result
-        : undefined;
-      transaction.objectStore(STORE_NAME).put(
+      const previous = previousRequest.result;
+      if (
+        !validateCitySlot(previous) ||
+        previous.id !== id ||
+        !isAutosaveGeneratorCompatible(previous.metadata)
+      ) {
+        transaction.abort();
+        return;
+      }
+      if (previous.metadata.worldJson.planet) return;
+      store.put(
         {
-          version: 2,
-          ...city,
-          createdAt: previous?.createdAt ?? city.createdAt,
-          updatedAt: new Date().toISOString(),
+          ...previous,
+          metadata: {
+            ...previous.metadata,
+            worldJson: { ...previous.metadata.worldJson, planet },
+          },
         } satisfies CitySlotRecord,
-        `${CITY_SLOT_PREFIX}${city.id}`,
+        key,
       );
     };
     previousRequest.onerror = () => transaction.abort();
@@ -365,6 +391,7 @@ export async function loadAutosave(): Promise<SavedWorldMetadata | undefined> {
 export async function saveAutosave(
   metadata: SavedWorldMetadata,
   city: NewCitySlot,
+  markCurrent = false,
 ): Promise<void> {
   const database = await openDatabase();
   try {
@@ -397,7 +424,7 @@ export async function saveAutosave(
         metadata,
       };
       store.put(record, key);
-      store.put(city.id, CURRENT_CITY_KEY);
+      if (markCurrent) store.put(city.id, CURRENT_CITY_KEY);
     };
     previousRequest.onerror = () => transaction.abort();
     await done;

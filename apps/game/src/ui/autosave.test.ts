@@ -7,6 +7,7 @@ import {
   loadCurrentCityId,
   SAVE_DATABASE_NAME,
   saveAutosave,
+  saveCityLocation,
   selectCurrentCity,
   type SavedWorldMetadata,
 } from "./autosave";
@@ -91,12 +92,18 @@ describe("city save slots", () => {
   it("keeps autosaves isolated by city and restores the selected slot", async () => {
     await seedLegacyAutosave(makeMetadata());
     await loadCitySlots();
-    await saveAutosave(makeMetadata(), {
-      id: "new-city",
-      name: "North Shore",
-      camera: { x: 120, z: 90, alpha: 1.2, zoom: 64 },
-      thumbnail: "data:image/png;base64,AA==",
-    });
+    await saveAutosave(
+      makeMetadata(),
+      {
+        id: "new-city",
+        name: "North Shore",
+        camera: { x: 120, z: 90, alpha: 1.2, zoom: 64 },
+        thumbnail: "data:image/png;base64,AA==",
+      },
+      true,
+    );
+    expect(await loadCurrentCityId()).toBe("new-city");
+    await selectCurrentCity("legacy-autosave");
     await saveAutosave(makeMetadata(), {
       id: "new-city",
       name: "North Shore",
@@ -113,9 +120,47 @@ describe("city save slots", () => {
       camera: { x: 120, z: 90, alpha: 1.2, zoom: 64 },
       thumbnail: "data:image/png;base64,AA==",
     });
-    expect(await loadCurrentCityId()).toBe("new-city");
-
-    await selectCurrentCity("legacy-autosave");
     expect(await loadCurrentCityId()).toBe("legacy-autosave");
+  });
+
+  it("keeps readable cities when another stored record is damaged", async () => {
+    await seedLegacyAutosave(makeMetadata());
+    const [legacy] = await loadCitySlots();
+    const damaged = { version: 2, id: "damaged" };
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(SAVE_DATABASE_NAME, 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(storeName, "readwrite");
+      const store = transaction.objectStore(storeName);
+      store.put(damaged, "city:damaged");
+      store.put("damaged", "current-city");
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    const report = vi.fn();
+    const planet = { lat: 10, lon: 12 };
+    await saveCityLocation(legacy.id, planet);
+    const [restored] = await loadCitySlots(report);
+    expect(restored.metadata.worldJson.planet).toEqual(planet);
+    expect(restored.updatedAt).toBe(legacy.updatedAt);
+    expect(report).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        message: expect.stringContaining("city:damaged"),
+      }),
+    );
+    const remaining = await new Promise((resolve, reject) => {
+      const get = database
+        .transaction(storeName)
+        .objectStore(storeName)
+        .get("city:damaged");
+      get.onsuccess = () => resolve(get.result);
+      get.onerror = () => reject(get.error);
+    });
+    database.close();
+    expect(remaining).toEqual(damaged);
+    expect(await loadCurrentCityId()).toBe("damaged");
   });
 });

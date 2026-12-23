@@ -67,7 +67,11 @@ async function seedCities(page: Page, names: string[]) {
                   type: "finite",
                   bounds: { min_x: 0, min_z: 0, max_x: 127, max_z: 127 },
                   sea_level: 0,
-                  source: { kind: "generated", seed: "42", preset: "coast" },
+                  source: {
+                    kind: "generated",
+                    seed: String(42 + index),
+                    preset: "coast",
+                  },
                   planet: { lat: 10, lon: index * 4 },
                 },
                 chunks: [],
@@ -426,6 +430,190 @@ test("city switching remains usable during background loading and a rotation wit
     .toBe(0);
   await page.locator("#world-loading-cancel").click();
   await expect(loading).toBeHidden();
+});
+
+test("only the latest prepared city enters and owns its autosave @ui @chunks", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const original = Worker.prototype.postMessage;
+    const blocked = new Map<string, Worker>();
+    const seeds = new WeakMap<Worker, string>();
+    Worker.prototype.postMessage = function (message, ...args) {
+      const app = document.querySelector<HTMLElement>("#app");
+      if (message?.t === "world.init" && app) {
+        const seed = String(message.source.seed);
+        seeds.set(this, seed);
+        app.dataset.startedSeed = seed;
+        if (seed !== "44") {
+          blocked.set(seed, this);
+          return;
+        }
+      }
+      if (
+        message?.t === "world.command" &&
+        message.command.t === "sim.speed" &&
+        app
+      ) {
+        app.dataset.preparedSpeed = `${seeds.get(this)}:${message.command.value}`;
+      }
+      return original.call(this, message, ...args);
+    };
+    window.addEventListener("release-stale-city-errors", () => {
+      for (const worker of blocked.values()) {
+        worker.dispatchEvent(
+          new MessageEvent("message", {
+            data: { t: "error", code: "WASM_PANIC", message: "Stale load" },
+          }),
+        );
+      }
+    });
+  });
+
+  const readSaves = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ current: string; updatedAt: string[] }>(
+          (resolve, reject) => {
+            const open = indexedDB.open("vgdev-town", 2);
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const database = open.result;
+              const transaction = database.transaction("world-slot");
+              const store = transaction.objectStore("world-slot");
+              const current = store.get("current-city");
+              const cities = [0, 1, 2].map((i) =>
+                store.get(`city:layout-city-${i}`),
+              );
+              transaction.onerror = () => reject(transaction.error);
+              transaction.oncomplete = () => {
+                database.close();
+                resolve({
+                  current: current.result,
+                  updatedAt: cities.map((city) => city.result.updatedAt),
+                });
+              };
+            };
+          },
+        ),
+    );
+
+  await seedCities(page, ["Alpha", "Beta", "Gamma"]);
+  const original = await readSaves();
+  const app = page.locator("#app");
+  await page.locator("#selected-city").click();
+  await expect(app).toHaveAttribute("data-started-seed", "42");
+  await page.locator("#world-loading-enter").dispatchEvent("click");
+  await expect(app).toHaveAttribute("data-world-status", "menu");
+  await page.locator("#next-city").click();
+  await expect(app).toHaveAttribute("data-started-seed", "43");
+  await page.locator("#next-city").click();
+  await expect(app).toHaveAttribute("data-started-seed", "44");
+  const enter = page.locator("#world-loading-enter");
+  await expect(enter).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("release-stale-city-errors")),
+  );
+  await expect(page.locator("#world-loading-title")).toContainText("Gamma");
+  await expect(enter).toBeVisible();
+  await expect(app).toHaveAttribute("data-prepared-speed", "44:0");
+  await expect(app).toHaveAttribute("data-world-status", "menu");
+  expect(await readSaves()).toEqual(original);
+
+  await enter.click();
+  await expect(app).toHaveAttribute("data-world-status", "ready");
+  await expect(app).toHaveAttribute("data-prepared-speed", "44:1");
+  await expect
+    .poll(async () => (await readSaves()).current)
+    .toBe("layout-city-2");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#main-menu").click();
+  await expect(page.locator("#selected-city")).toHaveAccessibleName(
+    "Continue to Gamma",
+  );
+  const after = await readSaves();
+  expect(after.updatedAt.slice(0, 2)).toEqual(original.updatedAt.slice(0, 2));
+  expect(after.updatedAt[2]).not.toBe(original.updatedAt[2]);
+});
+
+test("ten saves fall back to the latest compatible city without removing a damaged last city @ui", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await seedCities(
+    page,
+    Array.from({ length: 10 }, (_, i) => `City ${i}`),
+  );
+  const damaged = { version: 2, id: "layout-city-0" };
+  const readDamaged = () =>
+    page.evaluate(
+      () =>
+        new Promise<unknown>((resolve, reject) => {
+          const open = indexedDB.open("vgdev-town", 2);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const database = open.result;
+            const transaction = database.transaction("world-slot");
+            const result = transaction
+              .objectStore("world-slot")
+              .get("city:layout-city-0");
+            transaction.onerror = () => reject(transaction.error);
+            transaction.oncomplete = () => {
+              database.close();
+              resolve(result.result);
+            };
+          };
+        }),
+    );
+  await page.evaluate(
+    (damaged) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("vgdev-town", 2);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const database = open.result;
+          const transaction = database.transaction("world-slot", "readwrite");
+          const store = transaction.objectStore("world-slot");
+          store.put(damaged, `city:${damaged.id}`);
+          const recentCity = store.get("city:layout-city-7");
+          recentCity.onsuccess = () =>
+            store.put(
+              { ...recentCity.result, updatedAt: "2026-12-24T00:00:00.000Z" },
+              "city:layout-city-7",
+            );
+          const incompatible = store.get("city:layout-city-9");
+          incompatible.onsuccess = () =>
+            store.put(
+              {
+                ...incompatible.result,
+                updatedAt: "2026-12-25T00:00:00.000Z",
+                metadata: { generatorFingerprint: "unsupported" },
+              },
+              "city:layout-city-9",
+            );
+          transaction.onerror = () => reject(transaction.error);
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+        };
+      }),
+    damaged,
+  );
+  await page.reload();
+  await expect(page.locator("#selected-city")).toHaveAccessibleName(
+    "Continue to City 7",
+    {
+      timeout: 30_000,
+    },
+  );
+  await expect(page.locator(".game-error")).toContainText(
+    "damaged or incomplete",
+  );
+  await page.locator("#menu-options").click();
+  await expect(page.locator(".new-game-menu__city")).toHaveCount(9);
+  expect(await readDamaged()).toEqual(damaged);
 });
 
 test("the city sign keeps its geometry while 31 localized names are measured @ui", async ({
