@@ -66,6 +66,27 @@ test("pinch is clamped in both directions and never adds drag inertia", () => {
   expect(motion.pose).toEqual({ yaw, pitch, zoom: 1 });
 });
 
+test("the latest city stays focused across the yaw seam until a drag takes over", () => {
+  const { motion, pointer } = input();
+  motion.focus([0, 0, -1], 0.7);
+  motion.advance(1_000, 1);
+
+  const angle = Math.PI - 0.05;
+  motion.focus([-Math.sin(angle), 0, -Math.cos(angle)], 0.7);
+  motion.advance(2_000, 1);
+  motion.focus([-Math.sin(-angle), 0, -Math.cos(-angle)], 0.7);
+  motion.advance(2_100, 0.1);
+  expect(motion.pose.yaw).toBeGreaterThan(angle);
+  expect(motion.pose.yaw - angle).toBeLessThan(0.1);
+
+  pointer("pointerdown", 1, 100);
+  pointer("pointermove", 1, 150, 10);
+  const dragged = motion.pose;
+  const released = pointer("pointercancel", 1, 150, 10);
+  motion.advance(released + 1_000, 1);
+  expect(motion.pose).toEqual(dragged);
+});
+
 test("the seeded globe has roughly 35% land and at least 20 dry-land lights", () => {
   const samples = 8_192;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));

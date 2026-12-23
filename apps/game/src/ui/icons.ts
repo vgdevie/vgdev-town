@@ -8,6 +8,10 @@ export type IconName =
   | "fast-forward"
   | "hammer"
   | "close"
+  | "arrow-left"
+  | "arrow-right"
+  | "volume-on"
+  | "volume-off"
   | "undo"
   | "redo"
   | "plus"
@@ -48,6 +52,10 @@ const paths: Record<IconName, string> = {
   "fast-forward": "m3 5 9 7-9 7V5Zm9 0 9 7-9 7V5Z",
   hammer: "m14 4 2-2 5 5-2 2-1-1-8 8-2 4-4 1 1-4 8-8-1-1 2-2Z",
   close: "M5 5l14 14M19 5 5 19",
+  "arrow-left": "M19 12H5m7-7-7 7 7 7",
+  "arrow-right": "M5 12h14m-7-7 7 7-7 7",
+  "volume-on": "M11 5 6 9H3v6h3l5 4V5m4 3a5 5 0 0 1 0 8m2-11a9 9 0 0 1 0 14",
+  "volume-off": "M11 5 6 9H3v6h3l5 4V5m5 3 6 6m0-6-6 6",
   undo: "M9 7 4 12l5 5M4 12h10a5 5 0 0 1 5 5",
   redo: "m15 7 5 5-5 5m5-5H10a5 5 0 0 0-5 5",
   plus: "M12 5v14M5 12h14",

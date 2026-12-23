@@ -3,6 +3,7 @@ import { MENU_PLANET } from "@vgdev/shared";
 import type { SavedCitySlot } from "../autosave";
 import { createMenuPlanetScene } from "./scene";
 import { planetDirection } from "./city-location";
+import { planetFraming } from "./framing";
 import "./city-menu.css";
 
 export interface CityMenu {
@@ -37,11 +38,13 @@ export function createCityMenu(
   engine.renderEvenInBackground = false;
   const planet = createMenuPlanetScene(engine, canvas, MENU_PLANET.initialYaw);
   const markerButtons = new Map<string, HTMLButtonElement>();
+  let focusedCityId: string | undefined;
   const resize = new ResizeObserver(() => {
     engine.setSize(
-      Math.max(1, canvas.clientWidth),
-      Math.max(1, canvas.clientHeight),
+      Math.max(1, Math.round(canvas.clientWidth * MENU_PLANET.renderScale)),
+      Math.max(1, Math.round(canvas.clientHeight * MENU_PLANET.renderScale)),
     );
+    if (focusedCityId) focusCity(focusedCityId);
   });
   resize.observe(canvas);
 
@@ -56,6 +59,7 @@ export function createCityMenu(
       const marker = document.createElement("button");
       marker.type = "button";
       marker.className = "city-planet-menu__marker";
+      marker.hidden = true;
       marker.dataset.cityId = city.id;
       marker.setAttribute("aria-label", city.name);
       marker.setAttribute("aria-pressed", String(city.id === selectedId));
@@ -67,13 +71,24 @@ export function createCityMenu(
       markers.append(marker);
       markerButtons.set(city.id, marker);
     }
+    focusedCityId = undefined;
     if (selectedId) focusCity(selectedId);
   }
 
   function focusCity(id: string) {
     const city = cities.find((candidate) => candidate.id === id);
     if (!city?.metadata.worldJson.planet) return;
-    planet.motion.focus(planetDirection(city.metadata.worldJson.planet));
+    focusedCityId = id;
+    const { horizon, viewHeight } = planetFraming(
+      canvas.clientWidth,
+      canvas.clientHeight,
+      planet.motion.pose.zoom,
+    );
+    const targetHeight = MENU_PLANET.cityMarkerTargetHeight;
+    planet.motion.focus(
+      planetDirection(city.metadata.worldJson.planet),
+      1 - (targetHeight - horizon) * viewHeight,
+    );
   }
 
   function updateMarkers() {
@@ -84,21 +99,20 @@ export function createCityMenu(
     const sp = Math.sin(pitch);
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const radius =
-      width >= height
-        ? MENU_PLANET.landscapeRadius
-        : MENU_PLANET.portraitRadius;
-    const scale = height * radius * zoom;
+    const { horizon, viewHeight } = planetFraming(width, height, zoom);
+    const scale = height / viewHeight;
     for (const city of cities) {
       const marker = markerButtons.get(city.id);
       const location = city.metadata.worldJson.planet;
       if (!marker || !location) continue;
       const [x, y, z] = planetDirection(location);
-      const viewX = cy * x + sy * sp * y + sy * cp * z;
-      const viewY = cp * y - sp * z;
-      const viewZ = -sy * x + cy * sp * y + cy * cp * z;
+      // The shader maps view to planet space; its transpose projects markers back.
+      const viewX = cy * x - sy * z;
+      const yawDepth = sy * x + cy * z;
+      const viewY = cp * y + sp * yawDepth;
+      const viewZ = cp * yawDepth - sp * y;
       const screenX = width / 2 + viewX * scale;
-      const screenY = height / 2 - viewY * scale;
+      const screenY = height * horizon + (1 - viewY) * scale;
       const visible =
         viewZ < -0.02 &&
         screenX >= 0 &&
@@ -127,7 +141,15 @@ export function createCityMenu(
     planet.render(elapsed);
     updateMarkers();
   });
-  planet.motion.listen(canvas, new AbortController().signal);
+  const life = new AbortController();
+  planet.motion.listen(canvas, life.signal);
+  canvas.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button === 0) focusedCityId = undefined;
+    },
+    { signal: life.signal },
+  );
   void planet.ready().catch((error: unknown) => {
     console.error("Unable to compile the city planet menu.", error);
   });
@@ -140,6 +162,7 @@ export function createCityMenu(
     },
     focusCity,
     dispose() {
+      life.abort();
       resize.disconnect();
       engine.stopRenderLoop();
       planet.dispose();

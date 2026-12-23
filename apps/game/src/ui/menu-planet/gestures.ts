@@ -26,20 +26,21 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
 
   function rotate(dx: number, dy: number) {
     yaw = (yaw + dx) % turn;
-    pitch = clamp(pitch + dy, -Math.PI / 2, Math.PI / 2);
+    pitch = clamp(
+      pitch + dy,
+      Math.min(pitch, -Math.PI / 2),
+      Math.max(pitch, Math.PI / 2),
+    );
   }
 
   return {
     get pose() {
       return { pitch, yaw, zoom };
     },
-    focus(direction: readonly [number, number, number]) {
-      const baseYaw = Math.asin(clamp(direction[0], -1, 1));
-      const yaw = direction[2] < 0 ? baseYaw : Math.PI - baseYaw;
-      const cosine = Math.cos(yaw);
+    focus([x, y, z]: readonly [number, number, number], viewY: number) {
       focusTarget = {
-        yaw,
-        pitch: Math.atan2(-direction[1] / cosine, -direction[2] / cosine),
+        yaw: Math.atan2(-x, -z),
+        pitch: Math.atan2(y, Math.hypot(x, z)) - Math.asin(clamp(viewY, -1, 1)),
       };
       vx = vy = 0;
       releaseTime = -Infinity;
@@ -50,7 +51,11 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
         const step = Math.min(1, seconds * 3);
         yaw += angleDelta(focusTarget.yaw, yaw) * step;
         pitch += (focusTarget.pitch - pitch) * step;
-        if (step === 1 || Math.abs(angleDelta(focusTarget.yaw, yaw)) < 0.001) {
+        if (
+          step === 1 ||
+          (Math.abs(angleDelta(focusTarget.yaw, yaw)) < 0.001 &&
+            Math.abs(focusTarget.pitch - pitch) < 0.001)
+        ) {
           yaw = focusTarget.yaw;
           pitch = focusTarget.pitch;
           focusTarget = undefined;

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
+import { UI_STRINGS } from "./strings";
 import {
   createNewGameMenu,
   generateRandomSeed,
@@ -79,6 +80,98 @@ describe("new game seed", () => {
       bench.dispatchEvent(new Event("change"));
     }
     expect(vehicles?.disabled).toBe(false);
+    menu.dispose();
+  });
+
+  it("shows a create action without inventing a city and keeps menu options available", () => {
+    const menu = createNewGameMenu(
+      document.body,
+      () => {},
+      () => {},
+    );
+    menu.show();
+    const sign = menu.root.querySelector<HTMLButtonElement>("#selected-city");
+    const options = menu.root.querySelector<HTMLButtonElement>("#menu-options");
+    const music = menu.root.querySelector<HTMLButtonElement>("#menu-music");
+    const panel = menu.root.querySelector<HTMLElement>("#menu-options-panel");
+    expect(sign?.textContent).toContain(UI_STRINGS.en.createCity);
+    expect(menu.root.querySelectorAll(".new-game-menu__city")).toHaveLength(0);
+    expect(
+      menu.root.querySelector("#previous-city")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    expect(
+      menu.root.querySelector("#next-city")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    expect(music?.getAttribute("aria-pressed")).toBe("false");
+    expect(panel?.hidden).toBe(true);
+
+    options?.click();
+    expect(panel?.hidden).toBe(false);
+    expect(options?.getAttribute("aria-expanded")).toBe("true");
+    menu.root.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(panel?.hidden).toBe(true);
+    options?.click();
+    menu.root.querySelector<HTMLButtonElement>("#settings")?.click();
+    expect(
+      menu.root.querySelector("#settings-menu")?.hasAttribute("hidden"),
+    ).toBe(false);
+    menu.dispose();
+  });
+
+  it("shows one city without arrows and navigates the provided order with multiple cities", () => {
+    let selectedId = "";
+    let continued = 0;
+    const menu = createNewGameMenu(
+      document.body,
+      () => {},
+      () => {
+        continued += 1;
+      },
+      true,
+    );
+    const cities = [
+      citySlot("a", "Alpha"),
+      citySlot("b", "Beta"),
+      citySlot("c", "Gamma"),
+    ];
+    menu.setCities(cities.slice(0, 1), (id) => (selectedId = id), "a");
+    expect(
+      menu.root.querySelector("#previous-city")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    expect(
+      menu.root.querySelector("#next-city")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    menu.root.querySelector<HTMLButtonElement>("#selected-city")?.click();
+    expect(continued).toBe(1);
+
+    menu.setCities(cities, (id) => (selectedId = id), "a");
+    const previous =
+      menu.root.querySelector<HTMLButtonElement>("#previous-city");
+    const next = menu.root.querySelector<HTMLButtonElement>("#next-city");
+    expect(previous?.disabled).toBe(true);
+    expect(next?.disabled).toBe(false);
+    next?.click();
+    expect(selectedId).toBe("b");
+    expect(previous?.disabled).toBe(true);
+    expect(next?.disabled).toBe(false);
+    menu.setCities(cities, (id) => (selectedId = id), "b");
+    expect(previous?.disabled).toBe(false);
+    expect(next?.disabled).toBe(false);
+    previous?.click();
+    expect(selectedId).toBe("a");
+    menu.setCities(cities, (id) => (selectedId = id), "b");
+    menu.root.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+    expect(selectedId).toBe("c");
+    menu.root
+      .querySelector<HTMLInputElement>("#seed-input")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+      );
+    expect(selectedId).toBe("c");
     menu.dispose();
   });
 

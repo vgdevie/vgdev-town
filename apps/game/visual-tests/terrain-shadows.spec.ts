@@ -1,6 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 import { waitForNextRenderedFrame } from "./render-helpers";
+
+async function openSettings(page: Page): Promise<void> {
+  await page.locator("#menu-options").click();
+  await page.locator("#settings").click();
+}
 
 test("the quay fixture renders its water-facing wall and parapet @terrain", async ({
   page,
@@ -278,7 +283,7 @@ test("shadow graphics settings are saved without reload @terrain", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openSettings(page);
   const graphics = page.getByRole("region", { name: "Graphics (technical)" });
   const shadows = graphics.getByLabel("Shadows", { exact: true });
   await expect(shadows).toBeChecked();
@@ -318,7 +323,7 @@ test("shadow graphics settings are saved without reload @terrain", async ({
     graphics.getByRole("button", { name: "Reload", exact: true }),
   ).not.toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await openSettings(page);
   await expect(quality).toHaveValue("2048");
   await expect(normalBias).toHaveValue("0.15625");
 });

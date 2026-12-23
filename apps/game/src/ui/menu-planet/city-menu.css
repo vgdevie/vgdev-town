@@ -17,6 +17,7 @@
 .city-planet-menu__canvas {
   display: block;
   touch-action: none;
+  image-rendering: pixelated;
 }
 
 .city-planet-menu__markers {
@@ -51,6 +52,10 @@
   box-shadow: 0 0 12px 4px rgb(255 191 94 / 75%);
   content: "";
   animation: city-planet-pulse 1.8s ease-in-out infinite;
+}
+
+.city-planet-menu__marker[hidden] {
+  display: none;
 }
 
 .city-planet-menu__marker span {

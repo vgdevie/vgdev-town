@@ -138,6 +138,7 @@ for (const loseSimulation of [false, true]) {
     if (loseSimulation) {
       page.once("dialog", (dialog) => dialog.accept());
       await page.locator("#main-menu").click();
+      await page.getByRole("button", { name: "Menu options" }).click();
       await expect(page.locator("#continue-world")).toBeVisible();
       await page.locator("#continue-world").click();
       await expect(page.locator("#world-loading-enter")).toBeVisible({

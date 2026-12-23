@@ -1,0 +1,521 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const cityNames = [
+  "Київ",
+  "Львів",
+  "Одеса",
+  "Харків",
+  "Дніпро",
+  "Вишгород",
+  "Чернігів",
+  "Запоріжжя",
+  "Кривий Ріг",
+  "Біла Церква",
+  "Івано-Франківськ",
+  "Кам’янець-Подільський",
+  "Ки́їв",
+  "München",
+  "New York",
+  "San Francisco",
+  "Newcastle upon Tyne",
+  "Черкаси",
+  "Луцьк",
+  "Ужгород",
+  "Кропивницький",
+  "Кременчук",
+  "Ізмаїл",
+  "Boryspil",
+  "Ivano-Frankivsk",
+  "London",
+  "Los Angeles",
+  "Târgu Mureș",
+  "São Paulo",
+  "St. John's",
+  "Antananarivo",
+];
+
+async function seedCities(page: Page, names: string[]) {
+  await page.goto("/");
+  await expect(page.locator("#new-game-menu")).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.evaluate((names) => {
+    const request = indexedDB.open("vgdev-town", 2);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("world-slot");
+    };
+    return new Promise<void>((resolve, reject) => {
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction("world-slot", "readwrite");
+        const store = transaction.objectStore("world-slot");
+        names.forEach((name, index) => {
+          const id = `layout-city-${index}`;
+          store.put(
+            {
+              version: 2,
+              id,
+              name,
+              createdAt: "2026-12-23T00:00:00.000Z",
+              updatedAt: "2026-12-23T00:00:00.000Z",
+              thumbnail: "",
+              metadata: {
+                generatorFingerprint: "vgdev-town-generator-b21-2026-12-08",
+                worldJson: {
+                  version: 1,
+                  type: "finite",
+                  bounds: { min_x: 0, min_z: 0, max_x: 127, max_z: 127 },
+                  sea_level: 0,
+                  source: { kind: "generated", seed: "42", preset: "coast" },
+                  planet: { lat: 10, lon: index * 4 },
+                },
+                chunks: [],
+              },
+            },
+            `city:${id}`,
+          );
+        });
+        store.put("layout-city-0", "current-city");
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      };
+    });
+  }, names);
+  await page.reload();
+  await expect(page.locator("#new-game-menu")).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+test("the menu presents fixed controls and preserves the empty-city flow @ui", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.locator("#new-game-menu")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(
+    page.getByRole("heading", { name: "VGDev Town", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".compass-button")).toBeHidden();
+  const planet = page.locator(".city-planet-menu__canvas");
+  await expect(planet).toHaveCSS("image-rendering", "pixelated");
+  await expect(planet).toHaveAttribute("width", "195");
+  await expect(planet).toHaveAttribute("height", "422");
+  const headingAndFps = await page.evaluate(() => {
+    const heading = document
+      .querySelector(".new-game-menu__brand")
+      ?.getBoundingClientRect();
+    const fps = document
+      .querySelector(".debug-overlay")
+      ?.getBoundingClientRect();
+    if (!heading || !fps)
+      throw new Error("Missing menu heading or FPS overlay.");
+    return { headingTop: heading.top, fpsBottom: fps.bottom };
+  });
+  expect(headingAndFps.headingTop).toBeGreaterThanOrEqual(
+    headingAndFps.fpsBottom,
+  );
+  await expect(page.locator("#menu-options")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(page.locator("#menu-music")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(page.locator("#previous-city")).toBeHidden();
+  await expect(page.locator("#next-city")).toBeHidden();
+  const emptySignCenter = await page
+    .locator("#selected-city")
+    .evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.x + rect.width / 2;
+    });
+  expect(emptySignCenter).toBeCloseTo(195, 1);
+  await expect(page.locator(".new-game-menu__cities")).toBeHidden();
+  await expect(page.locator("#selected-city")).toHaveAccessibleName("New city");
+  await expect(page.locator("#selected-city")).toHaveCSS(
+    "background-color",
+    "rgb(32, 52, 42)",
+  );
+  await page.locator("#selected-city").click();
+  await expect(page.locator(".new-game-menu__form")).toBeVisible();
+  await expect(page.locator(".new-game-menu__city")).toHaveCount(0);
+
+  await page.locator("#menu-options").click();
+  await expect(page.locator(".new-game-menu__panel")).toBeHidden();
+  await page.locator("#menu-options").click();
+  await expect(page.locator(".new-game-menu__panel")).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.locator(".graphics-panel")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a single saved city keeps the center sign aligned in both orientations @ui", async ({
+  page,
+}) => {
+  await seedCities(page, ["Kyiv"]);
+  await expect(page.locator("#previous-city")).toBeHidden();
+  await expect(page.locator("#next-city")).toBeHidden();
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const center = await page.locator("#selected-city").evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.x + rect.width / 2;
+    });
+    expect(center).toBeCloseTo(viewport.width / 2, 1);
+  }
+});
+
+test("Russian UI labels preserve the fixed city-control grid @ui", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "language", {
+      configurable: true,
+      get: () => "ru-RU",
+    });
+  });
+  await seedCities(page, ["Київ", "San Francisco"]);
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const controls = await page.evaluate(() =>
+      ["#previous-city", "#selected-city", "#next-city"].map((selector) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`Missing menu control: ${selector}`);
+        const rect = element.getBoundingClientRect();
+        return {
+          centerX: rect.x + rect.width / 2,
+          width: rect.width,
+          height: rect.height,
+        };
+      }),
+    );
+    expect(controls[1]?.centerX).toBeCloseTo(viewport.width / 2, 1);
+    expect(controls.map(({ width, height }) => [width, height])).toEqual([
+      [48, 48],
+      [viewport.width === 390 ? 254 : 312, 60],
+      [48, 48],
+    ]);
+  }
+});
+
+test("the city sign stays fixed during 40-character and wide-glyph scrolling @ui", async ({
+  page,
+}) => {
+  const names = ["W".repeat(40), "界".repeat(20)];
+  const viewports = [
+    { width: 320, height: 568 },
+    { width: 568, height: 320 },
+  ];
+
+  for (const name of names) {
+    await seedCities(page, [name]);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    const viewport = page.locator(".new-game-menu__city-name-viewport");
+    const track = page.locator(".new-game-menu__city-name");
+    const sign = page.locator("#selected-city");
+    await expect(sign).toHaveAttribute("aria-label", `Continue to ${name}`);
+
+    for (const size of viewports) {
+      await page.setViewportSize(size);
+      await expect(viewport).toHaveClass(
+        /new-game-menu__city-name-viewport--overflow/,
+      );
+      const before = await sign.evaluate((element) =>
+        element.getBoundingClientRect().toJSON(),
+      );
+      await page.waitForTimeout(1300);
+      const transform = await track.evaluate(
+        (element) => getComputedStyle(element).transform,
+      );
+      await page.waitForTimeout(120);
+      await expect
+        .poll(() =>
+          track.evaluate((element) => getComputedStyle(element).transform),
+        )
+        .not.toBe(transform);
+      const after = await sign.evaluate((element) =>
+        element.getBoundingClientRect().toJSON(),
+      );
+      expect(after).toEqual(before);
+    }
+  }
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(
+    page.locator(".new-game-menu__city-name-viewport"),
+  ).not.toHaveClass(/new-game-menu__city-name-viewport--overflow/);
+  await expect(page.locator("#selected-city")).toHaveAttribute(
+    "aria-label",
+    `Continue to ${names[1]}`,
+  );
+});
+
+test("a one-pixel name overflow activates text scrolling without resizing the sign @ui", async ({
+  page,
+}) => {
+  await seedCities(page, ["A"]);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const viewport = page.locator(".new-game-menu__city-name-viewport");
+  const sign = page.locator("#selected-city");
+  const before = await sign.evaluate((element) =>
+    element.getBoundingClientRect().toJSON(),
+  );
+  await viewport.evaluate((element) => {
+    const track = element.querySelector<HTMLElement>(
+      ".new-game-menu__city-name",
+    );
+    if (!track) throw new Error("Missing city name track.");
+    element.style.width = `${track.scrollWidth - 1}px`;
+  });
+  await expect(viewport).toHaveClass(
+    /new-game-menu__city-name-viewport--overflow/,
+  );
+  const overflow = await viewport.evaluate((element) => {
+    const track = element.querySelector<HTMLElement>(
+      ".new-game-menu__city-name",
+    );
+    if (!track) throw new Error("Missing city name track.");
+    return track.scrollWidth - element.clientWidth;
+  });
+  expect(overflow).toBe(1);
+  const offset = () =>
+    viewport.locator(".new-game-menu__city-name").evaluate((element) => {
+      return new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
+    });
+  await expect.poll(offset).toBe(-1);
+  await expect.poll(offset).toBe(0);
+  expect(
+    await sign.evaluate((element) => element.getBoundingClientRect().toJSON()),
+  ).toEqual(before);
+});
+
+test("city switching remains usable during background loading and a rotation with a cutout @ui", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const postMessage = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message?.t !== "world.init")
+        return postMessage.call(this, message, ...args);
+    };
+  });
+  const longName = "W".repeat(40);
+  const shortName = "Київ";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedCities(page, [shortName, longName]);
+  const sign = page.locator("#selected-city");
+  const track = page.locator(".new-game-menu__city-name");
+  const loading = page.locator(".world-loading--background");
+  const rects = () =>
+    page
+      .locator("#previous-city, #selected-city, #next-city")
+      .evaluateAll((controls) =>
+        controls.map((element) => element.getBoundingClientRect().toJSON()),
+      );
+  const portraitRow = await rects();
+
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#menu-options")).toBeFocused();
+  await expect(page.locator("#menu-options")).toHaveCSS(
+    "background-color",
+    "rgb(255, 243, 166)",
+  );
+  for (let index = 0; index < 20; index++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(sign).toHaveAccessibleName(`Continue to ${longName}`);
+    await expect(loading).toBeVisible();
+    expect(await rects()).toEqual(portraitRow);
+    await page.keyboard.press("ArrowLeft");
+    await expect(sign).toHaveAccessibleName(`Continue to ${shortName}`);
+    expect(await rects()).toEqual(portraitRow);
+  }
+
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(() =>
+      track.evaluate((element) => {
+        return new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
+      }),
+    )
+    .toBeLessThan(0);
+  expect(await rects()).toEqual(portraitRow);
+
+  const insets = { top: 8, right: 8, bottom: 24, left: 80 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
+  const viewport = { width: 568, height: 320 };
+  await page.setViewportSize(viewport);
+  await expect(sign).toHaveAccessibleName(`Continue to ${longName}`);
+  await expect(sign.locator(".new-game-menu__city-name-viewport")).toHaveClass(
+    /new-game-menu__city-name-viewport--overflow/,
+  );
+  const controls = page.locator(
+    ".new-game-menu__brand, #menu-options, #menu-music, #previous-city, #selected-city, #next-city, .world-loading--background",
+  );
+  for (const { x, y, right, bottom } of await controls.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().toJSON()),
+  )) {
+    expect(x).toBeGreaterThanOrEqual(insets.left);
+    expect(y).toBeGreaterThanOrEqual(insets.top);
+    expect(right).toBeLessThanOrEqual(viewport.width - insets.right);
+    expect(bottom).toBeLessThanOrEqual(viewport.height - insets.bottom);
+  }
+  const layout = await page.evaluate(() => {
+    const loading = document.querySelector(".world-loading--background");
+    const options = document.querySelector("#menu-options");
+    const row = document.querySelector(".new-game-menu__city-controls");
+    if (!loading || !options || !row)
+      throw new Error("Missing menu layout elements.");
+    return {
+      loadingTop: loading.getBoundingClientRect().top,
+      loadingBottom: loading.getBoundingClientRect().bottom,
+      optionsBottom: options.getBoundingClientRect().bottom,
+      rowTop: row.getBoundingClientRect().top,
+    };
+  });
+  expect(layout.loadingTop).toBeGreaterThanOrEqual(layout.optionsBottom);
+  expect(layout.loadingBottom).toBeLessThanOrEqual(layout.rowTop);
+
+  await page.locator("#menu-options").click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const panel = page.locator("#menu-options-panel");
+  await expect(panel).toHaveCSS("color", "rgb(38, 54, 52)");
+  const panelRect = await panel.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return { left, right };
+  });
+  expect(panelRect.left).toBeGreaterThanOrEqual(insets.left);
+  expect(panelRect.right).toBeLessThanOrEqual(viewport.width - insets.right);
+  await page.keyboard.press("Escape");
+  await page.locator("#previous-city").click();
+  await expect(sign).toHaveAccessibleName(`Continue to ${shortName}`);
+  await expect
+    .poll(() =>
+      track.evaluate((element) => {
+        return new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
+      }),
+    )
+    .toBe(0);
+  await page.locator("#world-loading-cancel").click();
+  await expect(loading).toBeHidden();
+});
+
+test("the city sign keeps its geometry while 31 localized names are measured @ui", async ({
+  page,
+}) => {
+  await seedCities(page, ["Київ", "New York"]);
+  const viewports = [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+    { width: 320, height: 568 },
+    { width: 568, height: 320 },
+    { width: 412, height: 915 },
+    { width: 915, height: 412 },
+    { width: 1366, height: 768 },
+  ];
+
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    const geometry = await page.evaluate(() => {
+      const selectors = [
+        "#menu-options",
+        "#menu-music",
+        "#previous-city",
+        "#selected-city",
+        "#next-city",
+      ];
+      return selectors.map((selector) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`Missing menu control: ${selector}`);
+        const rect = element.getBoundingClientRect();
+        return {
+          selector,
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          right: rect.right,
+          bottom: rect.bottom,
+          visible: getComputedStyle(element).visibility === "visible",
+        };
+      });
+    });
+    for (const control of geometry) {
+      expect(control.visible, control.selector).toBe(true);
+      expect(control.width, control.selector).toBeGreaterThanOrEqual(44);
+      expect(control.height, control.selector).toBeGreaterThanOrEqual(44);
+      expect(control.x, control.selector).toBeGreaterThanOrEqual(0);
+      expect(control.y, control.selector).toBeGreaterThanOrEqual(0);
+      expect(control.right, control.selector).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      expect(control.bottom, control.selector).toBeLessThanOrEqual(
+        viewport.height,
+      );
+    }
+    const center = geometry.find((item) => item.selector === "#selected-city");
+    if (!center) throw new Error("Missing selected city sign.");
+    expect(
+      Math.abs(center.x + center.width / 2 - viewport.width / 2),
+    ).toBeLessThan(1);
+  }
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const measurement = await page
+      .locator(".new-game-menu__city-name-viewport")
+      .evaluate((element, names) => {
+        const track = element.querySelector(".new-game-menu__city-name");
+        if (!track) throw new Error("Missing city name track.");
+        const sample = document.createElement("span");
+        sample.className = track.className;
+        sample.style.position = "absolute";
+        element.append(sample);
+        try {
+          return names.filter((name) => {
+            sample.textContent = name;
+            return sample.scrollWidth > element.clientWidth;
+          });
+        } finally {
+          sample.remove();
+        }
+      }, cityNames);
+    expect(measurement.length, measurement.join(", ")).toBeLessThanOrEqual(
+      Math.floor(cityNames.length * 0.1),
+    );
+  }
+});

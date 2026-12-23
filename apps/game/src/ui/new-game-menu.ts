@@ -1,4 +1,5 @@
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, MENU_PLANET } from "@vgdev/shared";
+import musicUrl from "./menu-planet/menu-theme.mp3?url";
 import { UI_STRINGS } from "./strings";
 import { createIcon } from "./icons";
 import type { SavedCitySlot } from "./autosave";
@@ -73,23 +74,50 @@ export function createNewGameMenu(
   root.className = "new-game-menu";
   root.classList.add("new-game-menu--planet");
   root.setAttribute("aria-label", strings.mainMenu);
+  const brand = document.createElement("h1");
+  brand.className = "new-game-menu__brand";
+  brand.tabIndex = -1;
+  brand.textContent = "VGDev Town";
+  const menuOptions = document.createElement("button");
+  menuOptions.id = "menu-options";
+  menuOptions.className = "new-game-menu__icon-button";
+  menuOptions.type = "button";
+  menuOptions.setAttribute("aria-label", strings.menuOptions);
+  menuOptions.setAttribute("aria-expanded", "false");
+  menuOptions.setAttribute("aria-controls", "menu-options-panel");
+  menuOptions.append(createIcon("settings"));
+  const menuMusic = document.createElement("button");
+  menuMusic.id = "menu-music";
+  menuMusic.className = "new-game-menu__icon-button new-game-menu__music";
+  menuMusic.type = "button";
+  menuMusic.setAttribute("aria-label", strings.menuMusic);
+  menuMusic.setAttribute("aria-pressed", "false");
+  menuMusic.append(createIcon("volume-off"));
+  const status = document.createElement("p");
+  status.className = "new-game-menu__status";
+  status.setAttribute("role", "alert");
   const preventPinch = (event: TouchEvent) => {
     if (event.touches.length > 1) event.preventDefault();
   };
   root.addEventListener("touchstart", preventPinch, { passive: false });
   root.addEventListener("touchmove", preventPinch, { passive: false });
+  const life = new AbortController();
+  const { signal } = life;
 
   const panel = document.createElement("section");
+  panel.id = "menu-options-panel";
   panel.className = "new-game-menu__panel";
+  panel.hidden = true;
   panel.setAttribute("aria-labelledby", "new-game-title");
 
-  const title = document.createElement("h1");
+  const title = document.createElement("h2");
   title.id = "new-game-title";
   title.tabIndex = -1;
-  title.textContent = strings.newGameTitle;
+  title.textContent = strings.mainMenu;
 
   const home = document.createElement("div");
   home.className = "new-game-menu__actions";
+  home.hidden = true;
   const continueButton = document.createElement("button");
   continueButton.id = "continue-world";
   continueButton.type = "button";
@@ -124,28 +152,78 @@ export function createNewGameMenu(
   back.type = "button";
   back.textContent = strings.back;
   const showHome = () => {
+    panel.hidden = false;
+    menuOptions.setAttribute("aria-expanded", "true");
     home.hidden = false;
     form.hidden = true;
     settings.hidden = true;
     back.hidden = true;
     title.textContent = strings.mainMenu;
   };
+  settingsButton.addEventListener(
+    "click",
+    () => {
+      home.hidden = true;
+      form.hidden = true;
+      settings.hidden = false;
+      back.hidden = false;
+      title.textContent = strings.settings;
+      title.focus({ preventScroll: true });
+    },
+    { signal },
+  );
   const showNewMap = () => {
+    panel.hidden = false;
+    menuOptions.setAttribute("aria-expanded", "true");
     home.hidden = true;
     form.hidden = false;
     settings.hidden = true;
     back.hidden = false;
     title.textContent = strings.newMap;
+    title.focus({ preventScroll: true });
   };
-  newMapButton.addEventListener("click", showNewMap);
-  settingsButton.addEventListener("click", () => {
-    home.hidden = true;
-    settings.hidden = false;
-    back.hidden = false;
-    title.textContent = strings.settings;
-  });
-  back.addEventListener("click", showHome);
+  newMapButton.addEventListener("click", showNewMap, { signal });
+  back.addEventListener(
+    "click",
+    () => {
+      showHome();
+      title.focus({ preventScroll: true });
+    },
+    { signal },
+  );
   back.hidden = true;
+
+  const cityControls = document.createElement("nav");
+  cityControls.className = "new-game-menu__city-controls";
+  cityControls.setAttribute("aria-label", strings.savedCities);
+  const previousCity = document.createElement("button");
+  previousCity.id = "previous-city";
+  previousCity.className =
+    "new-game-menu__city-arrow new-game-menu__city-arrow--previous";
+  previousCity.type = "button";
+  previousCity.setAttribute("aria-label", strings.previousCity);
+  previousCity.append(createIcon("arrow-left"));
+  const selectedCity = document.createElement("button");
+  selectedCity.id = "selected-city";
+  selectedCity.className = "new-game-menu__city-sign";
+  selectedCity.type = "button";
+  const cityNameViewport = document.createElement("span");
+  cityNameViewport.className = "new-game-menu__city-name-viewport";
+  const cityNameTrack = document.createElement("span");
+  cityNameTrack.className = "new-game-menu__city-name";
+  cityNameViewport.append(cityNameTrack);
+  const cityFullName = document.createElement("span");
+  cityFullName.className = "new-game-menu__city-full-name";
+  cityFullName.setAttribute("aria-hidden", "true");
+  selectedCity.append(cityNameViewport);
+  const nextCity = document.createElement("button");
+  nextCity.id = "next-city";
+  nextCity.className =
+    "new-game-menu__city-arrow new-game-menu__city-arrow--next";
+  nextCity.type = "button";
+  nextCity.setAttribute("aria-label", strings.nextCity);
+  nextCity.append(createIcon("arrow-right"));
+  cityControls.append(previousCity, selectedCity, cityFullName, nextCity);
 
   const presetFieldset = document.createElement("fieldset");
   presetFieldset.className = "new-game-menu__presets";
@@ -280,8 +358,230 @@ export function createNewGameMenu(
     actions,
   );
   panel.append(title, home, form, settings, back);
-  root.append(panel);
+  root.append(brand, menuOptions, menuMusic, status, cityControls, panel);
   container.append(root);
+
+  const audio = new Audio();
+  audio.preload = "none";
+  audio.loop = true;
+  audio.volume = MENU_PLANET.musicVolume;
+  let audioSourceAssigned = false;
+  const updateMusicButton = () => {
+    const playing = !audio.paused;
+    menuMusic.setAttribute("aria-pressed", String(playing));
+    menuMusic.replaceChildren(createIcon(playing ? "volume-on" : "volume-off"));
+    menuMusic.dataset.playing = String(playing);
+  };
+  const showAudioError = () => {
+    status.textContent = strings.menuMusicError;
+  };
+  audio.addEventListener("playing", updateMusicButton, { signal });
+  audio.addEventListener("pause", updateMusicButton, { signal });
+  audio.addEventListener("error", showAudioError, { signal });
+  window.addEventListener("pagehide", () => audio.pause(), { signal });
+  menuMusic.addEventListener(
+    "click",
+    async () => {
+      status.textContent = "";
+      if (!audio.paused) {
+        audio.pause();
+        return;
+      }
+      if (!audioSourceAssigned) {
+        audio.src = musicUrl;
+        audioSourceAssigned = true;
+      }
+      try {
+        await audio.play();
+      } catch (error) {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError" &&
+          audio.paused
+        )
+          return;
+        console.error("Menu music:", error);
+        showAudioError();
+      }
+    },
+    { signal },
+  );
+
+  let cities: readonly SavedCitySlot[] = [];
+  let onSelectCity: ((id: string) => void) | undefined;
+  let selectedCityId: string | undefined;
+  let nameScrollRevision = 0;
+  let nameScrollTimer: number | undefined;
+  let nameAnimation: Animation | undefined;
+  let menuLocked = false;
+  let canContinueSelected = hasContinue;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function stopCityNameScroll() {
+    nameScrollRevision += 1;
+    if (nameScrollTimer !== undefined) {
+      window.clearTimeout(nameScrollTimer);
+      nameScrollTimer = undefined;
+    }
+    nameAnimation?.cancel();
+    nameAnimation = undefined;
+    cityNameTrack.style.transform = "translateX(0)";
+    cityNameViewport.classList.remove(
+      "new-game-menu__city-name-viewport--overflow",
+    );
+  }
+
+  function updateCityName(city: SavedCitySlot | undefined) {
+    stopCityNameScroll();
+    const name = city?.name ?? strings.createCity;
+    cityNameTrack.textContent = name;
+    cityFullName.textContent = name;
+    selectedCity.setAttribute(
+      "aria-label",
+      city ? strings.continueToCity(city.name) : strings.createCity,
+    );
+    selectedCity.title = name;
+    if (!city) return;
+
+    const revision = nameScrollRevision;
+    void (document.fonts?.ready ?? Promise.resolve()).then(() => {
+      if (revision !== nameScrollRevision) return;
+      const overflow = cityNameTrack.scrollWidth - cityNameViewport.clientWidth;
+      if (overflow <= 0 || reducedMotion.matches) return;
+      cityNameViewport.classList.add(
+        "new-game-menu__city-name-viewport--overflow",
+      );
+
+      const schedule = (callback: () => void) => {
+        nameScrollTimer = window.setTimeout(() => {
+          nameScrollTimer = undefined;
+          if (revision === nameScrollRevision) callback();
+        }, MENU_PLANET.cityNameScrollPauseMs);
+      };
+      const animate = (from: number, to: number, done: () => void) => {
+        const animation = cityNameTrack.animate(
+          [
+            { transform: `translateX(${from}px)` },
+            { transform: `translateX(${to}px)` },
+          ],
+          {
+            duration:
+              (Math.abs(to - from) /
+                MENU_PLANET.cityNameScrollPixelsPerSecond) *
+              1000,
+            easing: "linear",
+            fill: "forwards",
+          },
+        );
+        nameAnimation = animation;
+        animation.onfinish = () => {
+          if (revision !== nameScrollRevision) return;
+          nameAnimation = undefined;
+          cityNameTrack.style.transform = `translateX(${to}px)`;
+          animation.cancel();
+          done();
+        };
+      };
+      const moveLeft = () => animate(0, -overflow, () => schedule(moveRight));
+      const moveRight = () => animate(-overflow, 0, () => schedule(moveLeft));
+      schedule(moveLeft);
+    });
+  }
+
+  function updateCityControls() {
+    const foundIndex = cities.findIndex((city) => city.id === selectedCityId);
+    const selectedIndex = foundIndex < 0 ? 0 : foundIndex;
+    const selected = cities[selectedIndex] ?? cities[0];
+    if (selected) selectedCityId = selected.id;
+    const hasMultipleCities = cities.length >= 2;
+    previousCity.setAttribute("aria-hidden", String(!hasMultipleCities));
+    nextCity.setAttribute("aria-hidden", String(!hasMultipleCities));
+    previousCity.disabled =
+      menuLocked || !hasMultipleCities || selectedIndex <= 0;
+    nextCity.disabled =
+      menuLocked || !hasMultipleCities || selectedIndex >= cities.length - 1;
+    selectedCity.dataset.selectedCityId = selected?.id ?? "";
+    selectedCity.disabled =
+      menuLocked || (selected !== undefined && !canContinueSelected);
+    updateCityName(selected);
+  }
+
+  function selectAdjacentCity(direction: -1 | 1) {
+    const currentIndex = cities.findIndex((city) => city.id === selectedCityId);
+    const nextIndex = currentIndex + direction;
+    const city = cities[nextIndex];
+    const control = direction < 0 ? previousCity : nextCity;
+    if (city && !control.disabled) onSelectCity?.(city.id);
+  }
+
+  previousCity.addEventListener("click", () => selectAdjacentCity(-1), {
+    signal,
+  });
+  nextCity.addEventListener("click", () => selectAdjacentCity(1), { signal });
+  selectedCity.addEventListener(
+    "click",
+    () => {
+      if (cities.length === 0) showNewMap();
+      else onContinue();
+    },
+    { signal },
+  );
+  menuOptions.addEventListener(
+    "click",
+    () => {
+      if (panel.hidden) {
+        showHome();
+        title.focus({ preventScroll: true });
+      } else {
+        panel.hidden = true;
+        home.hidden = true;
+        form.hidden = true;
+        settings.hidden = true;
+        back.hidden = true;
+        menuOptions.setAttribute("aria-expanded", "false");
+        menuOptions.focus({ preventScroll: true });
+      }
+    },
+    { signal },
+  );
+  root.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement ||
+        (event.target instanceof HTMLElement && event.target.isContentEditable)
+      )
+        return;
+      if (event.key === "Escape" && !panel.hidden) {
+        event.preventDefault();
+        panel.hidden = true;
+        home.hidden = true;
+        form.hidden = true;
+        settings.hidden = true;
+        back.hidden = true;
+        menuOptions.setAttribute("aria-expanded", "false");
+        menuOptions.focus({ preventScroll: true });
+        return;
+      }
+      if (event.key === "ArrowLeft" && cities.length > 1) {
+        event.preventDefault();
+        selectAdjacentCity(-1);
+      } else if (event.key === "ArrowRight" && cities.length > 1) {
+        event.preventDefault();
+        selectAdjacentCity(1);
+      }
+    },
+    { signal },
+  );
+  const cityNameResize =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => updateCityControls());
+  cityNameResize?.observe(cityNameViewport);
+  reducedMotion.addEventListener("change", updateCityControls, { signal });
+  updateCityControls();
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -317,9 +617,14 @@ export function createNewGameMenu(
   return {
     root,
     show() {
-      showHome();
+      panel.hidden = true;
+      home.hidden = true;
+      form.hidden = true;
+      settings.hidden = true;
+      back.hidden = true;
+      menuOptions.setAttribute("aria-expanded", "false");
       root.hidden = false;
-      title.focus({ preventScroll: true });
+      brand.focus({ preventScroll: true });
     },
     showNewMap() {
       showNewMap();
@@ -328,19 +633,28 @@ export function createNewGameMenu(
     },
     hide() {
       root.hidden = true;
+      audio.pause();
+      updateMusicButton();
     },
     setSaveState(canContinue) {
+      canContinueSelected = canContinue;
       continueButton.disabled = !canContinue;
+      updateCityControls();
     },
-    setCities(cities, onSelect, selectedId) {
+    setCities(nextCities, onSelect, selectedId) {
+      cities = nextCities;
+      onSelectCity = onSelect;
+      selectedCityId = nextCities.some((city) => city.id === selectedId)
+        ? selectedId
+        : nextCities[0]?.id;
       cityListItems.replaceChildren();
-      cityList.hidden = cities.length === 0;
-      for (const city of cities) {
+      cityList.hidden = nextCities.length === 0;
+      for (const city of nextCities) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "new-game-menu__city";
         button.dataset.cityId = city.id;
-        button.setAttribute("aria-pressed", String(city.id === selectedId));
+        button.setAttribute("aria-pressed", String(city.id === selectedCityId));
         const thumbnail = document.createElement("img");
         thumbnail.alt = "";
         thumbnail.setAttribute("aria-hidden", "true");
@@ -357,13 +671,23 @@ export function createNewGameMenu(
         });
         cityListItems.append(button);
       }
+      updateCityControls();
     },
     setLocked(locked) {
+      menuLocked = locked;
       home.inert = locked;
       form.inert = locked;
       back.disabled = locked;
+      menuOptions.disabled = locked;
+      menuMusic.disabled = locked;
+      updateCityControls();
     },
     dispose() {
+      life.abort();
+      cityNameResize?.disconnect();
+      stopCityNameScroll();
+      audio.pause();
+      updateMusicButton();
       root.removeEventListener("touchstart", preventPinch);
       root.removeEventListener("touchmove", preventPinch);
       root.remove();

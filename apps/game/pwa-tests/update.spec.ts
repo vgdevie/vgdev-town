@@ -16,20 +16,39 @@ async function ready(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await expect(page.locator("#new-game-menu")).toBeAttached();
   if (await page.locator("#new-game-menu").isVisible()) {
+    await page.locator("#menu-options").click();
     await page.locator("#new-map").click();
     await page.locator("#create-world").click();
   }
+  await waitForWorld(page);
+}
+
+async function waitForWorld(page: Page) {
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
     "data-renderer",
     /WebGL2|WebGPU/,
   );
-  await expect(page.locator(".world-loading")).toBeHidden();
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 30_000 });
+}
+
+async function resumeSavedCity(page: Page) {
+  const sign = page.locator("#selected-city");
+  await expect(sign).toHaveAttribute("data-selected-city-id", /\S/);
+  await sign.click();
+  const enter = page.locator("#world-loading-enter");
+  await expect(enter).toBeVisible({ timeout: 30_000 });
+  await enter.click();
+  await waitForWorld(page);
 }
 
 async function openSettings(page: Page) {
-  await expect(page.locator("#main-menu")).toBeVisible({ timeout: 30000 });
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.locator("#main-menu").click();
+  const navigation = page.locator("#main-menu:visible, #menu-options:visible");
+  await expect(navigation).toBeVisible({ timeout: 30_000 });
+  if ((await navigation.getAttribute("id")) === "main-menu") {
+    page.once("dialog", (dialog) => dialog.accept());
+    await navigation.click();
+  }
+  await page.locator("#menu-options").click();
   await expect(page.locator("#continue-world")).toBeVisible({ timeout: 30000 });
   await page.locator("#settings").click();
   await page.locator(".pwa-panel summary").click();
@@ -66,6 +85,7 @@ test("update controls are available from the menu before starting a game @pwa", 
   page,
 }) => {
   await page.goto("/");
+  await page.locator("#menu-options").click();
   await page.locator("#settings").click();
   await page.locator(".pwa-panel summary").click();
   await expect(
@@ -104,6 +124,7 @@ test("A remains active until confirmation; other clients block activation @pwa",
   page,
   context,
 }) => {
+  test.setTimeout(90_000);
   let navigations = 0;
   const workerLogs: string[] = [];
   page.on("framenavigated", (frame) => {
@@ -136,7 +157,10 @@ test("A remains active until confirmation; other clients block activation @pwa",
   await expect(update).toBeVisible();
   expect(await build.textContent()).toBe(initial);
   const other = await context.newPage();
-  await ready(other);
+  await other.goto("/");
+  await other.waitForFunction(
+    () => navigator.serviceWorker.controller !== null,
+  );
   page.once("dialog", (dialog) => dialog.accept());
   await update.click();
   await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
@@ -149,10 +173,7 @@ test("A remains active until confirmation; other clients block activation @pwa",
   page.once("dialog", (dialog) => dialog.accept());
   await Promise.all([page.waitForURL("/"), update.click()]);
   await expect(build).not.toHaveText(initial, { timeout: 30000 });
-  await expect(page.locator(".debug-overlay")).toHaveAttribute(
-    "data-renderer",
-    /WebGL2|WebGPU/,
-  );
+  await resumeSavedCity(page);
   const updated = await build.textContent();
   if (!updated) throw new Error("Missing updated build ID.");
   await expect
@@ -168,6 +189,7 @@ test("native build does not register a service worker @pwa", async ({
 }) => {
   await release(page, "native");
   await page.goto("/");
+  await page.locator("#menu-options").click();
   await page.locator("#new-map").click();
   await page.locator("#create-world").click();
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
@@ -212,6 +234,7 @@ test("rollback is detected as another distinct build @pwa", async ({
 });
 
 test("cached shell and WASM start offline @pwa", async ({ page, context }) => {
+  test.setTimeout(90_000);
   await ready(page);
   const missing = await page.evaluate(
     async () => (await fetch("/chunks/not-found")).status,
@@ -219,10 +242,7 @@ test("cached shell and WASM start offline @pwa", async ({ page, context }) => {
   expect(missing).toBe(404);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator(".debug-overlay")).toHaveAttribute(
-    "data-renderer",
-    /WebGL2|WebGPU/,
-  );
+  await resumeSavedCity(page);
   await openSettings(page);
   await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
     "Offline",

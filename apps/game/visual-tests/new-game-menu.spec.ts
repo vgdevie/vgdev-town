@@ -58,16 +58,33 @@ async function enterSelectedCity(page: Page, timeout = 90_000): Promise<void> {
   await page.locator("#world-loading-enter").click();
 }
 
+async function openMenuOptions(page: Page): Promise<void> {
+  const panel = page.locator("#menu-options-panel");
+  if (!(await panel.isVisible())) await page.locator("#menu-options").click();
+  await expect(panel).toBeVisible();
+}
+
+async function openNewMap(page: Page): Promise<void> {
+  await openMenuOptions(page);
+  await page.locator("#new-map").click();
+}
+
+async function openSettings(page: Page): Promise<void> {
+  await openMenuOptions(page);
+  await page.locator("#settings").click();
+}
+
 test("new game menu renders and validates seed @ui", async ({ page }) => {
   await page.goto("/");
 
   const menu = page.locator("#new-game-menu");
   await expect(menu).toBeVisible();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeDisabled();
-  await page.locator("#settings").click();
+  await openSettings(page);
   await expect(page.locator(".graphics-panel")).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   await expect(page.locator("#seed-input")).toHaveValue("0");
   await expect(page.locator("#map-size")).toBeVisible();
   await expect(page.locator("#traffic-bench")).toBeVisible();
@@ -182,7 +199,7 @@ for (const [size, seed, target] of [
       });
     });
     await page.goto("/");
-    await page.locator("#new-map").click();
+    await openNewMap(page);
     await page.locator("#map-size").selectOption(size);
     await page.locator("#seed-input").fill(seed);
     await page.locator("#traffic-bench").check();
@@ -350,18 +367,18 @@ test("natural color correction is optional and persists across reloads @ui", asy
   page,
 }) => {
   await page.goto("/");
-  await page.locator("#settings").click();
+  await openSettings(page);
   const correction = page.getByLabel("Natural color correction");
   await expect(correction).toBeChecked();
   await correction.uncheck();
   await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
 
   await page.reload();
-  await page.locator("#settings").click();
+  await openSettings(page);
   await expect(correction).not.toBeChecked();
   await correction.check();
   await page.reload();
-  await page.locator("#settings").click();
+  await openSettings(page);
   await expect(correction).toBeChecked();
 });
 
@@ -370,7 +387,7 @@ test("performance recording includes streaming and frame diagnostics @ui", async
 }) => {
   test.setTimeout(120_000);
   await page.goto("/");
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   await page.locator("#map-size").selectOption("128");
   await page.locator("#seed-input").fill("42");
   await page.locator('input[name="preset"][value="plain"]').check();
@@ -423,7 +440,7 @@ test("LOD thresholds are independent and persist without reload @ui", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.locator("#settings").click();
+  await openSettings(page);
   for (const [label, value] of [
     ["Decoration LOD (view height, m)", "40"],
     ["Vehicle LOD (view height, m)", "120"],
@@ -436,7 +453,7 @@ test("LOD thresholds are independent and persist without reload @ui", async ({
   }
   await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
   await page.reload();
-  await page.locator("#settings").click();
+  await openSettings(page);
   await expect(page.getByLabel("Decoration LOD (view height, m)")).toHaveValue(
     "40",
   );
@@ -452,7 +469,7 @@ test("trip intensity persists without requiring a reload @ui @traffic", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.locator("#settings").click();
+  await openSettings(page);
   const intensity = page.getByLabel("Trip intensity");
   await expect(intensity).toHaveAttribute("min", "0");
   await expect(intensity).toHaveAttribute("max", "5");
@@ -460,12 +477,12 @@ test("trip intensity persists without requiring a reload @ui @traffic", async ({
   await intensity.dispatchEvent("change");
   await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
   await page.reload();
-  await page.locator("#settings").click();
+  await openSettings(page);
   await expect(intensity).toHaveValue("2.5");
   await intensity.fill("0");
   await intensity.dispatchEvent("change");
   await page.reload();
-  await page.locator("#settings").click();
+  await openSettings(page);
   await expect(intensity).toHaveValue("0");
 });
 
@@ -489,6 +506,7 @@ test("an existing islands save still opens @ui", async ({ page }) => {
   await storeLegacyAutosave(page, "islands");
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeEnabled();
   await page.locator("#continue-world").click();
   await enterSelectedCity(page);
@@ -507,6 +525,7 @@ test("an older highway autosave is preserved and not loaded @ui", async ({
   await storeLegacyAutosave(page, "plain");
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeDisabled();
   await expect(page.locator(".game-error")).toContainText(
     "Autosave uses a different generator fingerprint. It was not loaded.",
@@ -549,7 +568,7 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
     };
   });
   await page.goto("/");
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   await page.locator("#seed-input").fill("42");
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
@@ -560,11 +579,13 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
   );
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeEnabled({
     timeout: 30_000,
   });
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeEnabled();
   await page.locator("#continue-world").click();
   await enterSelectedCity(page);
@@ -608,7 +629,7 @@ test("world loading progress advances before the first ready frame @ui", async (
     };
   });
   await page.goto("/");
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
 
@@ -654,7 +675,7 @@ test("startup WASM failure returns to the menu with an error @ui", async ({
     });
   });
   await page.goto("/");
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   await page.locator("#create-world").click();
   await expect(page.locator(".world-loading")).toBeHidden();
   await expect(page.locator("#new-game-menu")).toBeVisible();
@@ -670,7 +691,7 @@ test("phone menu fits the viewport and prevents pinch zoom @ui", async ({
   await page.goto("/");
   const menu = page.locator("#new-game-menu");
   await expect(menu).toBeVisible();
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   const panel = page.locator(".new-game-menu__panel");
   const rect = await panel.boundingBox();
   expect(rect).not.toBeNull();
@@ -712,7 +733,7 @@ for (const size of [256, 512]) {
       };
     });
     await page.goto("/");
-    await page.locator("#new-map").click();
+    await openNewMap(page);
     await page.locator("#map-size").selectOption(String(size));
     await page.locator("#seed-input").fill("42");
     await page.locator('input[name="preset"][value="plain"]').check();
@@ -752,7 +773,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
 }) => {
   test.setTimeout(180_000);
   await page.goto("/");
-  await page.locator("#new-map").click();
+  await openNewMap(page);
   await page.locator("#seed-input").fill("42");
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
@@ -769,6 +790,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await page.locator(".game-canvas").click({ position: { x: 450, y: 300 } });
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeEnabled({
     timeout: 30_000,
   });
@@ -781,6 +803,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
+  await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeEnabled();
   await page.locator("#continue-world").click();
   await enterSelectedCity(page);

@@ -25,8 +25,8 @@ test("three saved cities can be selected on the planet or from the city list @ui
     const store = transaction.objectStore("world-slot");
     const cities = [
       ["city-coast", "Coast City", 10, 0],
-      ["city-east", "East City", 10, 20],
-      ["city-south", "South City", 10, 40],
+      ["city-east", "East City", 10, 8],
+      ["city-south", "South City", 10, 16],
     ] as const;
     for (const [id, name, lat, lon] of cities) {
       store.put(
@@ -63,8 +63,39 @@ test("three saved cities can be selected on the planet or from the city list @ui
   });
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible({ timeout: 30_000 });
+  const expectFocusedMarker = async (id: string) => {
+    const marker = page.locator(
+      `.city-planet-menu__marker[data-city-id="${id}"]`,
+    );
+    await expect(marker).toHaveAttribute("aria-pressed", "true");
+    await expect(marker).toBeVisible({ timeout: 15_000 });
+    await expect
+      .poll(
+        () =>
+          marker.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            return Math.hypot(
+              rect.x + rect.width / 2 - innerWidth / 2,
+              rect.y + rect.height / 2 - innerHeight * 0.58,
+            );
+          }),
+        { timeout: 15_000 },
+      )
+      .toBeLessThan(2);
+  };
+  await expectFocusedMarker("city-coast");
+  await page.getByRole("button", { name: "Menu options" }).click();
   const cities = page.locator(".new-game-menu__city");
   await expect(cities).toHaveCount(3);
+  const cityControlRects = () =>
+    page.evaluate(() =>
+      ["#previous-city", "#selected-city", "#next-city"].map((selector) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`Missing menu control: ${selector}`);
+        return element.getBoundingClientRect().toJSON();
+      }),
+    );
+  const initialControlRects = await cityControlRects();
 
   const coast = page.locator('.new-game-menu__city[data-city-id="city-coast"]');
   await expect(coast).toHaveAttribute("aria-pressed", "true");
@@ -73,6 +104,9 @@ test("three saved cities can be selected on the planet or from the city list @ui
   await expect(east).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#world-loading-title")).toContainText("East City");
   await expect(page.locator("#world-loading-cancel")).toBeVisible();
+  expect(await cityControlRects()).toEqual(initialControlRects);
+  await expect(page.locator("#menu-options-panel")).toBeHidden();
+  await expectFocusedMarker("city-east");
 
   const southMarker = page.locator(
     '.city-planet-menu__marker[data-city-id="city-south"]',
@@ -84,5 +118,9 @@ test("three saved cities can be selected on the planet or from the city list @ui
   await expect(page.locator("#world-loading-title")).toContainText(
     "South City",
   );
+  expect(await cityControlRects()).toEqual(initialControlRects);
+  await expectFocusedMarker("city-south");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expectFocusedMarker("city-south");
   expect(errors).toEqual([]);
 });

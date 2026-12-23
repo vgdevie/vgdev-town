@@ -8,6 +8,7 @@ import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder.js";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { MENU_PLANET, PLANET_SEED } from "@vgdev/shared";
+import { planetFraming } from "./framing";
 import { planetMotion } from "./gestures";
 import {
   atmosphereFragment,
@@ -119,13 +120,9 @@ export function createMenuPlanetScene(
       const { yaw, pitch, zoom } = motion.pose;
       const width = Math.max(1, canvas.clientWidth);
       const height = Math.max(1, canvas.clientHeight);
-      const radius =
-        width >= height
-          ? MENU_PLANET.landscapeRadius
-          : MENU_PLANET.portraitRadius;
-      const viewHeight = 1 / (radius * zoom);
+      const { horizon, viewHeight } = planetFraming(width, height, zoom);
       const viewWidth = (viewHeight * width) / height;
-      camera.orthoTop = 1 + MENU_PLANET.horizon * viewHeight;
+      camera.orthoTop = 1 + horizon * viewHeight;
       camera.orthoBottom = camera.orthoTop - viewHeight;
       camera.orthoLeft = -viewWidth / 2;
       camera.orthoRight = viewWidth / 2;
