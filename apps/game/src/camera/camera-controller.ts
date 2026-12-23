@@ -4,7 +4,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Scene } from "@babylonjs/core/scene.js";
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, MENU_PLANET } from "@vgdev/shared";
 import {
   clampCameraViewHeight,
   getMouseRotationDelta,
@@ -48,12 +48,10 @@ export function createCamera(
   name: string,
   scene: Scene,
   canvas: HTMLCanvasElement,
+  viewHeight: number = GAME_CONSTANTS.grid.metersPerChunkEdge,
 ): ArcRotateCamera {
   const pitchRadians = (GAME_CONSTANTS.camera.pitchDegrees * Math.PI) / 180;
   const beta = Math.PI / 2 - pitchRadians;
-  const viewHeight = clampCameraViewHeight(
-    GAME_CONSTANTS.grid.metersPerChunkEdge,
-  );
   const bounds = getOrthographicBounds(
     viewHeight,
     canvas.clientWidth / canvas.clientHeight,
@@ -89,10 +87,13 @@ export function attachCameraControls(
   onRotationChange?: (rotating: boolean) => void,
   canFocus: () => boolean = () => true,
   allowSinglePointerPan: () => boolean = () => true,
-): () => void {
-  let viewHeight = clampCameraViewHeight(
-    GAME_CONSTANTS.grid.metersPerChunkEdge,
-  );
+) {
+  if (camera.orthoTop === null || camera.orthoBottom === null) {
+    throw new Error("Orthographic camera bounds are unavailable.");
+  }
+  let viewHeight = camera.orthoTop - camera.orthoBottom;
+  let flight = 0;
+  const idleRadius = camera.radius;
   const pointers = new Map<number, PointerPosition>();
   const pendingEditPans = new Map<number, PointerPosition>();
   const rotationPointerIds = new Set<number>();
@@ -109,7 +110,7 @@ export function attachCameraControls(
 
   const syncProjection = () => {
     const bounds = getOrthographicBounds(
-      viewHeight,
+      viewHeight * (1 + flight * (MENU_PLANET.flight.cityViewScale - 1)),
       canvas.clientWidth / canvas.clientHeight,
     );
     camera.orthoLeft = bounds.left;
@@ -320,14 +321,25 @@ export function attachCameraControls(
   canvas.addEventListener("dblclick", handleDoubleClick);
   compassButton.addEventListener("click", handleCompassClick);
 
-  return () => {
-    observer.disconnect();
-    canvas.removeEventListener("pointerdown", handlePointerDown);
-    canvas.removeEventListener("pointermove", handlePointerMove);
-    canvas.removeEventListener("pointerup", finishPointer);
-    canvas.removeEventListener("pointercancel", finishPointer);
-    canvas.removeEventListener("wheel", handleWheel);
-    canvas.removeEventListener("dblclick", handleDoubleClick);
-    compassButton.removeEventListener("click", handleCompassClick);
+  return {
+    get viewHeight() {
+      return viewHeight;
+    },
+    setFlight(amount: number) {
+      flight = amount;
+      camera.radius =
+        idleRadius * (1 + flight * (MENU_PLANET.flight.cityRadiusScale - 1));
+      syncProjection();
+    },
+    dispose() {
+      observer.disconnect();
+      canvas.removeEventListener("pointerdown", handlePointerDown);
+      canvas.removeEventListener("pointermove", handlePointerMove);
+      canvas.removeEventListener("pointerup", finishPointer);
+      canvas.removeEventListener("pointercancel", finishPointer);
+      canvas.removeEventListener("wheel", handleWheel);
+      canvas.removeEventListener("dblclick", handleDoubleClick);
+      compassButton.removeEventListener("click", handleCompassClick);
+    },
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
+  cameraViewHeightFromZoom,
   clampCameraTarget,
   clampCameraViewHeight,
   getMouseRotationDelta,
@@ -43,6 +44,16 @@ describe("camera math", () => {
       top: GAME_CONSTANTS.grid.metersPerChunkEdge / 2,
       bottom: -GAME_CONSTANTS.grid.metersPerChunkEdge / 2,
     });
+  });
+
+  it("restores the saved orthographic zoom but keeps the initial view for legacy radii", () => {
+    const defaultHeight = GAME_CONSTANTS.grid.metersPerChunkEdge;
+    const legacyRadius = GAME_CONSTANTS.grid.metersPerSimulationRegionEdge;
+    expect(cameraViewHeightFromZoom(2)).toBe(defaultHeight / 2);
+    expect(cameraViewHeightFromZoom(defaultHeight / legacyRadius)).toBe(
+      legacyRadius,
+    );
+    expect(cameraViewHeightFromZoom(legacyRadius)).toBe(defaultHeight);
   });
 
   it("snaps camera coordinates to texture-texel spacing", () => {

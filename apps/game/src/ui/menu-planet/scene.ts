@@ -116,13 +116,14 @@ export function createMenuPlanetScene(
           shader.forceCompilationAsync(sphere),
         ),
       ]),
-    render(time: number) {
-      const { yaw, pitch, zoom } = motion.pose;
+    render(time: number, pose = motion.pose, center = 0) {
+      const { yaw, pitch, zoom } = pose;
       const width = Math.max(1, canvas.clientWidth);
       const height = Math.max(1, canvas.clientHeight);
       const { horizon, viewHeight } = planetFraming(width, height, zoom);
       const viewWidth = (viewHeight * width) / height;
-      camera.orthoTop = 1 + horizon * viewHeight;
+      const orbitTop = 1 + horizon * viewHeight;
+      camera.orthoTop = orbitTop + (viewHeight / 2 - orbitTop) * center;
       camera.orthoBottom = camera.orthoTop - viewHeight;
       camera.orthoLeft = -viewWidth / 2;
       camera.orthoRight = viewWidth / 2;

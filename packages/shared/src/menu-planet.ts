@@ -45,5 +45,13 @@ export const MENU_PLANET = {
   inertiaDecay: 7,
   maxDragSpeed: 8,
   cityCount: 32,
+  flight: {
+    approachMs: 1000,
+    coverMs: 400,
+    descentMs: 1400,
+    planetZoom: 4,
+    cityViewScale: 1.25,
+    cityRadiusScale: 1.45,
+  },
   musicVolume: 0.55,
 } as const;

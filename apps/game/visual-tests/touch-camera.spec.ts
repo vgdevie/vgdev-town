@@ -29,7 +29,7 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
     const initialBeta = camera.beta;
     scene.activeCamera = camera;
     const button = document.createElement("button");
-    const detach = attachCameraControls(
+    const controls = attachCameraControls(
       camera,
       canvas,
       (mesh) => mesh === ground,
@@ -69,7 +69,7 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
     };
     button.click();
     const compassAlpha = camera.alpha;
-    detach();
+    controls.dispose();
     scene.dispose();
     renderer.engine.dispose();
     canvas.remove();

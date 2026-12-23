@@ -34,6 +34,16 @@ export function clampCameraViewHeight(viewHeight: number): number {
   );
 }
 
+export function cameraViewHeightFromZoom(zoom: number): number {
+  const defaultHeight = GAME_CONSTANTS.grid.metersPerChunkEdge;
+  const height = defaultHeight / zoom;
+  // Older saves wrote the camera's orbital radius, outside the zoom range.
+  return height >= GAME_CONSTANTS.grid.metersPerTile &&
+    height <= GAME_CONSTANTS.grid.metersPerSimulationRegionEdge
+    ? height
+    : defaultHeight;
+}
+
 export function getOrthographicBounds(
   viewHeight: number,
   aspectRatio: number,

@@ -4,6 +4,20 @@ const turn = Math.PI * 2;
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
+export function angleDelta(target: number, current: number): number {
+  return Math.atan2(Math.sin(target - current), Math.cos(target - current));
+}
+
+export function planetFocusPose(
+  [x, y, z]: readonly [number, number, number],
+  viewY: number,
+) {
+  return {
+    yaw: Math.atan2(-x, -z),
+    pitch: Math.atan2(y, Math.hypot(x, z)) - Math.asin(clamp(viewY, -1, 1)),
+  };
+}
+
 export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
   let pitch: number = MENU_PLANET.initialPitch;
   let zoom = 1;
@@ -39,12 +53,15 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
     get pose() {
       return { pitch, yaw, zoom };
     },
-    focus([x, y, z]: readonly [number, number, number], viewY: number) {
+    focus(
+      direction: readonly [number, number, number],
+      viewY: number,
+      immediate = false,
+    ) {
       followingCity = true;
-      focusTarget = {
-        yaw: Math.atan2(-x, -z),
-        pitch: Math.atan2(y, Math.hypot(x, z)) - Math.asin(clamp(viewY, -1, 1)),
-      };
+      const target = planetFocusPose(direction, viewY);
+      focusTarget = immediate ? undefined : target;
+      if (immediate) ({ yaw, pitch } = target);
       vx = vy = 0;
       releaseTime = -Infinity;
     },
@@ -187,8 +204,4 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
       }
     },
   };
-
-  function angleDelta(target: number, current: number): number {
-    return Math.atan2(Math.sin(target - current), Math.cos(target - current));
-  }
 }

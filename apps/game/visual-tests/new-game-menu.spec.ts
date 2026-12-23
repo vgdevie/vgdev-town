@@ -51,9 +51,9 @@ async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   );
 }
 
-async function enterSelectedCity(page: Page, timeout = 90_000): Promise<void> {
+async function enterSelectedCity(page: Page): Promise<void> {
   await expect(page.locator("#world-loading-enter")).toBeVisible({
-    timeout,
+    timeout: 90_000,
   });
   await page.locator("#world-loading-enter").click();
 }
@@ -795,7 +795,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
     timeout: 30_000,
   });
   await page.locator("#continue-world").click();
-  await enterSelectedCity(page, 15_000);
+  await enterSelectedCity(page);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(
     "Tools",

@@ -2,6 +2,7 @@ export const UI_STRINGS = {
   en: {
     rendererStarting: "Starting renderer",
     gameStartFailed: "Game could not start",
+    skipCityFlight: "Skip flight",
     gameStopped: "Game stopped",
     errorNotice: "Error",
     dismissError: "Dismiss",
@@ -324,6 +325,7 @@ export const UI_STRINGS = {
   ru: {
     rendererStarting: "Запуск рендерера",
     gameStartFailed: "Не удалось запустить игру",
+    skipCityFlight: "Пропустить пролёт",
     gameStopped: "Игра остановлена",
     errorNotice: "Ошибка",
     dismissError: "Закрыть",

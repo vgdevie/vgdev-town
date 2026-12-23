@@ -30,6 +30,10 @@ body {
   touch-action: none;
 }
 
+.game-canvas[hidden] {
+  display: none;
+}
+
 .debug-overlay {
   position: absolute;
   inset-block-start: max(0.5rem, env(safe-area-inset-top));
@@ -1471,6 +1475,11 @@ body {
 
 .time-controls button[aria-pressed="true"] {
   background: #35784d;
+}
+
+.main-menu-button[hidden],
+.time-controls[hidden] {
+  display: none;
 }
 
 .new-game-menu__panel button:focus-visible,

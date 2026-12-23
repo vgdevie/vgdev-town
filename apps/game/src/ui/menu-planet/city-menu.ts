@@ -4,11 +4,14 @@ import type { SavedCitySlot } from "../autosave";
 import { createMenuPlanetScene } from "./scene";
 import { planetDirection } from "./city-location";
 import { planetFraming } from "./framing";
+import { angleDelta, planetFocusPose } from "./gestures";
 import "./city-menu.css";
 
 export interface CityMenu {
   setCities(cities: readonly SavedCitySlot[], selectedId?: string): void;
   focusCity(id: string): void;
+  flight(id: string, returning: boolean): (amount: number) => void;
+  ready: Promise<void>;
   dispose(): void;
 }
 
@@ -40,6 +43,7 @@ export function createCityMenu(
   let cities: readonly SavedCitySlot[] = [];
   let displayedSelectionId: string | undefined;
   let focusedCityId: string | undefined;
+  let flight: { pose: typeof planet.motion.pose; amount: number } | undefined;
   const resize = new ResizeObserver(() => {
     engine.setSize(
       Math.max(1, Math.round(canvas.clientWidth * MENU_PLANET.renderScale)),
@@ -72,7 +76,7 @@ export function createCityMenu(
     }
   }
 
-  function focusCity(id: string) {
+  function focusCity(id: string, immediate = false) {
     const city = cities.find((candidate) => candidate.id === id);
     const location = city?.metadata.worldJson?.planet;
     if (!location) return;
@@ -86,6 +90,7 @@ export function createCityMenu(
     planet.motion.focus(
       planetDirection(location),
       1 - (targetHeight - horizon) * viewHeight,
+      immediate,
     );
   }
 
@@ -127,14 +132,27 @@ export function createCityMenu(
 
   let elapsed = 0;
   let previous = performance.now();
+  let firstRender: (() => void) | undefined;
+  const ready = planet.ready().then(
+    () =>
+      new Promise<void>((resolve) => {
+        firstRender = resolve;
+      }),
+  );
   engine.runRenderLoop(() => {
     const now = performance.now();
     const seconds = Math.min((now - previous) / 1000, 0.1);
     elapsed += seconds;
     previous = now;
-    planet.motion.advance(now, seconds);
-    planet.render(elapsed);
-    updateMarkers();
+    if (flight) {
+      planet.render(elapsed, flight.pose, flight.amount);
+    } else {
+      planet.motion.advance(now, seconds);
+      planet.render(elapsed);
+      updateMarkers();
+    }
+    firstRender?.();
+    firstRender = undefined;
   });
   const life = new AbortController();
   planet.motion.listen(root, life.signal, {
@@ -150,7 +168,7 @@ export function createCityMenu(
       return id ? () => onSelect(id) : undefined;
     },
   });
-  void planet.ready().catch((error: unknown) => {
+  void ready.catch((error: unknown) => {
     console.error("Unable to compile the city planet menu.", error);
   });
   return {
@@ -168,6 +186,35 @@ export function createCityMenu(
       }
     },
     focusCity,
+    flight(id, returning) {
+      if (returning) focusCity(id, true);
+      const start = planet.motion.pose;
+      const location = cities.find(({ id: cityId }) => cityId === id)?.metadata
+        .worldJson?.planet;
+      const target = location
+        ? planetFocusPose(planetDirection(location), 0)
+        : start;
+      const yawDelta = angleDelta(target.yaw, start.yaw);
+      markers.hidden = true;
+      return (amount) => {
+        if (amount === 0) {
+          flight = undefined;
+          markers.hidden = false;
+        } else {
+          flight = {
+            amount,
+            pose: {
+              yaw: start.yaw + yawDelta * amount,
+              pitch: start.pitch + (target.pitch - start.pitch) * amount,
+              zoom:
+                start.zoom +
+                (MENU_PLANET.flight.planetZoom - start.zoom) * amount,
+            },
+          };
+        }
+      };
+    },
+    ready,
     dispose() {
       life.abort();
       resize.disconnect();

@@ -522,6 +522,7 @@ test("only the latest prepared city enters and owns its autosave @ui @chunks", a
   expect(await readSaves()).toEqual(original);
 
   await enter.click();
+  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 30_000 });
   await expect(app).toHaveAttribute("data-world-status", "ready");
   await expect(app).toHaveAttribute("data-prepared-speed", "44:1");
   await expect
@@ -529,6 +530,10 @@ test("only the latest prepared city enters and owns its autosave @ui @chunks", a
     .toBe("layout-city-2");
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
+  await expect(page.locator("#new-game-menu")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".city-flight")).toHaveCount(0, {
+    timeout: 30_000,
+  });
   await expect(page.locator("#selected-city")).toHaveAccessibleName(
     "Continue to Gamma",
   );
@@ -614,6 +619,193 @@ test("ten saves fall back to the latest compatible city without removing a damag
   await page.locator("#menu-options").click();
   await expect(page.locator(".new-game-menu__city")).toHaveCount(9);
   expect(await readDamaged()).toEqual(damaged);
+});
+
+test("city flights cover both scene swaps and restore the selected city and camera @ui @chunks", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await seedCities(page, ["Alpha", "Beta"]);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const rowSelector = "#previous-city, #selected-city, #next-city";
+  await page.evaluate((selector) => {
+    const app = document.querySelector<HTMLElement>("#app");
+    if (!app) throw new Error("Missing app");
+    const worlds = new WeakSet<Worker>();
+    const postMessage = Worker.prototype.postMessage;
+    const terminate = Worker.prototype.terminate;
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message?.t === "world.init") worlds.add(this);
+      return postMessage.call(this, message, ...args);
+    };
+    let terminated = 0;
+    Worker.prototype.terminate = function () {
+      if (worlds.delete(this)) app.dataset.terminated = String(++terminated);
+      terminate.call(this);
+    };
+    const swaps: {
+      planets: number;
+      phase: string | undefined;
+      opacity: string;
+      loadingHidden: boolean;
+      row: DOMRect[];
+    }[] = [];
+    new MutationObserver(() => {
+      const planets = app.querySelectorAll(".city-planet-menu").length;
+      if (planets === (swaps.at(-1)?.planets ?? 1)) return;
+      const cloud = document.querySelector<HTMLElement>(".city-flight");
+      swaps.push({
+        planets,
+        phase: cloud?.dataset.phase,
+        opacity: cloud ? getComputedStyle(cloud, "::before").opacity : "0",
+        loadingHidden:
+          app.querySelector(".world-loading")?.hasAttribute("hidden") === true,
+        row: Array.from(document.querySelectorAll(selector), (el) =>
+          el.getBoundingClientRect().toJSON(),
+        ),
+      });
+      app.dataset.flightSwaps = JSON.stringify(swaps);
+    }).observe(app, { childList: true });
+  }, rowSelector);
+
+  const app = page.locator("#app");
+  const flight = page.locator(".city-flight");
+  const sign = page.locator("#selected-city");
+  const planet = page.locator(".city-planet-menu");
+  const enter = page.locator("#world-loading-enter");
+  const row = () =>
+    page
+      .locator(rowSelector)
+      .evaluateAll((items) =>
+        items.map((element) => element.getBoundingClientRect().toJSON()),
+      );
+  const readSave = () =>
+    page.evaluate(
+      () =>
+        new Promise<{
+          camera: { x: number; z: number; alpha: number; zoom: number };
+          current: string;
+        }>((resolve, reject) => {
+          const open = indexedDB.open("vgdev-town", 2);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const database = open.result;
+            const transaction = database.transaction("world-slot");
+            const store = transaction.objectStore("world-slot");
+            const slot = store.get("city:layout-city-1");
+            const current = store.get("current-city");
+            transaction.onerror = () => reject(transaction.error);
+            transaction.oncomplete = () => {
+              database.close();
+              resolve({ camera: slot.result.camera, current: current.result });
+            };
+          };
+        }),
+    );
+  const returnToPlanet = async () => {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("#main-menu").click();
+  };
+  const assertReturned = async () => {
+    await expect(app).toHaveAttribute("data-world-status", "menu");
+    await expect(flight).toHaveCount(0);
+    await expect(planet).toHaveCount(1);
+    await expect(page.locator("#main-menu")).toHaveCount(0);
+    await expect(sign).toHaveAttribute(
+      "data-selected-city-id",
+      "layout-city-1",
+    );
+    await expect(
+      planet.locator(".city-planet-menu__marker[aria-pressed=true]"),
+    ).toHaveCount(1);
+    await expect(planet.locator(".city-planet-menu__marker")).toHaveCount(2);
+    expect(await row()).toEqual(initialRow);
+  };
+
+  await page.locator("#next-city").click();
+  const initialRow = await row();
+  await expect(enter).toBeVisible({ timeout: 60_000 });
+  await enter.click();
+  await expect(flight).toHaveAttribute("data-phase", "departure");
+  expect(await row()).toEqual(initialRow);
+  await expect(flight).toHaveAttribute("data-phase", "arrival");
+  await page.screenshot({ path: testInfo.outputPath("city-descent.png") });
+  await expect(app).toHaveAttribute("data-world-status", "ready");
+  await expect(planet).toHaveCount(0);
+  await expect(page.locator("#main-menu")).toHaveCount(1);
+
+  await page.mouse.move(400, 220);
+  await page.mouse.wheel(0, -180);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(450, 220);
+  await page.mouse.up({ button: "middle" });
+  await page.mouse.down();
+  await page.mouse.move(415, 230);
+  await page.mouse.up();
+  await returnToPlanet();
+  await assertReturned();
+  const saved = await readSave();
+  expect(saved.current).toBe("layout-city-1");
+  expect(saved.camera.zoom).toBeGreaterThan(1);
+  expect(saved.camera.alpha).not.toBeCloseTo(-Math.PI / 4);
+  expect(Math.hypot(saved.camera.x, saved.camera.z)).toBeGreaterThan(0);
+  await expect(app).toHaveAttribute("data-terminated", "1");
+  await page.screenshot({ path: testInfo.outputPath("planet-return.png") });
+
+  await sign.click();
+  await expect(enter).toBeVisible({ timeout: 60_000 });
+  await enter.click();
+  await expect(flight).toHaveAttribute("data-phase", "departure");
+  await page.mouse.dblclick(400, 220);
+  await expect(app).toHaveAttribute("data-world-status", "ready");
+  await expect(page.locator("#main-menu")).toHaveCount(1);
+  await returnToPlanet();
+  await expect(flight).toHaveAttribute("data-phase", "departure");
+  await page.keyboard.press("Escape");
+  await assertReturned();
+  await expect(app).toHaveAttribute("data-terminated", "2");
+  expect(await readSave()).toEqual(saved);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => {
+    const monitor = new MutationObserver(() => {
+      const layer = document.querySelector(".city-flight");
+      if (!layer) return;
+      const opacity = Number(getComputedStyle(layer, "::before").opacity);
+      if (opacity > 0 && opacity < 1)
+        document.body.dataset.partialCloud = "true";
+    });
+    monitor.observe(document.body, {
+      subtree: true,
+      attributeFilter: ["style"],
+    });
+  });
+  await sign.click();
+  await expect(enter).toBeVisible({ timeout: 60_000 });
+  await enter.click();
+  await expect(app).toHaveAttribute("data-world-status", "ready");
+  await returnToPlanet();
+  await assertReturned();
+  await expect(app).toHaveAttribute("data-terminated", "3");
+  expect(
+    await page.locator("body").getAttribute("data-partial-cloud"),
+  ).toBeNull();
+
+  const swaps = JSON.parse(
+    (await app.getAttribute("data-flight-swaps")) ?? "[]",
+  );
+  expect(swaps).toEqual(
+    [0, 1, 0, 1, 0, 1].map((planets) => ({
+      planets,
+      phase: "covered",
+      opacity: "1",
+      loadingHidden: planets === 1,
+      row: initialRow,
+    })),
+  );
+  expect(errors).toEqual([]);
 });
 
 test("the city sign keeps its geometry while 31 localized names are measured @ui", async ({
