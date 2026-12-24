@@ -88,10 +88,6 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
     "aria-expanded",
     "false",
   );
-  await expect(page.locator("#menu-music")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
   await expect(page.locator("#previous-city")).toBeHidden();
   await expect(page.locator("#next-city")).toBeHidden();
   const emptySignCenter = await page
@@ -101,7 +97,6 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
       return rect.x + rect.width / 2;
     });
   expect(emptySignCenter).toBeCloseTo(195, 1);
-  await expect(page.locator(".new-game-menu__cities")).toBeHidden();
   await expect(page.locator("#selected-city")).toHaveAccessibleName("New city");
   await expect(page.locator("#selected-city")).toHaveCSS(
     "background-color",
@@ -109,14 +104,16 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
   );
   await page.locator("#selected-city").click();
   await expect(page.locator(".new-game-menu__form")).toBeVisible();
-  await expect(page.locator(".new-game-menu__city")).toHaveCount(0);
+  await expect(page.locator("#menu-music")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   await page.locator("#menu-options").click();
-  await expect(page.locator(".new-game-menu__panel")).toBeHidden();
-  await page.locator("#menu-options").click();
-  await expect(page.locator(".new-game-menu__panel")).toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator(".graphics-panel")).toBeVisible();
+  await expect(page.locator(".new-game-menu__form")).toBeHidden();
+  await page.locator("#menu-options").click();
+  await expect(page.locator(".new-game-menu__panel")).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -276,9 +273,9 @@ test("city switching remains usable during explicit loading and a rotation with 
   await expect(sign).toBeDisabled();
   await expect(
     page.locator(
-      '.city-planet-menu__pin[data-state="loading"] .city-planet-menu__percent',
+      '.city-planet-menu__pin[data-state="loading"] .city-planet-menu__ring',
     ),
-  ).toHaveText(/^\d+%$/);
+  ).toBeVisible();
   await expect(page.locator(".world-loading")).toBeHidden();
 
   await page.keyboard.press("Tab");
@@ -318,7 +315,6 @@ test("city switching remains usable during explicit loading and a rotation with 
   }
 
   await page.locator("#menu-options").click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
   const panel = page.locator("#menu-options-panel");
   await expect(panel).toHaveCSS("color", "rgb(38, 54, 52)");
   const panelRect = await panel.evaluate((element) => {
@@ -523,8 +519,11 @@ test("ten saves fall back to the latest compatible city without removing a damag
   await expect(page.locator(".game-error")).toContainText(
     "damaged or incomplete",
   );
-  await page.locator("#menu-options").click();
-  await expect(page.locator(".new-game-menu__city")).toHaveCount(9);
+  await expect(
+    page.locator(
+      '.city-planet-menu__marker:not([data-city-id="new-city-site"])',
+    ),
+  ).toHaveCount(8);
   expect(await readDamaged()).toEqual(damaged);
 });
 

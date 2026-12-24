@@ -88,25 +88,31 @@
   animation: none;
 }
 
-.city-planet-menu__percent {
-  position: absolute;
-  inset-block-end: calc(100% - 6px);
-  inset-inline-start: 50%;
-  padding: 0.1rem 0.35rem;
-  border: 2px solid #263634;
-  background: #d7b747;
-  box-shadow: 0 2px 0 #263634;
-  color: #263634;
-  font:
-    700 0.85rem / 1 ui-monospace,
-    monospace;
-  white-space: nowrap;
-  transform: translateX(-50%);
+.city-planet-menu__ring {
+  display: none;
+  grid-area: 1 / 1;
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke-width: 4;
+  transform: rotate(-90deg);
   pointer-events: none;
 }
 
-.city-planet-menu__percent:empty {
-  display: none;
+.city-planet-menu__pin[data-state="loading"] .city-planet-menu__ring,
+.city-planet-menu__pin[data-state="ready"] .city-planet-menu__ring {
+  display: block;
+}
+
+.city-planet-menu__ring-track {
+  stroke: rgb(6 9 16 / 75%);
+}
+
+.city-planet-menu__ring-fill {
+  stroke: #ffe066;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--load-percent, 0));
+  transition: stroke-dashoffset 0.2s linear;
 }
 
 .city-planet-menu__name {

@@ -88,7 +88,7 @@ export function createNewGameMenu(
   menuOptions.id = "menu-options";
   menuOptions.className = "new-game-menu__icon-button";
   menuOptions.type = "button";
-  menuOptions.setAttribute("aria-label", strings.menuOptions);
+  menuOptions.setAttribute("aria-label", strings.settings);
   menuOptions.setAttribute("aria-expanded", "false");
   menuOptions.setAttribute("aria-controls", "menu-options-panel");
   menuOptions.append(createIcon("settings"));
@@ -119,34 +119,7 @@ export function createNewGameMenu(
   const title = document.createElement("h2");
   title.id = "new-game-title";
   title.tabIndex = -1;
-  title.textContent = strings.mainMenu;
-
-  const home = document.createElement("div");
-  home.className = "new-game-menu__actions";
-  home.hidden = true;
-  const continueButton = document.createElement("button");
-  continueButton.id = "continue-world";
-  continueButton.type = "button";
-  continueButton.textContent = strings.newGameContinue;
-  continueButton.disabled = !hasContinue;
-  continueButton.addEventListener("click", onCityAction);
-  const cityList = document.createElement("section");
-  cityList.className = "new-game-menu__cities";
-  cityList.setAttribute("aria-label", strings.savedCities);
-  const cityListTitle = document.createElement("h2");
-  cityListTitle.textContent = strings.savedCities;
-  const cityListItems = document.createElement("div");
-  cityListItems.className = "new-game-menu__city-list";
-  cityList.append(cityListTitle, cityListItems);
-  const newMapButton = document.createElement("button");
-  newMapButton.id = "new-map";
-  newMapButton.type = "button";
-  newMapButton.textContent = strings.newMap;
-  const settingsButton = document.createElement("button");
-  settingsButton.id = "settings";
-  settingsButton.type = "button";
-  settingsButton.textContent = strings.settings;
-  home.append(continueButton, cityList, newMapButton, settingsButton);
+  title.textContent = strings.settings;
 
   const form = document.createElement("form");
   form.className = "new-game-menu__form";
@@ -157,31 +130,19 @@ export function createNewGameMenu(
   const back = document.createElement("button");
   back.type = "button";
   back.textContent = strings.back;
-  const showHome = () => {
+  const showSettings = () => {
     panel.hidden = false;
     menuOptions.setAttribute("aria-expanded", "true");
-    home.hidden = false;
     form.hidden = true;
-    settings.hidden = true;
-    back.hidden = true;
-    title.textContent = strings.mainMenu;
+    settings.hidden = false;
+    back.hidden = false;
+    title.textContent = strings.settings;
+    panel.scrollTop = 0;
+    title.focus({ preventScroll: true });
   };
-  settingsButton.addEventListener(
-    "click",
-    () => {
-      home.hidden = true;
-      form.hidden = true;
-      settings.hidden = false;
-      back.hidden = false;
-      title.textContent = strings.settings;
-      title.focus({ preventScroll: true });
-    },
-    { signal },
-  );
   const showNewMap = () => {
     panel.hidden = false;
     menuOptions.setAttribute("aria-expanded", "true");
-    home.hidden = true;
     form.hidden = false;
     settings.hidden = true;
     back.hidden = false;
@@ -189,15 +150,6 @@ export function createNewGameMenu(
     cityNameInput.value = randomCityName();
     title.focus({ preventScroll: true });
   };
-  newMapButton.addEventListener("click", showNewMap, { signal });
-  back.addEventListener(
-    "click",
-    () => {
-      showHome();
-      title.focus({ preventScroll: true });
-    },
-    { signal },
-  );
   back.hidden = true;
 
   const cityControls = document.createElement("nav");
@@ -376,7 +328,7 @@ export function createNewGameMenu(
     regionalLockLabel,
     actions,
   );
-  panel.append(title, home, form, settings, back);
+  panel.append(title, form, settings, back);
   root.append(brand, menuOptions, menuMusic, status, cityControls, panel);
   container.append(root);
 
@@ -385,6 +337,8 @@ export function createNewGameMenu(
   audio.loop = true;
   audio.volume = MENU_PLANET.musicVolume;
   let audioSourceAssigned = false;
+  let musicWanted = true;
+  let autoplayBlocked = false;
   const updateMusicButton = () => {
     const playing = !audio.paused;
     menuMusic.setAttribute("aria-pressed", String(playing));
@@ -398,30 +352,56 @@ export function createNewGameMenu(
   audio.addEventListener("pause", updateMusicButton, { signal });
   audio.addEventListener("error", showAudioError, { signal });
   window.addEventListener("pagehide", () => audio.pause(), { signal });
-  menuMusic.addEventListener(
-    "click",
-    async () => {
-      status.textContent = "";
-      if (!audio.paused) {
-        audio.pause();
+  const playMusic = async () => {
+    autoplayBlocked = false;
+    if (!audioSourceAssigned) {
+      audio.src = musicUrl;
+      audioSourceAssigned = true;
+    }
+    try {
+      await audio.play();
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "AbortError" && audio.paused) return;
+      if (name === "NotAllowedError") {
+        autoplayBlocked = true;
         return;
       }
-      if (!audioSourceAssigned) {
-        audio.src = musicUrl;
-        audioSourceAssigned = true;
-      }
-      try {
-        await audio.play();
-      } catch (error) {
-        if (
-          error instanceof DOMException &&
-          error.name === "AbortError" &&
-          audio.paused
-        )
-          return;
-        console.error("Menu music:", error);
-        showAudioError();
-      }
+      console.error("Menu music:", error);
+      showAudioError();
+    }
+  };
+  const autoplayMusic = () => {
+    if (musicWanted && audio.paused && !root.hidden && !document.hidden)
+      void playMusic();
+  };
+  // Browsers may refuse sound until the first gesture; retry on that gesture.
+  const retryBlockedAutoplay = (event: Event) => {
+    if (!autoplayBlocked) return;
+    if (event.target instanceof Node && menuMusic.contains(event.target))
+      return;
+    autoplayMusic();
+  };
+  for (const type of ["pointerup", "keydown"])
+    window.addEventListener(type, retryBlockedAutoplay, {
+      capture: true,
+      signal,
+    });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) audio.pause();
+      else autoplayMusic();
+    },
+    { signal },
+  );
+  menuMusic.addEventListener(
+    "click",
+    () => {
+      status.textContent = "";
+      musicWanted = audio.paused;
+      if (musicWanted) void playMusic();
+      else audio.pause();
     },
     { signal },
   );
@@ -499,22 +479,18 @@ export function createNewGameMenu(
   );
   function closePanel() {
     panel.hidden = true;
-    home.hidden = true;
     form.hidden = true;
     settings.hidden = true;
     back.hidden = true;
     menuOptions.setAttribute("aria-expanded", "false");
     menuOptions.focus({ preventScroll: true });
   }
+  back.addEventListener("click", closePanel, { signal });
   menuOptions.addEventListener(
     "click",
     () => {
-      if (panel.hidden) {
-        showHome();
-        title.focus({ preventScroll: true });
-      } else {
-        closePanel();
-      }
+      if (panel.hidden || settings.hidden) showSettings();
+      else closePanel();
     },
     { signal },
   );
@@ -582,13 +558,13 @@ export function createNewGameMenu(
     show() {
       container.dataset.screen = "menu";
       panel.hidden = true;
-      home.hidden = true;
       form.hidden = true;
       settings.hidden = true;
       back.hidden = true;
       menuOptions.setAttribute("aria-expanded", "false");
       root.hidden = false;
       brand.focus({ preventScroll: true });
+      autoplayMusic();
     },
     showNewMap() {
       container.dataset.screen = "menu";
@@ -606,7 +582,6 @@ export function createNewGameMenu(
     },
     setSaveState(canContinue) {
       canContinueSelected = canContinue;
-      continueButton.disabled = !canContinue;
       updateCityControls();
     },
     setCityAction(action) {
@@ -614,46 +589,12 @@ export function createNewGameMenu(
       updateCityControls();
     },
     setCities(next, onSelect) {
-      const rebuild = next.cities !== selection.cities;
       selection = next;
       onSelectCity = onSelect;
-      if (rebuild) {
-        cityListItems.replaceChildren();
-        cityList.hidden = next.cities.length === 0;
-        for (const city of next.cities) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "new-game-menu__city";
-          button.dataset.cityId = city.id;
-          const thumbnail = document.createElement("img");
-          thumbnail.alt = "";
-          thumbnail.setAttribute("aria-hidden", "true");
-          if (city.thumbnail) thumbnail.src = city.thumbnail;
-          const label = document.createElement("span");
-          label.textContent = city.name;
-          button.append(thumbnail, label);
-          button.addEventListener(
-            "click",
-            () => {
-              closePanel();
-              onSelectCity?.(city.id);
-            },
-            { signal },
-          );
-          cityListItems.append(button);
-        }
-      }
-      for (const item of cityListItems.querySelectorAll("button")) {
-        item.setAttribute(
-          "aria-pressed",
-          String(item.dataset.cityId === next.selected?.id),
-        );
-      }
       updateCityControls();
     },
     setLocked(locked) {
       menuLocked = locked;
-      home.inert = locked;
       form.inert = locked;
       back.disabled = locked;
       menuOptions.disabled = locked;

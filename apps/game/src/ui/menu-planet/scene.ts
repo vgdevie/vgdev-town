@@ -120,11 +120,10 @@ export function createMenuPlanetScene(
       const { yaw, pitch, zoom } = pose;
       const width = Math.max(1, canvas.clientWidth);
       const height = Math.max(1, canvas.clientHeight);
-      const { horizon, viewHeight } = planetFraming(width, height, zoom);
+      const { viewHeight, top } = planetFraming(width, height, zoom, center);
       const viewWidth = (viewHeight * width) / height;
-      const orbitTop = 1 + horizon * viewHeight;
-      camera.orthoTop = orbitTop + (viewHeight / 2 - orbitTop) * center;
-      camera.orthoBottom = camera.orthoTop - viewHeight;
+      camera.orthoTop = top;
+      camera.orthoBottom = top - viewHeight;
       camera.orthoLeft = -viewWidth / 2;
       camera.orthoRight = viewWidth / 2;
       const cy = Math.cos(yaw);

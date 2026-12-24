@@ -68,5 +68,5 @@ export const MENU_PLANET = {
     cityRevealFraction: 0.3,
     cityRadiusScale: 1.45,
   },
-  musicVolume: 0.55,
+  musicVolume: 0.3,
 } as const;

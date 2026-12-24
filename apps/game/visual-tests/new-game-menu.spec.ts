@@ -53,23 +53,23 @@ async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
 }
 
 async function enterSelectedCity(page: Page): Promise<void> {
+  const sign = page.locator("#selected-city");
+  await expect(sign).toHaveAttribute("data-state", /^(load|enter)$/, {
+    timeout: 30_000,
+  });
+  if ((await sign.getAttribute("data-state")) === "load") await sign.click();
   await enterPreparedCity(page);
 }
 
-async function openMenuOptions(page: Page): Promise<void> {
-  const panel = page.locator("#menu-options-panel");
-  if (!(await panel.isVisible())) await page.locator("#menu-options").click();
-  await expect(panel).toBeVisible();
-}
-
 async function openNewMap(page: Page): Promise<void> {
-  await openMenuOptions(page);
-  await page.locator("#new-map").click();
+  await page.locator('#selected-city[data-state="create"]').click();
 }
 
 async function openSettings(page: Page): Promise<void> {
-  await openMenuOptions(page);
-  await page.locator("#settings").click();
+  const settings = page.locator("#settings-menu");
+  if (!(await settings.isVisible()))
+    await page.locator("#menu-options").click();
+  await expect(settings).toBeVisible();
 }
 
 test("new game menu renders and validates seed @ui", async ({ page }) => {
@@ -77,8 +77,10 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
 
   const menu = page.locator("#new-game-menu");
   await expect(menu).toBeVisible({ timeout: 30_000 });
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeDisabled();
+  await expect(page.locator("#selected-city")).toHaveAttribute(
+    "data-state",
+    "create",
+  );
   await openSettings(page);
   await expect(page.locator(".graphics-panel")).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
@@ -505,9 +507,6 @@ test("an existing islands save still opens @ui", async ({ page }) => {
   await storeLegacyAutosave(page, "islands");
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeEnabled();
-  await page.locator("#continue-world").click();
   await enterSelectedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
@@ -524,8 +523,10 @@ test("an older highway autosave is preserved and not loaded @ui", async ({
   await storeLegacyAutosave(page, "plain");
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeDisabled();
+  await expect(page.locator("#selected-city")).toHaveAttribute(
+    "data-state",
+    "create",
+  );
   await expect(page.locator(".game-error")).toContainText(
     "Autosave uses a different generator fingerprint. It was not loaded.",
   );
@@ -579,15 +580,13 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
   );
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeEnabled({
-    timeout: 30_000,
-  });
+  await expect(page.locator("#selected-city")).toHaveAttribute(
+    "data-state",
+    /^(load|enter)$/,
+    { timeout: 30_000 },
+  );
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeEnabled();
-  await page.locator("#continue-world").click();
   await enterSelectedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
@@ -653,7 +652,8 @@ test("world loading progress advances before the first ready frame @ui", async (
   await expect(sign).toHaveText("Loading 0%");
   await expect(sign).toBeDisabled();
   await expect(point).toHaveAttribute("data-state", "loading");
-  await expect(point.locator(".city-planet-menu__percent")).toHaveText("0%");
+  await expect(point.locator(".city-planet-menu__ring")).toBeVisible();
+  await expect(point).toHaveAttribute("style", /--load-percent:\s*0\b/);
 
   await page.evaluate(() =>
     window.dispatchEvent(new Event("release:world.init")),
@@ -812,11 +812,6 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await page.locator(".game-canvas").click({ position: { x: 450, y: 300 } });
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeEnabled({
-    timeout: 30_000,
-  });
-  await page.locator("#continue-world").click();
   await enterSelectedCity(page);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(
@@ -825,9 +820,6 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.reload();
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await openMenuOptions(page);
-  await expect(page.locator("#continue-world")).toBeEnabled();
-  await page.locator("#continue-world").click();
   await enterSelectedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",

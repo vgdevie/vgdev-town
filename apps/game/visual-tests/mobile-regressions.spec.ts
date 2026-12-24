@@ -139,9 +139,12 @@ for (const loseSimulation of [false, true]) {
     if (loseSimulation) {
       page.once("dialog", (dialog) => dialog.accept());
       await page.locator("#main-menu").click();
-      await page.getByRole("button", { name: "Menu options" }).click();
-      await expect(page.locator("#continue-world")).toBeVisible();
-      await page.locator("#continue-world").click();
+      const sign = page.locator("#selected-city");
+      await expect(sign).toHaveAttribute("data-state", /^(load|enter)$/, {
+        timeout: 30_000,
+      });
+      if ((await sign.getAttribute("data-state")) === "load")
+        await sign.click();
       await enterPreparedCity(page);
       await page.evaluate(() =>
         window.dispatchEvent(new Event("test-simulation-loss")),

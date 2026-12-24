@@ -42,12 +42,30 @@ export interface CityMenu {
 interface Marker {
   pin: HTMLDivElement;
   dot: HTMLButtonElement;
-  percent: HTMLSpanElement;
   label: HTMLSpanElement;
   name: string;
   location: PlanetLocation;
   /** Screen position from the last frame; undefined while hidden. */
   screen?: { x: number; y: number };
+}
+
+/** Outline around the city dot, filled according to `--load-percent`. */
+function createProgressRing(): SVGSVGElement {
+  const namespace = "http://www.w3.org/2000/svg";
+  const ring = document.createElementNS(namespace, "svg");
+  ring.setAttribute("class", "city-planet-menu__ring");
+  ring.setAttribute("viewBox", "0 0 36 36");
+  ring.setAttribute("aria-hidden", "true");
+  for (const part of ["track", "fill"]) {
+    const circle = document.createElementNS(namespace, "circle");
+    circle.setAttribute("class", `city-planet-menu__ring-${part}`);
+    circle.setAttribute("cx", "18");
+    circle.setAttribute("cy", "18");
+    circle.setAttribute("r", "15");
+    circle.setAttribute("pathLength", "100");
+    ring.append(circle);
+  }
+  return ring;
 }
 
 export function createCityMenu(
@@ -103,19 +121,16 @@ export function createCityMenu(
     dot.dataset.cityId = id;
     dot.setAttribute("aria-label", name);
     dot.title = name;
-    const percent = document.createElement("span");
-    percent.className = "city-planet-menu__percent";
-    percent.setAttribute("aria-live", "polite");
     const label = document.createElement("span");
     label.className = "city-planet-menu__name";
     label.textContent = name;
-    dot.append(percent, label);
+    dot.append(createProgressRing(), label);
     dot.addEventListener("click", (event) => {
       if (event.detail === 0) onActivate(id);
     });
     pin.append(dot);
     markers.append(pin);
-    markerElements.set(id, { pin, dot, percent, label, name, location });
+    markerElements.set(id, { pin, dot, label, name, location });
   }
 
   function rebuildMarkers() {
@@ -133,8 +148,9 @@ export function createCityMenu(
     for (const [id, marker] of markerElements) {
       const state = load?.id !== id ? "idle" : load.ready ? "ready" : "loading";
       marker.pin.dataset.state = state;
-      marker.percent.textContent =
-        state === "loading" ? `${load?.percent ?? 0}%` : "";
+      const percent =
+        state === "ready" ? 100 : state === "loading" ? (load?.percent ?? 0) : 0;
+      marker.pin.style.setProperty("--load-percent", String(percent));
       const name = state === "idle" ? marker.name : (load?.name ?? marker.name);
       marker.label.textContent = name;
       marker.dot.setAttribute("aria-label", name);
@@ -159,15 +175,15 @@ export function createCityMenu(
     );
   }
 
-  function updateMarkers() {
-    const { yaw, pitch, zoom } = planet.motion.pose;
+  function updateMarkers(pose = planet.motion.pose, center = 0) {
+    const { yaw, pitch, zoom } = pose;
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
     const cp = Math.cos(pitch);
     const sp = Math.sin(pitch);
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    const { horizon, viewHeight } = planetFraming(width, height, zoom);
+    const { viewHeight, top } = planetFraming(width, height, zoom, center);
     const scale = height / viewHeight;
     for (const marker of markerElements.values()) {
       const { pin, location } = marker;
@@ -178,7 +194,7 @@ export function createCityMenu(
       const viewY = cp * y + sp * yawDepth;
       const viewZ = cp * yawDepth - sp * y;
       const screenX = width / 2 + viewX * scale;
-      const screenY = height * horizon + (1 - viewY) * scale;
+      const screenY = (top - viewY) * scale;
       const visible =
         viewZ < -0.02 &&
         screenX >= 0 &&
@@ -230,6 +246,7 @@ export function createCityMenu(
     previous = now;
     if (flight) {
       planet.render(elapsed, flight.pose, flight.amount);
+      updateMarkers(flight.pose, flight.amount);
     } else {
       planet.motion.advance(now, seconds);
       planet.render(elapsed);
@@ -291,11 +308,9 @@ export function createCityMenu(
         ? planetFocusPose(planetDirection(location), 0)
         : start;
       const yawDelta = angleDelta(target.yaw, start.yaw);
-      markers.hidden = true;
       return (amount) => {
         if (amount === 0) {
           flight = undefined;
-          markers.hidden = false;
         } else {
           flight = {
             amount,

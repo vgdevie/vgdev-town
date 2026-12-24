@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { UI_STRINGS } from "./strings";
 import {
   createNewGameMenu,
@@ -84,7 +84,7 @@ describe("new game seed", () => {
     menu.dispose();
   });
 
-  it("shows a create action without inventing a city and keeps menu options available", () => {
+  it("shows a create action without inventing a city and opens settings from the gear", () => {
     const menu = createNewGameMenu(
       document.body,
       () => {},
@@ -92,33 +92,82 @@ describe("new game seed", () => {
     );
     menu.show();
     const sign = menu.root.querySelector<HTMLButtonElement>("#selected-city");
-    const options = menu.root.querySelector<HTMLButtonElement>("#menu-options");
-    const music = menu.root.querySelector<HTMLButtonElement>("#menu-music");
+    const gear = menu.root.querySelector<HTMLButtonElement>("#menu-options");
     const panel = menu.root.querySelector<HTMLElement>("#menu-options-panel");
+    const settings = menu.root.querySelector<HTMLElement>("#settings-menu");
     expect(sign?.textContent).toContain(UI_STRINGS.en.createCity);
-    expect(menu.root.querySelectorAll(".new-game-menu__city")).toHaveLength(0);
     expect(
       menu.root.querySelector("#previous-city")?.getAttribute("aria-hidden"),
     ).toBe("true");
     expect(
       menu.root.querySelector("#next-city")?.getAttribute("aria-hidden"),
     ).toBe("true");
-    expect(music?.getAttribute("aria-pressed")).toBe("false");
+    expect(gear?.getAttribute("aria-label")).toBe(UI_STRINGS.en.settings);
     expect(panel?.hidden).toBe(true);
 
-    options?.click();
+    gear?.click();
     expect(panel?.hidden).toBe(false);
-    expect(options?.getAttribute("aria-expanded")).toBe("true");
+    expect(settings?.hidden).toBe(false);
+    expect(gear?.getAttribute("aria-expanded")).toBe("true");
+    gear?.click();
+    expect(panel?.hidden).toBe(true);
+
+    menu.showNewMap();
+    gear?.click();
+    expect(settings?.hidden).toBe(false);
+    expect(menu.root.querySelector("form")?.hidden).toBe(true);
     menu.root.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
     expect(panel?.hidden).toBe(true);
-    options?.click();
-    menu.root.querySelector<HTMLButtonElement>("#settings")?.click();
-    expect(
-      menu.root.querySelector("#settings-menu")?.hasAttribute("hidden"),
-    ).toBe(false);
     menu.dispose();
+  });
+
+  it("starts music on show and retries on the first gesture when autoplay is blocked", async () => {
+    let blocked = true;
+    let playing = false;
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockImplementation(async () => {
+        if (blocked) throw new DOMException("blocked", "NotAllowedError");
+        playing = true;
+      });
+    const pause = vi
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(() => {
+        playing = false;
+      });
+    const paused = vi
+      .spyOn(HTMLMediaElement.prototype, "paused", "get")
+      .mockImplementation(() => !playing);
+    const menu = createNewGameMenu(
+      document.body,
+      () => {},
+      () => {},
+    );
+    const music = menu.root.querySelector<HTMLButtonElement>("#menu-music");
+
+    menu.show();
+    await Promise.resolve();
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(playing).toBe(false);
+
+    blocked = false;
+    music?.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    expect(play).toHaveBeenCalledTimes(1);
+    document.body.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    expect(playing).toBe(true);
+
+    music?.click();
+    expect(playing).toBe(false);
+    document.body.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    menu.show();
+    expect(playing).toBe(false);
+
+    menu.dispose();
+    play.mockRestore();
+    pause.mockRestore();
+    paused.mockRestore();
   });
 
   it("shows arrows toward the new-city site and navigates the provided order", () => {
@@ -180,8 +229,7 @@ describe("new game seed", () => {
     menu.dispose();
   });
 
-  it("lists cities, selects one, and lets a new city keep its own name", () => {
-    let selectedId = "";
+  it("lets a new city keep its own name", () => {
     let createdName = "";
     const menu = createNewGameMenu(
       document.body,
@@ -191,22 +239,7 @@ describe("new game seed", () => {
       () => {},
       true,
     );
-    const selection = createCitySelection();
-    selection.update([citySlot("coast-city", "Coast City")]);
-    menu.setCities(selection.snapshot, (id) => {
-      selectedId = id;
-    });
-    const city = menu.root.querySelector<HTMLButtonElement>(
-      '[data-city-id="coast-city"]',
-    );
-    expect(city?.getAttribute("aria-pressed")).toBe("true");
-    expect(city?.querySelector("img")?.src).toContain(
-      "data:image/webp;base64,AA==",
-    );
-    city?.click();
-    expect(selectedId).toBe("coast-city");
-
-    menu.root.querySelector<HTMLButtonElement>("#new-map")?.click();
+    menu.showNewMap();
     const name = menu.root.querySelector<HTMLInputElement>(
       'input[name="city-name"]',
     );

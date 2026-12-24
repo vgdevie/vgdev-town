@@ -16,8 +16,7 @@ async function ready(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await expect(page.locator("#new-game-menu")).toBeAttached();
   if (await page.locator("#new-game-menu").isVisible()) {
-    await page.locator("#menu-options").click();
-    await page.locator("#new-map").click();
+    await page.locator('#selected-city[data-state="create"]').click();
     await page.locator("#create-world").click();
     await enterPreparedCity(page);
   }
@@ -62,8 +61,6 @@ async function openSettings(page: Page) {
     await navigation.click();
   }
   await page.locator("#menu-options").click();
-  await expect(page.locator("#continue-world")).toBeVisible({ timeout: 30000 });
-  await page.locator("#settings").click();
   await page.locator(".pwa-panel summary").click();
 }
 
@@ -100,7 +97,6 @@ test("update controls are available from the menu before starting a game @pwa", 
 }) => {
   await page.goto("/");
   await page.locator("#menu-options").click();
-  await page.locator("#settings").click();
   await page.locator(".pwa-panel summary").click();
   await expect(
     page.getByRole("button", { name: "Check for updates" }),
@@ -111,7 +107,7 @@ test("update controls are available from the menu before starting a game @pwa", 
     { timeout: 30000 },
   );
   await page.getByRole("button", { name: "Back" }).click();
-  await expect(page.locator("#new-map")).toBeVisible();
+  await expect(page.locator("#menu-options-panel")).toBeHidden();
 });
 
 test("a ready update is announced during play @pwa", async ({ page }) => {
@@ -203,8 +199,7 @@ test("native build does not register a service worker @pwa", async ({
 }) => {
   await release(page, "native");
   await page.goto("/");
-  await page.locator("#menu-options").click();
-  await page.locator("#new-map").click();
+  await page.locator('#selected-city[data-state="create"]').click();
   await page.locator("#create-world").click();
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
     "data-renderer",

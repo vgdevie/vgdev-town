@@ -4,7 +4,6 @@ import { waitForNextRenderedFrame } from "./render-helpers";
 
 async function openSettings(page: Page): Promise<void> {
   await page.locator("#menu-options").click();
-  await page.locator("#settings").click();
 }
 
 test("the quay fixture renders its water-facing wall and parapet @terrain", async ({
