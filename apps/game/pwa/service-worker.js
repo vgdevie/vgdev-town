@@ -76,6 +76,8 @@ self.addEventListener("message", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+  // A streaming audio response would block activation of the next worker.
+  if (request.destination === "audio" && navigator.onLine) return;
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
