@@ -47,6 +47,17 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     tags: ["residential","lowrise","apartment"],
   },
   {
+    assetId: "core:building/industry_small",
+    directory: `${import.meta.env.BASE_URL}buildings/industry_small`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/industry_small/thumb.png`,
+    size: [3, 3],
+    label: "Industry small",
+    name: {"en":"Industry small","uk":"Industry small"},
+    status: "approved",
+    category: "industrial",
+    tags: [],
+  },
+  {
     assetId: "core:building/korona_high_36",
     directory: `${import.meta.env.BASE_URL}buildings/korona_high_36`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/korona_high_36/thumb.png`,

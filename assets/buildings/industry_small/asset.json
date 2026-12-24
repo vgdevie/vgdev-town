@@ -1,0 +1,77 @@
+{
+  "id": "core:building/industry_small",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "size_px": [
+    96,
+    42,
+    96
+  ],
+  "description_hash": "d0534c30b538325c2f782f9eaea051c8c1705841221e56a1f12fb87313222483",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "industrial",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 1350,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          692,
+          740
+        ],
+        "emissive": [
+          692,
+          740
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 66,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          173,
+          185
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 50,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/industrial_dumpster_lidded",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}

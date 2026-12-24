@@ -126,6 +126,34 @@
       }
     },
     {
+      "id": "core:building/industry_small",
+      "footprint": [
+        3,
+        3
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Industry small",
+        "uk": "Industry small"
+      },
+      "status": "approved",
+      "category": "industrial",
+      "size_px": [
+        96,
+        42,
+        96
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 80,
+        "visitors": 10,
+        "freight": 12
+      }
+    },
+    {
       "id": "core:building/korona_high_36",
       "footprint": [
         10,

@@ -1,0 +1,54 @@
+{
+  "id": "core:building/industry_small",
+  "schema": "building-description/1",
+  "class": {
+    "type": "industrial",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": {
+      "sample": "paving"
+    },
+    "asphalt": {
+      "sample": "asphalt"
+    }
+  },
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [
+      {
+        "material": "asphalt",
+        "rect_px": [
+          64,
+          0,
+          32,
+          18
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "skip",
+        "kind": "prop",
+        "asset": "core:prop/industrial_dumpster_lidded",
+        "cell": [
+          11,
+          1
+        ],
+        "heading": "s"
+      }
+    ]
+  }
+}

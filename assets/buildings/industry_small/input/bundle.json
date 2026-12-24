@@ -1,0 +1,70 @@
+{
+  "files": [
+    {
+      "file": "lot_top.png",
+      "entry": "lot_top.png",
+      "sha256": "315898fcd08a8671c583e4564ebc8f771250473af880abd0373453606469d39b",
+      "size": 1461165,
+      "used": "ignored"
+    },
+    {
+      "file": "lot.json",
+      "entry": "lot.json",
+      "sha256": "dc9edfc15107f680291a74049c9f46caaa643c73c026b4b27a7b09786ca0fe37",
+      "size": 914,
+      "used": "ignored"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "833977e978081b705a4f85cc19e123d81f40a9250f4f18bb1293d016ebd42be4",
+      "size": 100436,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    },
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "497a35ed4924f2b5ab7cdbdfcb9fd16165167f60aed5c45869d57eac450c9bf7",
+      "size": 1355,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "c851691a01ece2e8e7ee778ecff9a15bebeb63c90a444581e11090e91097f011",
+      "size": 672180,
+      "used": "metadata"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "881e2e578f1dcec3083f90c2b608771a61158b9c2e704b118cf0be4067a6f65b",
+      "size": 1813936,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "2cfec525c49254693578b32b55d00b1eeca23d44d23aaa04c7b357af0259649a",
+      "size": 3999,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "roof-props.json",
+      "entry": "roof-props.json",
+      "sha256": "2b80f1561d5fde0310d2b845f84335583968c62e6eb5bc1de27725eee466e0ed",
+      "size": 1078,
+      "used": "ignored"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: lot_top.png.",
+    "Ignored unknown file: lot.json.",
+    "Ignored unknown file: roof-props.json."
+  ],
+  "input_image": "iso.png"
+}

@@ -1,0 +1,11 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/industry_small",
+  "name": {
+    "en": "Industry small",
+    "uk": "Industry small"
+  },
+  "status": "approved",
+  "category": "industrial",
+  "tags": []
+}

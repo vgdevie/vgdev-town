@@ -1,0 +1,245 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "hall",
+      "bbox_m": [
+        1.875,
+        5.625,
+        26.25,
+        15.625
+      ],
+      "floors": 2,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "office",
+      "bbox_m": [
+        2.1875,
+        2.5,
+        16.25,
+        2.8125
+      ],
+      "floors": 1,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "tower",
+      "bbox_m": [
+        1.875,
+        21.5625,
+        8.4375,
+        7.1875
+      ],
+      "floors": 3,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "works",
+      "bbox_m": [
+        10.625,
+        21.5625,
+        17.5,
+        7.1875
+      ],
+      "floors": 2,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#cec5b8"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#b4aba2"
+    },
+    {
+      "role": "glass",
+      "hex": "#545974"
+    },
+    {
+      "role": "frame",
+      "hex": "#373746"
+    },
+    {
+      "role": "plinth",
+      "hex": "#827c80"
+    },
+    {
+      "role": "door",
+      "hex": "#587480"
+    },
+    {
+      "role": "parapet",
+      "hex": "#e7dfcd"
+    },
+    {
+      "role": "canopy",
+      "hex": "#464654"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#aba7a6"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#77704f"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#aaa077"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#555042"
+    },
+    {
+      "role": "glass",
+      "hex": "#7a8395"
+    },
+    {
+      "role": "roof",
+      "hex": "#93929b"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#d2ced0"
+    },
+    {
+      "role": "roof",
+      "hex": "#686477"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#968e86"
+    },
+    {
+      "role": "plinth",
+      "hex": "#58555a"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#63706b"
+    },
+    {
+      "role": "frame",
+      "hex": "#262634"
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        3,
+        3,
+        1
+      ],
+      "ground_floor": "Проходная и ворота"
+    },
+    "e": {
+      "bays": [
+        5,
+        5
+      ],
+      "ground_floor": "Боковая погрузка"
+    },
+    "n": {
+      "bays": [
+        7,
+        7,
+        1
+      ],
+      "ground_floor": "Служебные двери"
+    },
+    "w": {
+      "bays": [
+        5,
+        5,
+        1
+      ],
+      "ground_floor": "Ворота под трубами"
+    }
+  },
+  "details": [
+    {
+      "kind": "roof_unit",
+      "mass": "hall",
+      "position_m": [
+        3.125,
+        10.625,
+        6.25
+      ],
+      "size_m": [
+        1.875,
+        1.875,
+        6.875
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "hall",
+      "position_m": [
+        3.125,
+        13.4375,
+        6.25
+      ],
+      "size_m": [
+        1.875,
+        1.875,
+        6.875
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "hall",
+      "position_m": [
+        3.125,
+        16.25,
+        6.25
+      ],
+      "size_m": [
+        1.875,
+        1.875,
+        6.875
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "works",
+      "position_m": [
+        20.9375,
+        25.0,
+        6.25
+      ],
+      "size_m": [
+        4.375,
+        4.375,
+        5.0
+      ],
+      "material": "roof_unit"
+    }
+  ],
+  "approximations": [
+    "Шедовые фонари на плоской основе в DETAILS. Ворота без внутреннего тоннеля. Бак и трубы восьмигранные."
+  ],
+  "assumptions": [
+    "Южная сторона определена по проходной. Размеры оценены по этажности."
+  ]
+}

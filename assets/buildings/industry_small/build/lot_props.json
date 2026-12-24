@@ -1,0 +1,17 @@
+{
+  "schema": "lot-props/1",
+  "trees": [],
+  "parking": [],
+  "props": [
+    {
+      "id": "skip",
+      "asset": "core:prop/industrial_dumpster_lidded",
+      "heading": "s",
+      "pos_px": [
+        92,
+        1,
+        12
+      ]
+    }
+  ]
+}

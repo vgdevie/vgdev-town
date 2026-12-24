@@ -1,0 +1,37 @@
+{
+  "schema": "building-evidence/1",
+  "images": {
+    "ref1": {
+      "path": "input/iso.png",
+      "sha256": "881e2e578f1dcec3083f90c2b608771a61158b9c2e704b118cf0be4067a6f65b"
+    }
+  },
+  "samples": {
+    "paving": {
+      "image": "ref1",
+      "px": [
+        1040,
+        1104
+      ],
+      "radius": 0,
+      "rgb": [
+        150,
+        142,
+        134
+      ]
+    },
+    "asphalt": {
+      "image": "ref1",
+      "px": [
+        1464,
+        904
+      ],
+      "radius": 0,
+      "rgb": [
+        88,
+        85,
+        90
+      ]
+    }
+  }
+}
