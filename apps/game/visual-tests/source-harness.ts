@@ -5,4 +5,5 @@ export async function openSourceHarness(page: Page): Promise<void> {
     route.fulfill({ contentType: "application/javascript", body: "" }),
   );
   await page.goto("/");
+  await page.locator("#startup").evaluate((screen) => screen.remove());
 }

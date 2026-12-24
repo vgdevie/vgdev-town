@@ -1,4 +1,5 @@
 import "./style.css";
+import { failStartupLoading, finishStartupLoading } from "./startup-loading";
 import { SimulationClient, SimulationError } from "./bridge/simulation-client";
 import { attachCameraControls, createCamera } from "./camera/camera-controller";
 import { createRenderer } from "./render/engine";
@@ -3806,6 +3807,7 @@ const shouldStartDirectly =
 let applyGraphics: ((settings: GraphicsSettings) => void) | undefined;
 
 if (isTestMode || waterPreview) {
+  finishStartupLoading();
   void startGame().catch(reportStartError);
 } else {
   canvas.hidden = true;
@@ -3826,7 +3828,10 @@ if (isTestMode || waterPreview) {
     ) {
       overlay.showNotice(uiStrings.autosaveMismatch);
     }
-    if (!shouldStartDirectly) showCityPlanetMenu();
+    if (!shouldStartDirectly) {
+      const planet = showCityPlanetMenu();
+      void planet.ready.then(finishStartupLoading, failStartupLoading);
+    }
     newGameMenu = createNewGameMenu(
       applicationRoot,
       (options) => {
@@ -3858,6 +3863,7 @@ if (isTestMode || waterPreview) {
     newGameMenu.setLocked(toolsLocked);
     graphicsPanel.root.inert = toolsLocked;
     if (shouldStartDirectly) {
+      finishStartupLoading();
       currentCityId = createCityId();
       currentCityName = uiStrings.newGameDefaultCityName;
       newGameMenu.hide();
@@ -3877,5 +3883,6 @@ if (isTestMode || waterPreview) {
       console.error("Unable to read city saves.", error);
       overlay.showNotice(`${uiStrings.errorNotice}: ${message}`);
       openMenu([]);
-    });
+    })
+    .catch(failStartupLoading);
 }

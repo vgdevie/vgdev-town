@@ -7,8 +7,163 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <title>VGDev Town</title>
+    <style>
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+      html {
+        background: #060910;
+      }
+      .startup {
+        position: fixed;
+        z-index: 10000;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: max(1.5rem, env(safe-area-inset-top))
+          max(1.5rem, env(safe-area-inset-right))
+          max(1.5rem, env(safe-area-inset-bottom))
+          max(1.5rem, env(safe-area-inset-left));
+        box-sizing: border-box;
+        color: #e6f0f3;
+        font-family: ui-monospace, monospace;
+        text-align: center;
+        background-color: #060910;
+        background-image:
+          radial-gradient(1px 1px at 12px 24px, #566575 99%, transparent),
+          radial-gradient(1px 1px at 78px 67px, #728291 99%, transparent),
+          radial-gradient(1px 1px at 131px 28px, #3c4b5c 99%, transparent),
+          radial-gradient(2px 2px at 50px 110px, #657486 45%, transparent 65%),
+          radial-gradient(1px 1px at 163px 140px, #728291 99%, transparent),
+          radial-gradient(1px 1px at 110px 168px, #3c4b5c 99%, transparent),
+          radial-gradient(1px 1px at 34px 71px, #3c4b5c 99%, transparent),
+          radial-gradient(1px 1px at 93px 19px, #566575 99%, transparent),
+          radial-gradient(1px 1px at 66px 85px, #465364 99%, transparent),
+          radial-gradient(1px 1px at 102px 113px, #566575 99%, transparent),
+          radial-gradient(1px 1px at 20px 91px, #465364 99%, transparent);
+        background-size:
+          191px 193px,
+          223px 197px,
+          173px 227px,
+          251px 211px,
+          199px 239px,
+          229px 181px,
+          113px 127px,
+          137px 109px,
+          127px 149px,
+          157px 131px,
+          139px 157px;
+      }
+      .startup__content {
+        width: min(100%, 28rem);
+      }
+      .startup__title {
+        margin: 0 0 2.5rem;
+        color: #fff0c0;
+        font-size: clamp(1.8rem, 6vw, 2.6rem);
+        letter-spacing: 0.08em;
+      }
+      .startup__message {
+        margin: 0 0 1rem;
+        font-size: 1rem;
+      }
+      .startup__progress {
+        height: 5px;
+        overflow: hidden;
+        background: #263634;
+      }
+      .startup__progress::after {
+        display: block;
+        width: 35%;
+        height: 100%;
+        background: #d7b747;
+        content: "";
+        animation: startup-progress 1.4s ease-in-out infinite alternate;
+      }
+      .startup__hint {
+        margin: 1.5rem auto 0;
+        max-width: 24rem;
+        color: #afc0c5;
+        font-size: 0.85rem;
+        line-height: 1.5;
+      }
+      .startup__retry {
+        margin-top: 1.5rem;
+        padding: 0.6rem 1rem;
+        border: 2px solid #fff0c0;
+        background: #263634;
+        color: #fff0c0;
+        font: inherit;
+        cursor: pointer;
+      }
+      .startup [hidden] {
+        display: none;
+      }
+      @keyframes startup-progress {
+        from {
+          transform: translateX(0);
+        }
+        to {
+          transform: translateX(186%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .startup__progress::after {
+          animation: none;
+          width: 100%;
+        }
+      }
+      @media (display-mode: standalone), (display-mode: fullscreen) {
+        .startup__hint {
+          display: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <section id="startup" class="startup" role="status" aria-live="polite">
+      <div class="startup__content">
+        <h1 class="startup__title">VGDev Town</h1>
+        <p id="startup-message" class="startup__message">Loading assets…</p>
+        <div
+          id="startup-progress"
+          class="startup__progress"
+          role="progressbar"
+          aria-label="Loading assets"
+        ></div>
+        <p id="startup-hint" class="startup__hint">
+          For the best experience, install the game on your home screen as a
+          PWA.
+        </p>
+        <button
+          id="startup-retry"
+          class="startup__retry"
+          type="button"
+          hidden
+          onclick="location.reload()"
+        >
+          Retry
+        </button>
+      </div>
+    </section>
+    <script>
+      if (navigator.language.toLowerCase().startsWith("ru")) {
+        document.documentElement.lang = "ru";
+        document.getElementById("startup-message").textContent =
+          "Загрузка ресурсов…";
+        document
+          .getElementById("startup-progress")
+          .setAttribute("aria-label", "Загрузка ресурсов");
+        document.getElementById("startup-hint").textContent =
+          "Для лучшего опыта установите игру на рабочий стол как PWA.";
+        document.getElementById("startup-retry").textContent = "Повторить";
+      }
+      if (navigator.standalone)
+        document.getElementById("startup-hint").hidden = true;
+    </script>
     <div id="app"></div>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
