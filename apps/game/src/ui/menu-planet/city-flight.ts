@@ -30,7 +30,8 @@ export async function runCityFlight(
   clouds.addEventListener("keydown", (event) => {
     if (event.key === "Escape") skip();
   });
-  const { approachMs, coverMs, descentMs } = MENU_PLANET.flight;
+  const { approachMs, coverMs, descentMs, cityRevealFraction } =
+    MENU_PLANET.flight;
   const entering = flight.direction === "enter";
 
   const paint = (opacity: number, amount: number, cityHaze: number) => {
@@ -78,11 +79,17 @@ export async function runCityFlight(
     clouds.dataset.phase = "arrival";
     await animate(entering ? descentMs : coverMs + approachMs, (progress) => {
       const amount = 1 - ease(progress);
-      flight.arrive(amount);
+      const cameraProgress = entering
+        ? Math.max(
+            0,
+            (progress - cityRevealFraction) / (1 - cityRevealFraction),
+          )
+        : progress;
+      flight.arrive(1 - ease(cameraProgress));
       const opacity = entering
-        ? 1 - progress
+        ? Math.max(0, 1 - progress / cityRevealFraction)
         : Math.max(0, 1 - (progress * (coverMs + approachMs)) / coverMs);
-      paint(ease(opacity), amount, entering ? amount : 0);
+      paint(ease(opacity), amount, entering ? ease(Math.min(1, opacity)) : 0);
     });
     flight.arrive(0);
   } finally {

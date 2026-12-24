@@ -2332,6 +2332,9 @@ async function startGame(
     void flushAutosave().catch(reportSaveError);
   }
   if (background && backgroundCityLoad?.generation === backgroundGeneration) {
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      cameraControls.setFlight(1);
+    }
     backgroundCityLoad.prepared = {
       activate(skipped) {
         cameraControls.setFlight(skipped ? 0 : 1);

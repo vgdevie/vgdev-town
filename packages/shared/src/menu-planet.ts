@@ -50,7 +50,7 @@ export const MENU_PLANET = {
     coverMs: 400,
     descentMs: 1400,
     planetZoom: 4,
-    cityViewScale: 1.25,
+    cityRevealFraction: 0.3,
     cityRadiusScale: 1.45,
   },
   musicVolume: 0.55,

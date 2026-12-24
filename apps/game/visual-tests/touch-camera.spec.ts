@@ -69,14 +69,38 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
     };
     button.click();
     const compassAlpha = camera.alpha;
+    canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -180 }));
+    const viewHeight = () => camera.orthoTop! - camera.orthoBottom!;
+    const savedHeight = viewHeight();
+    controls.setFlight(1);
+    const farHeight = viewHeight();
+    controls.setFlight(0.5);
+    const halfwayHeight = viewHeight();
+    controls.setFlight(0);
+    const restoredHeight = viewHeight();
     controls.dispose();
     scene.dispose();
     renderer.engine.dispose();
     canvas.remove();
-    return { ...target, initialAlpha, initialBeta, compassAlpha };
+    return {
+      ...target,
+      initialAlpha,
+      initialBeta,
+      compassAlpha,
+      savedHeight,
+      farHeight,
+      halfwayHeight,
+      restoredHeight,
+    };
   });
   expect(result.initialAlpha - result.compassAlpha).toBeCloseTo(Math.PI / 4);
   expect(result.initialBeta).toBeCloseTo(Math.PI / 3);
+  expect(result.farHeight).toBe(
+    GAME_CONSTANTS.grid.metersPerSimulationRegionEdge,
+  );
+  expect(result.halfwayHeight).toBeGreaterThan(result.savedHeight);
+  expect(result.halfwayHeight).toBeLessThan(result.farHeight);
+  expect(result.restoredHeight).toBe(result.savedHeight);
   expect(Math.cos(result.compassAlpha)).toBeCloseTo(
     -GAME_CONSTANTS.camera.northDirectionX,
   );

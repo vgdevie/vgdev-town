@@ -109,7 +109,6 @@ interface ChunkPropBatch {
 interface ChunkLod2Batch {
   root: TransformNode;
   mesh: Mesh;
-  material: StandardMaterial;
   x: number;
   z: number;
 }
@@ -159,18 +158,22 @@ export function buildingThreeLod(
   return 0;
 }
 
-// MSFT_lod progressively replaces meshes after loading; expose both roots before cloning.
+// MSFT_lod progressively replaces meshes after loading; expose all roots for explicit LOD control.
 function exposeLods({ json }: { json: object }): void {
   const gltf = json as {
     scene: number;
     scenes: { nodes: number[] }[];
     nodes: { name?: string }[];
   };
-  gltf.scenes[gltf.scene].nodes = ["LOD0", "LOD1"].map((name) => {
+  gltf.scenes[gltf.scene].nodes = ["LOD0", "LOD1", "LOD2"].map((name) => {
     const index = gltf.nodes.findIndex((node) => node.name === name);
     if (index < 0) throw new Error(`Building GLB is missing ${name}`);
     return index;
   });
+}
+
+function excludeBatchedLod(entity: unknown): boolean {
+  return !(entity instanceof TransformNode && entity.name === "LOD2");
 }
 
 /** Anchor transform of a placed building: footprint centre at the base height. */
@@ -198,6 +201,7 @@ export class BuildingLayer {
   private readonly lotVehicleBatches = new Map<string, ChunkLotVehicleBatch>();
   private readonly propBatches = new Map<string, ChunkPropBatch>();
   private readonly lod2Batches = new Map<string, ChunkLod2Batch>();
+  private readonly lod2Material: StandardMaterial;
   private readonly versions = new Map<string, number>();
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
@@ -230,6 +234,9 @@ export class BuildingLayer {
     this.fill.specular.setAll(0);
     this.templates = new LotPropTemplates(scene);
     this.simpleTemplates = new LotPropTemplates(scene, true);
+    this.lod2Material = new StandardMaterial("building-lod2-material", scene);
+    this.lod2Material.specularColor.setAll(0);
+    this.attachFog?.(this.lod2Material);
   }
 
   setGameTime(seconds: number): void {
@@ -440,7 +447,7 @@ export class BuildingLayer {
     const entries = loaded.container.instantiateModelsToScene(
       (source) => `${name}-${source}`,
       false,
-      { doNotInstantiate: () => true },
+      { doNotInstantiate: () => true, predicate: excludeBatchedLod },
     );
     const halfWidth = (instance.width * GAME_CONSTANTS.grid.metersPerTile) / 2;
     const halfDepth = (instance.depth * GAME_CONSTANTS.grid.metersPerTile) / 2;
@@ -533,6 +540,7 @@ export class BuildingLayer {
     this.templates.dispose();
     this.simpleTemplates.dispose();
     this.fill.dispose();
+    this.lod2Material.dispose();
     for (const asset of this.assets.values()) {
       void asset.then(
         ({ container, materials, transitionMaterials, lod2Mesh }) => {
@@ -701,6 +709,7 @@ export class BuildingLayer {
       (source) => `${name}-${source}`,
       false,
       {
+        predicate: excludeBatchedLod,
         doNotInstantiate: (mesh) =>
           !loaded.lod1Meshes.some((template) => template === mesh),
       },
@@ -892,7 +901,6 @@ export class BuildingLayer {
     this.propBatches.delete(key);
     const oldLod2 = this.lod2Batches.get(key);
     oldLod2?.root.dispose(false, false);
-    oldLod2?.material.dispose();
     this.lod2Batches.delete(key);
     if (this.chunks.delete(key) && !this.disposed) this.reportCount();
   }
@@ -906,7 +914,6 @@ export class BuildingLayer {
   ): void {
     const lod2Batch = this.lod2Batches.get(key);
     lod2Batch?.root.dispose(false, false);
-    lod2Batch?.material.dispose();
     this.lod2Batches.delete(key);
     const templates = loaded
       .map((building) => building.lod2Mesh)
@@ -927,13 +934,15 @@ export class BuildingLayer {
       const clone = template.clone(
         `building-lod2-${key}-${node.instance.originX}-${node.instance.originZ}`,
       );
+      clone.parent = null;
       clone.position.set(
         anchor.x + offset.x,
         anchor.y + offset.y,
         anchor.z + offset.z,
       );
       clone.rotation.y = anchor.rotationY;
-      clone.bakeCurrentTransformIntoVertices();
+      clone.bakeCurrentTransformIntoVertices(true, true);
+      clone.setEnabled(true);
       clone.useVertexColors = true;
       parts.push(clone);
     }
@@ -945,13 +954,9 @@ export class BuildingLayer {
     if (!merged) {
       throw new Error(`Could not build building LOD2 batch ${key}.`);
     }
-    const material = new StandardMaterial(
-      `building-lod2-material-${key}`,
-      this.scene,
-    );
-    material.specularColor.setAll(0);
-    merged.material = material;
+    merged.material = this.lod2Material;
     merged.useVertexColors = true;
+    merged.hasVertexAlpha = false;
     merged.name = `building-lod2-${key}`;
     merged.isPickable = false;
     merged.receiveShadows = false;
@@ -960,7 +965,7 @@ export class BuildingLayer {
     root.position.set(x - this.originX, 0, z - this.originZ);
     merged.parent = root;
     root.setEnabled(this.lod === 2);
-    this.lod2Batches.set(key, { root, mesh: merged, material, x, z });
+    this.lod2Batches.set(key, { root, mesh: merged, x, z });
   }
 
   private buildPropBatch(

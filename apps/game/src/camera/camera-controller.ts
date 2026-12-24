@@ -109,8 +109,11 @@ export function attachCameraControls(
   let suppressDoubleClickUntil = -Infinity;
 
   const syncProjection = () => {
+    const farHeight = GAME_CONSTANTS.grid.metersPerSimulationRegionEdge;
     const bounds = getOrthographicBounds(
-      viewHeight * (1 + flight * (MENU_PLANET.flight.cityViewScale - 1)),
+      flight === 1
+        ? farHeight
+        : viewHeight * (farHeight / viewHeight) ** flight,
       canvas.clientWidth / canvas.clientHeight,
     );
     camera.orthoLeft = bounds.left;

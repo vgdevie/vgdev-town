@@ -307,6 +307,32 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const rebuiltVehicleMeshes =
           rebuiltVehicleRoot?.getChildMeshes(false) ?? [];
         const replaced = await draw();
+        const farHeight = grid.metersPerSimulationRegionEdge;
+        const setHeight = (viewHeight: number) => {
+          camera.orthoTop = viewHeight / 2;
+          camera.orthoBottom = -camera.orthoTop;
+          camera.orthoRight = (viewHeight * canvas.width) / canvas.height / 2;
+          camera.orthoLeft = -camera.orthoRight;
+          buildings.setViewHeight(
+            viewHeight,
+            canvas.height,
+            undefined,
+            undefined,
+            1,
+          );
+        };
+        setHeight(farHeight);
+        const lod2 = scene.getMeshByName("building-lod2-0,0");
+        if (!lod2) throw new Error("Missing building LOD2 batch.");
+        const farWithBuilding = await draw();
+        const lod2Rendered = scene
+          .getActiveMeshes()
+          .data.slice(0, scene.getActiveMeshes().length)
+          .includes(lod2);
+        lod2.isVisible = false;
+        const farWithoutBuilding = await draw();
+        lod2.isVisible = true;
+        setHeight(height);
         meshes.setLotBillboards("0,0", [
           ...lotBillboards,
           {
@@ -326,6 +352,8 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           withoutLot,
           replaced,
           withBlender: await draw(),
+          lod2Rendered,
+          farBuildingVisible: farWithBuilding !== farWithoutBuilding,
           drawRanges,
           mixedDrawRanges,
           closeVehicleCount: closeVehicleMeshes.length,
@@ -368,6 +396,8 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   );
   expect(result.drawRanges).toBe(1);
   expect(result.displaysLod1).toBe(true);
+  expect(result.lod2Rendered).toBe(true);
+  expect(result.farBuildingVisible).toBe(true);
   expect(result.closeVehicleCount).toBeGreaterThan(0);
   expect(result.vehicleBatchCount).toBe(result.vehicleModelCount);
   expect(result.totalThinVehicles).toBe(result.closeVehicleCount);
