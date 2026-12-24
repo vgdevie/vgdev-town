@@ -38,3 +38,4 @@
 | [0032](0032-traffic-road-graph-routing.md) | Трафик: маршрут по графу дорог, полоса — по месту |
 | [0033](0033-asset-gameplay-data-studio.md) | Игровые свойства ассетов и студия ассетов |
 | [0034](0034-planet-menu-layout-and-selection.md) | Компоновка меню планеты и выбор города |
+| [0035](0035-explicit-city-loading-and-new-city-site.md) | Явная загрузка города и точка нового города |

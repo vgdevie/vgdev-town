@@ -19,8 +19,15 @@ async function ready(page: Page) {
     await page.locator("#menu-options").click();
     await page.locator("#new-map").click();
     await page.locator("#create-world").click();
+    await enterPreparedCity(page);
   }
   await waitForWorld(page);
+}
+
+async function enterPreparedCity(page: Page) {
+  const sign = page.locator('#selected-city[data-state="enter"]');
+  await expect(sign).toBeEnabled({ timeout: 60_000 });
+  await sign.click();
 }
 
 async function waitForWorld(page: Page) {
@@ -29,15 +36,21 @@ async function waitForWorld(page: Page) {
     /WebGL2|WebGPU/,
   );
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator(".city-flight")).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    { timeout: 30_000 },
+  );
 }
 
 async function resumeSavedCity(page: Page) {
   const sign = page.locator("#selected-city");
   await expect(sign).toHaveAttribute("data-selected-city-id", /\S/);
   await sign.click();
-  const enter = page.locator("#world-loading-enter");
-  await expect(enter).toBeVisible({ timeout: 30_000 });
-  await enter.click();
+  await enterPreparedCity(page);
   await waitForWorld(page);
 }
 
@@ -55,6 +68,7 @@ async function openSettings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  test.setTimeout(90_000);
   await release(page, "A");
 });
 

@@ -153,18 +153,20 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
           } else {
             const scale =
               MENU_PLANET.gestureRadians /
+              zoom /
               Math.max(1, Math.min(surface.clientWidth, surface.clientHeight));
             const dx = (event.clientX - previous.clientX) * scale;
             const dy = (event.clientY - previous.clientY) * scale;
-            const seconds = Math.max(1, event.timeStamp - pointerTime) / 1000;
+            const seconds = Math.max(8, event.timeStamp - pointerTime) / 1000;
             rotate(dx, dy);
+            const weight = MENU_PLANET.dragVelocitySmoothing;
             vx = clamp(
-              dx / seconds,
+              vx + (dx / seconds - vx) * weight,
               -MENU_PLANET.maxDragSpeed,
               MENU_PLANET.maxDragSpeed,
             );
             vy = clamp(
-              dy / seconds,
+              vy + (dy / seconds - vy) * weight,
               -MENU_PLANET.maxDragSpeed,
               MENU_PLANET.maxDragSpeed,
             );

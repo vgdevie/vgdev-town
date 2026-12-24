@@ -900,7 +900,7 @@ body {
   inset-block-end: var(--planet-menu-bottom);
   inset-inline: var(--planet-menu-left) var(--planet-menu-right);
   display: grid;
-  max-width: 26.5rem;
+  max-width: 19rem;
   margin-inline: auto;
   grid-template-columns: 3rem minmax(0, 1fr) 3rem;
   align-items: center;
@@ -1028,9 +1028,9 @@ body {
   position: relative;
   display: grid;
   width: 100%;
-  height: 3.75rem;
+  height: 3rem;
   place-items: center;
-  padding: 0.25rem 0.75rem;
+  padding: 0.25rem 0.5rem;
   background: #20342a;
   color: #263634;
   clip-path: var(--sign-outline);
@@ -1060,59 +1060,70 @@ body {
   cursor: default;
 }
 
-.new-game-menu__city-name-viewport {
+.new-game-menu__city-sign::before {
+  background: linear-gradient(
+    90deg,
+    #f0cf55 var(--progress, 0%),
+    #d7b747 var(--progress, 0%)
+  );
+}
+
+.new-game-menu__city-action {
   position: relative;
   z-index: 2;
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  place-items: center;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.new-game-menu__city-name-viewport--overflow {
-  justify-items: start;
-}
-
-.new-game-menu__city-name {
-  display: block;
-  width: max-content;
-  max-width: none;
   font:
-    700 1rem / 1.1 ui-monospace,
+    700 0.95rem / 1.1 ui-monospace,
     monospace;
   text-shadow: 1px 1px #fff0a8;
   white-space: nowrap;
 }
 
-.new-game-menu__city-full-name {
-  position: absolute;
-  z-index: 5;
-  inset-block-end: calc(100% + 0.5rem);
-  inset-inline-start: 50%;
-  display: none;
-  width: max-content;
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: 0.5rem 0.75rem;
-  transform: translateX(-50%);
-  border: 2px solid #263634;
-  background: #eef2ef;
-  color: #263634;
-  font:
-    1rem / 1.35 system-ui,
-    sans-serif;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  pointer-events: none;
+.new-game-menu__city-sign[data-state="unavailable"] {
+  opacity: 0.6;
 }
 
-.new-game-menu__city-sign:focus-visible + .new-game-menu__city-full-name,
-.new-game-menu__city-sign:hover + .new-game-menu__city-full-name {
+.new-game-menu__name-row {
+  position: relative;
   display: block;
 }
 
+.new-game-menu__name-row input {
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline-end: 3rem;
+}
+
+.new-game-menu__name-regenerate {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  width: 44px;
+  min-height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #263634;
+  cursor: pointer;
+}
+
+.new-game-menu__name-regenerate:focus-visible {
+  outline: 2px solid #f5a74c;
+  outline-offset: -2px;
+}
+
+#app[data-screen="menu"]
+  > :not(
+    .game-canvas,
+    .new-game-menu,
+    .city-planet-menu,
+    .game-error,
+    .world-loading,
+    .city-flight
+  ) {
+  display: none !important;
+}
 .new-game-menu__status {
   position: absolute;
   z-index: 3;
@@ -1264,12 +1275,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .new-game-menu__city-sign:focus-visible + .new-game-menu__city-full-name,
-  .new-game-menu__city-sign:hover + .new-game-menu__city-full-name {
-    display: block;
-  }
-}
 
 .new-game-menu__cities h2 {
   margin: 0;

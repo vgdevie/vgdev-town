@@ -45,12 +45,37 @@ test("drag rotates both axes, coasts, and delays automatic orbit", () => {
   motion.advance(released + 100, 0.1);
   expect(motion.pose.yaw).toBeGreaterThan(dragged.yaw);
 
-  motion.advance(released + 2_100, 2);
+  motion.advance(released + 6_100, 6);
   const settled = motion.pose;
   motion.advance(released + MENU_PLANET.orbitIdleMs, 1);
   expect(motion.pose.yaw).toBeCloseTo(settled.yaw, 5);
   motion.advance(released + MENU_PLANET.orbitIdleMs + 1_000, 1);
   expect(motion.pose.yaw).toBeGreaterThan(settled.yaw);
+});
+
+test("a sharp flick turns the heavy globe gently and slower when zoomed", () => {
+  const { motion, pointer } = input();
+  const original = motion.pose;
+  pointer("pointerdown", 1, 0);
+  pointer("pointermove", 1, 400);
+  const released = pointer("pointerup", 1, 400);
+  const dragged = motion.pose;
+  expect(dragged.yaw - original.yaw).toBeCloseTo(MENU_PLANET.gestureRadians, 5);
+  motion.advance(released + 5_000, 5);
+  expect(motion.pose.yaw - dragged.yaw).toBeLessThanOrEqual(
+    MENU_PLANET.maxDragSpeed / MENU_PLANET.inertiaDecay + 1e-6,
+  );
+
+  pointer("pointerdown", 1, 100);
+  pointer("pointerdown", 2, 120);
+  pointer("pointermove", 2, 270);
+  pointer("pointerup", 2, 270);
+  const zoomed = motion.pose;
+  pointer("pointermove", 1, 500);
+  expect(motion.pose.yaw - zoomed.yaw).toBeCloseTo(
+    MENU_PLANET.gestureRadians / MENU_PLANET.maxZoom,
+    5,
+  );
 });
 
 test("pinch is clamped in both directions and never adds drag inertia", () => {

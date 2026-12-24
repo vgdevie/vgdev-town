@@ -1,39 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const cityNames = [
-  "Київ",
-  "Львів",
-  "Одеса",
-  "Харків",
-  "Дніпро",
-  "Вишгород",
-  "Чернігів",
-  "Запоріжжя",
-  "Кривий Ріг",
-  "Біла Церква",
-  "Івано-Франківськ",
-  "Кам’янець-Подільський",
-  "Ки́їв",
-  "München",
-  "New York",
-  "San Francisco",
-  "Newcastle upon Tyne",
-  "Черкаси",
-  "Луцьк",
-  "Ужгород",
-  "Кропивницький",
-  "Кременчук",
-  "Ізмаїл",
-  "Boryspil",
-  "Ivano-Frankivsk",
-  "London",
-  "Los Angeles",
-  "Târgu Mureș",
-  "São Paulo",
-  "St. John's",
-  "Antananarivo",
-];
-
 async function seedCities(page: Page, names: string[]) {
   await page.goto("/");
   await expect(page.locator("#new-game-menu")).toBeVisible({
@@ -117,20 +83,7 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
   await expect(planet).toHaveCSS("image-rendering", "pixelated");
   await expect(planet).toHaveAttribute("width", "195");
   await expect(planet).toHaveAttribute("height", "422");
-  const headingAndFps = await page.evaluate(() => {
-    const heading = document
-      .querySelector(".new-game-menu__brand")
-      ?.getBoundingClientRect();
-    const fps = document
-      .querySelector(".debug-overlay")
-      ?.getBoundingClientRect();
-    if (!heading || !fps)
-      throw new Error("Missing menu heading or FPS overlay.");
-    return { headingTop: heading.top, fpsBottom: fps.bottom };
-  });
-  expect(headingAndFps.headingTop).toBeGreaterThanOrEqual(
-    headingAndFps.fpsBottom,
-  );
+  await expect(page.locator(".debug-overlay")).toBeHidden();
   await expect(page.locator("#menu-options")).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -171,8 +124,8 @@ test("a single saved city keeps the center sign aligned in both orientations @ui
   page,
 }) => {
   await seedCities(page, ["Kyiv"]);
-  await expect(page.locator("#previous-city")).toBeHidden();
-  await expect(page.locator("#next-city")).toBeHidden();
+  await expect(page.locator("#previous-city")).toBeDisabled();
+  await expect(page.locator("#next-city")).toBeEnabled();
 
   for (const viewport of [
     { width: 390, height: 844 },
@@ -219,108 +172,13 @@ test("Russian UI labels preserve the fixed city-control grid @ui", async ({
     expect(controls[1]?.centerX).toBeCloseTo(viewport.width / 2, 1);
     expect(controls.map(({ width, height }) => [width, height])).toEqual([
       [48, 48],
-      [viewport.width === 390 ? 254 : 312, 60],
+      [192, 48],
       [48, 48],
     ]);
   }
 });
 
-test("the city sign stays fixed during 40-character and wide-glyph scrolling @ui", async ({
-  page,
-}) => {
-  const names = ["W".repeat(40), "界".repeat(20)];
-  const viewports = [
-    { width: 320, height: 568 },
-    { width: 568, height: 320 },
-  ];
-
-  for (const name of names) {
-    await seedCities(page, [name]);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-    });
-    const viewport = page.locator(".new-game-menu__city-name-viewport");
-    const track = page.locator(".new-game-menu__city-name");
-    const sign = page.locator("#selected-city");
-    await expect(sign).toHaveAttribute("aria-label", `Continue to ${name}`);
-
-    for (const size of viewports) {
-      await page.setViewportSize(size);
-      await expect(viewport).toHaveClass(
-        /new-game-menu__city-name-viewport--overflow/,
-      );
-      const before = await sign.evaluate((element) =>
-        element.getBoundingClientRect().toJSON(),
-      );
-      await page.waitForTimeout(1300);
-      const transform = await track.evaluate(
-        (element) => getComputedStyle(element).transform,
-      );
-      await page.waitForTimeout(120);
-      await expect
-        .poll(() =>
-          track.evaluate((element) => getComputedStyle(element).transform),
-        )
-        .not.toBe(transform);
-      const after = await sign.evaluate((element) =>
-        element.getBoundingClientRect().toJSON(),
-      );
-      expect(after).toEqual(before);
-    }
-  }
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(
-    page.locator(".new-game-menu__city-name-viewport"),
-  ).not.toHaveClass(/new-game-menu__city-name-viewport--overflow/);
-  await expect(page.locator("#selected-city")).toHaveAttribute(
-    "aria-label",
-    `Continue to ${names[1]}`,
-  );
-});
-
-test("a one-pixel name overflow activates text scrolling without resizing the sign @ui", async ({
-  page,
-}) => {
-  await seedCities(page, ["A"]);
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  const viewport = page.locator(".new-game-menu__city-name-viewport");
-  const sign = page.locator("#selected-city");
-  const before = await sign.evaluate((element) =>
-    element.getBoundingClientRect().toJSON(),
-  );
-  await viewport.evaluate((element) => {
-    const track = element.querySelector<HTMLElement>(
-      ".new-game-menu__city-name",
-    );
-    if (!track) throw new Error("Missing city name track.");
-    element.style.width = `${track.scrollWidth - 1}px`;
-  });
-  await expect(viewport).toHaveClass(
-    /new-game-menu__city-name-viewport--overflow/,
-  );
-  const overflow = await viewport.evaluate((element) => {
-    const track = element.querySelector<HTMLElement>(
-      ".new-game-menu__city-name",
-    );
-    if (!track) throw new Error("Missing city name track.");
-    return track.scrollWidth - element.clientWidth;
-  });
-  expect(overflow).toBe(1);
-  const offset = () =>
-    viewport.locator(".new-game-menu__city-name").evaluate((element) => {
-      return new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
-    });
-  await expect.poll(offset).toBe(-1);
-  await expect.poll(offset).toBe(0);
-  expect(
-    await sign.evaluate((element) => element.getBoundingClientRect().toJSON()),
-  ).toEqual(before);
-});
-
-test("city switching remains usable during background loading and a rotation with a cutout @ui", async ({
+test("city switching remains usable during explicit loading and a rotation with a cutout @ui", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -332,12 +190,10 @@ test("city switching remains usable during background loading and a rotation wit
     };
   });
   const longName = "W".repeat(40);
-  const shortName = "Київ";
+  const shortName = "Kyiv";
   await page.setViewportSize({ width: 390, height: 844 });
   await seedCities(page, [shortName, longName]);
   const sign = page.locator("#selected-city");
-  const track = page.locator(".new-game-menu__city-name");
-  const loading = page.locator(".world-loading--background");
   const rects = () =>
     page
       .locator("#previous-city, #selected-city, #next-city")
@@ -345,6 +201,17 @@ test("city switching remains usable during background loading and a rotation wit
         controls.map((element) => element.getBoundingClientRect().toJSON()),
       );
   const portraitRow = await rects();
+
+  await expect(sign).toHaveAccessibleName(`Load city: ${shortName}`);
+  await sign.click();
+  await expect(sign).toHaveAttribute("data-state", "loading");
+  await expect(sign).toBeDisabled();
+  await expect(
+    page.locator(
+      '.city-planet-menu__pin[data-state="loading"] .city-planet-menu__percent',
+    ),
+  ).toHaveText(/^\d+%$/);
+  await expect(page.locator(".world-loading")).toBeHidden();
 
   await page.keyboard.press("Tab");
   await expect(page.locator("#menu-options")).toBeFocused();
@@ -354,35 +221,24 @@ test("city switching remains usable during background loading and a rotation wit
   );
   for (let index = 0; index < 20; index++) {
     await page.keyboard.press("ArrowRight");
-    await expect(sign).toHaveAccessibleName(`Continue to ${longName}`);
-    await expect(loading).toBeVisible();
+    await expect(sign).toHaveAccessibleName(`Load city: ${longName}`);
+    await expect(sign).toHaveAttribute("data-state", "load");
     expect(await rects()).toEqual(portraitRow);
     await page.keyboard.press("ArrowLeft");
-    await expect(sign).toHaveAccessibleName(`Continue to ${shortName}`);
+    await expect(sign).toHaveAttribute("data-state", "loading");
     expect(await rects()).toEqual(portraitRow);
   }
 
   await page.keyboard.press("ArrowRight");
-  await expect
-    .poll(() =>
-      track.evaluate((element) => {
-        return new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
-      }),
-    )
-    .toBeLessThan(0);
-  expect(await rects()).toEqual(portraitRow);
-
+  await expect(sign).toHaveAccessibleName(`Load city: ${longName}`);
   const insets = { top: 8, right: 8, bottom: 24, left: 80 };
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
   const viewport = { width: 568, height: 320 };
   await page.setViewportSize(viewport);
-  await expect(sign).toHaveAccessibleName(`Continue to ${longName}`);
-  await expect(sign.locator(".new-game-menu__city-name-viewport")).toHaveClass(
-    /new-game-menu__city-name-viewport--overflow/,
-  );
+  await expect(sign).toHaveAccessibleName(`Load city: ${longName}`);
   const controls = page.locator(
-    ".new-game-menu__brand, #menu-options, #menu-music, #previous-city, #selected-city, #next-city, .world-loading--background",
+    ".new-game-menu__brand, #menu-options, #menu-music, #previous-city, #selected-city, #next-city",
   );
   for (const { x, y, right, bottom } of await controls.evaluateAll((elements) =>
     elements.map((element) => element.getBoundingClientRect().toJSON()),
@@ -392,21 +248,6 @@ test("city switching remains usable during background loading and a rotation wit
     expect(right).toBeLessThanOrEqual(viewport.width - insets.right);
     expect(bottom).toBeLessThanOrEqual(viewport.height - insets.bottom);
   }
-  const layout = await page.evaluate(() => {
-    const loading = document.querySelector(".world-loading--background");
-    const options = document.querySelector("#menu-options");
-    const row = document.querySelector(".new-game-menu__city-controls");
-    if (!loading || !options || !row)
-      throw new Error("Missing menu layout elements.");
-    return {
-      loadingTop: loading.getBoundingClientRect().top,
-      loadingBottom: loading.getBoundingClientRect().bottom,
-      optionsBottom: options.getBoundingClientRect().bottom,
-      rowTop: row.getBoundingClientRect().top,
-    };
-  });
-  expect(layout.loadingTop).toBeGreaterThanOrEqual(layout.optionsBottom);
-  expect(layout.loadingBottom).toBeLessThanOrEqual(layout.rowTop);
 
   await page.locator("#menu-options").click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -420,18 +261,9 @@ test("city switching remains usable during background loading and a rotation wit
   expect(panelRect.right).toBeLessThanOrEqual(viewport.width - insets.right);
   await page.keyboard.press("Escape");
   await page.locator("#previous-city").click();
-  await expect(sign).toHaveAccessibleName(`Continue to ${shortName}`);
-  await expect
-    .poll(() =>
-      track.evaluate((element) => {
-        return new DOMMatrixReadOnly(getComputedStyle(element).transform).m41;
-      }),
-    )
-    .toBe(0);
-  await page.locator("#world-loading-cancel").click();
-  await expect(loading).toBeHidden();
+  await expect(sign).toHaveAccessibleName(/: Kyiv$/);
+  await expect(sign).toHaveAttribute("data-state", "loading");
 });
-
 test("only the latest prepared city enters and owns its autosave @ui @chunks", async ({
   page,
 }) => {
@@ -502,26 +334,33 @@ test("only the latest prepared city enters and owns its autosave @ui @chunks", a
   await seedCities(page, ["Alpha", "Beta", "Gamma"]);
   const original = await readSaves();
   const app = page.locator("#app");
-  await page.locator("#selected-city").click();
+  const sign = page.locator("#selected-city");
+  await sign.click();
   await expect(app).toHaveAttribute("data-started-seed", "42");
-  await page.locator("#world-loading-enter").dispatchEvent("click");
+  await expect(sign).toBeDisabled();
   await expect(app).toHaveAttribute("data-world-status", "menu");
   await page.locator("#next-city").click();
+  await expect(sign).toHaveAttribute("data-state", "load");
+  await expect(app).toHaveAttribute("data-started-seed", "42");
+  await sign.click();
   await expect(app).toHaveAttribute("data-started-seed", "43");
   await page.locator("#next-city").click();
+  await sign.click();
   await expect(app).toHaveAttribute("data-started-seed", "44");
-  const enter = page.locator("#world-loading-enter");
-  await expect(enter).toBeVisible({ timeout: 60_000 });
+  await expect(sign).toHaveAttribute("data-state", "enter", {
+    timeout: 60_000,
+  });
   await page.evaluate(() =>
     window.dispatchEvent(new Event("release-stale-city-errors")),
   );
-  await expect(page.locator("#world-loading-title")).toContainText("Gamma");
-  await expect(enter).toBeVisible();
+  await expect(sign).toHaveAccessibleName("Enter city: Gamma");
+  await expect(sign).toBeEnabled();
+  await expect(page.locator(".world-loading")).toBeHidden();
   await expect(app).toHaveAttribute("data-prepared-speed", "44:0");
   await expect(app).toHaveAttribute("data-world-status", "menu");
   expect(await readSaves()).toEqual(original);
 
-  await enter.click();
+  await sign.click();
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 30_000 });
   await expect(app).toHaveAttribute("data-world-status", "ready");
   await expect(app).toHaveAttribute("data-prepared-speed", "44:1");
@@ -535,7 +374,7 @@ test("only the latest prepared city enters and owns its autosave @ui @chunks", a
     timeout: 30_000,
   });
   await expect(page.locator("#selected-city")).toHaveAccessibleName(
-    "Continue to Gamma",
+    "Load city: Gamma",
   );
   const after = await readSaves();
   expect(after.updatedAt.slice(0, 2)).toEqual(original.updatedAt.slice(0, 2));
@@ -608,7 +447,7 @@ test("ten saves fall back to the latest compatible city without removing a damag
   );
   await page.reload();
   await expect(page.locator("#selected-city")).toHaveAccessibleName(
-    "Continue to City 7",
+    "Load city: City 7",
     {
       timeout: 30_000,
     },
@@ -674,7 +513,14 @@ test("city flights cover both scene swaps and restore the selected city and came
   const flight = page.locator(".city-flight");
   const sign = page.locator("#selected-city");
   const planet = page.locator(".city-planet-menu");
-  const enter = page.locator("#world-loading-enter");
+  const prepareAndEnter = async () => {
+    await expect(sign).toHaveAttribute("data-state", "load");
+    await sign.click();
+    await expect(sign).toHaveAttribute("data-state", "enter", {
+      timeout: 60_000,
+    });
+    await sign.click();
+  };
   const row = () =>
     page
       .locator(rowSelector)
@@ -720,14 +566,13 @@ test("city flights cover both scene swaps and restore the selected city and came
     await expect(
       planet.locator(".city-planet-menu__marker[aria-pressed=true]"),
     ).toHaveCount(1);
-    await expect(planet.locator(".city-planet-menu__marker")).toHaveCount(2);
+    await expect(planet.locator(".city-planet-menu__marker")).toHaveCount(3);
     expect(await row()).toEqual(initialRow);
   };
 
   await page.locator("#next-city").click();
   const initialRow = await row();
-  await expect(enter).toBeVisible({ timeout: 60_000 });
-  await enter.click();
+  await prepareAndEnter();
   await expect(flight).toHaveAttribute("data-phase", "departure");
   expect(await row()).toEqual(initialRow);
   await expect(flight).toHaveAttribute("data-phase", "arrival");
@@ -754,9 +599,7 @@ test("city flights cover both scene swaps and restore the selected city and came
   await expect(app).toHaveAttribute("data-terminated", "1");
   await page.screenshot({ path: testInfo.outputPath("planet-return.png") });
 
-  await sign.click();
-  await expect(enter).toBeVisible({ timeout: 60_000 });
-  await enter.click();
+  await prepareAndEnter();
   await expect(flight).toHaveAttribute("data-phase", "departure");
   await page.mouse.dblclick(400, 220);
   await expect(app).toHaveAttribute("data-world-status", "ready");
@@ -782,9 +625,7 @@ test("city flights cover both scene swaps and restore the selected city and came
       attributeFilter: ["style"],
     });
   });
-  await sign.click();
-  await expect(enter).toBeVisible({ timeout: 60_000 });
-  await enter.click();
+  await prepareAndEnter();
   await expect(app).toHaveAttribute("data-world-status", "ready");
   await returnToPlanet();
   await assertReturned();
@@ -801,14 +642,14 @@ test("city flights cover both scene swaps and restore the selected city and came
       planets,
       phase: "covered",
       opacity: "1",
-      loadingHidden: planets === 1,
+      loadingHidden: true,
       row: initialRow,
     })),
   );
   expect(errors).toEqual([]);
 });
 
-test("the city sign keeps its geometry while 31 localized names are measured @ui", async ({
+test("the city controls keep their geometry across viewports @ui", async ({
   page,
 }) => {
   await seedCities(page, ["Київ", "New York"]);
@@ -869,33 +710,5 @@ test("the city sign keeps its geometry while 31 localized names are measured @ui
     expect(
       Math.abs(center.x + center.width / 2 - viewport.width / 2),
     ).toBeLessThan(1);
-  }
-
-  for (const viewport of [
-    { width: 390, height: 844 },
-    { width: 844, height: 390 },
-  ]) {
-    await page.setViewportSize(viewport);
-    const measurement = await page
-      .locator(".new-game-menu__city-name-viewport")
-      .evaluate((element, names) => {
-        const track = element.querySelector(".new-game-menu__city-name");
-        if (!track) throw new Error("Missing city name track.");
-        const sample = document.createElement("span");
-        sample.className = track.className;
-        sample.style.position = "absolute";
-        element.append(sample);
-        try {
-          return names.filter((name) => {
-            sample.textContent = name;
-            return sample.scrollWidth > element.clientWidth;
-          });
-        } finally {
-          sample.remove();
-        }
-      }, cityNames);
-    expect(measurement.length, measurement.join(", ")).toBeLessThanOrEqual(
-      Math.floor(cityNames.length * 0.1),
-    );
   }
 });

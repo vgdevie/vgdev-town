@@ -59,7 +59,9 @@ import { createTimeControls } from "./ui/time-controls";
 import {
   createMainMenuButton,
   createNewGameMenu,
+  generateRandomSeed,
   MAP_PRESETS,
+  type CityAction,
   type NewGameMenu,
   type NewWorldOptions,
 } from "./ui/new-game-menu";
@@ -84,11 +86,12 @@ import {
 } from "./ui/menu-planet/city-location";
 import { createCityMenu, type CityMenu } from "./ui/menu-planet/city-menu";
 import { runCityFlight } from "./ui/menu-planet/city-flight";
-import { createCitySelection } from "./ui/menu-planet/city-selection";
 import {
-  createWorldLoadingPanel,
-  type WorldLoadStage,
-} from "./ui/world-loading";
+  createCitySelection,
+  NEW_CITY_SITE_ID,
+} from "./ui/menu-planet/city-selection";
+import { generateCityName } from "./ui/city-names";
+import { createWorldLoadingPanel } from "./ui/world-loading";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum.js";
 import { LaneOverlay } from "./render/lane-overlay";
@@ -150,6 +153,7 @@ const mapPresets = [
 type WorldStartOptions = Omit<NewWorldOptions, "preset"> & {
   preset: string;
   camera?: { x: number; z: number; alpha: number; viewHeight: number };
+  planet?: PlanetLocation;
 };
 
 interface BackgroundCityLoad {
@@ -157,6 +161,10 @@ interface BackgroundCityLoad {
   cityName: string;
   generation: number;
   status: "loading" | "ready";
+  /** Monotonic 0–100 preparation progress shown on the planet point. */
+  percent: number;
+  /** Set when the load prepares a city created at the new-city site. */
+  newCity?: { id: string; name: string; planet: PlanetLocation };
   prepared?: {
     activate: (skipped: boolean) => Promise<void>;
     setFlight: (amount: number) => void;
@@ -409,6 +417,7 @@ let lastEnteredCityId: string | undefined;
 let currentCityId = "";
 let currentCityName = "";
 let cityPlanetMenu: CityMenu | undefined;
+let newCitySite: PlanetLocation | undefined;
 let cityFlightInProgress = false;
 let leavingCity = false;
 let activeMiniMap: MiniMap | undefined;
@@ -422,6 +431,7 @@ let activeWorldParameters:
       mapTiles: number;
       seaLevelSteps: number;
       regionalLocked: boolean;
+      planet?: PlanetLocation;
     }
   | undefined;
 let backgroundLoadGeneration = 0;
@@ -476,34 +486,105 @@ async function restoreCityLocations(
   return updated.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+function savedCityLocations(): PlanetLocation[] {
+  return savedCities.flatMap(({ metadata }) =>
+    metadata.worldJson?.planet ? [metadata.worldJson.planet] : [],
+  );
+}
+
+function chooseNewCitySite(
+  extra: readonly PlanetLocation[] = [],
+): PlanetLocation {
+  return choosePlanetLocation(generateRandomSeed(), "plain", [
+    ...savedCityLocations(),
+    ...extra,
+  ]);
+}
+
 function showCityPlanetMenu(): CityMenu {
   cityPlanetMenu?.dispose();
-  cityPlanetMenu = createCityMenu(applicationRoot, selectSavedCity);
+  cityPlanetMenu = createCityMenu(applicationRoot, {
+    onActivate: activateCity,
+    labels: { newCity: uiStrings.createCity },
+  });
   renderCitySelection();
   return cityPlanetMenu;
 }
 
 function renderCitySelection(): void {
   const selection = citySelection.snapshot;
-  cityPlanetMenu?.setCities(selection.cities, selection.selected?.id);
+  newCitySite ??= chooseNewCitySite();
+  cityPlanetMenu?.setCities(
+    selection.cities,
+    selection.selectedId,
+    newCitySite,
+  );
   newGameMenu?.setCities(selection, selectSavedCity);
   newGameMenu?.setSaveState(
     selection.selected !== undefined &&
       isAutosaveGeneratorCompatible(selection.selected.metadata),
   );
+  renderCityLoad();
 }
 
+function renderCityLoad(): void {
+  const load = backgroundCityLoad;
+  cityPlanetMenu?.setLoad(
+    load && {
+      id: load.cityId,
+      percent: load.percent,
+      ready: load.status === "ready",
+      name: load.cityName,
+    },
+  );
+  const { selectedId } = citySelection.snapshot;
+  const action: CityAction =
+    load && load.cityId === selectedId
+      ? load.status === "ready"
+        ? { kind: "enter" }
+        : { kind: "loading", percent: load.percent }
+      : selectedId === NEW_CITY_SITE_ID
+        ? { kind: "create" }
+        : { kind: "load" };
+  newGameMenu?.setCityAction(action);
+}
+
+function setBackgroundProgress(load: BackgroundCityLoad, value: number): void {
+  const percent = Math.min(99, Math.floor(value));
+  if (percent <= load.percent) return;
+  load.percent = percent;
+  renderCityLoad();
+}
+
+/** Only changes the selection; loading starts from an explicit action. */
 function selectSavedCity(id: string): void {
   if (cityFlightInProgress) return;
-  const alreadySelected = id === citySelection.snapshot.selected?.id;
-  const city = citySelection.select(id);
-  if (!city) {
+  const alreadySelected = id === citySelection.snapshot.selectedId;
+  if (!citySelection.select(id) && id !== NEW_CITY_SITE_ID) {
     console.warn("Cannot select a city that is no longer saved.", id);
     return;
   }
   renderCitySelection();
   if (alreadySelected) cityPlanetMenu?.focusCity(id);
-  beginBackgroundCityLoad(city);
+}
+
+function activateCity(id: string): void {
+  if (cityFlightInProgress) return;
+  selectSavedCity(id);
+  runSelectedCityAction();
+}
+
+function runSelectedCityAction(): void {
+  if (cityFlightInProgress) return;
+  const { selectedId, selected } = citySelection.snapshot;
+  if (!selectedId) return;
+  const load = backgroundCityLoad;
+  if (load?.cityId === selectedId) {
+    if (load.status === "ready") enterBackgroundCity();
+    return;
+  }
+  if (selectedId === NEW_CITY_SITE_ID) newGameMenu?.showNewMap();
+  else if (selected) beginBackgroundCityLoad(selected);
 }
 
 function savedCityStartOptions(city: SavedCitySlot): WorldStartOptions {
@@ -563,6 +644,7 @@ function stopCurrentGame(options: { preserveMenu?: boolean } = {}): void {
   canvas.inert = false;
   overlay.root.style.display = "";
   applicationRoot.dataset.worldStatus = "menu";
+  renderCityLoad();
 }
 
 function beginBackgroundCityLoad(city: SavedCitySlot): void {
@@ -581,10 +663,39 @@ function beginBackgroundCityLoad(city: SavedCitySlot): void {
     cityName: city.name,
     generation,
     status: "loading",
+    percent: 0,
   };
-  worldLoading.start(city.name);
+  renderCityLoad();
   canvas.inert = true;
   void startGame(savedCityStartOptions(city), generation).catch(
+    (error: unknown) => reportStartError(error, generation),
+  );
+}
+
+function beginNewCityLoad(options: NewWorldOptions): void {
+  if (cityFlightInProgress) return;
+  const planet = newCitySite ?? chooseNewCitySite();
+  const name =
+    options.cityName?.trim() ||
+    generateCityName(
+      uiStrings === UI_STRINGS.ru ? "ru" : "en",
+      citySelection.snapshot.cities.map((city) => city.name),
+    );
+  stopCurrentGame({ preserveMenu: true });
+  const generation = backgroundLoadGeneration;
+  citySelection.select(NEW_CITY_SITE_ID);
+  backgroundCityLoad = {
+    cityId: NEW_CITY_SITE_ID,
+    cityName: name,
+    generation,
+    status: "loading",
+    percent: 0,
+    newCity: { id: createCityId(), name, planet },
+  };
+  newGameMenu?.show();
+  renderCitySelection();
+  canvas.inert = true;
+  void startGame({ ...options, cityName: name, planet }, generation).catch(
     (error: unknown) => reportStartError(error, generation),
   );
 }
@@ -608,8 +719,9 @@ function cancelBackgroundCityLoad(): void {
 function enterBackgroundCity(): void {
   const load = backgroundCityLoad;
   if (cityFlightInProgress || !load || load.status !== "ready") return;
-  const city = citySelection.snapshot.selected;
-  if (city?.id !== load.cityId) return;
+  const snapshot = citySelection.snapshot;
+  if (snapshot.selectedId !== load.cityId) return;
+  const city = snapshot.selected;
   const prepared = load.prepared;
   const planet = cityPlanetMenu;
   if (!prepared || !planet || !simulationClient?.isReady()) {
@@ -620,7 +732,7 @@ function enterBackgroundCity(): void {
     return;
   }
   cityFlightInProgress = true;
-  const depart = planet.flight(city.id, false);
+  const depart = planet.flight(load.cityId, false);
   let switched = false;
   void runCityFlight(applicationRoot, uiStrings.skipCityFlight, {
     direction: "enter",
@@ -634,19 +746,29 @@ function enterBackgroundCity(): void {
       planet.dispose();
       cityPlanetMenu = undefined;
       await prepared.activate(skipped);
-      savedSlot = city;
-      currentCityId = city.id;
-      currentCityName = city.name;
-      lastEnteredCityId = city.id;
-      void queueAutosave(() => selectCurrentCity(city.id)).catch(
-        reportSaveError,
-      );
       backgroundCityLoad = undefined;
+      if (load.newCity) {
+        savedSlot = undefined;
+        currentCityId = load.newCity.id;
+        currentCityName = load.newCity.name;
+        newCitySite = chooseNewCitySite([load.newCity.planet]);
+        citySelection.select(load.newCity.id);
+        void flushAutosave().catch(reportSaveError);
+      } else if (city) {
+        savedSlot = city;
+        currentCityId = city.id;
+        currentCityName = city.name;
+        lastEnteredCityId = city.id;
+        void queueAutosave(() => selectCurrentCity(city.id)).catch(
+          reportSaveError,
+        );
+      }
     },
     arrive: prepared.setFlight,
   })
     .then(() => {
       worldLoading.hide();
+      delete applicationRoot.dataset.screen;
       applicationRoot.dataset.worldStatus = "ready";
       canvas.inert = false;
       overlay.root.style.display = "";
@@ -676,6 +798,7 @@ function createNewCityAfterLoadError(): void {
   if (cityFlightInProgress) return;
   if (backgroundCityLoad) stopCurrentGame({ preserveMenu: true });
   worldLoading.hide();
+  selectSavedCity(NEW_CITY_SITE_ID);
   newGameMenu?.showNewMap();
 }
 
@@ -706,6 +829,7 @@ function flushAutosave(): Promise<void> {
     const presetForLocation = preset as CityPreset;
     const planet =
       currentCity?.metadata.worldJson?.planet ??
+      world.planet ??
       choosePlanetLocation(
         seed,
         presetForLocation,
@@ -795,6 +919,7 @@ async function startGame(
     );
     return;
   }
+  if (!background) delete applicationRoot.dataset.screen;
   if (!isTestMode && !waterPreview && !background) {
     worldLoading.showBlocking();
   }
@@ -850,6 +975,7 @@ async function startGame(
     mapTiles,
     seaLevelSteps,
     regionalLocked,
+    planet: options?.planet,
   };
   if (!background) activeWorldParameters = autosaveParameters;
   const benchTrafficConfig =
@@ -2520,6 +2646,7 @@ async function startGame(
         }
         if (activeRenderer !== renderer) return;
         if (client.isReady()) client.sendCommand({ t: "sim.speed", value: 0 });
+        applicationRoot.dataset.screen = "menu";
         await runCityFlight(applicationRoot, uiStrings.skipCityFlight, {
           direction: "return",
           depart: cameraControls.setFlight,
@@ -2557,6 +2684,7 @@ async function startGame(
           cityFlightInProgress = false;
           leavingCity = false;
           if (switched || activeRenderer !== renderer) return;
+          delete applicationRoot.dataset.screen;
           cameraControls.setFlight(0);
           canvas.inert = false;
           roadTools?.setLocked(toolsLocked);
@@ -3147,22 +3275,25 @@ async function startGame(
           },
         });
       }
-      if (!loadingScreen.hidden) {
-        const progress = streamer.getLoadingProgress();
+      if (background ? !backgroundEntered : !loadingScreen.hidden) {
         if (background) {
           if (
             backgroundCityLoad?.generation === backgroundGeneration &&
             backgroundCityLoad.status === "loading"
           ) {
-            const progress = streamer.getStageProgress();
-            const stage: Exclude<WorldLoadStage, "metadata"> =
-              progress.chunks.total === 0 ||
-              progress.chunks.completed < progress.chunks.total
-                ? "chunks"
-                : "meshes";
-            worldLoading.setStage(stage, progress[stage]);
+            const stages = streamer.getStageProgress();
+            const share = ({ completed, total }: typeof stages.chunks) =>
+              total > 0 ? completed / total : 0;
+            const weights = MENU_PLANET.loadProgress;
+            setBackgroundProgress(
+              backgroundCityLoad,
+              weights.metadata +
+                weights.chunks * share(stages.chunks) +
+                weights.meshes * share(stages.meshes),
+            );
           }
         } else {
+          const progress = streamer.getLoadingProgress();
           worldLoading.setBlockingProgress(progress.completed, progress.total);
         }
         loadingFinished = streamer.isVisibleReady();
@@ -3254,7 +3385,8 @@ async function startGame(
         scene.isReady()
       ) {
         backgroundCityLoad.status = "ready";
-        worldLoading.setReady();
+        backgroundCityLoad.percent = 100;
+        renderCityLoad();
       }
     }
     if (isTestMode || waterPreview) {
@@ -3687,19 +3819,13 @@ if (isTestMode || waterPreview) {
       overlay.showNotice(uiStrings.autosaveMismatch);
     }
     if (!shouldStartDirectly) showCityPlanetMenu();
-    const continueWorld = () => {
-      if (cityFlightInProgress) return;
-      const city = citySelection.snapshot.selected;
-      if (!city || !isAutosaveGeneratorCompatible(city.metadata)) return;
-      if (backgroundCityLoad?.cityId === city.id) {
-        if (backgroundCityLoad.status === "ready") enterBackgroundCity();
-        return;
-      }
-      beginBackgroundCityLoad(city);
-    };
     newGameMenu = createNewGameMenu(
       applicationRoot,
       (options) => {
+        if (!options.trafficBench) {
+          beginNewCityLoad(options);
+          return;
+        }
         currentCityId = createCityId();
         currentCityName =
           options.cityName?.trim() || uiStrings.newGameDefaultCityName;
@@ -3708,7 +3834,7 @@ if (isTestMode || waterPreview) {
         newGameMenu?.hide();
         void startGame(options).catch(reportStartError);
       },
-      continueWorld,
+      runSelectedCityAction,
       hasContinue,
     );
     renderCitySelection();

@@ -121,7 +121,7 @@ describe("new game seed", () => {
     menu.dispose();
   });
 
-  it("shows one city without arrows and navigates the provided order with multiple cities", () => {
+  it("shows arrows toward the new-city site and navigates the provided order", () => {
     let selectedId = "";
     let continued = 0;
     const menu = createNewGameMenu(
@@ -143,10 +143,10 @@ describe("new game seed", () => {
     menu.setCities(selection.snapshot, onSelect);
     expect(
       menu.root.querySelector("#previous-city")?.getAttribute("aria-hidden"),
-    ).toBe("true");
+    ).not.toBe("true");
     expect(
-      menu.root.querySelector("#next-city")?.getAttribute("aria-hidden"),
-    ).toBe("true");
+      menu.root.querySelector<HTMLButtonElement>("#next-city")?.disabled,
+    ).toBe(false);
     menu.root.querySelector<HTMLButtonElement>("#selected-city")?.click();
     expect(continued).toBe(1);
 

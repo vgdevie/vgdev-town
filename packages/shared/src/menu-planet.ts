@@ -34,16 +34,27 @@ export const MENU_PLANET = {
   landscapeRadius: 0.83,
   portraitRadius: 1.08,
   cityMarkerTargetHeight: 0.58,
-  cityNameScrollPauseMs: 1200,
-  cityNameScrollPixelsPerSecond: 24,
   initialYaw: -0.6,
   initialPitch: 0.21,
   orbitSeconds: 270,
   cloudOrbitSeconds: 480,
   orbitIdleMs: 10_000,
-  gestureRadians: 3,
-  inertiaDecay: 7,
-  maxDragSpeed: 8,
+  /** Radians turned by a drag across the shorter screen side at zoom 1. */
+  gestureRadians: 1.25,
+  inertiaDecay: 3.5,
+  /** Radians per second; caps both drag release and inertia. */
+  maxDragSpeed: 1.6,
+  /** Weight of the newest pointer sample in the smoothed release velocity. */
+  dragVelocitySmoothing: 0.25,
+  /** Share of the 0–100 city preparation percentage per stage. */
+  loadProgress: {
+    metadata: 5,
+    chunks: 55,
+    meshes: 39,
+  },
+  /** Attempts to avoid an existing city name when generating a new one. */
+  cityNameAttempts: 12,
+  cityNameMaxLength: 40,
   cityCount: 32,
   flight: {
     approachMs: 1000,

@@ -24,11 +24,23 @@
   pointer-events: none;
 }
 
+.city-planet-menu__pin {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.city-planet-menu__pin[hidden] {
+  display: none;
+}
+
 .city-planet-menu__marker {
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   display: grid;
-  min-width: 44px;
-  min-height: 44px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   padding: 0;
   border: 0;
@@ -36,14 +48,15 @@
   background: transparent;
   color: #fff0c0;
   font:
-    0.8rem system-ui,
-    sans-serif;
+    700 0.95rem ui-monospace,
+    monospace;
   pointer-events: auto;
   transform: translate(-50%, -50%);
   cursor: pointer;
 }
 
 .city-planet-menu__marker::before {
+  grid-area: 1 / 1;
   width: 12px;
   height: 12px;
   border: 2px solid #fff0c0;
@@ -54,18 +67,62 @@
   animation: city-planet-pulse 1.8s ease-in-out infinite;
 }
 
-.city-planet-menu__marker[hidden] {
+.city-planet-menu__marker--new {
+  color: #d8f5c0;
+}
+
+.city-planet-menu__marker--new::before {
+  border-color: #e4ffd0;
+  background: #58c45c;
+  box-shadow: 0 0 12px 4px rgb(110 220 110 / 75%);
+  animation-name: city-planet-pulse-new;
+}
+
+.city-planet-menu__marker[aria-pressed="true"]::before {
+  width: 16px;
+  height: 16px;
+}
+
+.city-planet-menu__pin[data-state="loading"] .city-planet-menu__marker::before,
+.city-planet-menu__pin[data-state="ready"] .city-planet-menu__marker::before {
+  animation: none;
+}
+
+.city-planet-menu__percent {
+  position: absolute;
+  inset-block-end: calc(100% - 6px);
+  inset-inline-start: 50%;
+  padding: 0.1rem 0.35rem;
+  border: 2px solid #263634;
+  background: #d7b747;
+  box-shadow: 0 2px 0 #263634;
+  color: #263634;
+  font:
+    700 0.85rem / 1 ui-monospace,
+    monospace;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.city-planet-menu__percent:empty {
   display: none;
 }
 
-.city-planet-menu__marker span {
+.city-planet-menu__name {
   position: absolute;
-  inset-block-start: calc(100% - 4px);
-  padding: 0.2rem 0.45rem;
-  border-radius: 0.25rem;
+  inset-block-start: calc(100% - 6px);
+  inset-inline-start: 50%;
+  padding: 0.2rem 0.5rem;
   background: rgb(6 9 16 / 85%);
   white-space: nowrap;
+  transform: translateX(-50%);
   pointer-events: none;
+}
+
+.city-planet-menu__pin[data-state="ready"] .city-planet-menu__name {
+  background: #d7b747;
+  color: #263634;
 }
 
 .city-planet-menu__marker:focus-visible {
@@ -73,6 +130,12 @@
   outline-offset: 3px;
 }
 
+@keyframes city-planet-pulse-new {
+  50% {
+    box-shadow: 0 0 18px 7px rgb(110 220 110 / 95%);
+    transform: scale(1.25);
+  }
+}
 @keyframes city-planet-pulse {
   50% {
     box-shadow: 0 0 18px 7px rgb(255 191 94 / 95%);

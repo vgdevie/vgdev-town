@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { LoadPhaseEvent, WorkerToMainMessage } from "@vgdev/shared";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
+import { enterPreparedCity } from "./render-helpers";
 
 async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   await page.evaluate(
@@ -52,10 +53,7 @@ async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
 }
 
 async function enterSelectedCity(page: Page): Promise<void> {
-  await expect(page.locator("#world-loading-enter")).toBeVisible({
-    timeout: 90_000,
-  });
-  await page.locator("#world-loading-enter").click();
+  await enterPreparedCity(page);
 }
 
 async function openMenuOptions(page: Page): Promise<void> {
@@ -78,7 +76,7 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
   await page.goto("/");
 
   const menu = page.locator("#new-game-menu");
-  await expect(menu).toBeVisible();
+  await expect(menu).toBeVisible({ timeout: 30_000 });
   await openMenuOptions(page);
   await expect(page.locator("#continue-world")).toBeDisabled();
   await openSettings(page);
@@ -392,6 +390,7 @@ test("performance recording includes streaming and frame diagnostics @ui", async
   await page.locator("#seed-input").fill("42");
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
+  await enterPreparedCity(page);
   const record = page.getByRole("button", {
     name: "Start performance recording",
   });
@@ -572,6 +571,7 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
   await page.locator("#seed-input").fill("42");
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
+  await enterPreparedCity(page);
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
     "ready",
@@ -630,28 +630,51 @@ test("world loading progress advances before the first ready frame @ui", async (
   });
   await page.goto("/");
   await openNewMap(page);
+  const name = page.locator("#city-name-input");
+  await expect(name).not.toHaveValue("");
+  await expect(name).not.toHaveValue("New city");
+  const firstName = await name.inputValue();
+  await expect
+    .poll(async () => {
+      await page.locator("#regenerate-city-name").click();
+      return name.inputValue();
+    })
+    .not.toBe(firstName);
+  const cityName = await name.inputValue();
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
 
-  const screen = page.locator(".world-loading");
-  const progress = screen.locator("progress");
-  await expect(
-    page.getByRole("progressbar", { name: "Loading…" }),
-  ).toBeVisible();
-  await expect(progress).toHaveJSProperty("position", -1);
+  const sign = page.locator("#selected-city");
+  const point = page.locator(
+    '.city-planet-menu__pin[data-city-id="new-city-site"]',
+  );
+  await expect(page.locator(".world-loading")).toBeHidden();
+  await expect(sign).toHaveAttribute("data-state", "loading");
+  await expect(sign).toHaveText("Loading 0%");
+  await expect(sign).toBeDisabled();
+  await expect(point).toHaveAttribute("data-state", "loading");
+  await expect(point.locator(".city-planet-menu__percent")).toHaveText("0%");
 
   await page.evaluate(() =>
     window.dispatchEvent(new Event("release:world.init")),
   );
-  const fraction = () =>
-    progress.evaluate((element: HTMLProgressElement) => element.position);
-  await expect.poll(fraction, { timeout: 60_000 }).toBeGreaterThan(0);
-  expect(await fraction()).toBeLessThan(1);
-  await expect(screen).toBeVisible();
+  const percent = async () =>
+    Number((await sign.textContent())?.match(/(\d+)%/)?.[1] ?? -1);
+  await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(0);
+  expect(await percent()).toBeLessThan(100);
+  await expect(sign).toHaveAttribute("data-state", "loading");
 
   await page.evaluate(() => window.dispatchEvent(new Event("release:build")));
-  await expect(screen).toBeHidden({ timeout: 60_000 });
-  await expect(progress).toHaveJSProperty("position", 1);
+  await expect(sign).toHaveAttribute("data-state", "enter", {
+    timeout: 60_000,
+  });
+  await expect(sign).toHaveText("Enter city");
+  await expect(point).toHaveAttribute("data-state", "ready");
+  await expect(point.locator(".city-planet-menu__name")).toHaveText(cityName);
+  await expect(page.locator(".city-planet-menu__enter")).toHaveCount(0);
+  for (const hud of [".debug-overlay", ".mini-map", "#main-menu"]) {
+    await expect(page.locator(hud)).toBeHidden();
+  }
 });
 
 test("startup WASM failure returns to the menu with an error @ui", async ({
@@ -677,11 +700,13 @@ test("startup WASM failure returns to the menu with an error @ui", async ({
   await page.goto("/");
   await openNewMap(page);
   await page.locator("#create-world").click();
-  await expect(page.locator(".world-loading")).toBeHidden();
   await expect(page.locator("#new-game-menu")).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText(
+  await expect(page.locator(".world-loading")).toContainText(
     "WASM_PANIC: startup failure",
   );
+  await expect(
+    page.getByRole("button", { name: "Create a new city" }),
+  ).toBeVisible();
 });
 
 test("phone menu fits the viewport and prevents pinch zoom @ui", async ({
@@ -738,10 +763,7 @@ for (const size of [256, 512]) {
     await page.locator("#seed-input").fill("42");
     await page.locator('input[name="preset"][value="plain"]').check();
     await page.locator("#create-world").click();
-    await expect(page.locator(".world-loading")).toBeVisible();
-    await expect(page.locator(".world-loading")).toBeHidden({
-      timeout: 90_000,
-    });
+    await enterPreparedCity(page);
     const init = await page.evaluate(
       () =>
         (window as unknown as { recordedWorldInit: unknown }).recordedWorldInit,
@@ -777,7 +799,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await page.locator("#seed-input").fill("42");
   await page.locator('input[name="preset"][value="plain"]').check();
   await page.locator("#create-world").click();
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90_000 });
+  await enterPreparedCity(page);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const tools = page.getByRole("dialog", { name: "Tools" });
   await tools.getByRole("button", { name: "Terrain", exact: true }).click();

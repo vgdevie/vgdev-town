@@ -2,22 +2,53 @@ import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { MENU_PLANET } from "@vgdev/shared";
 import type { SavedCitySlot } from "../autosave";
 import { createMenuPlanetScene } from "./scene";
-import { planetDirection } from "./city-location";
+import { planetDirection, type PlanetLocation } from "./city-location";
+import { NEW_CITY_SITE_ID } from "./city-selection";
 import { planetFraming } from "./framing";
 import { angleDelta, planetFocusPose } from "./gestures";
 import "./city-menu.css";
 
+export type CityMenuLoad =
+  | {
+      id: string;
+      percent: number;
+      ready: boolean;
+      /** Label shown while the point prepares a city, e.g. a new city's name. */
+      name?: string;
+    }
+  | undefined;
+
+export interface CityMenuOptions {
+  /** Tap or keyboard activation of a planet point: load, enter, or create. */
+  onActivate(id: string): void;
+  labels: { newCity: string };
+}
+
 export interface CityMenu {
-  setCities(cities: readonly SavedCitySlot[], selectedId?: string): void;
+  setCities(
+    cities: readonly SavedCitySlot[],
+    selectedId: string | undefined,
+    site: PlanetLocation | undefined,
+  ): void;
+  setLoad(load: CityMenuLoad): void;
   focusCity(id: string): void;
   flight(id: string, returning: boolean): (amount: number) => void;
   ready: Promise<void>;
   dispose(): void;
 }
 
+interface Marker {
+  pin: HTMLDivElement;
+  dot: HTMLButtonElement;
+  percent: HTMLSpanElement;
+  label: HTMLSpanElement;
+  name: string;
+  location: PlanetLocation;
+}
+
 export function createCityMenu(
   container: HTMLElement,
-  onSelect: (id: string) => void,
+  { onActivate, labels }: CityMenuOptions,
 ): CityMenu {
   const root = document.createElement("section");
   root.className = "city-planet-menu";
@@ -39,8 +70,10 @@ export function createCityMenu(
   engine.maxFPS = MENU_PLANET.maxFps;
   engine.renderEvenInBackground = false;
   const planet = createMenuPlanetScene(engine, canvas, MENU_PLANET.initialYaw);
-  const markerButtons = new Map<string, HTMLButtonElement>();
+  const markerElements = new Map<string, Marker>();
   let cities: readonly SavedCitySlot[] = [];
+  let site: PlanetLocation | undefined;
+  let load: CityMenuLoad;
   let displayedSelectionId: string | undefined;
   let focusedCityId: string | undefined;
   let flight: { pose: typeof planet.motion.pose; amount: number } | undefined;
@@ -53,32 +86,60 @@ export function createCityMenu(
   });
   resize.observe(canvas);
 
-  function rebuildMarkers(nextCities: readonly SavedCitySlot[]) {
+  function createMarker(id: string, name: string, location: PlanetLocation) {
+    const pin = document.createElement("div");
+    pin.className = "city-planet-menu__pin";
+    pin.hidden = true;
+    pin.dataset.cityId = id;
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = "city-planet-menu__marker";
+    if (id === NEW_CITY_SITE_ID)
+      dot.classList.add("city-planet-menu__marker--new");
+    dot.dataset.cityId = id;
+    dot.setAttribute("aria-label", name);
+    dot.title = name;
+    const percent = document.createElement("span");
+    percent.className = "city-planet-menu__percent";
+    percent.setAttribute("aria-live", "polite");
+    const label = document.createElement("span");
+    label.className = "city-planet-menu__name";
+    label.textContent = name;
+    dot.append(percent, label);
+    dot.addEventListener("click", (event) => {
+      if (event.detail === 0) onActivate(id);
+    });
+    pin.append(dot);
+    markers.append(pin);
+    markerElements.set(id, { pin, dot, percent, label, name, location });
+  }
+
+  function rebuildMarkers() {
     markers.replaceChildren();
-    markerButtons.clear();
-    for (const city of nextCities) {
-      if (!city.metadata.worldJson?.planet) continue;
-      const marker = document.createElement("button");
-      marker.type = "button";
-      marker.className = "city-planet-menu__marker";
-      marker.hidden = true;
-      marker.dataset.cityId = city.id;
-      marker.setAttribute("aria-label", city.name);
-      marker.title = city.name;
-      const label = document.createElement("span");
-      label.textContent = city.name;
-      marker.append(label);
-      marker.addEventListener("click", (event) => {
-        if (event.detail === 0) onSelect(city.id);
-      });
-      markers.append(marker);
-      markerButtons.set(city.id, marker);
+    markerElements.clear();
+    for (const city of cities) {
+      const location = city.metadata.worldJson?.planet;
+      if (location) createMarker(city.id, city.name, location);
+    }
+    if (site) createMarker(NEW_CITY_SITE_ID, labels.newCity, site);
+    renderLoad();
+  }
+
+  function renderLoad() {
+    for (const [id, marker] of markerElements) {
+      const state = load?.id !== id ? "idle" : load.ready ? "ready" : "loading";
+      marker.pin.dataset.state = state;
+      marker.percent.textContent =
+        state === "loading" ? `${load?.percent ?? 0}%` : "";
+      const name = state === "idle" ? marker.name : (load?.name ?? marker.name);
+      marker.label.textContent = name;
+      marker.dot.setAttribute("aria-label", name);
+      marker.dot.title = name;
     }
   }
 
   function focusCity(id: string, immediate = false) {
-    const city = cities.find((candidate) => candidate.id === id);
-    const location = city?.metadata.worldJson?.planet;
+    const location = markerElements.get(id)?.location;
     if (!location) return;
     focusedCityId = id;
     const { horizon, viewHeight } = planetFraming(
@@ -104,10 +165,7 @@ export function createCityMenu(
     const height = canvas.clientHeight;
     const { horizon, viewHeight } = planetFraming(width, height, zoom);
     const scale = height / viewHeight;
-    for (const city of cities) {
-      const marker = markerButtons.get(city.id);
-      const location = city.metadata.worldJson?.planet;
-      if (!marker || !location) continue;
+    for (const { pin, location } of markerElements.values()) {
       const [x, y, z] = planetDirection(location);
       // The shader maps view to planet space; its transpose projects markers back.
       const viewX = cy * x - sy * z;
@@ -122,11 +180,11 @@ export function createCityMenu(
         screenX <= width &&
         screenY >= 0 &&
         screenY <= height;
-      marker.hidden = !visible;
+      pin.hidden = !visible;
       if (!visible) continue;
-      marker.style.left = `${screenX}px`;
-      marker.style.top = `${screenY}px`;
-      marker.style.zIndex = String(Math.round(-viewZ * scale));
+      pin.style.left = `${screenX}px`;
+      pin.style.top = `${screenY}px`;
+      pin.style.zIndex = String(Math.round(-viewZ * scale));
     }
   }
 
@@ -161,22 +219,23 @@ export function createCityMenu(
     },
     tapAction(event) {
       if (!(event.target instanceof HTMLElement)) return undefined;
-      const marker = event.target.closest<HTMLElement>(
-        ".city-planet-menu__marker",
-      );
-      const id = marker?.dataset.cityId;
-      return id ? () => onSelect(id) : undefined;
+      const id = event.target.closest<HTMLElement>(".city-planet-menu__marker")
+        ?.dataset.cityId;
+      return id ? () => onActivate(id) : undefined;
     },
   });
   void ready.catch((error: unknown) => {
     console.error("Unable to compile the city planet menu.", error);
   });
   return {
-    setCities(nextCities, selectedId) {
-      if (cities !== nextCities) rebuildMarkers(nextCities);
-      cities = nextCities;
-      for (const [id, marker] of markerButtons) {
-        marker.setAttribute("aria-pressed", String(id === selectedId));
+    setCities(nextCities, selectedId, nextSite) {
+      if (cities !== nextCities || site !== nextSite) {
+        cities = nextCities;
+        site = nextSite;
+        rebuildMarkers();
+      }
+      for (const [id, marker] of markerElements) {
+        marker.dot.setAttribute("aria-pressed", String(id === selectedId));
       }
       if (selectedId !== displayedSelectionId) {
         focusedCityId = undefined;
@@ -185,12 +244,15 @@ export function createCityMenu(
         displayedSelectionId = selectedId;
       }
     },
+    setLoad(next) {
+      load = next;
+      renderLoad();
+    },
     focusCity,
     flight(id, returning) {
       if (returning) focusCity(id, true);
       const start = planet.motion.pose;
-      const location = cities.find(({ id: cityId }) => cityId === id)?.metadata
-        .worldJson?.planet;
+      const location = markerElements.get(id)?.location;
       const target = location
         ? planetFocusPose(planetDirection(location), 0)
         : start;

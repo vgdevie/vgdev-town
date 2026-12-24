@@ -39,7 +39,8 @@ export type IconName =
   | "remove-marker"
   | "wall"
   | "building"
-  | "graph";
+  | "graph"
+  | "dice";
 
 const paths: Record<IconName, string> = {
   map: "M3 6.5 8 4l8 3 5-2.5v13L16 20l-8-3-5 2.5v-13ZM8 4v13m8-10v13",
@@ -91,6 +92,7 @@ const paths: Record<IconName, string> = {
   building:
     "M3 20h18M5 20V10h14v10M3 10l9-6 9 6M10 20v-5h4v5M7 13h1m8 0h1M12 4V2h3",
   graph: "M5 5h14v14H5V5Zm0 7h14M12 5v14M5 5l7 7 7-7m-14 14 7-7 7 7",
+  dice: "M4 4h16v16H4V4Zm4 3.5h.01M16 7.5h.01M12 12h.01M8 16.5h.01M16 16.5h.01",
 };
 
 export function createIcon(name: IconName): SVGSVGElement {

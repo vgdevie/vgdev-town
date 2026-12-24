@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { enterPreparedCity } from "./render-helpers";
 
 test.use({
   viewport: { width: 390, height: 844 },
@@ -141,13 +142,7 @@ for (const loseSimulation of [false, true]) {
       await page.getByRole("button", { name: "Menu options" }).click();
       await expect(page.locator("#continue-world")).toBeVisible();
       await page.locator("#continue-world").click();
-      await expect(page.locator("#world-loading-enter")).toBeVisible({
-        timeout: 60000,
-      });
-      await page.locator("#world-loading-enter").click();
-      await expect(page.locator(".world-loading")).toBeHidden({
-        timeout: 60000,
-      });
+      await enterPreparedCity(page);
       await page.evaluate(() =>
         window.dispatchEvent(new Event("test-simulation-loss")),
       );
