@@ -138,18 +138,15 @@ export function buildingThreeLod(
   const { lodHysteresisFraction } = GAME_CONSTANTS.building;
   if (
     current === 2 &&
-    viewHeight <
-      lod2ViewHeightMeters * (1 - lodHysteresisFraction)
+    viewHeight < lod2ViewHeightMeters * (1 - lodHysteresisFraction)
   ) {
-    return viewHeight >=
-      lodViewHeightMeters * (1 - lodHysteresisFraction)
+    return viewHeight >= lodViewHeightMeters * (1 - lodHysteresisFraction)
       ? 1
       : 0;
   }
   if (
     current === 1 &&
-    viewHeight <
-      lodViewHeightMeters * (1 - lodHysteresisFraction)
+    viewHeight < lodViewHeightMeters * (1 - lodHysteresisFraction)
   ) {
     return 0;
   }
@@ -174,6 +171,16 @@ function exposeLods({ json }: { json: object }): void {
 
 function excludeBatchedLod(entity: unknown): boolean {
   return !(entity instanceof TransformNode && entity.name === "LOD2");
+}
+
+export function mergeLod2Template(meshes: Mesh[]): Mesh | null {
+  for (const mesh of meshes) mesh.makeGeometryUnique();
+  const reflectedSingle =
+    meshes.length === 1 && meshes[0].computeWorldMatrix(true).determinant() < 0;
+  const merged = Mesh.MergeMeshes(meshes, true, true);
+  // Babylon's single-mesh merge bakes reflection without reversing indices.
+  if (merged && reflectedSingle) merged.flipFaces();
+  return merged;
 }
 
 /** Anchor transform of a placed building: footprint centre at the base height. */
@@ -609,13 +616,14 @@ export class BuildingLayer {
         if (lod2Root instanceof TransformNode) {
           const lod2Meshes = lod2Root
             .getChildMeshes(false)
-            .filter((mesh): mesh is Mesh =>
-              mesh instanceof Mesh && mesh.getTotalVertices() > 0,
+            .filter(
+              (mesh): mesh is Mesh =>
+                mesh instanceof Mesh && mesh.getTotalVertices() > 0,
             )
             .map((mesh) => mesh.clone(`${assetId}-lod2-template`));
           if (lod2Meshes.length > 0) {
             // Bake the glTF root's handedness conversion even for one mesh.
-            lod2Mesh = Mesh.MergeMeshes(lod2Meshes, true, true) ?? undefined;
+            lod2Mesh = mergeLod2Template(lod2Meshes) ?? undefined;
             if (!lod2Mesh) {
               throw new Error(`Could not merge building LOD2 ${assetId}.`);
             }

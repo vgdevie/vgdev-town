@@ -236,6 +236,13 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const templateLod1Meshes = templateLod1
           .getChildMeshes()
           .filter((mesh) => mesh.getTotalIndices() > 0);
+        const roof = templateLod1Meshes.find(
+          (mesh) => mesh.name === "LOD1-surfaces",
+        );
+        if (!roof?.material) throw new Error("Missing LOD1 surfaces.");
+        const lod1SurfacesBlend = Boolean(
+          roof.material.needAlphaBlendingForMesh(roof),
+        );
         const sharesTemplateGeometry =
           placedLod1Meshes.length === templateLod1Meshes.length &&
           placedLod1Meshes.every(
@@ -324,6 +331,27 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         setHeight(farHeight);
         const lod2 = scene.getMeshByName("building-lod2-0,0");
         if (!lod2) throw new Error("Missing building LOD2 batch.");
+        const positions = lod2.getVerticesData("position");
+        const normals = lod2.getVerticesData("normal");
+        const indices = lod2.getIndices();
+        if (!positions || !normals || !indices)
+          throw new Error("Missing building LOD2 geometry.");
+        let lod2TopTriangles = 0;
+        let lod2InvertedTopTriangles = 0;
+        for (let i = 0; i < indices.length; i += 3) {
+          const a = indices[i] * 3;
+          if (normals[a + 1] < 0.9) continue;
+          const b = indices[i + 1] * 3;
+          const c = indices[i + 2] * 3;
+          const crossY =
+            (positions[b + 2] - positions[a + 2]) *
+              (positions[c] - positions[a]) -
+            (positions[b] - positions[a]) *
+              (positions[c + 2] - positions[a + 2]);
+          if (Math.abs(crossY) < 1e-8) continue;
+          lod2TopTriangles++;
+          if (crossY < 0) lod2InvertedTopTriangles++;
+        }
         const farWithBuilding = await draw();
         const { minimumWorld, maximumWorld } =
           lod2.getBoundingInfo().boundingBox;
@@ -361,6 +389,9 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           replaced,
           withBlender: await draw(),
           lod2Rendered,
+          lod1SurfacesBlend,
+          lod2TopTriangles,
+          lod2InvertedTopTriangles,
           lod2Bounds,
           farBuildingVisible: farWithBuilding !== farWithoutBuilding,
           drawRanges,
@@ -405,6 +436,9 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   );
   expect(result.drawRanges).toBe(1);
   expect(result.displaysLod1).toBe(true);
+  expect(result.lod1SurfacesBlend).toBe(false);
+  expect(result.lod2TopTriangles).toBeGreaterThan(0);
+  expect(result.lod2InvertedTopTriangles).toBe(0);
   expect(result.lod2Rendered).toBe(true);
   expect(result.lod2Bounds).toEqual(
     [6, 5, 9, 8].map((tile) => tile * GAME_CONSTANTS.grid.metersPerTile),

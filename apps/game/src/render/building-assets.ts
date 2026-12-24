@@ -372,6 +372,7 @@ export class BuildingMaterials {
       } else {
         mesh.material = this.bakedLod1Surfaces();
         mesh.useVertexColors = true;
+        mesh.hasVertexAlpha = false;
       }
       baked.push(mesh);
     }
@@ -642,6 +643,7 @@ function mergeLod1MeshGroup(
   merged.isPickable = false;
   merged.receiveShadows = receiveShadows;
   merged.useVertexColors = label === "surfaces";
+  if (label === "surfaces") merged.hasVertexAlpha = false;
   if (meshes.length > 1) root.getScene().removeMesh(merged, true);
   return merged;
 }

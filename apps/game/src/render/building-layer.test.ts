@@ -13,6 +13,7 @@ import {
   PROP_CATALOG,
 } from "../../../../assets/props/catalog.mts";
 import {
+  BuildingMaterials,
   LotPropTemplates,
   isBuildingMetadata,
   mergeLod1MeshGroups,
@@ -24,8 +25,91 @@ import {
   BuildingLayer,
   buildingLod,
   buildingThreeLod,
+  mergeLod2Template,
 } from "./building-layer";
 import { buildingLodBlend } from "./building-lod-dither";
+
+it("keeps baked LOD1 surfaces in the opaque depth-writing pass", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const root = new TransformNode("LOD1", scene);
+  const flat = new StandardMaterial("flat", scene);
+  const surface = MeshBuilder.CreateBox("LOD1-surfaces", {}, scene);
+  surface.parent = root;
+  surface.hasVertexAlpha = true;
+  const materials = Object.create(
+    BuildingMaterials.prototype,
+  ) as BuildingMaterials;
+  Reflect.set(materials, "bakedLod1Surfaces", () => flat);
+  try {
+    const { mergedMeshes } = materials.optimizeLod1(root, [surface]);
+    expect(mergedMeshes[0].hasVertexAlpha).toBe(false);
+    expect(flat.needAlphaBlendingForMesh(mergedMeshes[0])).toBeFalsy();
+    const instance = mergedMeshes[0].createInstance("placed-surfaces");
+    expect(flat.needAlphaBlendingForMesh(instance)).toBeFalsy();
+  } finally {
+    root.dispose(false, false);
+    flat.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it.each([
+  [1, -1],
+  [2, -1],
+  [1, 1],
+  [2, 1],
+])(
+  "preserves LOD2 face winding for %i meshes with Z scale %i",
+  (count, scale) => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const root = new TransformNode("gltf-root", scene);
+    root.scaling.z = scale;
+    const sources = Array.from({ length: count }, (_, index) => {
+      const mesh = MeshBuilder.CreateBox(`box-${index}`, {}, scene);
+      mesh.parent = root;
+      mesh.position.x = index * 2;
+      return mesh;
+    });
+    const originalGeometry = sources.map((mesh) => ({
+      indices: Array.from(mesh.getIndices() ?? []),
+      positions: Array.from(mesh.getVerticesData("position") ?? []),
+    }));
+    const meshes = sources.map((mesh) => mesh.clone(`${mesh.name}-copy`));
+    try {
+      const merged = mergeLod2Template(meshes);
+      if (!merged) throw new Error("Missing LOD2 template.");
+      const positions = merged.getVerticesData("position");
+      const normals = merged.getVerticesData("normal");
+      const indices = merged.getIndices();
+      if (!positions || !normals || !indices)
+        throw new Error("Missing geometry.");
+      for (let i = 0; i < indices.length; i += 3) {
+        const a = Vector3.FromArray(positions, indices[i] * 3);
+        const b = Vector3.FromArray(positions, indices[i + 1] * 3);
+        const c = Vector3.FromArray(positions, indices[i + 2] * 3);
+        const normal = Vector3.FromArray(normals, indices[i] * 3);
+        expect(
+          Vector3.Dot(Vector3.Cross(b.subtract(a), c.subtract(a)), normal),
+        ).toBeLessThan(0);
+      }
+      for (const [index, source] of sources.entries()) {
+        expect(Array.from(source.getIndices() ?? [])).toEqual(
+          originalGeometry[index].indices,
+        );
+        expect(Array.from(source.getVerticesData("position") ?? [])).toEqual(
+          originalGeometry[index].positions,
+        );
+      }
+    } finally {
+      root.dispose(false, false);
+      scene.dispose();
+      engine.dispose();
+    }
+  },
+);
 
 it("keeps parked-vehicle instance bindings independent across chunks and removal", () => {
   const engine = new NullEngine();
@@ -120,21 +204,13 @@ it("switches between LOD0, LOD1 and one chunk LOD2 with hysteresis", () => {
     GAME_CONSTANTS.building;
   expect(buildingThreeLod(lodViewHeightMeters - 1, 0)).toBe(0);
   expect(buildingThreeLod(lodViewHeightMeters, 0)).toBe(1);
-  expect(
-    buildingThreeLod(lod2ViewHeightMeters - 1, 1),
-  ).toBe(1);
+  expect(buildingThreeLod(lod2ViewHeightMeters - 1, 1)).toBe(1);
   expect(buildingThreeLod(lod2ViewHeightMeters, 1)).toBe(2);
   expect(
-    buildingThreeLod(
-      lod2ViewHeightMeters * (1 - lodHysteresisFraction),
-      2,
-    ),
+    buildingThreeLod(lod2ViewHeightMeters * (1 - lodHysteresisFraction), 2),
   ).toBe(1);
   expect(
-    buildingThreeLod(
-      lodViewHeightMeters * (1 - lodHysteresisFraction) - 1,
-      1,
-    ),
+    buildingThreeLod(lodViewHeightMeters * (1 - lodHysteresisFraction) - 1, 1),
   ).toBe(0);
 });
 
