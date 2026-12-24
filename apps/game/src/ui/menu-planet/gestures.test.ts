@@ -143,6 +143,33 @@ test("marker touches select on release, while dragging or pinching never selects
   expect(select).toHaveBeenCalledOnce();
 });
 
+test("only a real drag reports its end, and the globe rests once inertia fades", () => {
+  const onDragEnd = vi.fn();
+  const { motion, pointer } = input({
+    onGrab: vi.fn(),
+    onDragEnd,
+    tapAction: () => undefined,
+  });
+  pointer("pointerdown", 1, 100);
+  pointer("pointermove", 1, 102);
+  pointer("pointerup", 1, 102);
+  pointer("pointerdown", 1, 100);
+  pointer("pointerdown", 2, 120);
+  pointer("pointermove", 2, 180);
+  pointer("pointerup", 2, 180);
+  pointer("pointerup", 1, 100);
+  expect(onDragEnd).not.toHaveBeenCalled();
+
+  pointer("pointerdown", 1, 100);
+  expect(motion.moving).toBe(true);
+  pointer("pointermove", 1, 300);
+  const released = pointer("pointerup", 1, 300);
+  expect(onDragEnd).toHaveBeenCalledOnce();
+  expect(motion.moving).toBe(true);
+  motion.advance(released + 3_000, 3);
+  expect(motion.moving).toBe(false);
+});
+
 test("the seeded globe has roughly 35% land and at least 20 dry-land lights", () => {
   const samples = 8_192;
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));

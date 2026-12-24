@@ -140,6 +140,74 @@ test("a single saved city keeps the center sign aligned in both orientations @ui
   }
 });
 
+test("selecting the green site opens the new-city form by arrows or by rotation @ui", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedCities(page, ["Kyiv"]);
+  const form = page.locator(".new-game-menu__form");
+  const sign = page.locator("#selected-city");
+  const name = page.locator("#city-name-input");
+  await expect(form).toBeHidden();
+
+  await page.locator("#next-city").click();
+  await expect(form).toBeVisible();
+  await expect(name).not.toHaveValue("");
+  await expect(sign).toHaveAttribute("data-state", "create");
+  await expect(
+    page.locator('.city-planet-menu__pin:not([data-state="idle"])'),
+  ).toHaveCount(0);
+  await page.locator("#previous-city").click();
+  await expect(form).toBeHidden();
+  await expect(sign).toHaveAccessibleName("Load city: Kyiv");
+
+  const site = page.locator(
+    '.city-planet-menu__pin[data-city-id="new-city-site"]',
+  );
+  const target = { x: 390 / 2, y: 844 * 0.58 };
+  const sitePosition = () =>
+    site.evaluate((pin: HTMLElement) =>
+      pin.hidden
+        ? undefined
+        : { x: parseFloat(pin.style.left), y: parseFloat(pin.style.top) },
+    );
+  const pointer = { x: 60, y: 700 };
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.mouse.down();
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const position = await sitePosition();
+    const dx = position ? (target.x - position.x) * 0.5 : 60;
+    const dy = position ? (target.y - position.y) * 0.5 : 0;
+    if (position && Math.hypot(dx, dy) < 4) break;
+    // Keep the pointer inside the viewport by re-gripping the globe.
+    if (
+      pointer.x + dx < 10 ||
+      pointer.x + dx > 380 ||
+      pointer.y + dy < 120 ||
+      pointer.y + dy > 820
+    ) {
+      await page.mouse.up();
+      pointer.x = dx > 0 ? 60 : 330;
+      pointer.y = dy > 0 ? 200 : 700;
+      await page.mouse.move(pointer.x, pointer.y);
+      await page.mouse.down();
+    }
+    pointer.x += dx;
+    pointer.y += dy;
+    await page.mouse.move(pointer.x, pointer.y, { steps: 3 });
+  }
+  await expect(form).toBeHidden();
+  await page.waitForTimeout(1_500);
+  await page.mouse.up();
+  await expect(form).toBeVisible();
+  await expect(sign).toHaveAttribute("data-state", "create");
+  await expect(site.locator(".city-planet-menu__marker")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
 test("Russian UI labels preserve the fixed city-control grid @ui", async ({
   page,
 }) => {

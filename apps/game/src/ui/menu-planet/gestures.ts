@@ -28,6 +28,7 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
   let focusTarget: { yaw: number; pitch: number } | undefined;
   let followingCity = false;
   let tap: { id: number; action: () => void } | undefined;
+  let drag: { x: number; y: number; moved: boolean } | undefined;
   const pointers = new Map<number, Pick<PointerEvent, "clientX" | "clientY">>();
 
   function pinchDistance() {
@@ -52,6 +53,14 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
   return {
     get pose() {
       return { pitch, yaw, zoom };
+    },
+    /** True while a pointer holds the planet or drag inertia still turns it. */
+    get moving() {
+      return (
+        pointers.size > 0 ||
+        Math.hypot(vx, vy) >= MENU_PLANET.restSpeed ||
+        focusTarget !== undefined
+      );
     },
     focus(
       direction: readonly [number, number, number],
@@ -107,6 +116,8 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
       signal: AbortSignal,
       input?: {
         onGrab: () => void;
+        /** Called when the last pointer lifts after rotating the planet. */
+        onDragEnd?: () => void;
         tapAction: (event: PointerEvent) => (() => void) | undefined;
       },
     ) {
@@ -117,6 +128,8 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
           surface.setPointerCapture(event.pointerId);
           const action = !pointers.size ? input?.tapAction(event) : undefined;
           tap = action ? { id: event.pointerId, action } : undefined;
+          if (!pointers.size)
+            drag = { x: event.clientX, y: event.clientY, moved: false };
           pointers.set(event.pointerId, event);
           focusTarget = undefined;
           followingCity = false;
@@ -151,6 +164,12 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
                 MENU_PLANET.maxZoom,
               );
           } else {
+            if (
+              drag &&
+              Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >=
+                MENU_PLANET.markerDragThreshold
+            )
+              drag.moved = true;
             const scale =
               MENU_PLANET.gestureRadians /
               zoom /
@@ -188,6 +207,11 @@ export function planetMotion(yaw: number = MENU_PLANET.initialYaw) {
         vx *= idleDamping;
         vy *= idleDamping;
         releaseTime = pointerTime = event.timeStamp;
+        if (!pointers.size) {
+          const dragged = drag?.moved === true;
+          drag = undefined;
+          if (dragged) input?.onDragEnd?.();
+        }
         if (
           event.type === "pointerup" &&
           Math.hypot(

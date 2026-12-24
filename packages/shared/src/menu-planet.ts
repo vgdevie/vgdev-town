@@ -46,6 +46,10 @@ export const MENU_PLANET = {
   maxDragSpeed: 1.6,
   /** Weight of the newest pointer sample in the smoothed release velocity. */
   dragVelocitySmoothing: 0.25,
+  /** Radians per second below which a dragged planet counts as resting. */
+  restSpeed: 0.05,
+  /** Share of the shorter screen side around the focus point that selects a point after a drag. */
+  restSelectRadius: 0.16,
   /** Share of the 0–100 city preparation percentage per stage. */
   loadProgress: {
     metadata: 5,

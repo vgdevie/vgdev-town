@@ -505,6 +505,7 @@ function showCityPlanetMenu(): CityMenu {
   cityPlanetMenu?.dispose();
   cityPlanetMenu = createCityMenu(applicationRoot, {
     onActivate: activateCity,
+    onSelect: selectSavedCity,
     labels: { newCity: uiStrings.createCity },
   });
   renderCitySelection();
@@ -556,7 +557,10 @@ function setBackgroundProgress(load: BackgroundCityLoad, value: number): void {
   renderCityLoad();
 }
 
-/** Only changes the selection; loading starts from an explicit action. */
+/**
+ * Only changes the selection; a saved city loads from an explicit action.
+ * Choosing the new-city site opens its form straight away.
+ */
 function selectSavedCity(id: string): void {
   if (cityFlightInProgress) return;
   const alreadySelected = id === citySelection.snapshot.selectedId;
@@ -566,6 +570,10 @@ function selectSavedCity(id: string): void {
   }
   renderCitySelection();
   if (alreadySelected) cityPlanetMenu?.focusCity(id);
+  else if (id === NEW_CITY_SITE_ID) {
+    if (backgroundCityLoad?.cityId !== NEW_CITY_SITE_ID)
+      newGameMenu?.showNewMap();
+  } else newGameMenu?.closeNewMap();
 }
 
 function activateCity(id: string): void {

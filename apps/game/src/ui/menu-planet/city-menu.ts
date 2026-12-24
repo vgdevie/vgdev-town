@@ -21,6 +21,8 @@ export type CityMenuLoad =
 export interface CityMenuOptions {
   /** Tap or keyboard activation of a planet point: load, enter, or create. */
   onActivate(id: string): void;
+  /** Point left nearest the focus spot when a dragged planet comes to rest. */
+  onSelect(id: string): void;
   labels: { newCity: string };
 }
 
@@ -44,11 +46,13 @@ interface Marker {
   label: HTMLSpanElement;
   name: string;
   location: PlanetLocation;
+  /** Screen position from the last frame; undefined while hidden. */
+  screen?: { x: number; y: number };
 }
 
 export function createCityMenu(
   container: HTMLElement,
-  { onActivate, labels }: CityMenuOptions,
+  { onActivate, onSelect, labels }: CityMenuOptions,
 ): CityMenu {
   const root = document.createElement("section");
   root.className = "city-planet-menu";
@@ -165,7 +169,8 @@ export function createCityMenu(
     const height = canvas.clientHeight;
     const { horizon, viewHeight } = planetFraming(width, height, zoom);
     const scale = height / viewHeight;
-    for (const { pin, location } of markerElements.values()) {
+    for (const marker of markerElements.values()) {
+      const { pin, location } = marker;
       const [x, y, z] = planetDirection(location);
       // The shader maps view to planet space; its transpose projects markers back.
       const viewX = cy * x - sy * z;
@@ -181,6 +186,7 @@ export function createCityMenu(
         screenY >= 0 &&
         screenY <= height;
       pin.hidden = !visible;
+      marker.screen = visible ? { x: screenX, y: screenY } : undefined;
       if (!visible) continue;
       pin.style.left = `${screenX}px`;
       pin.style.top = `${screenY}px`;
@@ -190,6 +196,26 @@ export function createCityMenu(
 
   let elapsed = 0;
   let previous = performance.now();
+  let selectOnRest = false;
+
+  function selectRestingPoint() {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const targetX = width / 2;
+    const targetY = height * MENU_PLANET.cityMarkerTargetHeight;
+    let best: string | undefined;
+    let bestDistance =
+      MENU_PLANET.restSelectRadius * Math.min(width, height);
+    for (const [id, { screen }] of markerElements) {
+      if (!screen) continue;
+      const distance = Math.hypot(screen.x - targetX, screen.y - targetY);
+      if (distance <= bestDistance) {
+        best = id;
+        bestDistance = distance;
+      }
+    }
+    if (best) onSelect(best);
+  }
   let firstRender: (() => void) | undefined;
   const ready = planet.ready().then(
     () =>
@@ -208,6 +234,10 @@ export function createCityMenu(
       planet.motion.advance(now, seconds);
       planet.render(elapsed);
       updateMarkers();
+      if (selectOnRest && !planet.motion.moving) {
+        selectOnRest = false;
+        selectRestingPoint();
+      }
     }
     firstRender?.();
     firstRender = undefined;
@@ -216,6 +246,10 @@ export function createCityMenu(
   planet.motion.listen(root, life.signal, {
     onGrab() {
       focusedCityId = undefined;
+      selectOnRest = false;
+    },
+    onDragEnd() {
+      selectOnRest = true;
     },
     tapAction(event) {
       if (!(event.target instanceof HTMLElement)) return undefined;

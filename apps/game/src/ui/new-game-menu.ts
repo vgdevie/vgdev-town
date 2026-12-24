@@ -33,6 +33,8 @@ export interface NewGameMenu {
   root: HTMLElement;
   show(): void;
   showNewMap(): void;
+  /** Closes the new-city form if it is open; other panels stay as they are. */
+  closeNewMap(): void;
   hide(): void;
   setSaveState(canContinue: boolean): void;
   setCityAction(action: CityAction): void;
@@ -593,6 +595,9 @@ export function createNewGameMenu(
       showNewMap();
       root.hidden = false;
       title.focus({ preventScroll: true });
+    },
+    closeNewMap() {
+      if (!panel.hidden && !form.hidden) closePanel();
     },
     hide() {
       root.hidden = true;
