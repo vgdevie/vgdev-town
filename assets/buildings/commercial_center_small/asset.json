@@ -1,0 +1,171 @@
+{
+  "id": "core:building/commercial_center_small",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "size_px": [
+    64,
+    41,
+    64
+  ],
+  "description_hash": "bf3d2e1ebc84a1e9b152a212e2af8ff0fffdb74274aa71e820d3245ab8fd8d9b",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "commercial",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 230,
+      "meshes": 4,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          308,
+          340
+        ],
+        "emissive": [
+          308,
+          340
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 30,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          77,
+          85
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/tree_poplar",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_twin",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_compact",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "ac0",
+      "pos_px": [
+        13,
+        40,
+        54
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac1",
+      "pos_px": [
+        32,
+        40,
+        54
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac2",
+      "pos_px": [
+        15,
+        40,
+        35
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac3",
+      "pos_px": [
+        35,
+        40,
+        34
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac4",
+      "pos_px": [
+        12,
+        40,
+        22
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac5",
+      "pos_px": [
+        22,
+        40,
+        22
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac6",
+      "pos_px": [
+        32,
+        40,
+        22
+      ],
+      "tags": [
+        "hvac"
+      ]
+    }
+  ],
+  "palette": "core"
+}

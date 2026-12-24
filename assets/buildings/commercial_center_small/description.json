@@ -1,0 +1,180 @@
+{
+  "id": "core:building/commercial_center_small",
+  "schema": "building-description/1",
+  "class": {
+    "type": "commercial",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": {
+      "sample": "paving"
+    },
+    "asphalt": {
+      "sample": "asphalt"
+    }
+  },
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "lot": {
+    "ground": "paving",
+    "surfaces": [
+      {
+        "material": "asphalt",
+        "rect_px": [
+          48,
+          8,
+          16,
+          16
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "cars",
+        "kind": "parking",
+        "vehicle_class": "car",
+        "cells": [
+          6,
+          1,
+          2,
+          2
+        ],
+        "aisle": "e",
+        "occupancy": 0.8
+      },
+      {
+        "id": "poplar",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          7,
+          6
+        ],
+        "heading": "n"
+      }
+    ]
+  },
+  "sockets": [
+    {
+      "id": "ac0",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          13,
+          54
+        ],
+        "heading": "n"
+      }
+    },
+    {
+      "id": "ac1",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          32,
+          54
+        ],
+        "heading": "n"
+      }
+    },
+    {
+      "id": "ac2",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          15,
+          35
+        ],
+        "heading": "e"
+      }
+    },
+    {
+      "id": "ac3",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          35,
+          34
+        ],
+        "heading": "n"
+      }
+    },
+    {
+      "id": "ac4",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          12,
+          22
+        ],
+        "heading": "n"
+      }
+    },
+    {
+      "id": "ac5",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          22,
+          22
+        ],
+        "heading": "n"
+      }
+    },
+    {
+      "id": "ac6",
+      "mass": "plaza",
+      "on": "roof",
+      "tags": [
+        "hvac"
+      ],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          32,
+          22
+        ],
+        "heading": "n"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

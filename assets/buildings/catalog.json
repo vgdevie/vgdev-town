@@ -64,6 +64,36 @@
       }
     },
     {
+      "id": "core:building/commercial_center_small",
+      "footprint": [
+        2,
+        2
+      ],
+      "tags": [
+        "commercial"
+      ],
+      "version": 1,
+      "class": "commercial",
+      "name": {
+        "en": "Commercial Center Small",
+        "uk": "Commercial Center Small"
+      },
+      "status": "approved",
+      "category": "commercial",
+      "size_px": [
+        64,
+        41,
+        64
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 40,
+        "visitors": 120,
+        "freight": 2
+      }
+    },
+    {
       "id": "core:building/commercial_glass_2x2",
       "footprint": [
         2,

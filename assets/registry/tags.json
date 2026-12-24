@@ -7,6 +7,7 @@
     "apartment": { "name": { "en": "Apartment", "uk": "Багатоквартирний" } },
     "tower": { "name": { "en": "Tower", "uk": "Вежа" } },
     "commercial": { "name": { "en": "Commercial", "uk": "Комерційний" } },
+    "industrial": { "name": { "en": "Industrial", "uk": "Промисловий" } },
     "shopping": { "name": { "en": "Shopping", "uk": "Торговельний" } },
     "civic": { "name": { "en": "Civic", "uk": "Громадський" } },
     "school": { "name": { "en": "School", "uk": "Школа" } },

@@ -25,6 +25,17 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     tags: ["residential","lowrise","apartment"],
   },
   {
+    assetId: "core:building/commercial_center_small",
+    directory: `${import.meta.env.BASE_URL}buildings/commercial_center_small`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/commercial_center_small/thumb.png`,
+    size: [2, 2],
+    label: "Commercial Center Small",
+    name: {"en":"Commercial Center Small","uk":"Commercial Center Small"},
+    status: "approved",
+    category: "commercial",
+    tags: ["commercial"],
+  },
+  {
     assetId: "core:building/commercial_glass_2x2",
     directory: `${import.meta.env.BASE_URL}buildings/commercial_glass_2x2`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/commercial_glass_2x2/thumb.png`,
