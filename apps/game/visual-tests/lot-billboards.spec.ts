@@ -325,6 +325,14 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const lod2 = scene.getMeshByName("building-lod2-0,0");
         if (!lod2) throw new Error("Missing building LOD2 batch.");
         const farWithBuilding = await draw();
+        const { minimumWorld, maximumWorld } =
+          lod2.getBoundingInfo().boundingBox;
+        const lod2Bounds = [
+          minimumWorld.x,
+          minimumWorld.z,
+          maximumWorld.x,
+          maximumWorld.z,
+        ];
         const lod2Rendered = scene
           .getActiveMeshes()
           .data.slice(0, scene.getActiveMeshes().length)
@@ -353,6 +361,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           replaced,
           withBlender: await draw(),
           lod2Rendered,
+          lod2Bounds,
           farBuildingVisible: farWithBuilding !== farWithoutBuilding,
           drawRanges,
           mixedDrawRanges,
@@ -397,6 +406,9 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   expect(result.drawRanges).toBe(1);
   expect(result.displaysLod1).toBe(true);
   expect(result.lod2Rendered).toBe(true);
+  expect(result.lod2Bounds).toEqual(
+    [6, 5, 9, 8].map((tile) => tile * GAME_CONSTANTS.grid.metersPerTile),
+  );
   expect(result.farBuildingVisible).toBe(true);
   expect(result.closeVehicleCount).toBeGreaterThan(0);
   expect(result.vehicleBatchCount).toBe(result.vehicleModelCount);

@@ -2146,7 +2146,7 @@ impl TrafficSimulation {
                 }) else {
                     return Ok(TrafficRestoreReason::Invalid);
                 };
-                let (Some(destination), Some(route_step), Some(&scheduled_byte)) = (
+                let (Some(destination), Some(_saved_route_step), Some(&scheduled_byte)) = (
                     take_u32(bytes, &mut offset),
                     take_u32(bytes, &mut offset),
                     bytes.get(offset),
@@ -2164,7 +2164,8 @@ impl TrafficSimulation {
                     vehicle_id,
                     vehicle_type,
                     route: vec![lane],
-                    route_step,
+                    // The original route is not serialized.
+                    route_step: 0,
                     destination_lane: destination,
                     scheduled_trip: scheduled_byte == 1,
                     elapsed_seconds: elapsed,
@@ -5664,6 +5665,31 @@ mod tests {
             changed.import_traffic_state(&saved).unwrap(),
             TrafficRestoreReason::NetworkMismatch
         );
+    }
+
+    #[test]
+    fn saved_meso_vehicle_resumes_after_a_nonzero_route_step() {
+        let mut simulation = TrafficSimulation::new(loop_graph(1000.0), 29, 8).unwrap();
+        assert_eq!(simulation.spawn_random(1), 1);
+        let lane = simulation.lane_id[0];
+        let vehicle_id = simulation.vehicle_ids[0];
+        simulation.routes[0] = vec![lane, 1 - lane, lane];
+        simulation.route_step[0] = 2;
+        simulation.scheduled_trip[0] = true;
+        simulation.set_active_regions([]).unwrap();
+
+        let mut restored = TrafficSimulation::new(loop_graph(1000.0), 29, 8).unwrap();
+        restored.set_active_regions([]).unwrap();
+        assert_eq!(
+            restored
+                .import_traffic_state(&simulation.export_traffic_state())
+                .unwrap(),
+            TrafficRestoreReason::Restored
+        );
+        restored.set_active_regions([[0, 0]]).unwrap();
+        assert_eq!(restored.active_count(), 1);
+        assert_eq!(restored.vehicle_ids[0], vehicle_id);
+        restored.tick().unwrap();
     }
 
     #[test]

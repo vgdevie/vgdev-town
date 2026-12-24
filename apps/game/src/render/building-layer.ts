@@ -614,17 +614,8 @@ export class BuildingLayer {
             )
             .map((mesh) => mesh.clone(`${assetId}-lod2-template`));
           if (lod2Meshes.length > 0) {
-            lod2Mesh =
-              lod2Meshes.length === 1
-                ? lod2Meshes[0]
-                : Mesh.MergeMeshes(
-                    lod2Meshes,
-                    true,
-                    true,
-                    undefined,
-                    false,
-                    false,
-                  ) ?? undefined;
+            // Bake the glTF root's handedness conversion even for one mesh.
+            lod2Mesh = Mesh.MergeMeshes(lod2Meshes, true, true) ?? undefined;
             if (!lod2Mesh) {
               throw new Error(`Could not merge building LOD2 ${assetId}.`);
             }
