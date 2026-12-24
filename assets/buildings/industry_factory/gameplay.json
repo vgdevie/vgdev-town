@@ -1,0 +1,13 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/industry_factory",
+  "name": {
+    "en": "Industry-Factory",
+    "uk": "Industry-Factory"
+  },
+  "status": "approved",
+  "category": "industrial",
+  "tags": [
+    "industrial"
+  ]
+}

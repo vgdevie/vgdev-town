@@ -1,0 +1,157 @@
+{
+  "id": "core:building/industry_factory",
+  "schema": "building-description/1",
+  "class": {
+    "type": "industrial",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": {
+      "palette": 62
+    }
+  },
+  "footprint_tiles": [
+    3,
+    4
+  ],
+  "sockets": [
+    {
+      "id": "vent0",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_low",
+        "at_px": [
+          18,
+          75
+        ],
+        "height_px": 7
+      }
+    },
+    {
+      "id": "vent1",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_low",
+        "at_px": [
+          18,
+          62
+        ],
+        "height_px": 7
+      }
+    },
+    {
+      "id": "vent2",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_low",
+        "at_px": [
+          77,
+          75
+        ],
+        "height_px": 7
+      }
+    },
+    {
+      "id": "vent3",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_low",
+        "at_px": [
+          77,
+          62
+        ],
+        "height_px": 7
+      }
+    },
+    {
+      "id": "vent4",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_steam_medium",
+        "at_px": [
+          70,
+          103
+        ],
+        "height_px": 14
+      }
+    },
+    {
+      "id": "unit0",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_twin",
+        "at_px": [
+          20,
+          105
+        ],
+        "heading": "e"
+      }
+    },
+    {
+      "id": "unit1",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          70,
+          109
+        ],
+        "heading": "e"
+      }
+    },
+    {
+      "id": "unit2",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_twin",
+        "at_px": [
+          31,
+          27
+        ],
+        "heading": "e"
+      }
+    },
+    {
+      "id": "unit3",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_twin",
+        "at_px": [
+          65,
+          27
+        ],
+        "heading": "e"
+      }
+    }
+  ],
+  "lot": {
+    "ground": "paving",
+    "surfaces": [],
+    "props": []
+  },
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

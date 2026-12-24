@@ -156,6 +156,36 @@
       }
     },
     {
+      "id": "core:building/industry_factory",
+      "footprint": [
+        3,
+        4
+      ],
+      "tags": [
+        "industrial"
+      ],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Industry-Factory",
+        "uk": "Industry-Factory"
+      },
+      "status": "approved",
+      "category": "industrial",
+      "size_px": [
+        96,
+        65,
+        128
+      ],
+      "preview": "preview.png",
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 80,
+        "visitors": 10,
+        "freight": 12
+      }
+    },
+    {
       "id": "core:building/industry_small",
       "footprint": [
         3,

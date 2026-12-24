@@ -1,0 +1,97 @@
+{
+  "schema": "lot-props/1",
+  "trees": [],
+  "parking": [],
+  "props": [
+    {
+      "id": "roof-vent0",
+      "asset": "core:prop/industrial_steam_low",
+      "pos_px": [
+        18,
+        47,
+        75
+      ],
+      "heading": "n"
+    },
+    {
+      "id": "roof-vent1",
+      "asset": "core:prop/industrial_steam_low",
+      "pos_px": [
+        18,
+        47,
+        62
+      ],
+      "heading": "n"
+    },
+    {
+      "id": "roof-vent2",
+      "asset": "core:prop/industrial_steam_low",
+      "pos_px": [
+        77,
+        47,
+        75
+      ],
+      "heading": "n"
+    },
+    {
+      "id": "roof-vent3",
+      "asset": "core:prop/industrial_steam_low",
+      "pos_px": [
+        77,
+        47,
+        62
+      ],
+      "heading": "n"
+    },
+    {
+      "id": "roof-vent4",
+      "asset": "core:prop/industrial_steam_medium",
+      "pos_px": [
+        70,
+        54,
+        103
+      ],
+      "heading": "n"
+    },
+    {
+      "id": "roof-unit0",
+      "asset": "core:prop/industrial_chiller_twin",
+      "pos_px": [
+        20,
+        40,
+        105
+      ],
+      "heading": "e"
+    },
+    {
+      "id": "roof-unit1",
+      "asset": "core:prop/roof_ac_compact",
+      "pos_px": [
+        70,
+        40,
+        109
+      ],
+      "heading": "e"
+    },
+    {
+      "id": "roof-unit2",
+      "asset": "core:prop/industrial_chiller_twin",
+      "pos_px": [
+        31,
+        40,
+        27
+      ],
+      "heading": "e"
+    },
+    {
+      "id": "roof-unit3",
+      "asset": "core:prop/industrial_chiller_twin",
+      "pos_px": [
+        65,
+        40,
+        27
+      ],
+      "heading": "e"
+    }
+  ]
+}

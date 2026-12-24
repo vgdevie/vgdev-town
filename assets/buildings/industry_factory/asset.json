@@ -1,0 +1,163 @@
+{
+  "id": "core:building/industry_factory",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    3,
+    4
+  ],
+  "size_px": [
+    96,
+    65,
+    128
+  ],
+  "description_hash": "f291af814dd1d8972c974d5e5082ebe9575412142164586ec933cff7a7bf0fbe",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "industrial",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 1130,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          600,
+          648
+        ],
+        "emissive": [
+          600,
+          648
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 22,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          150,
+          162
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/industrial_chiller_twin",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_compact",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "vent0",
+      "pos_px": [
+        18,
+        47,
+        75
+      ],
+      "tags": []
+    },
+    {
+      "id": "vent1",
+      "pos_px": [
+        18,
+        47,
+        62
+      ],
+      "tags": []
+    },
+    {
+      "id": "vent2",
+      "pos_px": [
+        77,
+        47,
+        75
+      ],
+      "tags": []
+    },
+    {
+      "id": "vent3",
+      "pos_px": [
+        77,
+        47,
+        62
+      ],
+      "tags": []
+    },
+    {
+      "id": "vent4",
+      "pos_px": [
+        70,
+        54,
+        103
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit0",
+      "pos_px": [
+        20,
+        40,
+        105
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit1",
+      "pos_px": [
+        70,
+        40,
+        109
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit2",
+      "pos_px": [
+        31,
+        40,
+        27
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit3",
+      "pos_px": [
+        65,
+        40,
+        27
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}
