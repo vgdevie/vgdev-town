@@ -52,11 +52,11 @@ u8  version = 1
 u16 id_count;     id_count × { u8 len; utf8[len] }        // таблица asset_id
 u16 count;        count × {
       u16 id_index; u8 x; u8 z;     // origin в чанке (0..15) — экземпляр хранится в чанке своего origin
-      u8 w; u8 d; u8 rotation; i16 base_height; u8 flags   // flags: 0–7 резерв, сохраняются
+      u8 w; u8 d; u8 rotation; i16 base_height; u8 flags   // flags: бит 0 auto (`17`), 1–7 резерв, сохраняются
     }
 ```
 
-- Лимиты (Q55): не более `MAX_BUILDINGS_PER_CHUNK` (128) экземпляров с origin в чанке; footprint ≤ 20×20; ID ≤ 96 байт. Константы в `packages/shared`.
+- Лимиты (Q55): не более `MAX_BUILDINGS_PER_CHUNK` (256, `17`) экземпляров с origin в чанке; footprint ≤ 20×20; ID ≤ 96 байт. Константы в `packages/shared`.
 - Многочанковое здание хранится в чанке своего `origin`. Запрос занятости тайла читает чанк тайла и чанки на расстоянии до `MAX_BUILDING_FOOTPRINT_TILES − 1` тайлов в сторону −X/−Z (максимум 9 чанков) — не всю карту.
 - Версия — первый байт секции. Неизвестная версия → чанк загружается, секция сохраняется без изменений, любые операции со зданиями, затрагивающие этот чанк, отклоняются с ошибкой `unsupported_buildings_version`. Повреждение → явная ошибка, как у других секций.
 

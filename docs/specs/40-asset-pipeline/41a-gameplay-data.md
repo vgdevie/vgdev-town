@@ -54,6 +54,7 @@ packages/shared/schemas/gameplay/
 - `id` совпадает с `asset.json`; `<slug>` папки = часть id после `core:building/`.
 - `name` — локализованные строки, обязателен `en`.
 - `status`: `draft` (не в меню строительства, видно в студии), `approved`, `hidden` (не в меню, загружается в старых картах).
+- `growable` — может ли здание вырасти в зоне само (`../10-world/17-zones-growth.md`), по умолчанию `true`; ручная установка доступна всегда. `income` — непустой список подходящих уровней дохода (`low`, `medium`, `high`), по умолчанию все.
 - `category` — ключ из `categories.json`; `tags` — только из `tags.json`.
 - Хранятся только отличия от категории (см. «Наследование»). Поля, которых нет в схеме, — ошибка `GAMEPLAY_UNKNOWN_FIELD`.
 - `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md); переехал из `description.json`, там он больше не допускается.
