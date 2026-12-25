@@ -5,6 +5,7 @@ import {
   type GraphicsSettings,
 } from "../render/graphics-settings";
 import { UI_STRINGS } from "./strings";
+import { uiSfx } from "./ui-sfx";
 
 export interface GraphicsPanel {
   root: HTMLElement;
@@ -45,6 +46,17 @@ export function createGraphicsPanel(
   root.setAttribute("aria-label", strings.graphicsTitle);
   const form = document.createElement("div");
   form.className = "graphics-panel__form";
+  let activeGroup: HTMLElement;
+  const beginGroup = (summary: string, open = false) => {
+    const details = document.createElement("details");
+    details.className = "graphics-panel__group";
+    details.open = open;
+    const title = document.createElement("summary");
+    title.textContent = summary;
+    details.append(title);
+    form.append(details);
+    activeGroup = details;
+  };
 
   const commit = (next: GraphicsSettings) => {
     pending = next;
@@ -52,13 +64,15 @@ export function createGraphicsPanel(
     for (const refresh of refreshers) refresh();
   };
 
+  beginGroup(strings.graphicsTitle, true);
+
   const addRow = (label: string, control: HTMLElement) => {
     const row = document.createElement("label");
     row.className = "graphics-panel__row";
     const text = document.createElement("span");
     text.textContent = label;
     row.append(text, control);
-    form.append(row);
+    activeGroup.append(row);
   };
 
   const addSelect = (
@@ -183,6 +197,7 @@ export function createGraphicsPanel(
     suffix: string,
   ) => {
     const input = document.createElement("input");
+    let lastTick = 0;
     input.type = "range";
     input.min = String(min);
     input.max = String(max);
@@ -196,12 +211,19 @@ export function createGraphicsPanel(
     });
     input.addEventListener("input", () => {
       value.value = `${input.value}${suffix}`;
+      const now = performance.now();
+      if (now - lastTick >= 85) {
+        lastTick = now;
+        uiSfx.unlock();
+        void uiSfx.play("tick");
+      }
     });
     input.addEventListener("change", () => {
       commit({ ...pending, [key]: Number(input.value) });
     });
     addRow(label, control);
   };
+  beginGroup(strings.graphicsDecorationDensity, true);
   addRange(
     "decorationDensityPercent",
     strings.graphicsDecorationDensity,
@@ -224,6 +246,7 @@ export function createGraphicsPanel(
       " m",
     );
   }
+  beginGroup(strings.tripIntensity, true);
   addRange(
     "tripIntensity",
     strings.tripIntensity,

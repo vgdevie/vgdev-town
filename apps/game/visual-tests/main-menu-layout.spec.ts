@@ -316,7 +316,7 @@ test("city switching remains usable during explicit loading and a rotation with 
 
   await page.locator("#menu-options").click();
   const panel = page.locator("#menu-options-panel");
-  await expect(panel).toHaveCSS("color", "rgb(38, 54, 52)");
+  await expect(panel).toHaveCSS("color", "rgb(25, 46, 44)");
   const panelRect = await panel.evaluate((element) => {
     const { left, right } = element.getBoundingClientRect();
     return { left, right };

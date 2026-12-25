@@ -1,0 +1,345 @@
+@font-face {
+  font-family: "Town";
+  src: url("/assets/ui-v4/fonts/pixelify-sans-latin-600-normal.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  unicode-range:
+    U+0000-024F,
+    U+2000-206F;
+}
+
+@font-face {
+  font-family: "Town";
+  src: url("/assets/ui-v4/fonts/pixelify-sans-cyrillic-600-normal.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0400-052F;
+}
+
+.new-game-menu--planet .new-game-menu__panel {
+  width: min(860px, calc(100vw - 2 * var(--planet-menu-left)));
+  max-width: 860px;
+  max-height: calc(
+    100dvh - var(--planet-menu-top) - var(--planet-menu-bottom) - 7rem
+  );
+  border: 2px solid #192e2c;
+  border-radius: 0;
+  background-color: #e1ebe5;
+  background-image:
+    linear-gradient(rgb(24 79 57 / 13%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(24 79 57 / 13%) 1px, transparent 1px),
+    linear-gradient(rgb(24 79 57 / 24%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(24 79 57 / 24%) 1px, transparent 1px),
+    repeating-linear-gradient(
+      0deg,
+      rgb(16 47 38 / 2%) 0,
+      rgb(16 47 38 / 2%) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  background-size:
+    16px 16px,
+    16px 16px,
+    80px 80px,
+    80px 80px,
+    100% 3px;
+  box-shadow:
+    inset 0 -4px #b4bead,
+    inset 0 0 0 2px #c8d7cf,
+    0 4px 0 #192e2c;
+  color: #192e2c;
+  font-family: Town, system-ui, sans-serif;
+  overflow: hidden auto;
+  image-rendering: pixelated;
+}
+
+.new-game-menu--planet .new-game-menu__panel h2 {
+  position: sticky;
+  z-index: 3;
+  inset-block-start: -1rem;
+  min-height: 44px;
+  margin: -1rem -1rem 1rem;
+  padding: 0.65rem 3.25rem 0.65rem 1rem;
+  background: #184f39;
+  color: #fff6dc;
+  border-bottom: 3px solid #102f26;
+  box-shadow: inset 0 2px #55916d;
+  font-family: Town, monospace;
+  line-height: 1.1;
+}
+
+.new-game-menu--planet .new-game-menu__panel button,
+.new-game-menu--planet .new-game-menu__panel input,
+.new-game-menu--planet .new-game-menu__panel select {
+  min-height: 44px;
+  border: 2px solid #192e2c;
+  border-radius: 3px;
+  background: #fff9e9;
+  color: #192e2c;
+  font-family: Town, system-ui, sans-serif;
+  image-rendering: pixelated;
+}
+
+.new-game-menu--planet .new-game-menu__actions button,
+.new-game-menu--planet .new-game-menu__panel h2 + button {
+  background: #205c43;
+  color: #fff6dc;
+  border-color: #102f26;
+  box-shadow:
+    inset 0 2px #55916d,
+    inset 0 -3px #102f26;
+}
+
+.new-game-menu--planet .new-game-menu__actions button {
+  background: #f5a74c;
+  color: #192e2c;
+  border-color: #935323;
+  box-shadow:
+    inset 0 2px #ffe9c6,
+    inset 0 -3px #935323;
+  font-size: 1.05rem;
+}
+
+.new-game-menu--planet .new-game-menu__actions button:active,
+.new-game-menu--planet .new-game-menu__panel button:active {
+  transform: translateY(2px);
+  transition: transform 80ms steps(2);
+}
+
+.new-game-menu--planet .new-game-menu__presets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1%;
+  padding: 0;
+  border: 0;
+}
+
+.new-game-menu--planet .new-game-menu__presets label {
+  position: relative;
+  display: grid;
+  min-height: 9rem;
+  align-items: end;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid #192e2c;
+  border-radius: 0;
+  background: #fff9e9;
+  text-align: center;
+  cursor: pointer;
+}
+
+.new-game-menu--planet .new-game-menu__presets label::before {
+  content: "";
+  width: 100%;
+  height: 7.25rem;
+  background-image: url("/assets/ui-v4/terrain/presets.png");
+  background-repeat: no-repeat;
+  background-size: 100% 305%;
+  image-rendering: pixelated;
+  transition: background-size 280ms steps(7);
+}
+
+.new-game-menu--planet .new-game-menu__presets label:has(input[value="plain"])::before {
+  background-position: center 0.25%;
+}
+
+.new-game-menu--planet .new-game-menu__presets label:has(input[value="coast"])::before {
+  background-position: center 50%;
+}
+
+.new-game-menu--planet
+  .new-game-menu__presets
+  label:has(input[value="river-valley"])::before {
+  background-position: center 99.75%;
+}
+
+.new-game-menu--planet .new-game-menu__presets label:has(input:checked) {
+  border: 3px solid #935323;
+  background: #f5a74c;
+  box-shadow:
+    inset 0 0 0 2px #ffe9c6,
+    0 2px 0 #935323;
+}
+
+.new-game-menu--planet
+  .new-game-menu__presets
+  label:has(input:checked)::before {
+  background-size: 107% 305%;
+}
+
+.new-game-menu--planet .new-game-menu__presets input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.vg-ui-select {
+  position: relative;
+  min-width: 174px;
+}
+
+.vg-ui-select__native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.vg-ui-select__button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 0.6rem 0 0.75rem;
+}
+
+.vg-ui-select__arrow {
+  display: grid;
+  width: 38px;
+  height: 100%;
+  place-items: center;
+  margin-inline-end: -0.6rem;
+  background: #205c43;
+  color: #fff6dc;
+  border-inline-start: 2px solid #192e2c;
+}
+
+.vg-ui-select__button[aria-expanded="true"] .vg-ui-select__arrow {
+  transform: rotate(180deg);
+}
+
+.vg-ui-select__menu {
+  position: absolute;
+  z-index: 30;
+  inset-inline: 0;
+  max-height: 264px;
+  overflow: auto;
+  border: 2px solid #192e2c;
+  background: #fff9e9;
+  box-shadow: 0 3px 0 #192e2c;
+}
+
+.vg-ui-select__menu[data-direction="down"] {
+  inset-block-start: calc(100% + 4px);
+}
+
+.vg-ui-select__menu[data-direction="up"] {
+  inset-block-end: calc(100% + 4px);
+}
+
+.vg-ui-select__option {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: flex-start;
+  border: 0;
+  border-bottom: 1px solid #b4bead;
+  background: #fff9e9;
+  text-align: start;
+}
+
+.vg-ui-select__option[aria-selected="true"] {
+  background: #f5a74c;
+}
+
+.vg-ui-select__option:focus-visible,
+.vg-ui-select__button:focus-visible,
+.new-game-menu--planet .new-game-menu__panel button:focus-visible,
+.new-game-menu--planet .new-game-menu__panel input:focus-visible {
+  outline: 3px solid #cf8134;
+  outline-offset: 2px;
+}
+
+.graphics-panel__form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.graphics-panel__group {
+  border: 2px solid #205c43;
+  background: rgb(255 249 233 / 78%);
+}
+
+.graphics-panel__group summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 0.75rem;
+  background: #205c43;
+  color: #fff6dc;
+  font-family: Town, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.graphics-panel__group[open] summary {
+  border-bottom: 2px solid #184f39;
+}
+
+.graphics-panel__row {
+  display: grid;
+  min-height: 44px;
+  grid-template-columns: minmax(9rem, 1fr) minmax(174px, 42%);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid #c8d7cf;
+}
+
+.graphics-panel__row:last-child {
+  border-bottom: 0;
+}
+
+.graphics-panel__row input[type="checkbox"] {
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  accent-color: #205c43;
+}
+
+.graphics-panel__row input[type="range"] {
+  width: 100%;
+  accent-color: #205c43;
+}
+
+@media (max-width: 620px) {
+  .graphics-panel__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) and (orientation: portrait) {
+  .new-game-menu--planet .new-game-menu__panel {
+    inset-inline: var(--planet-menu-left) var(--planet-menu-right);
+    width: auto;
+  }
+
+  .new-game-menu--planet .new-game-menu__presets {
+    grid-template-columns: 1fr;
+  }
+
+  .new-game-menu--planet .new-game-menu__presets label {
+    min-height: 6.25rem;
+    grid-template-columns: 54% 46%;
+  }
+
+  .new-game-menu--planet .new-game-menu__presets label::before {
+    height: 6.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-game-menu--planet *,
+  .vg-ui-select__menu * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}

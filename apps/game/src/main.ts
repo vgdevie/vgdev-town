@@ -1,4 +1,5 @@
 import "./style.css";
+import "./ui/ui-v4.css";
 import { failStartupLoading, finishStartupLoading } from "./startup-loading";
 import { SimulationClient, SimulationError } from "./bridge/simulation-client";
 import { attachCameraControls, createCamera } from "./camera/camera-controller";

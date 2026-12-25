@@ -1,0 +1,92 @@
+{
+  "audio": {
+    "tap": {
+      "path": "audio/tap.wav",
+      "channels": 1,
+      "frames": 7316,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "select": {
+      "path": "audio/select.wav",
+      "channels": 1,
+      "frames": 7762,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "open": {
+      "path": "audio/open.wav",
+      "channels": 1,
+      "frames": 8377,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "close": {
+      "path": "audio/close.wav",
+      "channels": 1,
+      "frames": 8891,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "tick": {
+      "path": "audio/tick.wav",
+      "channels": 1,
+      "frames": 1250,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "on": {
+      "path": "audio/on.wav",
+      "channels": 1,
+      "frames": 7124,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "off": {
+      "path": "audio/off.wav",
+      "channels": 1,
+      "frames": 9625,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "confirm": {
+      "path": "audio/confirm.wav",
+      "channels": 1,
+      "frames": 13408,
+      "sampleRate": 48000,
+      "bits": 16
+    },
+    "flight": {
+      "path": "audio/VGDev_Clouds_4s.wav",
+      "channels": 2,
+      "frames": 192000,
+      "sampleRate": 48000,
+      "bits": 16
+    }
+  },
+  "terrain": {
+    "path": "terrain/presets.png",
+    "backgroundSize": "100% 305%",
+    "positionY": {
+      "plain": "0.25%",
+      "coast": "50%",
+      "river-valley": "99.75%"
+    }
+  },
+  "icons": [
+    "icons/arrow.svg",
+    "icons/check.svg",
+    "icons/dice.svg",
+    "icons/down.svg",
+    "icons/gear.svg",
+    "icons/layers.svg",
+    "icons/map.svg",
+    "icons/screen.svg",
+    "icons/x.svg"
+  ],
+  "fonts": [
+    "fonts/pixelify-sans-latin-600-normal.woff2",
+    "fonts/pixelify-sans-cyrillic-600-normal.woff2"
+  ],
+  "tokens": "theme/tokens.json"
+}

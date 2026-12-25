@@ -1,0 +1,136 @@
+export type UiSfxName =
+  | "tap"
+  | "select"
+  | "open"
+  | "close"
+  | "tick"
+  | "on"
+  | "off"
+  | "confirm"
+  | "flight";
+
+const basePath = "/assets/ui-v4/audio/";
+const files: Record<UiSfxName, string> = {
+  tap: `${basePath}tap.wav`,
+  select: `${basePath}select.wav`,
+  open: `${basePath}open.wav`,
+  close: `${basePath}close.wav`,
+  tick: `${basePath}tick.wav`,
+  on: `${basePath}on.wav`,
+  off: `${basePath}off.wav`,
+  confirm: `${basePath}confirm.wav`,
+  flight: `${basePath}VGDev_Clouds_4s.wav`,
+};
+
+class UiSfx {
+  private context?: AudioContext;
+  private muted = false;
+  private unlocked = false;
+  private decoded = new Map<UiSfxName, Promise<AudioBuffer>>();
+  private shortSources = new Set<AudioBufferSourceNode>();
+  private flightSource?: AudioBufferSourceNode;
+  private flightGain?: GainNode;
+
+  unlock(): void {
+    if (this.muted) return;
+    if (typeof AudioContext === "undefined") return;
+    this.context ??= new AudioContext();
+    this.unlocked = true;
+    if (this.context.state === "suspended") void this.context.resume();
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted) this.stopAll();
+  }
+
+  private decode(name: UiSfxName): Promise<AudioBuffer> | undefined {
+    if (!this.unlocked || this.muted) return undefined;
+    if (typeof AudioContext === "undefined") return undefined;
+    this.context ??= new AudioContext();
+    let promise = this.decoded.get(name);
+    if (!promise) {
+      promise = fetch(files[name])
+        .then((response) => {
+          if (!response.ok) throw new Error(`UI SFX HTTP ${response.status}`);
+          return response.arrayBuffer();
+        })
+        .then((data) =>
+          this.context!.decodeAudioData(data),
+        );
+      this.decoded.set(name, promise);
+    }
+    return promise;
+  }
+
+  async play(name: UiSfxName): Promise<void> {
+    if (name === "flight") return;
+    const promise = this.decode(name);
+    if (!promise) return;
+    try {
+      const buffer = await promise;
+      if (this.muted || !this.context) return;
+      const source = this.context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.context.destination);
+      this.shortSources.add(source);
+      source.addEventListener("ended", () => this.shortSources.delete(source));
+      source.start();
+    } catch (error) {
+      console.warn("UI SFX unavailable:", error);
+    }
+  }
+
+  async playFlight(id: string): Promise<void> {
+    if (this.muted) return;
+    this.stopFlight();
+    const promise = this.decode("flight");
+    if (!promise) return;
+    try {
+      const buffer = await promise;
+      if (this.muted || !this.context || this.flightSource) return;
+      const source = this.context.createBufferSource();
+      const gain = this.context.createGain();
+      gain.gain.value = 1;
+      source.buffer = buffer;
+      source.connect(gain);
+      gain.connect(this.context.destination);
+      this.flightSource = source;
+      this.flightGain = gain;
+      void id;
+      source.addEventListener("ended", () => {
+        if (this.flightSource === source) this.stopFlight();
+      });
+      source.start();
+    } catch (error) {
+      console.warn("Flight UI SFX unavailable:", error);
+    }
+  }
+
+  stopFlight(): void {
+    if (!this.flightSource || !this.context || !this.flightGain) return;
+    const source = this.flightSource;
+    const gain = this.flightGain;
+    const now = this.context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.08);
+    source.stop(now + 0.09);
+    this.flightSource = undefined;
+    this.flightGain = undefined;
+  }
+
+  stopAll(): void {
+    this.stopFlight();
+    for (const source of this.shortSources) {
+      try {
+        source.stop();
+      } catch {
+        // Already stopped.
+      }
+    }
+    this.shortSources.clear();
+  }
+}
+
+export const uiSfx = new UiSfx();

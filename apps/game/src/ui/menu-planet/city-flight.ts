@@ -1,4 +1,5 @@
 import { MENU_PLANET } from "@vgdev/shared";
+import { uiSfx } from "../ui-sfx";
 import "./city-flight.css";
 
 interface CityFlight {
@@ -25,6 +26,7 @@ export async function runCityFlight(
   let skipped = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const skip = () => {
     skipped = true;
+    if (entering) uiSfx.stopFlight();
   };
   clouds.addEventListener("click", skip);
   clouds.addEventListener("keydown", (event) => {
@@ -33,6 +35,11 @@ export async function runCityFlight(
   const { approachMs, coverMs, descentMs, cityRevealFraction } =
     MENU_PLANET.flight;
   const entering = flight.direction === "enter";
+  const flightId = `${Date.now()}-${entering ? "enter" : "return"}`;
+  if (entering) {
+    uiSfx.unlock();
+    void uiSfx.playFlight(flightId);
+  }
 
   const paint = (opacity: number, amount: number, cityHaze: number) => {
     clouds.style.setProperty("--cloud-opacity", String(opacity));
@@ -93,6 +100,7 @@ export async function runCityFlight(
     });
     flight.arrive(0);
   } finally {
+    if (entering) uiSfx.stopFlight();
     clouds.remove();
     app.classList.remove("city-flight-active");
     app.inert = false;

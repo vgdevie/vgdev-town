@@ -4,6 +4,8 @@ import { UI_STRINGS } from "./strings";
 import { createIcon } from "./icons";
 import type { CitySelection } from "./menu-planet/city-selection";
 import { generateCityName } from "./city-names";
+import { enhanceSelect } from "./custom-select";
+import { uiSfx } from "./ui-sfx";
 
 export const MAP_PRESETS = ["plain", "coast", "river-valley"] as const;
 
@@ -109,6 +111,13 @@ export function createNewGameMenu(
   root.addEventListener("touchmove", preventPinch, { passive: false });
   const life = new AbortController();
   const { signal } = life;
+  for (const type of ["pointerup", "keydown"] as const) {
+    window.addEventListener(type, () => uiSfx.unlock(), {
+      capture: true,
+      once: true,
+      signal,
+    });
+  }
 
   const panel = document.createElement("section");
   panel.id = "menu-options-panel";
@@ -196,6 +205,9 @@ export function createNewGameMenu(
     radio.name = "preset";
     radio.value = preset;
     radio.checked = preset === "coast";
+    radio.addEventListener("change", () => {
+      if (radio.checked) void uiSfx.play("select");
+    });
     label.append(radio, document.createTextNode(presetLabels[preset]));
     presetFieldset.append(label);
   }
@@ -216,6 +228,8 @@ export function createNewGameMenu(
   randomButton.type = "button";
   randomButton.textContent = strings.newGameRandomSeed;
   randomButton.addEventListener("click", () => {
+    uiSfx.unlock();
+    void uiSfx.play("tap");
     seedInput.value = generateRandomSeed();
     seedError.hidden = true;
     seedInput.removeAttribute("aria-invalid");
@@ -246,6 +260,8 @@ export function createNewGameMenu(
       selection.cities.map((city) => city.name),
     );
   regenerateName.addEventListener("click", () => {
+    uiSfx.unlock();
+    void uiSfx.play("tap");
     cityNameInput.value = randomCityName();
   });
   cityNameRow.append(cityNameInput, regenerateName);
@@ -269,6 +285,7 @@ export function createNewGameMenu(
     sizeSelect.append(option);
   }
   sizeLabel.append(sizeSelect);
+  enhanceSelect(sizeSelect, { label: strings.newGameMapSize });
 
   const trafficBenchLabel = document.createElement("label");
   trafficBenchLabel.className = "new-game-menu__bench";
@@ -296,8 +313,14 @@ export function createNewGameMenu(
   }
   trafficBenchVehiclesSelect.disabled = true;
   trafficBenchVehiclesLabel.append(trafficBenchVehiclesSelect);
+  enhanceSelect(trafficBenchVehiclesSelect, {
+    label: strings.trafficBenchVehicles,
+  });
   trafficBenchInput.addEventListener("change", () => {
     trafficBenchVehiclesSelect.disabled = !trafficBenchInput.checked;
+    trafficBenchVehiclesSelect.dispatchEvent(
+      new Event("disabledchange", { bubbles: true }),
+    );
   });
 
   const regionalLockLabel = document.createElement("label");
@@ -399,7 +422,9 @@ export function createNewGameMenu(
     "click",
     () => {
       status.textContent = "";
+      uiSfx.unlock();
       musicWanted = audio.paused;
+      uiSfx.setMuted(!musicWanted);
       if (musicWanted) void playMusic();
       else audio.pause();
     },
@@ -472,6 +497,7 @@ export function createNewGameMenu(
   selectedCity.addEventListener(
     "click",
     () => {
+      void uiSfx.play(selection.selectedId ? "select" : "open");
       if (!selection.selectedId) showNewMap();
       else onCityAction();
     },
@@ -485,10 +511,18 @@ export function createNewGameMenu(
     menuOptions.setAttribute("aria-expanded", "false");
     menuOptions.focus({ preventScroll: true });
   }
-  back.addEventListener("click", closePanel, { signal });
+  back.addEventListener(
+    "click",
+    () => {
+      void uiSfx.play("close");
+      closePanel();
+    },
+    { signal },
+  );
   menuOptions.addEventListener(
     "click",
     () => {
+      void uiSfx.play(panel.hidden || settings.hidden ? "open" : "close");
       if (panel.hidden || settings.hidden) showSettings();
       else closePanel();
     },
@@ -506,6 +540,7 @@ export function createNewGameMenu(
         return;
       if (event.key === "Escape" && !panel.hidden) {
         event.preventDefault();
+        void uiSfx.play("close");
         closePanel();
 
         return;
@@ -550,6 +585,7 @@ export function createNewGameMenu(
           }
         : {}),
     };
+    void uiSfx.play("confirm");
     onCreate(options);
   });
 
