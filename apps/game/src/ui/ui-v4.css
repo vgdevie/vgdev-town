@@ -21,11 +21,19 @@
 }
 
 .new-game-menu--planet .new-game-menu__panel {
-  width: min(860px, calc(100vw - 2 * var(--planet-menu-left)));
-  max-width: 860px;
-  max-height: calc(
-    100dvh - var(--planet-menu-top) - var(--planet-menu-bottom) - 7rem
+  inset-block: calc(var(--planet-menu-top) + 3.75rem)
+    calc(var(--planet-menu-bottom) + 3.75rem);
+  inset-inline: var(--planet-menu-left) var(--planet-menu-right);
+  width: min(
+    860px,
+    calc(100vw - var(--planet-menu-left) - var(--planet-menu-right))
   );
+  max-width: 860px;
+  height: fit-content;
+  max-height: calc(
+    100dvh - var(--planet-menu-top) - var(--planet-menu-bottom) - 7.5rem
+  );
+  margin: auto;
   border: 2px solid #192e2c;
   border-radius: 0;
   background-color: #e1ebe5;
@@ -61,6 +69,9 @@
   position: sticky;
   z-index: 3;
   inset-block-start: -1rem;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
   min-height: 44px;
   margin: -1rem -1rem 1rem;
   padding: 0.65rem 3.25rem 0.65rem 1rem;
@@ -183,6 +194,36 @@
   min-width: 174px;
 }
 
+.world-loading--background {
+  inset-inline: var(--planet-menu-left) var(--planet-menu-right);
+  width: min(
+    28rem,
+    calc(100vw - var(--planet-menu-left) - var(--planet-menu-right))
+  );
+  margin-inline: auto;
+  border: 2px solid #192e2c;
+  border-radius: 0;
+  background: #e1ebe5;
+  box-shadow:
+    inset 0 -4px #b4bead,
+    0 4px 0 #192e2c;
+  color: #192e2c;
+  font-family: Town, system-ui, sans-serif;
+}
+
+.world-loading--background .world-loading__progress {
+  accent-color: #205c43;
+}
+
+.world-loading--background .world-loading__actions button {
+  min-height: 44px;
+  border: 2px solid #192e2c;
+  border-radius: 3px;
+  background: #fff9e9;
+  color: #192e2c;
+  font-family: Town, system-ui, sans-serif;
+}
+
 .vg-ui-select__native {
   position: absolute;
   width: 1px;
@@ -263,9 +304,29 @@
   gap: 0.5rem;
 }
 
+.new-game-menu--planet .graphics-panel {
+  padding: 0;
+  background: transparent;
+  color: #192e2c;
+  font-family: Town, system-ui, sans-serif;
+  font-size: 0.95rem;
+}
+
+.new-game-menu--planet .graphics-panel p:empty {
+  display: none;
+}
+
+.new-game-menu--planet .graphics-panel output {
+  color: #192e2c;
+}
+
+.new-game-menu--planet .graphics-panel button {
+  margin: 0.5rem 0 0;
+}
+
 .graphics-panel__group {
   border: 2px solid #205c43;
-  background: rgb(255 249 233 / 78%);
+  background: #fff9e9;
 }
 
 .graphics-panel__group summary {
