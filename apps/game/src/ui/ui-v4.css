@@ -5,9 +5,7 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  unicode-range:
-    U+0000-024F,
-    U+2000-206F;
+  unicode-range: U+0000-024F, U+2000-206F;
 }
 
 @font-face {
@@ -154,11 +152,15 @@
   transition: background-size 280ms steps(7);
 }
 
-.new-game-menu--planet .new-game-menu__presets label:has(input[value="plain"])::before {
+.new-game-menu--planet
+  .new-game-menu__presets
+  label:has(input[value="plain"])::before {
   background-position: center 0.25%;
 }
 
-.new-game-menu--planet .new-game-menu__presets label:has(input[value="coast"])::before {
+.new-game-menu--planet
+  .new-game-menu__presets
+  label:has(input[value="coast"])::before {
   background-position: center 50%;
 }
 
