@@ -6,16 +6,22 @@
     "uk": "Житловий блок 120"
   },
   "status": "approved",
-  "category": "residential",
+  "category": "residential/low",
   "tags": [
     "residential",
     "lowrise",
     "apartment"
   ],
+  "floors": 3,
+  "income": [
+    "low",
+    "medium"
+  ],
+  "residents": {
+    "low": 10,
+    "medium": 15
+  },
   "trip_profile": {
-    "residents": 40,
-    "jobs": 0,
-    "visitors": 2,
-    "freight": 0
+    "visitors": 2
   }
 }

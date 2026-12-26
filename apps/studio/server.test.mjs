@@ -50,10 +50,16 @@ test("prompt is read from the selected root each time and missing files fail", a
     join(project, "packages", "shared", "schemas", "building-ref-notes.schema.json"),
     join(schemas, "building-ref-notes.schema.json"),
   );
+  const registry = join(root, "assets", "registry");
+  await mkdir(registry, { recursive: true });
+  for (const name of ["categories.json", "tags.json"]) {
+    await copyFile(join(project, "assets", "registry", name), join(registry, name));
+  }
   const file = join(directory, "blender-building-and-lot-prompt.md");
   await writeFile(file, "first");
   const first = await readBlenderPrompt(root);
   assert.ok(first.startsWith("first\n"));
+  assert.match(first, /## Категории и теги[\s\S]*`residential\/medium`/);
   assert.match(first, /### external_check\.py/);
   assert.doesNotMatch(first, /__VGDEV_RULES__|__VGDEV_NOTES_SCHEMA__/);
   await writeFile(file, "updated");

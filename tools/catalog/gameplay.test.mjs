@@ -7,6 +7,7 @@ import {
   mergeGameplayValues,
   orderGameplayKeys,
 } from "./gameplay.mjs";
+import { applyGameplaySuggestion } from "./suggestion.mjs";
 
 test("resolveGameplay merges objects, replaces scalars, merges influence, and removes null", () => {
   const categories = {
@@ -70,6 +71,45 @@ test("mergeGameplayValues replaces non-influence arrays and merges influence by 
   assert.deepEqual(merged.influence.find((item) => item.kind === "noise"), {
     kind: "noise",
   });
+});
+
+test("people blocks fill trip_profile unless the building sets the value itself", () => {
+  const categories = {
+    office: { defaults: { trip_profile: { residents: 0, jobs: 100, visitors: 20, freight: 1 } } },
+  };
+  const derived = resolveGameplay({ category: "office", workers: { low: 5, high: 7 } }, categories);
+  assert.deepEqual(derived.trip_profile, { residents: 0, jobs: 12, visitors: 20, freight: 1 });
+  assert.equal(derived.growable, true);
+  assert.deepEqual(derived.income, ["low", "medium", "high"]);
+  const explicit = resolveGameplay(
+    { category: "office", workers: { low: 5 }, trip_profile: { jobs: 30 }, growable: false, income: ["high"] },
+    categories,
+  );
+  assert.equal(explicit.trip_profile.jobs, 30);
+  assert.equal(explicit.growable, false);
+  assert.deepEqual(explicit.income, ["high"]);
+  const bare = resolveGameplay({ category: "civic", residents: { medium: 3 } }, {});
+  assert.deepEqual(bare.trip_profile, { residents: 3, jobs: 0, visitors: 0, freight: 0 });
+});
+
+test("agent suggestion fills a draft and reports unknown registry values", () => {
+  const { value, warnings } = applyGameplaySuggestion(
+    { category: "residential", trip_profile: { residents: 40, visitors: 2 } },
+    {
+      schema: "building-ref-notes/1",
+      masses: [{ floors: 9 }],
+      gameplay: { category: "nope", residents: { low: 100 }, visitors: 20, tags: ["apartment", "castle"] },
+    },
+    { categories: { residential: {} }, tags: { apartment: {} } },
+  );
+  assert.deepEqual(value, {
+    category: "residential",
+    residents: { low: 100 },
+    floors: 9,
+    tags: ["apartment"],
+    trip_profile: { visitors: 20 },
+  });
+  assert.equal(warnings.length, 2);
 });
 
 test("aliases are chained and cycles are detected", () => {

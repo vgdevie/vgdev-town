@@ -95,9 +95,47 @@
       }
     },
     "approximations": { "$ref": "#/$defs/statements" },
-    "assumptions": { "$ref": "#/$defs/statements" }
+    "assumptions": { "$ref": "#/$defs/statements" },
+    "gameplay": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "object",
+          "properties": {
+            "en": { "type": "string", "minLength": 1 },
+            "uk": { "type": "string", "minLength": 1 }
+          }
+        },
+        "category": { "type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*$" },
+        "tags": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+$" } },
+        "floors": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "growable": { "type": "boolean" },
+        "income": { "type": "array", "items": { "enum": ["low", "medium", "high"] } },
+        "residents": { "$ref": "#/$defs/people" },
+        "workers": { "$ref": "#/$defs/people" },
+        "visitors": { "type": "integer", "minimum": 0 },
+        "freight": { "type": "integer", "minimum": 0 },
+        "capacity": {
+          "type": "object",
+          "properties": {
+            "students": { "type": "integer", "minimum": 0 },
+            "beds": { "type": "integer", "minimum": 0 },
+            "seats": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "reasoning": { "$ref": "#/$defs/statements" }
+      }
+    }
   },
   "$defs": {
+    "people": {
+      "type": "object",
+      "properties": {
+        "low": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "high": { "type": "integer", "minimum": 0 }
+      }
+    },
     "side": { "enum": ["n", "e", "s", "w"] },
     "height": { "type": "number", "exclusiveMinimum": 0 },
     "vector": {

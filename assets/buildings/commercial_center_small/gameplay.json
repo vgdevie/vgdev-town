@@ -6,8 +6,17 @@
     "uk": "Commercial Center Small"
   },
   "status": "approved",
-  "category": "commercial",
+  "category": "commercial/low",
   "tags": [
     "commercial"
-  ]
+  ],
+  "floors": 4,
+  "income": [
+    "low",
+    "medium"
+  ],
+  "workers": {
+    "low": 12,
+    "medium": 8
+  }
 }

@@ -103,9 +103,15 @@ tr.selected { background: #1d3042; }
 .field label { color: #c7d2dc; font-size: 13px; }
 .field input, .field select, .field textarea { width: 100%; border: 1px solid var(--line); background: #10161c; color: white; border-radius: 5px; padding: 7px 8px; }
 .field textarea { min-height: 90px; }
-.inherited { color: var(--muted); }
-.override { width: auto !important; justify-self: start; }
 .field-error { color: #ff9e9e; font-size: 12px; grid-column: 2; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 4px 10px; }
+legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+fieldset small { color: var(--muted); }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.checks input { width: auto; }
+.checks small { color: var(--muted); }
+.suggestion { margin-bottom: 10px; }
+.suggestion textarea { min-height: 120px; height: 120px; margin: 8px 0; }
 
 .registry { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .panel { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 12px; }

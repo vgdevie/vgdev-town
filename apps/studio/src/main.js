@@ -1,5 +1,8 @@
 import "./styles.css";
 import { disposeStudioScenes, mountStudioScene } from "./scene.js";
+import { buildForm } from "./form.js";
+import { resolveGameplay } from "../../../tools/catalog/gameplay.mjs";
+import { applyGameplaySuggestion } from "../../../tools/catalog/suggestion.mjs";
 
 let state = null;
 let screen = "catalog";
@@ -203,7 +206,7 @@ function renderTable(root) {
       <button id="bulk-apply" class="primary">Apply to selected</button>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th><input type="checkbox" id="select-all" /></th><th>ID</th><th>Name</th><th>Category</th><th>Status</th><th>Residents</th><th>Jobs</th><th>Visitors</th><th>Freight</th></tr></thead>
+      <thead><tr><th><input type="checkbox" id="select-all" /></th><th>ID</th><th>Name</th><th>Category</th><th>Status</th><th>Floors</th><th>Grows</th><th>Income</th><th>Residents</th><th>Jobs</th><th>Visitors</th><th>Freight</th></tr></thead>
       <tbody>${state.buildings.map((building) => {
         const trip = building.resolved.trip_profile ?? {};
         return `<tr data-slug="${escapeHtml(building.slug)}" class="${selectedTable.has(building.slug) ? "selected" : ""}">
@@ -212,6 +215,7 @@ function renderTable(root) {
           <td>${escapeHtml(buildingName(building))}</td>
           <td>${escapeHtml(building.gameplay.category)}</td>
           <td>${escapeHtml(building.gameplay.status)}</td>
+          <td>${escapeHtml(building.resolved.floors ?? "")}</td><td>${building.resolved.growable ? "yes" : "no"}</td><td>${escapeHtml(building.resolved.income?.join(", ") ?? "")}</td>
           <td>${escapeHtml(trip.residents ?? "")}</td><td>${escapeHtml(trip.jobs ?? "")}</td><td>${escapeHtml(trip.visitors ?? "")}</td><td>${escapeHtml(trip.freight ?? "")}</td>
         </tr>`;
       }).join("")}</tbody>
@@ -369,31 +373,49 @@ function renderCard(root) {
 }
 
 function renderForm(root, building) {
-  const value = jsonMode ? safeJson(localJson) ?? building.gameplay : building.gameplay;
-  root.innerHTML = "";
-  const categories = Object.keys(state.categories.categories);
-  root.append(field("name", "name", value, value.name, "localized", { keys: ["en", "uk"] }));
-  root.append(field("status", "status", value, value.status, "enum", { options: ["draft", "approved", "hidden"] }));
-  root.append(field("category", "category", value, value.category, "category", { options: categories }));
-  root.append(field("tags", "tags", value, value.tags, "tags", { options: Object.keys(state.tags.tags) }));
-  root.append(field("capacity.students", "students", value.capacity ?? {}, value.capacity?.students, "number"));
-  root.append(field("capacity.jobs", "jobs", value.capacity ?? {}, value.capacity?.jobs, "number"));
-  root.append(field("trip_profile.residents", "residents", value.trip_profile ?? {}, value.trip_profile?.residents, "number"));
-  root.append(field("trip_profile.jobs", "jobs", value.trip_profile ?? {}, value.trip_profile?.jobs, "number"));
-  root.append(field("trip_profile.visitors", "visitors", value.trip_profile ?? {}, value.trip_profile?.visitors, "number"));
-  root.append(field("trip_profile.freight", "freight", value.trip_profile ?? {}, value.trip_profile?.freight, "number"));
-  for (const [index, influence] of (value.influence ?? building.resolved?.influence ?? []).entries()) {
-    if (Object.hasOwn(influence, "radius_tiles")) {
-      root.append(field(
-        `influence.${index}.radius_tiles`,
-        `${influence.kind ?? "influence"} radius_tiles`,
-        influence,
-        influence.radius_tiles,
-        "number",
-        { min: 0, "x-ui": "radius-on-map" },
-      ));
+  const read = () => safeJson(localJson) ?? structuredClone(building.gameplay);
+  const write = (value) => {
+    localJson = JSON.stringify(value, null, 2);
+    jsonMode = true;
+  };
+  root.innerHTML = `
+    <details class="suggestion">
+      <summary>Agent suggestion</summary>
+      <textarea id="suggestion-text" aria-label="Agent suggestion" placeholder="Paste notes.json from the Blender agent, or only its gameplay block"></textarea>
+      <button class="secondary" id="apply-suggestion">Apply to form</button>
+      <p id="suggestion-status" role="status"></p>
+    </details>
+  `;
+  const form = document.createElement("div");
+  root.append(form);
+  const context = {
+    categories: state.categories,
+    tags: state.tags,
+    read,
+    write,
+    onRadius: (index, radius) => {
+      updateRadiusJson(index, radius);
+      radiusListener?.(index, radius);
+    },
+  };
+  buildForm(form, context);
+  root.querySelector("#apply-suggestion").addEventListener("click", () => {
+    const status = root.querySelector("#suggestion-status");
+    const input = safeJson(root.querySelector("#suggestion-text").value);
+    if (!input) {
+      status.textContent = "Suggestion is not valid JSON.";
+      return;
     }
-  }
+    const { value, warnings } = applyGameplaySuggestion(read(), input, {
+      categories: state.categories.categories,
+      tags: state.tags.tags,
+    });
+    write(value);
+    form.innerHTML = "";
+    buildForm(form, context);
+    const reasoning = (input.gameplay ?? input).reasoning ?? "";
+    status.textContent = ["Applied to the draft. Check the values and press Save.", ...warnings, reasoning].filter(Boolean).join(" ");
+  });
   const actions = document.createElement("div");
   actions.className = "toolbar";
   actions.innerHTML = `<button class="primary" id="save-building">Save</button><button class="secondary" id="rename-building">Rename id</button>`;
@@ -404,109 +426,6 @@ function renderForm(root, building) {
 
 function safeJson(text) {
   try { return JSON.parse(text); } catch { return null; }
-}
-
-function field(path, label, object, value, widget, options = {}) {
-  const wrapper = document.createElement("div");
-  wrapper.className = "field";
-  const inherited = buildingInheritedValue(object, path);
-  wrapper.innerHTML = `<label>${escapeHtml(label)}</label>`;
-  let control;
-  if (widget === "localized") {
-    control = document.createElement("div");
-    control.innerHTML = (options.keys ?? ["en"]).map((key) =>
-      `<input data-path="${path}.${key}" data-widget="localized" placeholder="${key}" value="${escapeHtml(value?.[key] ?? "")}" />`,
-    ).join("");
-  } else if (widget === "enum" || widget === "category") {
-    control = document.createElement("select");
-    control.dataset.path = path;
-    control.innerHTML = (options.options ?? []).map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("");
-  } else if (widget === "tags") {
-    control = document.createElement("select");
-    control.multiple = true;
-    control.dataset.path = path;
-    control.dataset.widget = "tags";
-    control.innerHTML = (options.options ?? []).map((option) => `<option ${value?.includes(option) ? "selected" : ""}>${escapeHtml(option)}</option>`).join("");
-  } else {
-    control = document.createElement("input");
-    control.type = options["x-ui"] === "radius-on-map" ? "range" : "number";
-    control.dataset.path = path;
-    control.value = value ?? "";
-    if (control.type === "range") {
-      control.min = "1";
-      control.max = "60";
-      control.step = "1";
-      control.value = value ?? "";
-      const index = Number(path.split(".")[1]);
-      const range = control;
-      const readout = document.createElement("output");
-      readout.className = "range-value";
-      readout.textContent = `${range.value} tiles`;
-      range.addEventListener("input", (event) => {
-        readout.textContent = `${range.value} tiles`;
-        syncControlToJson(event);
-        radiusListener?.(index, Number(range.value));
-      });
-      control = document.createElement("div");
-      control.className = "range-field";
-      control.append(range, readout);
-    }
-  }
-  wrapper.append(control);
-  if (path.startsWith("capacity.") || path.startsWith("trip_profile.") || path === "influence") {
-    const override = document.createElement("label");
-    override.className = "override";
-    override.innerHTML = `<input type="checkbox" class="override" /> Override`;
-    wrapper.append(override);
-  }
-  if (inherited !== undefined) {
-    const inheritedLabel = document.createElement("div");
-    inheritedLabel.className = "field-error inherited";
-    inheritedLabel.textContent = `Inherited: ${typeof inherited === "object" ? JSON.stringify(inherited) : inherited}`;
-    wrapper.append(inheritedLabel);
-  }
-  if (control.className !== "range-field") {
-    control.addEventListener("change", syncControlToJson);
-    control.querySelectorAll?.("input").forEach((input) => input.addEventListener("input", syncControlToJson));
-  }
-  return wrapper;
-}
-
-function buildingInheritedValue(object, path) {
-  return undefined;
-}
-
-function setByPath(target, path, value) {
-  const parts = path.split(".");
-  if (parts[0] === "influence" && !Array.isArray(target.influence)) {
-    target.influence = [];
-  }
-  let cursor = target;
-  for (let index = 0; index < parts.length - 1; index += 1) {
-    cursor[parts[index]] ??= {};
-    cursor = cursor[parts[index]];
-  }
-  cursor[parts.at(-1)] = value;
-}
-
-function syncControlToJson(event) {
-  const control = event.currentTarget;
-  let value = JSON.parse(localJson);
-  if (control.dataset.widget === "tags") value.tags = [...control.selectedOptions].map((option) => option.value);
-  else if (control.dataset.path) {
-    const path = control.dataset.path;
-    let next = control.type === "number" || control.type === "range"
-      ? (control.value === "" ? null : Number(control.value))
-      : control.value;
-    if (control.dataset.widget === "localized") next = control.value;
-    if (path.includes(".")) setByPath(value, path, next);
-    else value[path] = next;
-  }
-  if (control.tagName === "DIV") {
-    control.querySelectorAll("input").forEach((input) => setByPath(value, input.dataset.path, input.value));
-  }
-  localJson = JSON.stringify(value, null, 2);
-  jsonMode = true;
 }
 
 async function saveCurrent(building) {
@@ -614,10 +533,14 @@ async function reloadState() {
 function updateRadiusJson(index, radius) {
   const value = safeJson(localJson);
   if (!value) return;
-  if (!Array.isArray(value.influence)) value.influence = [];
+  // Overriding one radius keeps the rest of the inherited influence entries.
+  if (!Array.isArray(value.influence)) {
+    value.influence = structuredClone(resolveGameplay(value, state.categories).influence ?? []);
+  }
   if (!value.influence[index]) value.influence[index] = { kind: "influence" };
   value.influence[index].radius_tiles = radius;
   localJson = JSON.stringify(value, null, 2);
+  jsonMode = true;
   const ringControl = document.querySelector(`[data-path="influence.${index}.radius_tiles"]`);
   if (ringControl) {
     ringControl.value = String(radius);

@@ -6,16 +6,21 @@
     "uk": "Григоренка 19"
   },
   "status": "approved",
-  "category": "residential",
+  "category": "residential/medium",
   "tags": [
     "residential",
-    "lowrise",
     "apartment"
   ],
+  "floors": 9,
+  "income": [
+    "low",
+    "medium"
+  ],
+  "residents": {
+    "low": 100,
+    "medium": 300
+  },
   "trip_profile": {
-    "residents": 40,
-    "jobs": 0,
-    "visitors": 2,
-    "freight": 0
+    "visitors": 20
   }
 }

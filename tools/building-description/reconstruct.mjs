@@ -35,6 +35,7 @@ import {
 import { validateAsset } from "../asset-validator/validate.mjs";
 import { catalogAdd, catalogList } from "../catalog/catalog.mjs";
 import { orderGameplayKeys } from "../catalog/gameplay.mjs";
+import { applyGameplaySuggestion, defaultCategory } from "../catalog/suggestion.mjs";
 import {
   bakeFacades as bakeFacadeBundle,
   blenderFailure,
@@ -428,21 +429,20 @@ async function init(folder, values) {
     models: { builder: null, critic: null },
   };
   await writeJson(join(folder, "result.json"), result);
-  const draftCategory =
-    hints.class === "civic"
-      ? "civic/education"
-      : hints.class === "industrial"
-        ? "industrial"
-        : hints.class === "commercial"
-          ? "commercial"
-          : "residential";
+  const suggestion = bundle?.notes?.gameplay;
+  const floors =
+    suggestion?.floors ??
+    (bundle?.notes?.masses?.length
+      ? Math.max(...bundle.notes.masses.map((mass) => mass.floors))
+      : undefined);
+  const draftCategory = defaultCategory(hints.class, floors);
   const draftId = `core:building/${basename(folder)}`;
   const draftName = basename(folder)
     .replaceAll("_", " ")
     .replace(/(^|[ -])([a-z])/g, (_, prefix, letter) => `${prefix}${letter.toUpperCase()}`);
-  await writeJson(
-    join(folder, "gameplay.json"),
-    orderGameplayKeys({
+  await writeGameplayDraft(
+    folder,
+    {
       schema: "building-gameplay/1",
       id: draftId,
       name: { en: draftName, uk: draftName },
@@ -455,7 +455,9 @@ async function init(folder, values) {
           : hints.class === "industrial"
             ? ["industrial"]
             : ["residential"],
-    }),
+      ...(floors !== undefined && { floors }),
+    },
+    bundle?.notes,
   );
   await writeFile(join(folder, "log.md"), "# Reconstruction log\n\n");
   await workspaceLog(
@@ -949,6 +951,26 @@ async function writeBundle(folder, bundle, version = 1) {
       await workspaceLog(folder, `Bundle ${field}: ${JSON.stringify(line)}.`);
 }
 
+async function writeGameplayDraft(folder, draft, notes) {
+  let value = draft;
+  if (notes?.gameplay) {
+    const [{ categories }, { tags }] = await Promise.all(
+      ["categories", "tags"].map((name) =>
+        readJson(new URL(`../../assets/registry/${name}.json`, import.meta.url)),
+      ),
+    );
+    const applied = applyGameplaySuggestion(draft, notes, { categories, tags });
+    value = applied.value;
+    for (const warning of applied.warnings)
+      await workspaceLog(folder, `Gameplay suggestion: ${warning}`);
+    await workspaceLog(
+      folder,
+      `Gameplay draft filled from notes.json; review before approval. ${notes.gameplay.reasoning?.join(" ") ?? ""}`.trim(),
+    );
+  }
+  await writeJson(join(folder, "gameplay.json"), orderGameplayKeys(value));
+}
+
 async function attachBundle(folder, values, result) {
   const path = join(folder, "input", "source.json");
   const manifest = await readJson(path);
@@ -957,6 +979,8 @@ async function attachBundle(folder, values, result) {
   const version = result.iterations + 1;
   await writeBundle(folder, bundle, version);
   await writeJson(path, manifest);
+  const draft = await loadReport(join(folder, "gameplay.json"));
+  if (draft && bundle.notes?.gameplay) await writeGameplayDraft(folder, draft, bundle.notes);
   await rm(join(folder, "validate", `v${version}.json`), { force: true });
   result.mode = bundle.shape ? "shape" : "image";
   result.shape_gaps = bundle.shape?.summary.shape_gaps ?? [];

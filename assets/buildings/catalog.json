@@ -18,15 +18,25 @@
         "uk": "Житловий блок 120"
       },
       "status": "approved",
-      "category": "residential",
+      "category": "residential/low",
       "size_px": [
         64,
         39,
         64
       ],
       "preview": "preview.png",
+      "floors": 3,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "residents": {
+        "low": 10,
+        "medium": 15
+      },
       "trip_profile": {
-        "residents": 40,
+        "residents": 25,
         "jobs": 0,
         "visitors": 2,
         "freight": 0
@@ -49,17 +59,27 @@
         "uk": "Житловий блок 42"
       },
       "status": "approved",
-      "category": "residential",
+      "category": "residential/low",
       "size_px": [
         64,
         36,
         32
       ],
       "preview": "preview.png",
+      "floors": 3,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "residents": {
+        "low": 4,
+        "medium": 6
+      },
       "trip_profile": {
-        "residents": 40,
+        "residents": 10,
         "jobs": 0,
-        "visitors": 2,
+        "visitors": 1,
         "freight": 0
       }
     },
@@ -79,18 +99,28 @@
         "uk": "Commercial Center Small"
       },
       "status": "approved",
-      "category": "commercial",
+      "category": "commercial/low",
       "size_px": [
         64,
         41,
         64
       ],
       "preview": "preview.png",
+      "floors": 4,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 12,
+        "medium": 8
+      },
       "trip_profile": {
         "residents": 0,
-        "jobs": 40,
-        "visitors": 120,
-        "freight": 2
+        "jobs": 20,
+        "visitors": 80,
+        "freight": 1
       }
     },
     {
@@ -110,18 +140,29 @@
         "uk": "Малий скляний офіс"
       },
       "status": "approved",
-      "category": "commercial",
+      "category": "office/low",
       "size_px": [
         64,
         46,
         64
       ],
       "preview": "preview.png",
+      "floors": 4,
+      "growable": true,
+      "income": [
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 5,
+        "medium": 40,
+        "high": 15
+      },
       "trip_profile": {
         "residents": 0,
-        "jobs": 40,
-        "visitors": 120,
-        "freight": 2
+        "jobs": 60,
+        "visitors": 10,
+        "freight": 1
       }
     },
     {
@@ -132,7 +173,6 @@
       ],
       "tags": [
         "residential",
-        "lowrise",
         "apartment"
       ],
       "version": 1,
@@ -141,17 +181,27 @@
         "uk": "Григоренка 19"
       },
       "status": "approved",
-      "category": "residential",
+      "category": "residential/medium",
       "size_px": [
         256,
         100,
         224
       ],
       "preview": "preview.png",
+      "floors": 9,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "residents": {
+        "low": 100,
+        "medium": 300
+      },
       "trip_profile": {
-        "residents": 40,
+        "residents": 400,
         "jobs": 0,
-        "visitors": 2,
+        "visitors": 20,
         "freight": 0
       }
     },
@@ -171,18 +221,27 @@
         "uk": "Industry-Factory"
       },
       "status": "approved",
-      "category": "industrial",
+      "category": "industrial/heavy",
       "size_px": [
         96,
         65,
         128
       ],
       "preview": "preview.png",
+      "floors": 4,
+      "growable": true,
+      "income": [
+        "low"
+      ],
+      "workers": {
+        "low": 45,
+        "medium": 15
+      },
       "trip_profile": {
         "residents": 0,
-        "jobs": 80,
-        "visitors": 10,
-        "freight": 12
+        "jobs": 60,
+        "visitors": 5,
+        "freight": 24
       }
     },
     {
@@ -191,7 +250,9 @@
         3,
         3
       ],
-      "tags": [],
+      "tags": [
+        "industrial"
+      ],
       "version": 1,
       "class": "industrial",
       "name": {
@@ -199,18 +260,28 @@
         "uk": "Industry small"
       },
       "status": "approved",
-      "category": "industrial",
+      "category": "industrial/light",
       "size_px": [
         96,
         42,
         96
       ],
       "preview": "preview.png",
+      "floors": 3,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 18,
+        "medium": 7
+      },
       "trip_profile": {
         "residents": 0,
-        "jobs": 80,
-        "visitors": 10,
-        "freight": 12
+        "jobs": 25,
+        "visitors": 5,
+        "freight": 6
       }
     },
     {
@@ -230,18 +301,29 @@
         "uk": "Корона 36"
       },
       "status": "approved",
-      "category": "commercial",
+      "category": "commercial/high",
       "size_px": [
         320,
         416,
         320
       ],
       "preview": "preview.png",
+      "floors": 36,
+      "growable": false,
+      "income": [
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 100,
+        "medium": 350,
+        "high": 150
+      },
       "trip_profile": {
         "residents": 0,
-        "jobs": 40,
-        "visitors": 120,
-        "freight": 2
+        "jobs": 600,
+        "visitors": 800,
+        "freight": 6
       }
     },
     {
@@ -269,9 +351,20 @@
         128
       ],
       "preview": "preview.png",
+      "floors": 4,
+      "growable": false,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 10,
+        "medium": 45,
+        "high": 5
+      },
       "capacity": {
-        "students": 900,
-        "jobs": 60
+        "students": 900
       },
       "trip_profile": {
         "residents": 0,
@@ -312,9 +405,20 @@
         96
       ],
       "preview": "preview.png",
+      "floors": 7,
+      "growable": false,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 8,
+        "medium": 38,
+        "high": 4
+      },
       "capacity": {
-        "students": 600,
-        "jobs": 50
+        "students": 600
       },
       "trip_profile": {
         "residents": 0,
@@ -356,10 +460,23 @@
         128
       ],
       "preview": "preview.png",
+      "floors": 23,
+      "growable": true,
+      "income": [
+        "medium",
+        "high"
+      ],
+      "residents": {
+        "medium": 400,
+        "high": 200
+      },
+      "workers": {
+        "low": 4
+      },
       "trip_profile": {
-        "residents": 220,
+        "residents": 600,
         "jobs": 4,
-        "visitors": 12,
+        "visitors": 30,
         "freight": 1
       }
     }

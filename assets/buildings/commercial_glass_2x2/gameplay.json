@@ -6,9 +6,19 @@
     "uk": "Малий скляний офіс"
   },
   "status": "approved",
-  "category": "commercial",
+  "category": "office/low",
   "tags": [
     "commercial",
     "lowrise"
-  ]
+  ],
+  "floors": 4,
+  "income": [
+    "medium",
+    "high"
+  ],
+  "workers": {
+    "low": 5,
+    "medium": 40,
+    "high": 15
+  }
 }

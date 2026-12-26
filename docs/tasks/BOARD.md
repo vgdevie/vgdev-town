@@ -125,13 +125,17 @@
 | [M6-02](A-engine/M6-02.md) | Несколько городов: слоты сохранений, камера, точка на планете | A | agent | M6-01 | heavy | review |
 | [M6-03](A-engine/M6-03.md) | Фоновая загрузка города из меню и плашка прогресса | A | agent | M6-02 | standard | review |
 | [M6-04](A-engine/M6-04.md) | Пролёт сквозь облака в город и обратно | A | agent | M6-10 | heavy | review |
-| [M6-05](A-engine/M6-05.md) | Демо главного меню: полировка и приёмка на телефоне | A | agent+human | M6-04, M6-11 | standard | todo |
+| [M6-05](A-engine/M6-05.md) | Демо главного меню: полировка и приёмка на телефоне | A | agent+human | M6-04, M6-11 | standard | review |
 | [M6-06](A-engine/M6-06.md) | Контракт проверки и подтверждения размещения зданий | A | agent | — | heavy | done |
 | [M6-07](A-engine/M6-07.md) | Дизеринг LOD и интерактивное строительство зданий | A | agent | M6-06 | heavy | review |
 | [M6-08](A-engine/M6-08.md) | Адаптивная композиция и пиксельные указатели главного меню | A | agent | M6-02 | heavy | review |
 | [M6-09](A-engine/M6-09.md) | Единый выбор города и наведение планеты на маркер | A | agent | M6-02 | heavy | review |
 | [M6-10](A-engine/M6-10.md) | Интеграция выбора города с фоновой загрузкой | A | agent | M6-03, M6-08, M6-09 | heavy | review |
 | [M6-11](A-engine/M6-11.md) | Явная загрузка города, точка нового города и прогресс на планете | A | agent | M6-04, M6-10 | heavy | review |
+| [M6-12](A-engine/M6-12.md) | UI v4: общая тема, ассеты и элементы управления | A | agent | M6-05 | standard | review |
+| [M6-13](A-engine/M6-13.md) | UI v4: новый город и настройки на общих компонентах | A | agent | M6-12 | standard | review |
+| [M6-14](A-engine/M6-14.md) | UI v4: звуки действий и интеграция с пролётом | A | agent | M6-12, M6-11 | standard | review |
+| [M6-15](A-engine/M6-15.md) | UI v4: автотесты, визуальная и мобильная приёмка | A | agent | M6-12, M6-13, M6-14 | standard | review |
 
 ### M7
 
@@ -194,13 +198,14 @@
 | [C-56](C-buildings/C-56.md) | Точки выброса пара для крыш | C | agent | C-55 | standard | review |
 | [C-57](C-buildings/C-57.md) | Промпт Blender-агента в студии ассетов | C | agent | C-56 | standard | review |
 | [C-58](C-buildings/C-58.md) | Солнечные панели для плоских крыш | C | agent | C-57 | standard | review |
+| [C-64](C-buildings/C-64.md) | Классы жителей, работники, этажность у зданий и подсказки внешнего агента | C | agent | C-60 | standard | review |
 
 ### M8
 
 | ID | Задача | Поток | Исполнитель | Зависит от | Сложность | Статус |
 |---|---|---|---|---|---|---|
 | [C-59](C-buildings/C-59.md) | Слой зон: команды, хранение, чанк v5 | C | agent | — | heavy | todo |
-| [C-60](C-buildings/C-60.md) | Категории по плотности, `growable` и `income` у зданий | C | agent | — | standard | todo |
+| [C-60](C-buildings/C-60.md) | Категории по плотности, `growable` и `income` у зданий | C | agent | — | standard | review |
 | [C-61](C-buildings/C-61.md) | Инструменты зон: панель, разметка, слой зон | C | agent | C-59, C-60 | standard | todo |
 | [C-62](C-buildings/C-62.md) | Автозастройка зон и украшения остатков | C | agent | C-59, C-60 | heavy | todo |
 | [C-63](C-buildings/C-63.md) | Здания как источники поездок | C | agent | C-60 | standard | todo |

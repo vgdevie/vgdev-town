@@ -43,8 +43,9 @@ packages/shared/schemas/gameplay/
   "status": "approved",
   "category": "civic/education",
   "tags": ["school", "1970s"],
-  "capacity": { "students": 900, "jobs": 60 },
-  "trip_profile": { "residents": 0, "jobs": 60, "visitors": 900, "freight": 2 },
+  "capacity": { "students": 900 },
+  "workers": { "low": 10, "medium": 45, "high": 5 },
+  "trip_profile": { "residents": 0, "visitors": 900, "freight": 2 },
   "influence": [
     { "kind": "service", "service": "education_secondary", "radius_tiles": 24, "capacity": 900 },
     { "kind": "noise", "radius_tiles": 4, "strength": 0.3 }
@@ -55,11 +56,21 @@ packages/shared/schemas/gameplay/
 - `name` — локализованные строки, обязателен `en`.
 - `status`: `draft` (не в меню строительства, видно в студии), `approved`, `hidden` (не в меню, загружается в старых картах).
 - `growable` — может ли здание вырасти в зоне само (`../10-world/17-zones-growth.md`), по умолчанию `true`; ручная установка доступна всегда. `income` — непустой список подходящих уровней дохода (`low`, `medium`, `high`), по умолчанию все.
+- `floors` — число надземных этажей самой высокой массы.
+- `residents` и `workers` — жители и работники по уровням дохода (классы жителей = уровни дохода): `{ "low": 40, "medium": 60 }`. Если `trip_profile.residents` / `jobs` не заданы в самом здании, `resolveGameplay` берёт их как сумму по уровням.
+- `capacity` — места услуг (`students`, `beds`, `seats`); работники задаются в `workers`, не в `capacity`.
 - `category` — ключ из `categories.json`; `tags` — только из `tags.json`.
 - Хранятся только отличия от категории (см. «Наследование»). Поля, которых нет в схеме, — ошибка `GAMEPLAY_UNKNOWN_FIELD`.
 - `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md); переехал из `description.json`, там он больше не допускается.
-- `capacity`, `influence` и остальные игровые блоки v1 — только данные; механики, которые их используют, описываются в своих спеках. Новые блоки добавляются в схему с повышением версии.
+- `capacity`, `influence` и остальные игровые блоки v1 — только данные; механики, которые их используют, описываются в своих спеках. Новые необязательные поля добавляются без смены версии, несовместимые изменения повышают версию (изменено: старые файлы остаются валидными и миграция им не нужна).
 - Порядок ключей при записи — порядок свойств схемы, отступ 2 пробела, перевод строки в конце.
+
+## Подсказки внешнего агента
+Агент с Blender предлагает параметры в необязательном блоке `gameplay` файла `notes.json` (`building-ref-notes/1`): `name`, `category`, `tags`, `floors`, `growable`, `income`, `residents`, `workers`, `visitors`, `freight`, `capacity`, `reasoning`.
+
+- `reconstruct init` и `bundle` переносят их в черновой `gameplay.json` (`tools/catalog/suggestion.mjs`); без подсказки категория выбирается по классу здания и этажности. Утверждает значения человек.
+- Неверный блок `gameplay` отбрасывается с предупреждением, остальные заметки используются.
+- Неизвестные категория и теги пропускаются с предупреждением.
 
 ## categories.json
 ```json

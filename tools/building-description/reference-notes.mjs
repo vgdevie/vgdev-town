@@ -87,7 +87,17 @@ export function parseReferenceNotes(bytes, warnings = []) {
       );
     }
   }
-  if (!validateNotes(notes)) {
+  let valid = validateNotes(notes);
+  // A bad gameplay suggestion must not discard the geometry notes.
+  if (!valid && validateNotes.errors[0].instancePath.startsWith("/gameplay")) {
+    const { instancePath, message } = validateNotes.errors[0];
+    warnings.push(
+      `Ignored invalid gameplay suggestion: ${instancePath} ${message}.`,
+    );
+    delete notes.gameplay;
+    valid = validateNotes(notes);
+  }
+  if (!valid) {
     const { instancePath, message } = validateNotes.errors[0];
     warnings.push(
       `Ignored invalid notes.json: ${instancePath || "/"} ${message}.`,

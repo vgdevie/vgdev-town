@@ -6,6 +6,17 @@
     "uk": "Industry small"
   },
   "status": "approved",
-  "category": "industrial",
-  "tags": []
+  "category": "industrial/light",
+  "tags": [
+    "industrial"
+  ],
+  "floors": 3,
+  "income": [
+    "low",
+    "medium"
+  ],
+  "workers": {
+    "low": 18,
+    "medium": 7
+  }
 }

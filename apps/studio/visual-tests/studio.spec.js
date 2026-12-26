@@ -37,6 +37,23 @@ test("studio card renders Babylon model, LOD and influence radius", async ({ pag
   await page.screenshot({ path: "screenshots/comparison.png", fullPage: true });
 });
 
+test("card form applies an agent suggestion without saving it", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('.card[data-slug="school_large"]').click();
+  await page.locator(".suggestion summary").click();
+  await page.getByRole("textbox", { name: "Agent suggestion" }).fill(
+    JSON.stringify({ floors: 5, workers: { medium: 70 }, growable: false }),
+  );
+  await page.getByRole("button", { name: "Apply to form" }).click();
+  await expect(page.locator('[data-path="floors"]')).toHaveValue("5");
+  await expect(page.locator('[data-path="trip_profile.jobs"]')).toHaveAttribute("placeholder", "70");
+  await page.locator('input[data-path="influence.0.radius_tiles"]').fill("25");
+  await page.getByRole("button", { name: "JSON", exact: true }).click();
+  const draft = JSON.parse(await page.locator("#json-editor").inputValue());
+  expect(draft.workers).toEqual({ medium: 70 });
+  expect(draft.influence[0]).toMatchObject({ kind: "service", radius_tiles: 25, capacity: 900 });
+});
+
 test("catalog copies the latest Blender prompt and reports clipboard errors", async ({ page }) => {
   let version = "first prompt";
   await page.route("**/api/blender-prompt", (route) =>

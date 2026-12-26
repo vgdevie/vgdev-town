@@ -26,7 +26,7 @@ import {
   runReconstructionCli,
 } from "./reconstruct.mjs";
 import { runCli as runBuildingCli } from "./cli.mjs";
-import { referenceColorWarning } from "./reference-notes.mjs";
+import { parseReferenceNotes, referenceColorWarning } from "./reference-notes.mjs";
 import { shapeLockIssues } from "./shape-sketch.mjs";
 import { encodeIndexedPng } from "./indexed-png.mjs";
 import { validateBuildingDescription } from "./validate.mjs";
@@ -421,6 +421,43 @@ test("bundle init applies notes without letting them override shape and preserve
     html,
     /Предупреждения по пакету[\s\S]*notes 2 floor\(s\), gable/,
   );
+});
+
+test("bundle init fills the gameplay draft from notes and drops a bad suggestion only", async (t) => {
+  const { dir, bytes, init, read } = await setup(t);
+  const mass = { name: "main", bbox_m: [0, 0, 10, 20], floors: 5, roof: { type: "flat" } };
+  const bundle = async (name, gameplay) =>
+    writeZip(join(dir, name), [
+      ["iso.png", bytes],
+      ["shape.obj", await readFile(new URL("./fixtures/shape-l-flat.obj", import.meta.url))],
+      ["notes.json", zipNotes({ footprint_tiles: [2, 2], masses: [mass], gameplay })],
+    ]);
+  const response = await init(
+    "--bundle",
+    await bundle("good.zip", {
+      category: "residential/medium",
+      income: ["low"],
+      growable: false,
+      residents: { low: 40 },
+    }),
+  );
+  assert.equal(response.code, 0, JSON.stringify(response.errors));
+  const draft = await read("gameplay.json");
+  assert.equal(draft.category, "residential/medium");
+  assert.equal(draft.floors, 5);
+  assert.equal(draft.growable, false);
+  assert.deepEqual(draft.income, ["low"]);
+  assert.deepEqual(draft.residents, { low: 40 });
+  assert.equal(draft.status, "draft");
+
+  const warnings = [];
+  const notes = parseReferenceNotes(
+    zipNotes({ footprint_tiles: [2, 2], gameplay: { residents: { low: -1 } } }),
+    warnings,
+  );
+  assert.deepEqual(notes.footprint_tiles, [2, 2]);
+  assert.equal(notes.gameplay, undefined);
+  assert.match(warnings.join(), /Ignored invalid gameplay suggestion/);
 });
 
 test("bundle notes discard null heights and unknown detail sides with warnings", async (t) => {

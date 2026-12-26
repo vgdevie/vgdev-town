@@ -13,10 +13,20 @@
     "tower",
     "apartment"
   ],
+  "floors": 23,
+  "income": [
+    "medium",
+    "high"
+  ],
+  "residents": {
+    "medium": 400,
+    "high": 200
+  },
+  "workers": {
+    "low": 4
+  },
   "trip_profile": {
-    "residents": 220,
-    "jobs": 4,
-    "visitors": 12,
+    "visitors": 30,
     "freight": 1
   }
 }

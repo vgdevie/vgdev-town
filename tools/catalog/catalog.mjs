@@ -49,7 +49,7 @@ export async function catalogAdd(assetPath, catalogPath) {
       size_px: Array.isArray(asset?.size_px) ? asset.size_px : undefined,
       preview: "preview.png",
       ...Object.fromEntries(
-        ["capacity", "trip_profile", "influence"].filter((key) =>
+        ["floors", "growable", "income", "residents", "workers", "capacity", "trip_profile", "influence"].filter((key) =>
           Object.hasOwn(resolved, key),
         ).map((key) => [key, resolved[key]]),
       ),

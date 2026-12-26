@@ -12,13 +12,17 @@
     "school",
     "education"
   ],
+  "floors": 4,
+  "growable": false,
+  "workers": {
+    "low": 10,
+    "medium": 45,
+    "high": 5
+  },
   "capacity": {
-    "students": 900,
-    "jobs": 60
+    "students": 900
   },
   "trip_profile": {
-    "residents": 0,
-    "jobs": 60,
     "visitors": 900,
     "freight": 2
   }

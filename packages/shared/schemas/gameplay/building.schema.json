@@ -20,14 +20,49 @@
     "status": { "enum": ["draft", "approved", "hidden"], "x-ui": { "widget": "enum" } },
     "category": { "type": "string", "pattern": "^[a-z0-9_]+(?:/[a-z0-9_]+)*$", "x-ui": { "widget": "category" }, "x-group": "classification" },
     "tags": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+(?:/[a-z0-9_]+)*$" }, "uniqueItems": true, "x-ui": { "widget": "tags" }, "x-group": "classification" },
+    "floors": { "title": "Floors", "type": "integer", "minimum": 1, "maximum": 60, "x-group": "building" },
+    "growable": { "title": "Grows in zones", "type": "boolean", "x-group": "zoning" },
+    "income": {
+      "title": "Lot income levels",
+      "type": "array",
+      "items": { "enum": ["low", "medium", "high"] },
+      "minItems": 1,
+      "uniqueItems": true,
+      "x-ui": { "widget": "multi-enum" },
+      "x-group": "zoning"
+    },
+    "residents": {
+      "title": "Residents by income",
+      "type": "object",
+      "properties": {
+        "low": { "type": "integer", "minimum": 0, "x-unit": "people" },
+        "medium": { "type": "integer", "minimum": 0, "x-unit": "people" },
+        "high": { "type": "integer", "minimum": 0, "x-unit": "people" }
+      },
+      "additionalProperties": false,
+      "x-group": "population"
+    },
+    "workers": {
+      "title": "Workers by income",
+      "type": "object",
+      "properties": {
+        "low": { "type": "integer", "minimum": 0, "x-unit": "people" },
+        "medium": { "type": "integer", "minimum": 0, "x-unit": "people" },
+        "high": { "type": "integer", "minimum": 0, "x-unit": "people" }
+      },
+      "additionalProperties": false,
+      "x-group": "population"
+    },
     "capacity": {
+      "title": "Service capacity",
       "type": "object",
       "additionalProperties": { "type": "number", "minimum": 0, "x-ui": { "widget": "number" } },
+      "x-keys": ["students", "beds", "seats"],
       "x-group": "capacity"
     },
     "trip_profile": {
+      "title": "Trip profile",
       "type": "object",
-      "required": ["residents", "jobs", "visitors", "freight"],
       "properties": {
         "residents": { "type": "number", "minimum": 0, "x-unit": "people" },
         "jobs": { "type": "number", "minimum": 0, "x-unit": "people" },

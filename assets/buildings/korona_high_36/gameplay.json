@@ -6,16 +6,25 @@
     "uk": "Корона 36"
   },
   "status": "approved",
-  "category": "commercial",
+  "category": "commercial/high",
   "tags": [
     "commercial",
     "shopping",
     "highrise"
   ],
+  "floors": 36,
+  "growable": false,
+  "income": [
+    "medium",
+    "high"
+  ],
+  "workers": {
+    "low": 100,
+    "medium": 350,
+    "high": 150
+  },
   "trip_profile": {
-    "residents": 0,
-    "jobs": 40,
-    "visitors": 120,
-    "freight": 2
+    "visitors": 800,
+    "freight": 6
   }
 }

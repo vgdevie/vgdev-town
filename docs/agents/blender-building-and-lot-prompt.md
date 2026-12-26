@@ -7,11 +7,12 @@
 Участок: <Ш×Г тайлов | не указан>.
 Улицы: <стороны участка, выходящие на улицу: s, e … | не указано — считать s>.
 Участок — пожелания: <парковка на N машин, детская площадка, разгрузка для грузовиков, сквер … | по референсу>.
+Назначение и данные о здании: <жильё, офисы, школа …; число квартир, жителей, работников, если известно | определить по референсу>.
 ```
 
 ---
 
-Задача: по приложенным референсам сделать в Blender модель здания для городской игры в пиксель-арт стиле **и спланировать территорию участка вокруг него** (покрытия, парковки, деревья, площадки, лавочки). Модель автоматически переносится в игру: форма привязывается к игровой сетке, текстуры стилизуются под палитру игры, из неё строятся уровни детализации. Поэтому важны точная форма, малое число треугольников и аккуратные плоские текстуры в игровом масштабе, а не детализация геометрией.
+Задача: по приложенным референсам сделать в Blender модель здания для городской игры в пиксель-арт стиле, **спланировать территорию участка вокруг него** (покрытия, парковки, деревья, площадки, лавочки) **и предположить игровые параметры здания** (тип, этажность, жители и работники по уровням дохода — раздел «Игровые параметры»). Модель автоматически переносится в игру: форма привязывается к игровой сетке, текстуры стилизуются под палитру игры, из неё строятся уровни детализации. Поэтому важны точная форма, малое число треугольников и аккуратные плоские текстуры в игровом масштабе, а не детализация геометрией.
 
 Доступа к репозиторию и его инструментам у тебя нет и не требуется. Создай все файлы локально и обязательно выполни автономную проверку из раздела ниже. Не утверждай, что запускал полный импорт проекта. План участка и крышных пропсов — отдельные материалы для человека, который переносит их в игровое описание: `lot.json`, `roof-props.json` и `lot_top.png` не импортируются автоматически. Саму модель обрабатывает игровой пайплайн.
 
@@ -214,6 +215,22 @@
 - `notes.json` — по правилам ниже.
 - `lot.json`, `roof-props.json` и `lot_top.png` — план участка и крыши для ручной передачи. Импортёр ZIP пропускает эти файлы: обязательно передай их также отдельно вместе с архивом.
 
+## Игровые параметры (`notes.json` → `gameplay`) — предположи обязательно
+Ты внимательно изучаешь здание, поэтому оцени, как оно работает в городе. Это черновик: человек проверит его в Asset Studio. Данные из вводной (квартиры, жители, работники) важнее оценки.
+
+- `category` — тип здания: одна из категорий списка «Категории и теги» в конце инструкции. Этажность подкатегорий: жильё `low` 1–3, `medium` 4–9, `high` 10+; офисы и торговля `low` до 4 этажей включительно, `high` выше.
+- `tags` — только из того же списка.
+- `name` — `{ "en": …, "uk": … }`.
+- `floors` — число надземных этажей самой высокой массы.
+- `income` — уровни дохода, на участках которых уместно здание: `low`, `medium`, `high` (один или несколько). Панельные и старые дома — `low`/`medium`, современные и отделанные дорого — `medium`/`high`.
+- `growable` — `true` для типовой застройки, которая может сама вырастать в зонах; `false` для уникальных зданий: школы, больницы, ориентиры, башни-символы.
+- `residents` и `workers` — целые числа по уровням дохода жителей и работников: `{ "low": …, "medium": …, "high": … }`. Нулевые уровни можно не писать. Нежилому зданию `residents` не пиши; жилому `workers` пиши, только если есть консьержи, магазины на первом этаже и т. п.
+- `visitors` — посетители в сутки (для школы — ученики); `freight` — грузовые рейсы в сутки.
+- `capacity` — мест для услуг: `students`, `beds`, `seats`.
+- `reasoning` — коротко, как получены числа (площадь, этажи, норма на человека).
+
+Порядок оценки: полезная площадь ≈ площадь плана каждой массы × число этажей × 0,75. Жителей = площадь / норма: `low` 22 м², `medium` 30 м², `high` 45 м² на человека. Работников = площадь / норма: офисы 15 м², торговля 40 м², лёгкая промышленность 60 м², тяжёлая 80 м², склады 150 м² на человека. Округляй до разумных чисел; не выдавай оценку за точные данные.
+
 ## notes.json — строго по схеме
 Правила, на которых чаще всего ошибаются:
 - **Неизвестное значение — не писать поле вовсе, никогда не `null`.** Исключение — `pitch`, `ridge`, `slope_down` крыши: для неприменимых `null` допустим.
@@ -248,13 +265,24 @@
     { "kind": "roof_unit", "mass": "main", "position_m": [12, 12, 9.4], "size_m": [2, 2, 1.2], "material": "roof_unit" }
   ],
   "approximations": ["скруглённый угол заменён ступенькой из двух коробок"],
-  "assumptions": ["северный фасад повторяет южный без входа"]
+  "assumptions": ["северный фасад повторяет южный без входа"],
+  "gameplay": {
+    "name": { "en": "Brick House 8", "uk": "Цегляний будинок 8" },
+    "category": "residential/medium",
+    "tags": ["residential", "apartment"],
+    "floors": 8,
+    "income": ["low", "medium"],
+    "growable": true,
+    "residents": { "low": 30, "medium": 60 },
+    "visitors": 6,
+    "reasoning": ["крыло 800 м² × 3 этажа и башня ≈140 м² × 8 этажей, × 0,75 ≈ 2600 м²; около 30 м² на жителя"]
+  }
 }
 ```
 
 Полная JSON-схема (проверь файл ею перед сдачей, если есть возможность):
 ```json
-{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["schema"],"properties":{"schema":{"const":"building-ref-notes/1"},"footprint_tiles":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1,"maximum":20}},"main_facade":{"$ref":"#/$defs/side"},"masses":{"type":"array","items":{"type":"object","required":["name","bbox_m","floors","roof"],"properties":{"name":{"type":"string","minLength":1},"bbox_m":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[{"type":"number"},{"type":"number"},{"type":"number","exclusiveMinimum":0},{"type":"number","exclusiveMinimum":0}]},"floors":{"type":"integer","minimum":1,"maximum":60},"real_floor_height_m":{"$ref":"#/$defs/height"},"ground_floor_height_m":{"$ref":"#/$defs/height"},"roof":{"type":"object","required":["type"],"properties":{"type":{"enum":["flat","gable","shed","hip","pyramid","free"]},"pitch":{"enum":["1:4","1:2","1:1",null]},"ridge":{"enum":["x","y",null]},"slope_down":{"enum":["n","e","s","w",null]}}},"polygon_m":{"type":"array","minItems":3,"maxItems":16,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}}},"facades":{"type":"object","properties":{"n":{"$ref":"#/$defs/facade"},"e":{"$ref":"#/$defs/facade"},"s":{"$ref":"#/$defs/facade"},"w":{"$ref":"#/$defs/facade"}}},"materials":{"type":"array","items":{"type":"object","required":["role","hex"],"properties":{"role":{"type":"string","pattern":"^[a-z0-9_]+$"},"hex":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"where":{"type":"string"}}}},"details":{"type":"array","items":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"mass":{"type":"string"},"side":{"$ref":"#/$defs/side"},"position_m":{"$ref":"#/$defs/vector"},"size_m":{"$ref":"#/$defs/vector"},"material":{"type":"string"}}}},"approximations":{"$ref":"#/$defs/statements"},"assumptions":{"$ref":"#/$defs/statements"}},"$defs":{"side":{"enum":["n","e","s","w"]},"height":{"type":"number","exclusiveMinimum":0},"vector":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"facade":{"type":"object","properties":{"bays":{"type":"array","items":{"type":"integer","minimum":0}},"ground_floor":{"type":"string"},"notes":{"type":"string"}}},"statements":{"type":"array","items":{"type":"string"}}}}
+{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["schema"],"properties":{"schema":{"const":"building-ref-notes/1"},"footprint_tiles":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":1,"maximum":20}},"main_facade":{"$ref":"#/$defs/side"},"masses":{"type":"array","items":{"type":"object","required":["name","bbox_m","floors","roof"],"properties":{"name":{"type":"string","minLength":1},"bbox_m":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[{"type":"number"},{"type":"number"},{"type":"number","exclusiveMinimum":0},{"type":"number","exclusiveMinimum":0}]},"floors":{"type":"integer","minimum":1,"maximum":60},"real_floor_height_m":{"$ref":"#/$defs/height"},"ground_floor_height_m":{"$ref":"#/$defs/height"},"roof":{"type":"object","required":["type"],"properties":{"type":{"enum":["flat","gable","shed","hip","pyramid","free"]},"pitch":{"enum":["1:4","1:2","1:1",null]},"ridge":{"enum":["x","y",null]},"slope_down":{"enum":["n","e","s","w",null]}}},"polygon_m":{"type":"array","minItems":3,"maxItems":16,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}}},"facades":{"type":"object","properties":{"n":{"$ref":"#/$defs/facade"},"e":{"$ref":"#/$defs/facade"},"s":{"$ref":"#/$defs/facade"},"w":{"$ref":"#/$defs/facade"}}},"materials":{"type":"array","items":{"type":"object","required":["role","hex"],"properties":{"role":{"type":"string","pattern":"^[a-z0-9_]+$"},"hex":{"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"},"where":{"type":"string"}}}},"details":{"type":"array","items":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","minLength":1},"mass":{"type":"string"},"side":{"$ref":"#/$defs/side"},"position_m":{"$ref":"#/$defs/vector"},"size_m":{"$ref":"#/$defs/vector"},"material":{"type":"string"}}}},"approximations":{"$ref":"#/$defs/statements"},"assumptions":{"$ref":"#/$defs/statements"},"gameplay":{"type":"object","properties":{"name":{"type":"object","properties":{"en":{"type":"string","minLength":1},"uk":{"type":"string","minLength":1}}},"category":{"type":"string","pattern":"^[a-z0-9_]+(/[a-z0-9_]+)*$"},"tags":{"type":"array","items":{"type":"string","pattern":"^[a-z0-9_]+$"}},"floors":{"type":"integer","minimum":1,"maximum":60},"growable":{"type":"boolean"},"income":{"type":"array","items":{"enum":["low","medium","high"]}},"residents":{"$ref":"#/$defs/people"},"workers":{"$ref":"#/$defs/people"},"visitors":{"type":"integer","minimum":0},"freight":{"type":"integer","minimum":0},"capacity":{"type":"object","properties":{"students":{"type":"integer","minimum":0},"beds":{"type":"integer","minimum":0},"seats":{"type":"integer","minimum":0}}},"reasoning":{"$ref":"#/$defs/statements"}}}},"$defs":{"people":{"type":"object","properties":{"low":{"type":"integer","minimum":0},"medium":{"type":"integer","minimum":0},"high":{"type":"integer","minimum":0}}},"side":{"enum":["n","e","s","w"]},"height":{"type":"number","exclusiveMinimum":0},"vector":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},"facade":{"type":"object","properties":{"bays":{"type":"array","items":{"type":"integer","minimum":0}},"ground_floor":{"type":"string"},"notes":{"type":"string"}}},"statements":{"type":"array","items":{"type":"string"}}}}
 ```
 
 ## Автономная проверка перед сдачей — обязательно
@@ -282,4 +310,4 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 -
 - Материалы-объекты в `visual.glb` — только из списка ролей с допустимыми суффиксами; окна в текстуре — ровно цветами `glass` из заметок.
 - Сравни `iso.png` с референсом: пропорции, этажи, пролёты, объёмы, цвета. Исправь и пересними.
 - Участок: `lot.json` — валидный JSON; все покрытия и объекты внутри участка; пропсы и парковки не пересекают массы и друг друга (проверь на `lot_top.png` по сетке клеток); у каждой парковки размеры кратны месту и есть въезд асфальтом со стороны улицы; от главного входа дорожка до улицы; только ID из каталога.
-- В ответе: размер участка, массы и крыши, число треугольников, что упрощено, что предположено, **число мест парковки и состав участка**.
+- В ответе: размер участка, массы и крыши, число треугольников, что упрощено, что предположено, **число мест парковки и состав участка**, а также **игровые параметры** (категория, этажи, жители и работники по уровням дохода) с кратким обоснованием.

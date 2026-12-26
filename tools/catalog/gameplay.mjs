@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+export const INCOME_LEVELS = ["low", "medium", "high"];
 
 const GAMEPLAY_KEYS = [
   "schema",
@@ -7,10 +7,20 @@ const GAMEPLAY_KEYS = [
   "status",
   "category",
   "tags",
+  "floors",
+  "growable",
+  "income",
+  "residents",
+  "workers",
   "capacity",
   "trip_profile",
   "influence",
 ];
+
+const TRIP_KEYS = ["residents", "jobs", "visitors", "freight"];
+
+// Trip sources that the building's own people blocks feed.
+const PEOPLE_TRIPS = { residents: "residents", workers: "jobs" };
 
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -94,7 +104,24 @@ export function resolveGameplay(gameplayOrOptions, categoriesOrRegistry) {
     if (isPlainObject(defaults)) resolved = mergeGameplayValues(resolved, defaults);
   }
   resolved = mergeGameplayValues(resolved, gameplay);
-  return stripNulls(resolved);
+  return applyDerived(stripNulls(resolved), gameplay);
+}
+
+export function peopleTotal(block) {
+  return INCOME_LEVELS.reduce((sum, level) => sum + (block?.[level] ?? 0), 0);
+}
+
+// Explicit trip_profile values of the building win over its residents/workers totals.
+function applyDerived(resolved, gameplay) {
+  resolved.growable ??= true;
+  resolved.income ??= [...INCOME_LEVELS];
+  for (const [block, key] of Object.entries(PEOPLE_TRIPS)) {
+    if (!isPlainObject(resolved[block])) continue;
+    if (gameplay.trip_profile?.[key] !== undefined && gameplay.trip_profile?.[key] !== null) continue;
+    resolved.trip_profile ??= Object.fromEntries(TRIP_KEYS.map((name) => [name, 0]));
+    resolved.trip_profile[key] = peopleTotal(resolved[block]);
+  }
+  return resolved;
 }
 
 export function mergeGameplayValues(base, override) {
@@ -158,9 +185,4 @@ export function orderGameplayKeys(gameplay) {
     if (!Object.hasOwn(ordered, key)) ordered[key] = structuredClone(value);
   }
   return ordered;
-}
-
-export async function readRegistryJson(root, name) {
-  const path = `${root}/assets/registry/${name}.json`;
-  return JSON.parse(await readFile(path, "utf8"));
 }

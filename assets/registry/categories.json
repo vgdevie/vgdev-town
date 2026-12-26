@@ -8,6 +8,20 @@
         "trip_profile": { "residents": 40, "jobs": 0, "visitors": 2, "freight": 0 }
       }
     },
+    "residential/low": {
+      "name": { "en": "Low-rise residential", "uk": "Малоповерхове житло" },
+      "palette": 21,
+      "defaults": {
+        "trip_profile": { "residents": 24, "jobs": 0, "visitors": 1, "freight": 0 }
+      }
+    },
+    "residential/medium": {
+      "name": { "en": "Mid-rise residential", "uk": "Середньоповерхове житло" },
+      "palette": 23,
+      "defaults": {
+        "trip_profile": { "residents": 120, "jobs": 0, "visitors": 6, "freight": 0 }
+      }
+    },
     "residential/high": {
       "name": { "en": "High-rise residential", "uk": "Житло у висотній забудові" },
       "palette": 24,
@@ -20,6 +34,41 @@
       "palette": 46,
       "defaults": {
         "trip_profile": { "residents": 0, "jobs": 40, "visitors": 120, "freight": 2 }
+      }
+    },
+    "commercial/low": {
+      "name": { "en": "Local commerce", "uk": "Невелика торгівля" },
+      "palette": 45,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 20, "visitors": 80, "freight": 1 }
+      }
+    },
+    "commercial/high": {
+      "name": { "en": "Large commerce", "uk": "Великий комерційний центр" },
+      "palette": 47,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 120, "visitors": 400, "freight": 6 }
+      }
+    },
+    "office": {
+      "name": { "en": "Offices", "uk": "Офіси" },
+      "palette": 32,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 100, "visitors": 20, "freight": 1 }
+      }
+    },
+    "office/low": {
+      "name": { "en": "Low-rise offices", "uk": "Малоповерхові офіси" },
+      "palette": 31,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 60, "visitors": 10, "freight": 1 }
+      }
+    },
+    "office/high": {
+      "name": { "en": "Office towers", "uk": "Офісні вежі" },
+      "palette": 33,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 400, "visitors": 60, "freight": 3 }
       }
     },
     "civic": {
@@ -42,6 +91,65 @@
       "defaults": {
         "trip_profile": { "residents": 0, "jobs": 80, "visitors": 10, "freight": 12 }
       }
+    },
+    "industrial/light": {
+      "name": { "en": "Light industry", "uk": "Легка промисловість" },
+      "palette": 51,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 40, "visitors": 5, "freight": 6 }
+      }
+    },
+    "industrial/heavy": {
+      "name": { "en": "Heavy industry", "uk": "Важка промисловість" },
+      "palette": 53,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 120, "visitors": 5, "freight": 24 }
+      }
+    },
+    "logistics": {
+      "name": { "en": "Logistics", "uk": "Логістика" },
+      "palette": 60,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 40, "visitors": 5, "freight": 40 }
+      }
+    },
+    "mixed": {
+      "name": { "en": "Mixed use", "uk": "Змішана забудова" },
+      "palette": 58,
+      "defaults": {
+        "trip_profile": { "residents": 80, "jobs": 30, "visitors": 60, "freight": 1 }
+      }
+    },
+    "filler": {
+      "name": { "en": "Filler", "uk": "Фонова забудова" },
+      "palette": 8,
+      "defaults": {
+        "trip_profile": { "residents": 0, "jobs": 0, "visitors": 0, "freight": 0 }
+      }
+    },
+    "filler/residential": {
+      "name": { "en": "Residential filler", "uk": "Фонове житло" },
+      "palette": 20
+    },
+    "filler/commercial": {
+      "name": { "en": "Commercial filler", "uk": "Фонова торгівля" },
+      "palette": 44
+    },
+    "filler/office": {
+      "name": { "en": "Office filler", "uk": "Фонові офіси" },
+      "palette": 30
+    },
+    "filler/industrial": {
+      "name": { "en": "Industrial filler", "uk": "Фонова промисловість" },
+      "palette": 50
+    },
+    "filler/logistics": {
+      "name": { "en": "Logistics filler", "uk": "Фонова логістика" },
+      "palette": 61
+    },
+    "filler/mixed": {
+      "name": { "en": "Mixed filler", "uk": "Фонова змішана забудова" },
+      "palette": 59
     }
   }
 }

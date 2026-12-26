@@ -6,8 +6,16 @@
     "uk": "Industry-Factory"
   },
   "status": "approved",
-  "category": "industrial",
+  "category": "industrial/heavy",
   "tags": [
     "industrial"
-  ]
+  ],
+  "floors": 4,
+  "income": [
+    "low"
+  ],
+  "workers": {
+    "low": 45,
+    "medium": 15
+  }
 }

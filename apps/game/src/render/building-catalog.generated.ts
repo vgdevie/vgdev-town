@@ -10,7 +10,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Apartments Block 120",
     name: {"en":"Apartments Block 120","uk":"Житловий блок 120"},
     status: "approved",
-    category: "residential",
+    category: "residential/low",
     tags: ["residential","lowrise","apartment"],
   },
   {
@@ -21,7 +21,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Apartments Block 42",
     name: {"en":"Apartments Block 42","uk":"Житловий блок 42"},
     status: "approved",
-    category: "residential",
+    category: "residential/low",
     tags: ["residential","lowrise","apartment"],
   },
   {
@@ -32,7 +32,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Commercial Center Small",
     name: {"en":"Commercial Center Small","uk":"Commercial Center Small"},
     status: "approved",
-    category: "commercial",
+    category: "commercial/low",
     tags: ["commercial"],
   },
   {
@@ -43,7 +43,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Small Glass Office",
     name: {"en":"Small Glass Office","uk":"Малий скляний офіс"},
     status: "approved",
-    category: "commercial",
+    category: "office/low",
     tags: ["commercial","lowrise"],
   },
   {
@@ -54,8 +54,8 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Hrygorenka 19",
     name: {"en":"Hrygorenka 19","uk":"Григоренка 19"},
     status: "approved",
-    category: "residential",
-    tags: ["residential","lowrise","apartment"],
+    category: "residential/medium",
+    tags: ["residential","apartment"],
   },
   {
     assetId: "core:building/industry_factory",
@@ -65,7 +65,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Industry-Factory",
     name: {"en":"Industry-Factory","uk":"Industry-Factory"},
     status: "approved",
-    category: "industrial",
+    category: "industrial/heavy",
     tags: ["industrial"],
   },
   {
@@ -76,8 +76,8 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Industry small",
     name: {"en":"Industry small","uk":"Industry small"},
     status: "approved",
-    category: "industrial",
-    tags: [],
+    category: "industrial/light",
+    tags: ["industrial"],
   },
   {
     assetId: "core:building/korona_high_36",
@@ -87,7 +87,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Korona High 36",
     name: {"en":"Korona High 36","uk":"Корона 36"},
     status: "approved",
-    category: "commercial",
+    category: "commercial/high",
     tags: ["commercial","shopping","highrise"],
   },
   {

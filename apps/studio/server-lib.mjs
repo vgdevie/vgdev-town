@@ -53,7 +53,12 @@ export async function readBlenderPrompt(root) {
       },
     ),
   );
-  return `${prompt.trimEnd()}\n\n## Скрипты автономной проверки\n\n${files.join("\n\n")}\n`.replaceAll("\r\n", "\n");
+  const list = async (name) =>
+    Object.keys((await readJson(resolve(root, `assets/registry/${name}.json`)))[name])
+      .map((id) => `\`${id}\``)
+      .join(", ");
+  const lists = `## Категории и теги\n\nКатегории: ${await list("categories")}.\n\nТеги: ${await list("tags")}.`;
+  return `${prompt.trimEnd()}\n\n${lists}\n\n## Скрипты автономной проверки\n\n${files.join("\n\n")}\n`.replaceAll("\r\n", "\n");
 }
 
 export async function atomicWriteJson(target, value, options = {}) {
