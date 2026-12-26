@@ -294,7 +294,9 @@ test("shadow graphics settings are saved without reload @terrain", async ({
       return JSON.parse(raw).shadows;
     });
   await expect.poll(saved).toBe(false);
-  const normalBias = graphics.getByLabel("Shadow normal bias (world units)");
+  const normalBias = graphics.locator(
+    'select[aria-label="Shadow normal bias (world units)"]',
+  );
   await normalBias.selectOption("0.15625");
   await expect
     .poll(() =>
@@ -307,7 +309,9 @@ test("shadow graphics settings are saved without reload @terrain", async ({
     .toBe(0.15625);
   await shadows.check();
   await expect.poll(saved).toBe(true);
-  const quality = graphics.getByLabel("Shadow quality (map resolution)");
+  const quality = graphics.locator(
+    'select[aria-label="Shadow quality (map resolution)"]',
+  );
   await quality.selectOption("2048");
   await expect
     .poll(() =>

@@ -1,11 +1,13 @@
-import { GAME_CONSTANTS } from "@vgdev/shared";
+import { GAME_CONSTANTS, UI_AUDIO } from "@vgdev/shared";
 import {
   DEFAULT_GRAPHICS_SETTINGS,
   needsReload,
   type GraphicsSettings,
 } from "../render/graphics-settings";
+import { getAudioSettings, setAudioSettings } from "./audio-settings";
+import { enhanceSelect } from "./custom-select";
 import { UI_STRINGS } from "./strings";
-import { uiSfx } from "./ui-sfx";
+import { createKitIcon, type KitIcon } from "./town-panel";
 
 export interface GraphicsPanel {
   root: HTMLElement;
@@ -47,15 +49,26 @@ export function createGraphicsPanel(
   const form = document.createElement("div");
   form.className = "graphics-panel__form";
   let activeGroup: HTMLElement;
-  const beginGroup = (summary: string, open = false) => {
+  const beginGroup = (summary: string, icon: KitIcon, open = false) => {
     const details = document.createElement("details");
     details.className = "graphics-panel__group";
     details.open = open;
     const title = document.createElement("summary");
-    title.textContent = summary;
-    details.append(title);
+    title.append(
+      createKitIcon(icon),
+      document.createTextNode(summary),
+      createKitIcon("down"),
+    );
+    const rows = document.createElement("div");
+    rows.className = "graphics-panel__rows";
+    details.append(title, rows);
+    details.addEventListener("toggle", () => {
+      if (!details.open) return;
+      for (const other of form.querySelectorAll("details"))
+        if (other !== details) other.open = false;
+    });
     form.append(details);
-    activeGroup = details;
+    activeGroup = rows;
   };
 
   const commit = (next: GraphicsSettings) => {
@@ -64,10 +77,10 @@ export function createGraphicsPanel(
     for (const refresh of refreshers) refresh();
   };
 
-  beginGroup(strings.graphicsTitle, true);
+  beginGroup(strings.settingsGroupGraphics, "screen", true);
 
-  const addRow = (label: string, control: HTMLElement) => {
-    const row = document.createElement("label");
+  const addRow = (label: string, control: HTMLElement, element = "label") => {
+    const row = document.createElement(element);
     row.className = "graphics-panel__row";
     const text = document.createElement("span");
     text.textContent = label;
@@ -82,19 +95,22 @@ export function createGraphicsPanel(
     parse: (value: string) => GraphicsSettings[SelectKey],
   ) => {
     const select = document.createElement("select");
+    select.setAttribute("aria-label", label);
     for (const option of options) {
       const element = document.createElement("option");
       element.value = option.value;
       element.textContent = option.label;
       select.append(element);
     }
-    refreshers.push(() => {
-      select.value = String(pending[key]);
-    });
     select.addEventListener("change", () => {
       commit({ ...pending, [key]: parse(select.value) });
     });
-    addRow(label, select);
+    addRow(label, select, "div");
+    const render = enhanceSelect(select, { label });
+    refreshers.push(() => {
+      select.value = String(pending[key]);
+      render?.();
+    });
   };
 
   const addCheckbox = (key: CheckboxKey, label: string) => {
@@ -183,6 +199,38 @@ export function createGraphicsPanel(
     (value) => Number(value),
   );
 
+  const createRail = (
+    label: string,
+    min: number,
+    max: number,
+    step: number,
+    suffix: string,
+  ) => {
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    const value = document.createElement("output");
+    const control = document.createElement("span");
+    control.className = "graphics-panel__rail";
+    control.append(input, value);
+    const paint = () => {
+      value.value = `${input.value}${suffix}`;
+      const share = (Number(input.value) - min) / (max - min);
+      input.style.setProperty("--pct", `${share * 100}%`);
+    };
+    input.addEventListener("input", paint);
+    addRow(label, control);
+    return {
+      input,
+      set(next: number) {
+        input.value = String(next);
+        paint();
+      },
+    };
+  };
+
   const addRange = (
     key:
       | "decorationDensityPercent"
@@ -196,34 +244,13 @@ export function createGraphicsPanel(
     step: number,
     suffix: string,
   ) => {
-    const input = document.createElement("input");
-    let lastTick = 0;
-    input.type = "range";
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    const value = document.createElement("output");
-    const control = document.createElement("span");
-    control.append(input, value);
-    refreshers.push(() => {
-      input.value = String(pending[key]);
-      value.value = `${pending[key]}${suffix}`;
+    const rail = createRail(label, min, max, step, suffix);
+    refreshers.push(() => rail.set(pending[key]));
+    rail.input.addEventListener("change", () => {
+      commit({ ...pending, [key]: Number(rail.input.value) });
     });
-    input.addEventListener("input", () => {
-      value.value = `${input.value}${suffix}`;
-      const now = performance.now();
-      if (now - lastTick >= 85) {
-        lastTick = now;
-        uiSfx.unlock();
-        void uiSfx.play("tick");
-      }
-    });
-    input.addEventListener("change", () => {
-      commit({ ...pending, [key]: Number(input.value) });
-    });
-    addRow(label, control);
   };
-  beginGroup(strings.graphicsDecorationDensity, true);
+  beginGroup(strings.settingsGroupDetail, "layers");
   addRange(
     "decorationDensityPercent",
     strings.graphicsDecorationDensity,
@@ -246,7 +273,7 @@ export function createGraphicsPanel(
       " m",
     );
   }
-  beginGroup(strings.tripIntensity, true);
+  beginGroup(strings.settingsGroupTraffic, "map");
   addRange(
     "tripIntensity",
     strings.tripIntensity,
@@ -255,6 +282,18 @@ export function createGraphicsPanel(
     GAME_CONSTANTS.traffic.tripIntensity.controlStep,
     "×",
   );
+
+  beginGroup(strings.settingsGroupSound, "gear");
+  for (const [key, label] of [
+    ["musicPercent", strings.musicVolume],
+    ["sfxPercent", strings.sfxVolume],
+  ] as const) {
+    const rail = createRail(label, 0, 100, UI_AUDIO.volumeStepPercent, "%");
+    rail.set(getAudioSettings()[key]);
+    rail.input.addEventListener("input", () => {
+      setAudioSettings({ [key]: Number(rail.input.value) });
+    });
+  }
 
   const pixelRatio = document.createElement("p");
   const reloadNotice = document.createElement("p");

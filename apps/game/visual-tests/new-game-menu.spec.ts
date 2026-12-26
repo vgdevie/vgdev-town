@@ -72,6 +72,12 @@ async function openSettings(page: Page): Promise<void> {
   await expect(settings).toBeVisible();
 }
 
+async function openSettingsGroup(page: Page, name: string): Promise<void> {
+  await page
+    .locator(".graphics-panel__group summary", { hasText: name })
+    .click();
+}
+
 test("new game menu renders and validates seed @ui", async ({ page }) => {
   await page.goto("/");
 
@@ -83,7 +89,7 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
   );
   await openSettings(page);
   await expect(page.locator(".graphics-panel")).toBeVisible();
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Close" }).click();
   await openNewMap(page);
   await expect(page.locator("#seed-input")).toHaveValue("0");
   await expect(page.locator("#map-size")).toBeVisible();
@@ -442,6 +448,7 @@ test("LOD thresholds are independent and persist without reload @ui", async ({
 }) => {
   await page.goto("/");
   await openSettings(page);
+  await openSettingsGroup(page, "Detail");
   for (const [label, value] of [
     ["Decoration LOD (view height, m)", "40"],
     ["Vehicle LOD (view height, m)", "120"],
@@ -471,6 +478,7 @@ test("trip intensity persists without requiring a reload @ui @traffic", async ({
 }) => {
   await page.goto("/");
   await openSettings(page);
+  await openSettingsGroup(page, "Traffic");
   const intensity = page.getByLabel("Trip intensity");
   await expect(intensity).toHaveAttribute("min", "0");
   await expect(intensity).toHaveAttribute("max", "5");
@@ -479,6 +487,7 @@ test("trip intensity persists without requiring a reload @ui @traffic", async ({
   await expect(page.getByText("Some changes apply after reload.")).toBeHidden();
   await page.reload();
   await openSettings(page);
+  await openSettingsGroup(page, "Traffic");
   await expect(intensity).toHaveValue("2.5");
   await intensity.fill("0");
   await intensity.dispatchEvent("change");
@@ -578,8 +587,8 @@ test("a new highway autosave reloads with its saved chunks @ui", async ({
     "ready",
     { timeout: 90_000 },
   );
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
+  await page.locator(".pause-menu__main-menu").click();
   await expect(page.locator("#selected-city")).toHaveAttribute(
     "data-state",
     /^(load|enter)$/,
@@ -810,8 +819,8 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await tools.getByRole("button", { name: "Debug", exact: true }).click();
   await tools.getByRole("button", { name: "Home", exact: true }).click();
   await page.locator(".game-canvas").click({ position: { x: 450, y: 300 } });
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
+  await page.locator(".pause-menu__main-menu").click();
   await enterSelectedCity(page);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Tool path" })).toHaveText(

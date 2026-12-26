@@ -1,3 +1,5 @@
+import { createKitIcon } from "./town-panel";
+
 interface CustomSelectOptions {
   label: string;
 }
@@ -5,7 +7,7 @@ interface CustomSelectOptions {
 export function enhanceSelect(
   select: HTMLSelectElement,
   { label }: CustomSelectOptions,
-): void {
+): (() => void) | undefined {
   if (select.dataset.customSelect === "true") return;
   select.dataset.customSelect = "true";
   select.classList.add("vg-ui-select__native");
@@ -23,7 +25,7 @@ export function enhanceSelect(
   text.className = "vg-ui-select__text";
   const arrow = document.createElement("span");
   arrow.className = "vg-ui-select__arrow";
-  arrow.textContent = "▼";
+  arrow.append(createKitIcon("down"));
   button.append(text, arrow);
 
   const menu = document.createElement("div");
@@ -117,4 +119,6 @@ export function enhanceSelect(
   wrapper.append(select, button, menu);
   button.disabled = select.disabled;
   render();
+  // Call after assigning `select.value` from code.
+  return render;
 }

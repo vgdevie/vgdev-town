@@ -6,6 +6,8 @@ import type { CitySelection } from "./menu-planet/city-selection";
 import { generateCityName } from "./city-names";
 import { enhanceSelect } from "./custom-select";
 import { uiSfx } from "./ui-sfx";
+import { getAudioSettings, subscribeAudioSettings } from "./audio-settings";
+import { createKitIcon, createPanelHeader } from "./town-panel";
 
 export const MAP_PRESETS = ["plain", "coast", "river-valley"] as const;
 
@@ -129,6 +131,8 @@ export function createNewGameMenu(
   title.id = "new-game-title";
   title.tabIndex = -1;
   title.textContent = strings.settings;
+  const header = createPanelHeader(title, "gear", strings.panelClose);
+  panel.classList.add("town-panel");
 
   const form = document.createElement("form");
   form.className = "new-game-menu__form";
@@ -136,16 +140,13 @@ export function createNewGameMenu(
   const settings = document.createElement("section");
   settings.id = "settings-menu";
   settings.hidden = true;
-  const back = document.createElement("button");
-  back.type = "button";
-  back.textContent = strings.back;
   const showSettings = () => {
     panel.hidden = false;
     menuOptions.setAttribute("aria-expanded", "true");
     form.hidden = true;
     settings.hidden = false;
-    back.hidden = false;
     title.textContent = strings.settings;
+    header.setIcon("gear");
     panel.scrollTop = 0;
     title.focus({ preventScroll: true });
   };
@@ -154,12 +155,12 @@ export function createNewGameMenu(
     menuOptions.setAttribute("aria-expanded", "true");
     form.hidden = false;
     settings.hidden = true;
-    back.hidden = false;
     title.textContent = strings.newMap;
+    header.setIcon("map");
     cityNameInput.value = randomCityName();
+    panel.scrollTop = 0;
     title.focus({ preventScroll: true });
   };
-  back.hidden = true;
 
   const cityControls = document.createElement("nav");
   cityControls.className = "new-game-menu__city-controls";
@@ -205,14 +206,12 @@ export function createNewGameMenu(
     radio.name = "preset";
     radio.value = preset;
     radio.checked = preset === "coast";
-    radio.addEventListener("change", () => {
-      if (radio.checked) void uiSfx.play("select");
-    });
     label.append(radio, document.createTextNode(presetLabels[preset]));
     presetFieldset.append(label);
   }
 
   const seedLabel = document.createElement("label");
+  seedLabel.className = "new-game-menu__field";
   seedLabel.textContent = strings.newGameSeed;
   const seedRow = document.createElement("div");
   seedRow.className = "new-game-menu__seed-row";
@@ -226,10 +225,11 @@ export function createNewGameMenu(
   seedInput.setAttribute("aria-describedby", "seed-error");
   const randomButton = document.createElement("button");
   randomButton.type = "button";
-  randomButton.textContent = strings.newGameRandomSeed;
+  randomButton.className = "town-button town-button--square";
+  randomButton.setAttribute("aria-label", strings.newGameRandomSeed);
+  randomButton.title = strings.newGameRandomSeed;
+  randomButton.append(createKitIcon("dice"));
   randomButton.addEventListener("click", () => {
-    uiSfx.unlock();
-    void uiSfx.play("tap");
     seedInput.value = generateRandomSeed();
     seedError.hidden = true;
     seedInput.removeAttribute("aria-invalid");
@@ -238,6 +238,7 @@ export function createNewGameMenu(
   seedLabel.append(seedRow);
 
   const cityNameLabel = document.createElement("label");
+  cityNameLabel.className = "new-game-menu__field";
   cityNameLabel.textContent = strings.newGameCityName;
   const cityNameRow = document.createElement("span");
   cityNameRow.className = "new-game-menu__name-row";
@@ -249,19 +250,17 @@ export function createNewGameMenu(
   cityNameInput.autocomplete = "off";
   const regenerateName = document.createElement("button");
   regenerateName.id = "regenerate-city-name";
-  regenerateName.className = "new-game-menu__name-regenerate";
+  regenerateName.className = "town-button town-button--square";
   regenerateName.type = "button";
   regenerateName.setAttribute("aria-label", strings.regenerateCityName);
   regenerateName.title = strings.regenerateCityName;
-  regenerateName.append(createIcon("dice"));
+  regenerateName.append(createKitIcon("dice"));
   const randomCityName = () =>
     generateCityName(
       nameLanguage,
       selection.cities.map((city) => city.name),
     );
   regenerateName.addEventListener("click", () => {
-    uiSfx.unlock();
-    void uiSfx.play("tap");
     cityNameInput.value = randomCityName();
   });
   cityNameRow.append(cityNameInput, regenerateName);
@@ -274,6 +273,7 @@ export function createNewGameMenu(
   seedError.setAttribute("role", "alert");
 
   const sizeLabel = document.createElement("label");
+  sizeLabel.className = "new-game-menu__field";
   sizeLabel.textContent = strings.newGameMapSize;
   const sizeSelect = document.createElement("select");
   sizeSelect.id = "map-size";
@@ -324,6 +324,7 @@ export function createNewGameMenu(
   });
 
   const regionalLockLabel = document.createElement("label");
+  regionalLockLabel.className = "new-game-menu__bench";
   const regionalLockInput = document.createElement("input");
   regionalLockInput.id = "regional-highways-locked";
   regionalLockInput.name = "regional-highways-locked";
@@ -338,27 +339,40 @@ export function createNewGameMenu(
   const createButton = document.createElement("button");
   createButton.id = "create-world";
   createButton.type = "submit";
-  createButton.textContent = strings.newGameCreate;
+  createButton.dataset.sfx = "confirm";
+  createButton.append(
+    document.createTextNode(strings.newGameCreate),
+    createKitIcon("arrow"),
+  );
   actions.append(createButton);
+  const worldRow = document.createElement("div");
+  worldRow.className = "new-game-menu__world-row";
+  worldRow.append(sizeLabel, seedLabel);
   form.append(
-    presetFieldset,
     cityNameLabel,
-    seedLabel,
+    presetFieldset,
+    worldRow,
     seedError,
-    sizeLabel,
     trafficBenchLabel,
     trafficBenchVehiclesLabel,
     regionalLockLabel,
     actions,
   );
-  panel.append(title, form, settings, back);
+  const body = document.createElement("div");
+  body.className = "town-panel__body";
+  body.append(form, settings);
+  panel.append(header.root, body);
   root.append(brand, menuOptions, menuMusic, status, cityControls, panel);
   container.append(root);
 
   const audio = new Audio();
   audio.preload = "none";
   audio.loop = true;
-  audio.volume = MENU_PLANET.musicVolume;
+  const applyMusicVolume = ({ musicPercent }: { musicPercent: number }) => {
+    audio.volume = (MENU_PLANET.musicVolume * musicPercent) / 100;
+  };
+  applyMusicVolume(getAudioSettings());
+  signal.addEventListener("abort", subscribeAudioSettings(applyMusicVolume));
   let audioSourceAssigned = false;
   let musicWanted = true;
   let autoplayBlocked = false;
@@ -422,9 +436,7 @@ export function createNewGameMenu(
     "click",
     () => {
       status.textContent = "";
-      uiSfx.unlock();
       musicWanted = audio.paused;
-      uiSfx.setMuted(!musicWanted);
       if (musicWanted) void playMusic();
       else audio.pause();
     },
@@ -470,6 +482,7 @@ export function createNewGameMenu(
     cityActionLabel.textContent = text;
     selectedCity.dataset.state = action.kind;
     selectedCity.dataset.selectedCityId = selection.selectedId ?? "";
+    selectedCity.dataset.sfx = selection.selectedId ? "select" : "open";
     selectedCity.style.setProperty(
       "--progress",
       action.kind === "loading" ? `${action.percent}%` : "0%",
@@ -497,7 +510,6 @@ export function createNewGameMenu(
   selectedCity.addEventListener(
     "click",
     () => {
-      void uiSfx.play(selection.selectedId ? "select" : "open");
       if (!selection.selectedId) showNewMap();
       else onCityAction();
     },
@@ -507,22 +519,13 @@ export function createNewGameMenu(
     panel.hidden = true;
     form.hidden = true;
     settings.hidden = true;
-    back.hidden = true;
     menuOptions.setAttribute("aria-expanded", "false");
     menuOptions.focus({ preventScroll: true });
   }
-  back.addEventListener(
-    "click",
-    () => {
-      void uiSfx.play("close");
-      closePanel();
-    },
-    { signal },
-  );
+  header.close.addEventListener("click", closePanel, { signal });
   menuOptions.addEventListener(
     "click",
     () => {
-      void uiSfx.play(panel.hidden || settings.hidden ? "open" : "close");
       if (panel.hidden || settings.hidden) showSettings();
       else closePanel();
     },
@@ -538,7 +541,7 @@ export function createNewGameMenu(
         (event.target instanceof HTMLElement && event.target.isContentEditable)
       )
         return;
-      if (event.key === "Escape" && !panel.hidden) {
+      if (event.key === "Escape" && !panel.hidden && !event.defaultPrevented) {
         event.preventDefault();
         void uiSfx.play("close");
         closePanel();
@@ -585,7 +588,6 @@ export function createNewGameMenu(
           }
         : {}),
     };
-    void uiSfx.play("confirm");
     onCreate(options);
   });
 
@@ -596,7 +598,6 @@ export function createNewGameMenu(
       panel.hidden = true;
       form.hidden = true;
       settings.hidden = true;
-      back.hidden = true;
       menuOptions.setAttribute("aria-expanded", "false");
       root.hidden = false;
       brand.focus({ preventScroll: true });
@@ -632,7 +633,7 @@ export function createNewGameMenu(
     setLocked(locked) {
       menuLocked = locked;
       form.inert = locked;
-      back.disabled = locked;
+      header.close.disabled = locked;
       menuOptions.disabled = locked;
       menuMusic.disabled = locked;
       updateCityControls();
@@ -644,29 +645,6 @@ export function createNewGameMenu(
       updateMusicButton();
       root.removeEventListener("touchstart", preventPinch);
       root.removeEventListener("touchmove", preventPinch);
-      root.remove();
-    },
-  };
-}
-
-export function createMainMenuButton(
-  container: HTMLElement,
-  onReturn: () => void,
-): { root: HTMLButtonElement; dispose(): void } {
-  const strings = localeStrings();
-  const root = document.createElement("button");
-  root.id = "main-menu";
-  root.className = "main-menu-button";
-  root.type = "button";
-  root.append(createIcon("menu"));
-  root.setAttribute("aria-label", strings.mainMenu);
-  root.addEventListener("click", () => {
-    if (window.confirm(strings.confirmMainMenu)) onReturn();
-  });
-  container.append(root);
-  return {
-    root,
-    dispose() {
       root.remove();
     },
   };

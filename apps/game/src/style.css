@@ -1082,37 +1082,6 @@ body {
   opacity: 0.6;
 }
 
-.new-game-menu__name-row {
-  position: relative;
-  display: block;
-}
-
-.new-game-menu__name-row input {
-  box-sizing: border-box;
-  width: 100%;
-  padding-inline-end: 3rem;
-}
-
-.new-game-menu__name-regenerate {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 0;
-  display: grid;
-  width: 44px;
-  min-height: 44px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #263634;
-  cursor: pointer;
-}
-
-.new-game-menu__name-regenerate:focus-visible {
-  outline: 2px solid #f5a74c;
-  outline-offset: -2px;
-}
-
 #app[data-screen="menu"]
   > :not(
     .game-canvas,
@@ -1259,11 +1228,6 @@ body {
   pointer-events: auto;
   background: #eef2ef;
   color: #263634;
-}
-
-.new-game-menu--planet .new-game-menu__panel h2 {
-  margin-block: 0 0.75rem;
-  font-size: 1.25rem;
 }
 
 .new-game-menu h1 {

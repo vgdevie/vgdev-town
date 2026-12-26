@@ -5,7 +5,7 @@ export function createTimeControls(
   container: HTMLElement,
   onSpeedChange: (scale: number) => void,
   onError: (error: Error) => void,
-): { root: HTMLElement; dispose(): void } {
+): { root: HTMLElement; suspend(): () => void; dispose(): void } {
   const strings = navigator.language.toLowerCase().startsWith("ru")
     ? UI_STRINGS.ru
     : UI_STRINGS.en;
@@ -45,8 +45,20 @@ export function createTimeControls(
   root.append(pause, speed);
   container.append(root);
   refresh();
+  const send = (scale: number) => {
+    try {
+      onSpeedChange(scale);
+    } catch (error) {
+      onError(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
   return {
     root,
+    /** Stops the simulation without touching the buttons; returns the undo. */
+    suspend() {
+      send(0);
+      return () => send(paused ? 0 : fast ? 2 : 1);
+    },
     dispose() {
       root.remove();
     },

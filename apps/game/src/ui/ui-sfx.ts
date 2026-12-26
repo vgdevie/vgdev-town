@@ -9,6 +9,11 @@ export type UiSfxName =
   | "confirm"
   | "flight";
 
+import {
+  getAudioSettings,
+  subscribeAudioSettings,
+} from "./audio-settings";
+
 const basePath = "/assets/ui-v4/audio/";
 const files: Record<UiSfxName, string> = {
   tap: `${basePath}tap.wav`,
@@ -24,7 +29,8 @@ const files: Record<UiSfxName, string> = {
 
 class UiSfx {
   private context?: AudioContext;
-  private muted = false;
+  private volume = 1;
+  private master?: GainNode;
   private unlocked = false;
   private decoded = new Map<UiSfxName, Promise<AudioBuffer>>();
   private shortSources = new Set<AudioBufferSourceNode>();
@@ -32,20 +38,30 @@ class UiSfx {
   private flightGain?: GainNode;
 
   unlock(): void {
-    if (this.muted) return;
     if (typeof AudioContext === "undefined") return;
     this.context ??= new AudioContext();
     this.unlocked = true;
     if (this.context.state === "suspended") void this.context.resume();
   }
 
-  setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (muted) this.stopAll();
+  /** Master level of all interface sounds, 0..1. */
+  setVolume(volume: number): void {
+    this.volume = Math.min(1, Math.max(0, volume));
+    if (this.master) this.master.gain.value = this.volume;
+    if (this.volume === 0) this.stopAll();
+  }
+
+  private output(context: AudioContext): GainNode {
+    if (!this.master) {
+      this.master = context.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(context.destination);
+    }
+    return this.master;
   }
 
   private decode(name: UiSfxName): Promise<AudioBuffer> | undefined {
-    if (!this.unlocked || this.muted) return undefined;
+    if (!this.unlocked || this.volume === 0) return undefined;
     if (typeof AudioContext === "undefined") return undefined;
     this.context ??= new AudioContext();
     let promise = this.decoded.get(name);
@@ -69,10 +85,10 @@ class UiSfx {
     if (!promise) return;
     try {
       const buffer = await promise;
-      if (this.muted || !this.context) return;
+      if (this.volume === 0 || !this.context) return;
       const source = this.context.createBufferSource();
       source.buffer = buffer;
-      source.connect(this.context.destination);
+      source.connect(this.output(this.context));
       this.shortSources.add(source);
       source.addEventListener("ended", () => this.shortSources.delete(source));
       source.start();
@@ -82,19 +98,18 @@ class UiSfx {
   }
 
   async playFlight(id: string): Promise<void> {
-    if (this.muted) return;
     this.stopFlight();
     const promise = this.decode("flight");
     if (!promise) return;
     try {
       const buffer = await promise;
-      if (this.muted || !this.context || this.flightSource) return;
+      if (this.volume === 0 || !this.context || this.flightSource) return;
       const source = this.context.createBufferSource();
       const gain = this.context.createGain();
       gain.gain.value = 1;
       source.buffer = buffer;
       source.connect(gain);
-      gain.connect(this.context.destination);
+      gain.connect(this.output(this.context));
       this.flightSource = source;
       this.flightGain = gain;
       void id;
@@ -134,3 +149,5 @@ class UiSfx {
 }
 
 export const uiSfx = new UiSfx();
+uiSfx.setVolume(getAudioSettings().sfxPercent / 100);
+subscribeAudioSettings(({ sfxPercent }) => uiSfx.setVolume(sfxPercent / 100));

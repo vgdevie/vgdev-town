@@ -431,8 +431,8 @@ test("only the latest prepared city enters and owns its autosave @ui @chunks", a
   await expect
     .poll(async () => (await readSaves()).current)
     .toBe("layout-city-2");
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#main-menu").click();
+  await page.locator(".pause-menu__main-menu").click();
   await expect(page.locator("#new-game-menu")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".city-flight")).toHaveCount(0, {
     timeout: 30_000,
@@ -618,8 +618,8 @@ test("city flights cover both scene swaps and restore the selected city and came
         }),
     );
   const returnToPlanet = async () => {
-    page.once("dialog", (dialog) => dialog.accept());
     await page.locator("#main-menu").click();
+    await page.locator(".pause-menu__main-menu").click();
   };
   const assertReturned = async () => {
     await expect(app).toHaveAttribute("data-world-status", "menu");

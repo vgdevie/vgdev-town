@@ -11,6 +11,7 @@ export {
 } from "./building-validation-codes.js";
 export { ROAD_PROFILES } from "./road-profiles.js";
 export { PROP_EFFECTS } from "./prop-effects.js";
+export { UI_AUDIO } from "./ui-audio.js";
 export {
   MENU_PLANET,
   PLANET_MIN_CITY_DISTANCE_DEG,

@@ -127,7 +127,7 @@ test("main menu is on the left and legacy panels are opt-in @ui", async ({
 }) => {
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 60000 });
-  const menu = page.getByRole("button", { name: "Main menu" });
+  const menu = page.getByRole("button", { name: "Game menu" });
   const hammer = page.getByRole("button", { name: "Tools", exact: true });
   await expect(menu).toBeVisible({ timeout: 60000 });
   await expect(hammer).toBeVisible();
@@ -164,7 +164,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     await panel.evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     ),
-  ).toBe("rgba(38, 54, 52, 0.88)");
+  ).toBe("rgba(225, 235, 229, 0.94)");
   await expect(panel.locator(".build-tools__item")).toHaveText([
     "Roads",
     "Terrain",

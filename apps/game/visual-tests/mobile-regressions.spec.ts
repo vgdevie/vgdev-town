@@ -137,8 +137,8 @@ for (const loseSimulation of [false, true]) {
     await page.touchscreen.tap(195, 550);
     await expect(page.locator('[data-row="road-start-level"]')).toBeVisible();
     if (loseSimulation) {
-      page.once("dialog", (dialog) => dialog.accept());
       await page.locator("#main-menu").click();
+      await page.locator(".pause-menu__main-menu").click();
       const sign = page.locator("#selected-city");
       await expect(sign).toHaveAttribute("data-state", /^(load|enter)$/, {
         timeout: 30_000,

@@ -1,5 +1,8 @@
 import "./style.css";
 import "./ui/ui-v4.css";
+import "./ui/hud-v4.css";
+import { createPauseMenu, type PauseMenu } from "./ui/pause-menu";
+import { installUiSounds } from "./ui/ui-sounds";
 import { failStartupLoading, finishStartupLoading } from "./startup-loading";
 import { SimulationClient, SimulationError } from "./bridge/simulation-client";
 import { attachCameraControls, createCamera } from "./camera/camera-controller";
@@ -59,7 +62,6 @@ import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
 import { createTimeControls } from "./ui/time-controls";
 import {
-  createMainMenuButton,
   createNewGameMenu,
   generateRandomSeed,
   MAP_PRESETS,
@@ -408,7 +410,8 @@ overlay.setStatus(UI_STRINGS.en.rendererStarting);
 let simulationClient: SimulationClient | undefined;
 let disposeStreaming: (() => void) | undefined;
 let activeRenderer: Awaited<ReturnType<typeof createRenderer>> | undefined;
-let mainMenuButton: ReturnType<typeof createMainMenuButton> | undefined;
+let mainMenuButton: PauseMenu | undefined;
+let settingsSection: HTMLElement | undefined;
 let timeControls: ReturnType<typeof createTimeControls> | undefined;
 let newGameMenu: NewGameMenu | undefined;
 let savedSlot: SavedCitySlot | undefined;
@@ -2626,7 +2629,8 @@ async function startGame(
     timeControls.root.hidden = background;
     timeControls.root.inert = toolsLocked;
     mainMenuButton?.dispose();
-    mainMenuButton = createMainMenuButton(applicationRoot, () => {
+    const controls = timeControls;
+    const returnToPlanet = () => {
       if (cityFlightInProgress) return;
       cityFlightInProgress = true;
       leavingCity = true;
@@ -2702,6 +2706,11 @@ async function startGame(
           if (buildTools) buildTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });
+    };
+    mainMenuButton = createPauseMenu(applicationRoot, {
+      settings: settingsSection,
+      onPause: () => controls.suspend(),
+      onMainMenu: returnToPlanet,
     });
     mainMenuButton.root.hidden = background;
   }
@@ -3807,6 +3816,8 @@ const shouldStartDirectly =
 
 let applyGraphics: ((settings: GraphicsSettings) => void) | undefined;
 
+installUiSounds(document);
+
 if (isTestMode || waterPreview) {
   finishStartupLoading();
   void startGame().catch(reportStartError);
@@ -3855,6 +3866,7 @@ if (isTestMode || waterPreview) {
     const settings =
       newGameMenu.root.querySelector<HTMLElement>("#settings-menu");
     if (!settings) throw new Error("Settings menu was not found.");
+    settingsSection = settings;
     if (pwaPanel) settings.append(pwaPanel);
     graphicsPanel = createGraphicsPanel(settings, graphicsSettings, (next) => {
       saveGraphicsSettings(localStorage, next);

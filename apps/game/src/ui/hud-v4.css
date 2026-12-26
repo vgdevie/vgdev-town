@@ -1,0 +1,241 @@
+/* City-mode HUD in the UI kit style. Loaded after style.css and ui-v4.css. */
+
+.main-menu-button,
+.time-controls button,
+.compass-button,
+.perf-record-button,
+.mini-map__toggle,
+.build-tools__toggle,
+.build-tools__current,
+.build-tools__back,
+.tool-submenu__button,
+.traffic-debug__toggle,
+.traffic-debug button,
+.intersection-window__close,
+.perf-log__actions button,
+.pwa-notice button,
+.world-loading__actions button,
+.world-loading--background .world-loading__actions button {
+  box-sizing: border-box;
+  border: 2px solid var(--town-enamel-edge);
+  border-radius: 6px;
+  background: var(--town-enamel);
+  box-shadow:
+    inset 0 0 0 1px var(--town-enamel-light),
+    inset 0 -4px var(--town-enamel-edge),
+    0 2px 0 var(--town-ink);
+  color: var(--town-text-light);
+  font-family: Town, system-ui, sans-serif;
+  image-rendering: pixelated;
+}
+
+.time-controls button[aria-pressed="true"],
+.tool-submenu__button[aria-pressed="true"],
+.traffic-debug__layer[aria-pressed="true"],
+.traffic-debug__report[aria-pressed="true"],
+.build-tools__current[aria-pressed="true"],
+.build-tools__toggle[aria-expanded="true"],
+.mini-map__toggle[aria-expanded="true"] {
+  border-color: var(--town-amber-edge);
+  background: var(--town-amber);
+  box-shadow:
+    inset 0 0 0 1px #ffe9c6,
+    inset 0 -4px var(--town-amber-edge),
+    0 2px 0 var(--town-ink);
+  color: var(--town-ink);
+}
+
+.main-menu-button:active,
+.time-controls button:active,
+.compass-button:active,
+.perf-record-button:active,
+.mini-map__toggle:active,
+.build-tools__toggle:active,
+.build-tools__current:active,
+.tool-submenu__button:active,
+.traffic-debug button:active,
+.intersection-window__close:active {
+  translate: 0 2px;
+}
+
+.main-menu-button:focus-visible,
+.time-controls button:focus-visible,
+.compass-button:focus-visible,
+.perf-record-button:focus-visible,
+.mini-map__toggle:focus-visible,
+.mini-map__viewport:focus-visible,
+.build-tools button:focus-visible,
+.traffic-debug button:focus-visible,
+.intersection-window button:focus-visible,
+.intersection-window input:focus-visible {
+  outline: 3px solid var(--town-focus);
+  outline-offset: 2px;
+}
+
+.compass-button,
+.perf-record-button {
+  height: 2.75rem;
+}
+
+.compass-button {
+  width: 2.75rem;
+}
+
+.perf-record-button {
+  inset-inline-start: 4.25rem;
+}
+
+.perf-record-button[aria-pressed="true"] {
+  border-color: #5c1a12;
+  background: #b4452f;
+}
+
+/* Paper surfaces */
+.perf-log,
+.mini-map__panel,
+.intersection-window__dialog,
+.traffic-debug__panel,
+.pwa-notice {
+  border: 2px solid var(--town-ink);
+  border-radius: 6px;
+  background: var(--town-paper);
+  box-shadow:
+    inset 0 -4px #b4bead,
+    0 4px 0 var(--town-ink);
+  color: var(--town-ink);
+  font-family: Town, system-ui, sans-serif;
+}
+
+.perf-log__text {
+  border: 2px solid var(--town-ink);
+  border-radius: 4px;
+  background: var(--town-cream);
+  color: var(--town-ink);
+}
+
+.mini-map {
+  font-family: Town, system-ui, sans-serif;
+}
+
+.mini-map__canvas {
+  border: 2px solid var(--town-ink);
+}
+
+.mini-map__time {
+  border: 2px solid var(--town-enamel-edge);
+  background: var(--town-enamel);
+  color: var(--town-text-light);
+  font-family: Town, system-ui, sans-serif;
+}
+
+/* Build tools */
+.build-tools {
+  color: var(--town-ink);
+  font-family: Town, system-ui, sans-serif;
+}
+
+.build-tools__toggle,
+.build-tools__current {
+  color: var(--town-text-light);
+}
+
+.build-tools__panel {
+  border-inline-start: 3px solid var(--town-ink);
+  background-color: rgb(225 235 229 / 94%);
+  background-image:
+    linear-gradient(rgb(24 79 57 / 13%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(24 79 57 / 13%) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.build-tools__back {
+  justify-self: start;
+  padding: 0 0.75rem;
+}
+
+.build-tools__item {
+  border: 2px solid var(--town-ink);
+  border-radius: 6px;
+  background: var(--town-cream);
+  box-shadow: 0 2px 0 var(--town-ink);
+  color: var(--town-ink);
+  font: 0.75rem Town, system-ui, sans-serif;
+}
+
+.build-tools__item[aria-pressed="true"] {
+  border-color: var(--town-amber-edge);
+  background: var(--town-amber);
+  box-shadow:
+    inset 0 0 0 2px #ffe9c6,
+    0 2px 0 var(--town-amber-edge);
+}
+
+.tool-submenu__label {
+  font-family: Town, system-ui, sans-serif;
+}
+
+.tool-submenu__value {
+  border: 2px solid var(--town-ink);
+  border-radius: 6px;
+  background: var(--town-cream);
+  color: var(--town-ink);
+}
+
+/* Traffic debug */
+.traffic-debug {
+  font-family: Town, system-ui, sans-serif;
+}
+
+.traffic-debug__hint,
+.traffic-debug__stat dt {
+  color: #3c4a46;
+}
+
+.traffic-debug__route {
+  color: #14607a;
+}
+
+.traffic-debug__selection {
+  border-color: #a9bbb0;
+}
+
+.traffic-debug__stat {
+  border: 1px solid #a9bbb0;
+  background: var(--town-cream);
+}
+
+/* Intersection window */
+.intersection-window {
+  color: var(--town-ink);
+  font-family: Town, system-ui, sans-serif;
+}
+
+.intersection-window__header {
+  margin: -0.75rem -0.75rem 0.5rem;
+  padding: 0.4rem 0.4rem 0.4rem 0.75rem;
+  border-bottom: 3px solid var(--town-enamel-edge);
+  background: var(--town-enamel-dark);
+  box-shadow: inset 0 0 0 2px var(--town-trim);
+  color: var(--town-text-light);
+}
+
+.intersection-window__close {
+  flex: none;
+}
+
+.intersection-window__option input {
+  accent-color: var(--town-enamel);
+}
+
+.game-error {
+  border: 2px solid #5c1a12;
+  border-radius: 6px;
+  background: #b4452f;
+  box-shadow: 0 4px 0 var(--town-ink);
+  color: var(--town-text-light);
+  font: 0.95rem Town, system-ui, sans-serif;
+}
+
+.world-loading {
+  font-family: Town, system-ui, sans-serif;
+}
