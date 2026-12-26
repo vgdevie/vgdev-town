@@ -764,7 +764,6 @@ export const GAME_CONSTANTS = {
     sectionZones: 11,
     zonesSectionVersion: 1,
     zoneRectMaxTiles: 64,
-    maxBuildingsPerChunk: 256,
   },
   zones: {
     residentialLow: 1,
@@ -878,6 +877,8 @@ export const GAME_CONSTANTS = {
     placementOutlineWidthMeters: 0.3,
     sectionVersion: 1,
     maxBuildingsPerChunk: 256,
+    /** Bit of the instance `flags`: built by the game rather than by the player. */
+    autoFlag: 1,
     maxFootprintTiles: 20,
     maxIdBytes: 96,
     defaultFloorHeightPixels: 10,

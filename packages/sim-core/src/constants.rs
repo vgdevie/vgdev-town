@@ -751,7 +751,6 @@ pub mod world_format {
     pub const SECTION_ZONES: i32 = 11;
     pub const ZONES_SECTION_VERSION: i32 = 1;
     pub const ZONE_RECT_MAX_TILES: i32 = 64;
-    pub const MAX_BUILDINGS_PER_CHUNK: i32 = 256;
 }
 
 pub mod zones {
@@ -876,6 +875,7 @@ pub mod building {
     pub const PLACEMENT_OUTLINE_WIDTH_METERS: f64 = 0.3;
     pub const SECTION_VERSION: i32 = 1;
     pub const MAX_BUILDINGS_PER_CHUNK: i32 = 256;
+    pub const AUTO_FLAG: i32 = 1;
     pub const MAX_FOOTPRINT_TILES: i32 = 20;
     pub const MAX_ID_BYTES: i32 = 96;
     pub const DEFAULT_FLOOR_HEIGHT_PIXELS: i32 = 10;

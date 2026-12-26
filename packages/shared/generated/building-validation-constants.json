@@ -10,6 +10,7 @@
     "placementOutlineWidthMeters": 0.3,
     "sectionVersion": 1,
     "maxBuildingsPerChunk": 256,
+    "autoFlag": 1,
     "maxFootprintTiles": 20,
     "maxIdBytes": 96,
     "defaultFloorHeightPixels": 10,

@@ -33,9 +33,7 @@ pub fn decode_zones_section(input: &[u8]) -> Result<ZoneSection, FormatError> {
     if input.is_empty() {
         return Ok(ZoneSection::V1([0; 256]));
     }
-    if i32::from(input[0])
-        != crate::constants::world_format::ZONES_SECTION_VERSION
-    {
+    if i32::from(input[0]) != crate::constants::world_format::ZONES_SECTION_VERSION {
         return Ok(ZoneSection::Unknown(input.to_vec()));
     }
     if input.len() != 1 + 256 {

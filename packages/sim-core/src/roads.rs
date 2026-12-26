@@ -1133,6 +1133,26 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(result)
     }
 
+    /// The subset of `tiles` that any road piece covers.
+    pub(crate) fn road_covered_tiles(
+        &mut self,
+        tiles: &[(i32, i32)],
+    ) -> Result<BTreeSet<(i32, i32)>, WorldError> {
+        let index = catalog()?;
+        let wanted: BTreeSet<_> = tiles.iter().copied().collect();
+        let keys = candidate_anchor_chunks(index, self.bounds(), &wanted);
+        let (_, pieces) = existing_global_pieces(self, &keys)?;
+        let mut covered = BTreeSet::new();
+        for piece in &pieces {
+            covered.extend(
+                footprint_tiles(index, &piece.placed())?
+                    .into_iter()
+                    .filter(|tile| wanted.contains(tile)),
+            );
+        }
+        Ok(covered)
+    }
+
     pub fn place_road_pieces(
         &mut self,
         placements: &[PlacedRoad],
@@ -2428,27 +2448,7 @@ fn commit_road_changes<S: ChunkSource>(
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
-    let (mut edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
-    let zone_tiles = pieces
-        .iter()
-        .map(|piece| (i32::from(piece.piece.x), i32::from(piece.piece.z)))
-        .collect::<BTreeSet<_>>();
-    for zone_edit in world.clear_zones_at_tiles(&zone_tiles)? {
-        if let Some(road_edit) = edits
-            .iter_mut()
-            .find(|edit| edit.cx == zone_edit.cx && edit.cz == zone_edit.cz)
-        {
-            let mut road_after = decode_chunk(&road_edit.after)
-                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-            let zone_after = decode_chunk(&zone_edit.after)
-                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-            road_after.zones = zone_after.zones;
-            road_edit.after = encode_chunk(&road_after)
-                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
-        } else {
-            edits.push(zone_edit);
-        }
-    }
+    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
     apply_prepared_road_changes(world, edits)?;
     Ok(changed)
 }
@@ -2676,10 +2676,31 @@ fn prepare_road_changes<S: ChunkSource>(
     Ok((edits, changed.into_iter().collect()))
 }
 
+/// Global tiles that the edits cover with road and that had none before.
+fn newly_covered_tiles(edits: &[ChunkEdit]) -> Result<BTreeSet<(i32, i32)>, WorldError> {
+    let index = catalog()?;
+    let (mut before, mut after) = (BTreeSet::new(), BTreeSet::new());
+    for edit in edits {
+        for (encoded, tiles) in [(&edit.before, &mut before), (&edit.after, &mut after)] {
+            let data = decode_chunk(encoded)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let section = decode_roads_section(&data.roads)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            for piece in &section.pieces {
+                let road = global_road_piece(edit.cx, edit.cz, &section, piece.clone())?.placed();
+                tiles.extend(footprint_tiles(index, &road)?);
+            }
+        }
+    }
+    Ok(after.difference(&before).copied().collect())
+}
+
 fn apply_prepared_road_changes<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
-    edits: Vec<ChunkEdit>,
+    mut edits: Vec<ChunkEdit>,
 ) -> Result<(), WorldError> {
+    let covered = newly_covered_tiles(&edits)?;
+    world.clear_zones_under(&mut edits, &covered)?;
     world.validate_edit_chunks(&edits)?;
     for edit in &edits {
         world.put(edit.cx, edit.cz, edit.after.clone())?;

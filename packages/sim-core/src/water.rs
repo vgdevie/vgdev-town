@@ -306,8 +306,12 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
         }
         let mut edits = Vec::new();
+        let mut zoned = Vec::new();
         for (key, before) in originals {
             let after = &reader.chunks[&key];
+            if before.zones != after.zones {
+                zoned.push(key);
+            }
             if before != *after {
                 edits.push(ChunkEdit {
                     cx: key.0,
@@ -329,6 +333,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 self.release(edit.cx, edit.cz);
             }
         }
+        self.zone_changes.extend(zoned);
         if !edits.is_empty() {
             self.push_history(edits);
         }

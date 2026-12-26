@@ -8,12 +8,12 @@ use world_format::constants::{edge, world_format as limits};
 use world_format::directory::{SaveOutcome, WorldDirectory};
 use world_format::{
     decode_buildings_section, decode_chunk, decode_manifest, decode_manual_props,
-    decode_roads_section, encode_buildings_section, encode_chunk, encode_chunk_for_storage,
-    encode_manifest, encode_manual_props, encode_roads_section, decode_zones_section,
-    encode_zones_section, BuildingInstance, BuildingSection,
-    ChunkData, ChunkStorage, EdgeOverride, EdgeSide, EdgeWallType, FormatError, ManualProp,
-    ManualProps, MapBounds, MapSize, RoadPieceInstance, RoadSection, SourceKind, TripMarker,
-    TripMarkerKind, WorldDebug, WorldKind, WorldManifest, WorldSource, ZoneSection,
+    decode_roads_section, decode_zones_section, encode_buildings_section, encode_chunk,
+    encode_chunk_for_storage, encode_manifest, encode_manual_props, encode_roads_section,
+    encode_zones_section, BuildingInstance, BuildingSection, ChunkData, ChunkStorage, EdgeOverride,
+    EdgeSide, EdgeWallType, FormatError, ManualProp, ManualProps, MapBounds, MapSize,
+    RoadPieceInstance, RoadSection, SourceKind, TripMarker, TripMarkerKind, WorldDebug, WorldKind,
+    WorldManifest, WorldSource, ZoneSection,
 };
 
 fn manifest(kind: SourceKind) -> WorldManifest {
@@ -201,8 +201,17 @@ fn buildings_roundtrip_empty_maximum_and_unknown_versions() {
     let section = BuildingSection::V1 { ids, instances };
     let bytes = encode_buildings_section(&section).unwrap();
     assert_eq!(decode_buildings_section(&bytes).unwrap(), section);
+    let BuildingSection::V1 { ids, mut instances } = section else {
+        unreachable!()
+    };
+    instances.push(instances[0].clone());
+    assert!(matches!(
+        encode_buildings_section(&BuildingSection::V1 { ids, instances }),
+        Err(FormatError::InvalidBuildings("too many buildings"))
+    ));
 
     let unknown = BuildingSection::Unknown(vec![2, 0, 255]);
+
     let bytes = encode_buildings_section(&unknown).unwrap();
     assert_eq!(decode_buildings_section(&bytes).unwrap(), unknown);
     let chunk = ChunkData {
@@ -770,17 +779,11 @@ fn vegetation_suppression_roundtrips_and_v2_migrates_without_losing_opaque_data(
     let payload_v4 = &payload_v5[..payload_v5.len() - zones_section_len];
     let mut v4_original = original.clone();
     v4_original.zones.clear();
-    let v4 = file_with_payload_version(
-        payload_v4,
-        limits::MANUAL_PROPS_CHUNK_VERSION as u16,
-    );
+    let v4 = file_with_payload_version(payload_v4, limits::MANUAL_PROPS_CHUNK_VERSION as u16);
     assert_eq!(decode_chunk(&v4).unwrap(), v4_original);
     let manual_section_len = 5 + v4_original.manual_props.len();
     let payload_v3 = &payload_v4[..payload_v4.len() - manual_section_len];
-    let v3 = file_with_payload_version(
-        payload_v3,
-        limits::VEGETATION_CHUNK_VERSION as u16,
-    );
+    let v3 = file_with_payload_version(payload_v3, limits::VEGETATION_CHUNK_VERSION as u16);
     let mut v3_original = v4_original.clone();
     v3_original.manual_props.clear();
     assert_eq!(decode_chunk(&v3).unwrap(), v3_original);

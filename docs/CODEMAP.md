@@ -54,6 +54,7 @@ Game client
 - [render/trip-marker-overlay.ts](../apps/game/src/render/trip-marker-overlay.ts) — No module summary.
 - [render/vehicle-renderer.ts](../apps/game/src/render/vehicle-renderer.ts) — No module summary.
 - [render/water-material.ts](../apps/game/src/render/water-material.ts) — No module summary.
+- [startup-loading.ts](../apps/game/src/startup-loading.ts) — No module summary.
 - [streaming/bridge-geometry.ts](../apps/game/src/streaming/bridge-geometry.ts) — No module summary.
 - [streaming/chunk-buildings.ts](../apps/game/src/streaming/chunk-buildings.ts) — Reads placed building instances from an encoded world chunk (`buildings` section v1).
 - [streaming/chunk-fixture.ts](../apps/game/src/streaming/chunk-fixture.ts) — No module summary.
@@ -78,9 +79,12 @@ Game client
 - [test-scenes/registry.ts](../apps/game/src/test-scenes/registry.ts) — No module summary.
 - [test-scenes/road-previews.ts](../apps/game/src/test-scenes/road-previews.ts) — Defines the path and junction examples shared by previews and geometry tests.
 - [test-scenes/traffic-bench.ts](../apps/game/src/test-scenes/traffic-bench.ts) — No module summary.
+- [ui/audio-settings.ts](../apps/game/src/ui/audio-settings.ts) — No module summary.
 - [ui/autosave.ts](../apps/game/src/ui/autosave.ts) — No module summary.
 - [ui/building-tool.ts](../apps/game/src/ui/building-tool.ts) — No module summary.
 - [ui/city-names.ts](../apps/game/src/ui/city-names.ts) — No module summary.
+- [ui/confirm-dialog.ts](../apps/game/src/ui/confirm-dialog.ts) — No module summary.
+- [ui/custom-select.ts](../apps/game/src/ui/custom-select.ts) — No module summary.
 - [ui/debug-overlay.ts](../apps/game/src/ui/debug-overlay.ts) — No module summary.
 - [ui/debug-tools.ts](../apps/game/src/ui/debug-tools.ts) — No module summary.
 - [ui/demolition-tool.ts](../apps/game/src/ui/demolition-tool.ts) — No module summary.
@@ -100,6 +104,7 @@ Game client
 - [ui/mini-map-data.ts](../apps/game/src/ui/mini-map-data.ts) — No module summary.
 - [ui/mini-map.ts](../apps/game/src/ui/mini-map.ts) — No module summary.
 - [ui/new-game-menu.ts](../apps/game/src/ui/new-game-menu.ts) — No module summary.
+- [ui/pause-menu.ts](../apps/game/src/ui/pause-menu.ts) — No module summary.
 - [ui/perf-record-panel.ts](../apps/game/src/ui/perf-record-panel.ts) — No module summary.
 - [ui/road-tools.ts](../apps/game/src/ui/road-tools.ts) — No module summary.
 - [ui/strings.ts](../apps/game/src/ui/strings.ts) — No module summary.
@@ -108,7 +113,10 @@ Game client
 - [ui/tools/panel.ts](../apps/game/src/ui/tools/panel.ts) — No module summary.
 - [ui/tools/registry.ts](../apps/game/src/ui/tools/registry.ts) — No module summary.
 - [ui/tools/submenu.ts](../apps/game/src/ui/tools/submenu.ts) — No module summary.
+- [ui/town-panel.ts](../apps/game/src/ui/town-panel.ts) — No module summary.
 - [ui/traffic-debug-panel.ts](../apps/game/src/ui/traffic-debug-panel.ts) — No module summary.
+- [ui/ui-sfx.ts](../apps/game/src/ui/ui-sfx.ts) — No module summary.
+- [ui/ui-sounds.ts](../apps/game/src/ui/ui-sounds.ts) — No module summary.
 - [ui/worker-error.ts](../apps/game/src/ui/worker-error.ts) — No module summary.
 - [ui/world-loading.ts](../apps/game/src/ui/world-loading.ts) — No module summary.
 - [wasm-modules.d.ts](../apps/game/src/wasm-modules.d.ts) — No module summary.
@@ -123,6 +131,7 @@ Shared contracts and generated constants
 - [prop-effects.ts](../packages/shared/src/prop-effects.ts) — No module summary.
 - [road-catalog.ts](../packages/shared/src/road-catalog.ts) — No module summary.
 - [road-profiles.ts](../packages/shared/src/road-profiles.ts) — No module summary.
+- [ui-audio.ts](../packages/shared/src/ui-audio.ts) — Interface sound and music levels, in percent of the authored mix.
 - [worker-protocol.ts](../packages/shared/src/worker-protocol.ts) — No module summary.
 - [worker-runtime.ts](../packages/shared/src/worker-runtime.ts) — No module summary.
 
@@ -157,6 +166,7 @@ Rust simulation and road graph
 - [vegetation.rs](../packages/sim-core/src/vegetation.rs) — No module summary.
 - [water.rs](../packages/sim-core/src/water.rs) — A rational position on an edge, from its first corner to its second.
 - [world.rs](../packages/sim-core/src/world.rs) — Guarantees that unloaded chunks only reference the built-in road catalog.
+- [zones.rs](../packages/sim-core/src/zones.rs) — Zone layer of the world chunks.
 
 ### [packages/map-core](../packages/map-core)
 
@@ -183,6 +193,7 @@ Chunked world serialization
 - [manifest.rs](../packages/world-format/src/manifest.rs) — Inclusive global tile coordinates.
 - [props.rs](../packages/world-format/src/props.rs) — No module summary.
 - [roads.rs](../packages/world-format/src/roads.rs) — No module summary.
+- [zones.rs](../packages/world-format/src/zones.rs) — No module summary.
 
 ## Entry points and tests
 
@@ -236,6 +247,7 @@ Chunked world serialization
 - [test-scenes/traffic-bench.test.ts](../apps/game/src/test-scenes/traffic-bench.test.ts)
 - [ui/autosave.test.ts](../apps/game/src/ui/autosave.test.ts)
 - [ui/city-names.test.ts](../apps/game/src/ui/city-names.test.ts)
+- [ui/confirm-dialog.test.ts](../apps/game/src/ui/confirm-dialog.test.ts)
 - [ui/debug-overlay.test.ts](../apps/game/src/ui/debug-overlay.test.ts)
 - [ui/debug-tools.test.ts](../apps/game/src/ui/debug-tools.test.ts)
 - [ui/demolition-tool.test.ts](../apps/game/src/ui/demolition-tool.test.ts)
@@ -246,12 +258,14 @@ Chunked world serialization
 - [ui/mini-map-data.test.ts](../apps/game/src/ui/mini-map-data.test.ts)
 - [ui/mini-map.test.ts](../apps/game/src/ui/mini-map.test.ts)
 - [ui/new-game-menu.test.ts](../apps/game/src/ui/new-game-menu.test.ts)
+- [ui/pause-menu.test.ts](../apps/game/src/ui/pause-menu.test.ts)
 - [ui/road-tools.test.ts](../apps/game/src/ui/road-tools.test.ts)
 - [ui/terrain-tools.test.ts](../apps/game/src/ui/terrain-tools.test.ts)
 - [ui/time-controls.test.ts](../apps/game/src/ui/time-controls.test.ts)
 - [ui/tools/panel.test.ts](../apps/game/src/ui/tools/panel.test.ts)
 - [ui/tools/submenu.test.ts](../apps/game/src/ui/tools/submenu.test.ts)
 - [ui/traffic-debug-panel.test.ts](../apps/game/src/ui/traffic-debug-panel.test.ts)
+- [ui/ui-sfx.test.ts](../apps/game/src/ui/ui-sfx.test.ts)
 - [ui/world-loading.test.ts](../apps/game/src/ui/world-loading.test.ts)
 
 ### apps/game/visual-tests
@@ -273,6 +287,7 @@ Chunked world serialization
 - [road-meshes.spec.ts](../apps/game/visual-tests/road-meshes.spec.ts)
 - [road-planner.spec.ts](../apps/game/visual-tests/road-planner.spec.ts)
 - [road-tools.spec.ts](../apps/game/visual-tests/road-tools.spec.ts)
+- [startup-loading.spec.ts](../apps/game/visual-tests/startup-loading.spec.ts)
 - [terrain-history.spec.ts](../apps/game/visual-tests/terrain-history.spec.ts)
 - [terrain-shadows.spec.ts](../apps/game/visual-tests/terrain-shadows.spec.ts)
 - [terrain-tools.spec.ts](../apps/game/visual-tests/terrain-tools.spec.ts)
@@ -369,6 +384,7 @@ Chunked world serialization
 - [14. Чанки, стриминг, плавающее начало координат](specs/10-world/14-chunks-streaming.md)
 - [15. Генерация мира: текущее устройство](specs/10-world/15-current-world-generation.md)
 - [16. Слой зданий в мире (занятость)](specs/10-world/16-buildings-layer.md)
+- [17. Зоны, автозастройка и украшения остатков](specs/10-world/17-zones-growth.md)
 - [20. Модель дорожной сети](specs/20-roads-traffic/20-road-network-model.md)
 - [20a. Типы и куски дорог](specs/20-roads-traffic/20a-road-pieces.md)
 - [20b. Склейка и пересечения](specs/20-roads-traffic/20b-road-connections.md)

@@ -87,6 +87,17 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
   default: vi.fn(async () => {}),
   coreVersion: () => "test",
   FlatWorld: class {
+    private zoneChanges: number[] = [];
+    takeZoneChanges() {
+      return Int32Array.from(this.zoneChanges.splice(0));
+    }
+    setZone(minX: number, minZ: number) {
+      this.zoneChanges = [Math.floor(minX / 16), Math.floor(minZ / 16)];
+      return Int32Array.from(this.zoneChanges);
+    }
+    clearZone(minX: number, minZ: number) {
+      return this.setZone(minX, minZ);
+    }
     private readonly chunks = new Map<string, number>();
     private readonly undoStack: {
       changed: number[];
@@ -397,6 +408,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     free() {}
   },
   GeneratedWorld: class GeneratedWorldMock {
+    takeZoneChanges() {
+      return new Int32Array();
+    }
     setRegionalLocked() {}
     setTransitActiveRegions(regionsJson: string) {
       void regionsJson;
@@ -2042,6 +2056,17 @@ it("routes water painting and history, validates tiles and reports source errors
     },
   ]);
   expect(messages.filter((m) => m.t === "world.delta")).toHaveLength(4);
+  command({
+    t: "zone.set",
+    rect: { min: [0, 0], max: [1, 1] },
+    zone: "mixed",
+    density: "one",
+  });
+  await vi.waitFor(() =>
+    expect(messages.filter((m) => m.t === "world.delta").at(-1)).toMatchObject({
+      chunks: [[0, 0, ["zones"]]],
+    }),
+  );
 });
 
 it("edits through non-resident neighbours and sends data only for resident chunks", async () => {

@@ -19,6 +19,7 @@ declare module "*sim_core.js" {
       maxX: number,
       maxZ: number,
     ): Int32Array;
+    takeZoneChanges(): Int32Array;
     setTransitActiveRegions(regionsJson: string): void;
     transitVehicleIds(): BigUint64Array;
     transitCongestionData(): string;
@@ -109,6 +110,7 @@ declare module "*sim_core.js" {
       maxX: number,
       maxZ: number,
     ): Int32Array;
+    takeZoneChanges(): Int32Array;
     free(): void;
   }
 }

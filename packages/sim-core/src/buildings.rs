@@ -765,7 +765,9 @@ mod tests {
             .is_ok());
         assert_eq!(
             world.preview_building("core:building/new", (1, 1), (0, 0), 0),
-            Err(WorldError::EditRejected(EditRejection::TooManyBuildingTypes))
+            Err(WorldError::EditRejected(
+                EditRejection::TooManyBuildingTypes
+            ))
         );
     }
 }

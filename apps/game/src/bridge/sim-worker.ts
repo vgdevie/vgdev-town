@@ -468,6 +468,19 @@ function postChunkDeltas(
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
+  // Roads and water erase zones as a side effect, so the core reports them.
+  const zoned = world.takeZoneChanges();
+  const zonedKeys = new Set<string>();
+  for (let index = 0; index < zoned.length; index += 2) {
+    zonedKeys.add(`${zoned[index]},${zoned[index + 1]}`);
+  }
+  chunks = chunks.map(([cx, cz, kinds]) => [
+    cx,
+    cz,
+    zonedKeys.has(`${cx},${cz}`) && !kinds.includes("zones")
+      ? [...kinds, "zones"]
+      : kinds,
+  ]);
   trafficNetworkDirty ||= chunks.some(([, , kinds]) => kinds.includes("roads"));
   postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {

@@ -602,6 +602,10 @@ impl FlatWorld {
             .map_err(wasm_world_error)
     }
 
+    #[wasm_bindgen(js_name = takeZoneChanges)]
+    pub fn take_zone_changes(&mut self) -> Vec<i32> {
+        flatten_chunks(self.world.take_zone_changes())
+    }
 
     #[wasm_bindgen(js_name = setZone)]
     pub fn set_zone(
@@ -1425,6 +1429,11 @@ impl GeneratedWorld {
             .map_err(wasm_world_error)
     }
 
+    #[wasm_bindgen(js_name = takeZoneChanges)]
+    pub fn take_zone_changes(&mut self) -> Vec<i32> {
+        flatten_chunks(self.world.take_zone_changes())
+    }
+
     #[wasm_bindgen(js_name = setZone)]
     pub fn set_zone(
         &mut self,
@@ -1927,9 +1936,9 @@ pub fn decode_zones(encoded: Vec<u8>) -> Result<Vec<u8>, JsValue> {
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     match world_format::decode_zones_section(&chunk.zones) {
         Ok(world_format::ZoneSection::V1(codes)) => Ok(codes.to_vec()),
-        Ok(world_format::ZoneSection::Unknown(_)) => Err(JsValue::from_str(
-            "unsupported_zones_version",
-        )),
+        Ok(world_format::ZoneSection::Unknown(_)) => {
+            Err(JsValue::from_str("unsupported_zones_version"))
+        }
         Err(error) => Err(JsValue::from_str(&error.to_string())),
     }
 }

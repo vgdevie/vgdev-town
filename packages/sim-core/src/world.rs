@@ -335,6 +335,7 @@ pub struct ChunkWorld<S: ChunkSource> {
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
     pub(crate) markers: Vec<world_format::TripMarker>,
+    pub(crate) zone_changes: BTreeSet<(i32, i32)>,
     undo: Vec<HistoryEdit>,
     redo: Vec<HistoryEdit>,
 }
@@ -392,6 +393,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             modified: HashMap::new(),
             lane_graph_cache: crate::roads::LaneGraphCache::default(),
             markers: Vec::new(),
+            zone_changes: BTreeSet::new(),
             undo: Vec::new(),
             redo: Vec::new(),
         })
