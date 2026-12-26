@@ -124,6 +124,17 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     tags: ["civic","school","education"],
   },
   {
+    assetId: "core:building/solar_market_3x3",
+    directory: `${import.meta.env.BASE_URL}buildings/solar_market_3x3`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/solar_market_3x3/thumb.png`,
+    size: [3, 3],
+    label: "Solar Market",
+    name: {"en":"Solar Market","uk":"Сонячний маркет"},
+    status: "approved",
+    category: "commercial/low",
+    tags: ["commercial","shopping","lowrise"],
+  },
+  {
     assetId: "core:building/urlovska_tower_22",
     directory: `${import.meta.env.BASE_URL}buildings/urlovska_tower_22`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/urlovska_tower_22/thumb.png`,

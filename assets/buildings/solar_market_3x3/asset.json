@@ -1,0 +1,145 @@
+{
+  "id": "core:building/solar_market_3x3",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "size_px": [
+    96,
+    21,
+    96
+  ],
+  "description_hash": "93fcf680199c366e10a6b0f6e2c8514b2d41c3f3a3d417c0ae365c5e4ce9b5a6",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 504,
+      "meshes": 5,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          364,
+          416
+        ],
+        "emissive": [
+          364,
+          416
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 52,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          91,
+          104
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/roof_ac_compact",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_solar_pair",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "ac1",
+      "pos_px": [
+        17,
+        20,
+        78
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "ac2",
+      "pos_px": [
+        28,
+        20,
+        78
+      ],
+      "tags": [
+        "hvac"
+      ]
+    },
+    {
+      "id": "solar3",
+      "pos_px": [
+        49,
+        20,
+        69
+      ],
+      "tags": [
+        "solar"
+      ]
+    },
+    {
+      "id": "solar4",
+      "pos_px": [
+        62,
+        20,
+        69
+      ],
+      "tags": [
+        "solar"
+      ]
+    },
+    {
+      "id": "solar5",
+      "pos_px": [
+        75,
+        20,
+        69
+      ],
+      "tags": [
+        "solar"
+      ]
+    }
+  ],
+  "palette": "core"
+}

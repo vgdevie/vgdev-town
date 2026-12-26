@@ -1,0 +1,673 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "main",
+      "bbox_m": [
+        2.5,
+        12.5,
+        25.0,
+        16.25
+      ],
+      "floors": 2,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#efe3cc"
+    },
+    {
+      "role": "glass",
+      "hex": "#576978"
+    },
+    {
+      "role": "frame",
+      "hex": "#abb2b3"
+    },
+    {
+      "role": "plinth",
+      "hex": "#bd8965"
+    },
+    {
+      "role": "door",
+      "hex": "#394551"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#b44740"
+    },
+    {
+      "role": "roof",
+      "hex": "#b2ab9c"
+    },
+    {
+      "role": "parapet",
+      "hex": "#fff2db"
+    },
+    {
+      "role": "canopy",
+      "hex": "#bd3239"
+    },
+    {
+      "role": "canopy",
+      "hex": "#fff6df"
+    },
+    {
+      "role": "canopy",
+      "hex": "#969b9c"
+    },
+    {
+      "role": "roof",
+      "hex": "#bab3a4"
+    }
+  ],
+  "details": [
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "material": "parapet",
+      "position_m": [
+        2.5,
+        12.5,
+        6.25
+      ],
+      "size_m": [
+        25.0,
+        0.3125,
+        0.3125
+      ]
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "material": "parapet",
+      "position_m": [
+        2.5,
+        28.4375,
+        6.25
+      ],
+      "size_m": [
+        25.0,
+        0.3125,
+        0.3125
+      ]
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "material": "parapet",
+      "position_m": [
+        2.5,
+        12.8125,
+        6.25
+      ],
+      "size_m": [
+        0.3125,
+        15.625,
+        0.3125
+      ]
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "material": "parapet",
+      "position_m": [
+        27.1875,
+        12.8125,
+        6.25
+      ],
+      "size_m": [
+        0.3125,
+        15.625,
+        0.3125
+      ]
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "material": "parapet",
+      "position_m": [
+        12.1875,
+        12.8125,
+        6.25
+      ],
+      "size_m": [
+        0.3125,
+        7.8125,
+        0.3125
+      ]
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "material": "parapet",
+      "position_m": [
+        2.8125,
+        20.625,
+        6.25
+      ],
+      "size_m": [
+        9.6875,
+        0.3125,
+        0.3125
+      ]
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        7.1875,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        5.9375,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        16.25,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        16.5625,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        16.875,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        17.1875,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        17.5,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        17.8125,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        18.125,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        18.4375,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        18.75,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        19.0625,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        19.375,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        19.6875,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        20.0,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        20.3125,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        20.625,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        20.9375,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        21.25,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        21.5625,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        21.875,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        22.1875,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        22.5,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        22.8125,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        23.125,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        23.4375,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        23.75,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        24.0625,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "material": "canopy",
+      "position_m": [
+        24.375,
+        11.25,
+        2.8125
+      ],
+      "size_m": [
+        0.3125,
+        1.25,
+        0.3125
+      ],
+      "side": "s"
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        13,
+        3
+      ]
+    },
+    "e": {
+      "bays": [
+        0,
+        4
+      ]
+    },
+    "n": {
+      "bays": [
+        0,
+        6
+      ]
+    },
+    "w": {
+      "bays": [
+        7,
+        7
+      ]
+    }
+  },
+  "assumptions": [
+    "Северный фасад восстановлен с верхними окнами",
+    "Восточный фасад условный",
+    "Два уровня приняты по высоте остекления",
+    "Два кондиционера по заданию"
+  ],
+  "approximations": [
+    "Перепад кровли обозначен парапетом",
+    "Условная вывеска MART"
+  ],
+  "gameplay": {
+    "name": {
+      "en": "Solar Market",
+      "uk": "Сонячний маркет"
+    },
+    "category": "commercial/low",
+    "tags": [
+      "commercial",
+      "shopping",
+      "lowrise"
+    ],
+    "income": [
+      "medium"
+    ],
+    "growable": true,
+    "floors": 2,
+    "workers": {
+      "low": 12,
+      "medium": 3
+    },
+    "reasoning": [
+      "406,25 м² × 2 × 0,75 / 40 ≈ 15 сотрудников. 12 продавцов и 3 администратора."
+    ]
+  }
+}

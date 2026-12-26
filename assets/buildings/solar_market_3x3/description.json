@@ -1,0 +1,54 @@
+{
+  "id": "core:building/solar_market_3x3",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": { "palette": 63 },
+    "plaza": { "palette": 47 },
+    "asphalt": { "palette": 48 }
+  },
+  "footprint_tiles": [3, 3],
+  "sockets": [
+    { "id": "ac1", "mass": "main", "on": "roof", "tags": ["hvac"], "prop": { "asset": "core:prop/roof_ac_compact", "at_px": [17, 78], "heading": "n" } },
+    { "id": "ac2", "mass": "main", "on": "roof", "tags": ["hvac"], "prop": { "asset": "core:prop/roof_ac_compact", "at_px": [28, 78], "heading": "n" } },
+    { "id": "solar3", "mass": "main", "on": "roof", "tags": ["solar"], "prop": { "asset": "core:prop/roof_solar_pair", "at_px": [49, 69], "heading": "e" } },
+    { "id": "solar4", "mass": "main", "on": "roof", "tags": ["solar"], "prop": { "asset": "core:prop/roof_solar_pair", "at_px": [62, 69], "heading": "e" } },
+    { "id": "solar5", "mass": "main", "on": "roof", "tags": ["solar"], "prop": { "asset": "core:prop/roof_solar_pair", "at_px": [75, 69], "heading": "e" } }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [
+      { "material": "plaza", "rect_px": [24, 0, 16, 36] },
+      { "material": "asphalt", "rect_px": [0, 0, 24, 32] },
+      { "material": "asphalt", "rect_px": [40, 0, 56, 32] }
+    ],
+    "props": [
+      {
+        "id": "park0",
+        "kind": "parking",
+        "cells": [0, 2, 3, 2],
+        "aisle": "s",
+        "vehicle_class": "car",
+        "occupancy": 0.35
+      },
+      {
+        "id": "park40",
+        "kind": "parking",
+        "cells": [5, 2, 7, 2],
+        "aisle": "s",
+        "vehicle_class": "car",
+        "occupancy": 0.35
+      }
+    ]
+  }
+}

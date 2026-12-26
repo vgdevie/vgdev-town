@@ -474,6 +474,46 @@
       ]
     },
     {
+      "id": "core:building/solar_market_3x3",
+      "footprint": [
+        3,
+        3
+      ],
+      "tags": [
+        "commercial",
+        "shopping",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Solar Market",
+        "uk": "Сонячний маркет"
+      },
+      "status": "approved",
+      "category": "commercial/low",
+      "size_px": [
+        96,
+        21,
+        96
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "workers": {
+        "low": 12,
+        "medium": 3
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 15,
+        "visitors": 80,
+        "freight": 1
+      }
+    },
+    {
       "id": "core:building/urlovska_tower_22",
       "footprint": [
         6,

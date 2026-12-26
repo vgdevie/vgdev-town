@@ -1,0 +1,24 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/solar_market_3x3",
+  "name": {
+    "en": "Solar Market",
+    "uk": "Сонячний маркет"
+  },
+  "status": "approved",
+  "category": "commercial/low",
+  "tags": [
+    "commercial",
+    "shopping",
+    "lowrise"
+  ],
+  "floors": 2,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "workers": {
+    "low": 12,
+    "medium": 3
+  }
+}
