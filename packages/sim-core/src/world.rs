@@ -123,6 +123,9 @@ pub enum EditRejection {
     DemolishAreaTooLarge,
     DemolishLastConnection,
     UnsupportedPropsVersion,
+    UnsupportedZonesVersion,
+    ZoneRectTooLarge,
+    ZoneNothingToPaint,
     InvalidMarker,
     TooManyMarkers,
     RegionalLocked,
@@ -152,6 +155,9 @@ impl EditRejection {
             Self::DemolishAreaTooLarge => "demolish_area_too_large",
             Self::DemolishLastConnection => "demolish_last_connection",
             Self::UnsupportedPropsVersion => "unsupported_props_version",
+            Self::UnsupportedZonesVersion => "unsupported_zones_version",
+            Self::ZoneRectTooLarge => "zone_rect_too_large",
+            Self::ZoneNothingToPaint => "zone_nothing_to_paint",
             Self::InvalidMarker => "invalid_marker",
             Self::TooManyMarkers => "too_many_markers",
             Self::RegionalLocked => "regional_locked",
@@ -181,6 +187,9 @@ impl EditRejection {
             Self::DemolishAreaTooLarge => "demolition area exceeds the maximum size",
             Self::DemolishLastConnection => "demolition would remove the last external connection",
             Self::UnsupportedPropsVersion => "cannot edit unknown prop data",
+            Self::UnsupportedZonesVersion => "cannot edit unknown zones data",
+            Self::ZoneRectTooLarge => "zone rectangle exceeds 64 tiles",
+            Self::ZoneNothingToPaint => "zone rectangle has no paintable tiles",
             Self::InvalidMarker => "invalid trip marker",
             Self::TooManyMarkers => "too many trip markers",
             Self::RegionalLocked => "regional highway is locked",
@@ -349,6 +358,7 @@ pub(crate) struct HistoryDelta {
     pub(crate) roads: BTreeSet<(i32, i32)>,
     pub(crate) buildings: BTreeSet<(i32, i32)>,
     pub(crate) props: BTreeSet<(i32, i32)>,
+    pub(crate) zones: BTreeSet<(i32, i32)>,
     pub(crate) markers: BTreeSet<(i32, i32)>,
 }
 
@@ -359,6 +369,7 @@ impl HistoryDelta {
             .copied()
             .chain(self.buildings)
             .chain(self.props)
+            .chain(self.zones)
             .chain(self.markers)
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -494,6 +505,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             roads: BTreeSet::new(),
             buildings: BTreeSet::new(),
             props: BTreeSet::new(),
+            zones: BTreeSet::new(),
             markers: BTreeSet::new(),
         };
         for edit in edits {
@@ -509,6 +521,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
             if before.manual_props != after.manual_props {
                 changed.props.insert((edit.cx, edit.cz));
+            }
+            if before.zones != after.zones {
+                changed.zones.insert((edit.cx, edit.cz));
             }
             changed.roads.extend(crate::roads::changed_road_chunks(
                 self.bounds,

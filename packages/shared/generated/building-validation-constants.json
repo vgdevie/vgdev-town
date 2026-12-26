@@ -9,7 +9,7 @@
     "placementPreviewOpacity": 0.55,
     "placementOutlineWidthMeters": 0.3,
     "sectionVersion": 1,
-    "maxBuildingsPerChunk": 128,
+    "maxBuildingsPerChunk": 256,
     "maxFootprintTiles": 20,
     "maxIdBytes": 96,
     "defaultFloorHeightPixels": 10,

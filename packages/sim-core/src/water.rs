@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use world_format::{decode_chunk, encode_chunk, ChunkData, CHUNK_SIDE, TILE_COUNT};
+use world_format::{
+    decode_chunk, decode_zones_section, encode_chunk, encode_zones_section, ChunkData, ZoneSection,
+    CHUNK_SIDE, TILE_COUNT,
+};
 
 use crate::constants::{terrain, water};
 use crate::terrain::TerrainChunk;
@@ -289,6 +292,15 @@ impl<S: ChunkSource> ChunkWorld<S> {
             let bit = 1 << (index % u8::BITS as usize);
             if add {
                 data.water_mask[index / u8::BITS as usize] |= bit;
+                let section = decode_zones_section(&data.zones)
+                    .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+                if let ZoneSection::V1(mut zones) = section {
+                    let zone_index =
+                        z.rem_euclid(SIDE) as usize * CHUNK_SIDE + x.rem_euclid(SIDE) as usize;
+                    zones[zone_index] = 0;
+                    data.zones = encode_zones_section(&ZoneSection::V1(zones))
+                        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+                }
             } else {
                 data.water_mask[index / u8::BITS as usize] &= !bit;
             }

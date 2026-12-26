@@ -40,8 +40,11 @@ export async function encodeChunkFixture(
       new Uint8Array(Math.ceil(tileCount / 8)),
     ]);
   }
-  if (version === worldFormat.chunkVersion) {
+  if (version >= worldFormat.manualPropsChunkVersion) {
     sections.push([worldFormat.sectionManualProps, new Uint8Array()]);
+  }
+  if (version >= worldFormat.zonesChunkVersion) {
+    sections.push([worldFormat.sectionZones, new Uint8Array()]);
   }
   const heights = new DataView(sections[0][1].buffer);
   for (let z = 0; z < side; z++) {

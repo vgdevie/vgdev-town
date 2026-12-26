@@ -393,7 +393,7 @@ function postChunkData(
   currentWorld: SimulationWorld,
   cx: number,
   cz: number,
-  kinds: ("terrain" | "roads" | "buildings" | "props")[],
+  kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[],
 ): void {
   if (activeWorldId === undefined) throw new Error("World is not initialized.");
   const buffer = new Uint8Array(getChunk(currentWorld, cx, cz));
@@ -464,7 +464,7 @@ function postHistoryIfChanged(
 
 /** Sends data for changed chunks the client holds and a delta for all of them. */
 function postChunkDeltas(
-  chunks: [number, number, ("terrain" | "roads" | "buildings" | "props")[]][],
+  chunks: [number, number, ("terrain" | "roads" | "buildings" | "props" | "zones")[]][],
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
@@ -492,13 +492,13 @@ function postChunkDeltas(
 
 function postChangedChunks(
   changed: Int32Array,
-  kinds: ("terrain" | "roads" | "buildings" | "props")[] = ["terrain"],
+  kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[] = ["terrain"],
 ): void {
   if (changed.length % 2 !== 0) throw new Error("Invalid chunk change list.");
   const chunks: [
     number,
     number,
-    ("terrain" | "roads" | "buildings" | "props")[],
+    ("terrain" | "roads" | "buildings" | "props" | "zones")[],
   ][] = [];
   for (let index = 0; index < changed.length; index += 2) {
     chunks.push([changed[index], changed[index + 1], kinds]);
@@ -511,18 +511,19 @@ function postHistoryChanges(changed: Int32Array): void {
   const chunks: [
     number,
     number,
-    ("terrain" | "roads" | "buildings" | "props")[],
+    ("terrain" | "roads" | "buildings" | "props" | "zones")[],
   ][] = [];
   let markersChanged = false;
   for (let index = 0; index < changed.length; index += 3) {
     const mask = changed[index + 2];
     if (mask < 1 || mask > 31) throw new Error("Invalid history change kind.");
-    const kinds: ("terrain" | "roads" | "buildings" | "props")[] = [];
+    const kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[] = [];
     if ((mask & 1) !== 0) kinds.push("terrain");
     if ((mask & 2) !== 0) kinds.push("roads");
     if ((mask & 4) !== 0) kinds.push("buildings");
     if ((mask & 8) !== 0) kinds.push("props");
     markersChanged ||= (mask & 16) !== 0;
+    if ((mask & 32) !== 0) kinds.push("zones");
     chunks.push([changed[index], changed[index + 1], kinds]);
   }
   if (markersChanged) postDebugMarkers();
@@ -1612,6 +1613,48 @@ async function handleMessage(input: unknown): Promise<void> {
     const { add } = input;
     const tiles = Int32Array.from(input.tiles.flat());
     postChangedChunks(changeWorld(() => currentWorld.paintWater(tiles, add)));
+    return;
+  }
+
+  if (input.t === "zone.set" || input.t === "zone.clear") {
+    if (
+      !isRecord(input.rect) ||
+      !isTileCoordinate(input.rect.min) ||
+      !isTileCoordinate(input.rect.max) ||
+      (input.t === "zone.set" &&
+        (typeof input.zone !== "string" || typeof input.density !== "string"))
+    ) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: `Invalid "${input.t}" command.`,
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const rect = input.rect as {
+      min: readonly [number, number];
+      max: readonly [number, number];
+    };
+    const currentWorld = world;
+    const changed = changeWorld(() =>
+      input.t === "zone.set"
+        ? currentWorld.setZone(
+            rect.min[0],
+            rect.min[1],
+            rect.max[0],
+            rect.max[1],
+            input.zone as string,
+            input.density as string,
+          )
+        : currentWorld.clearZone(
+            rect.min[0],
+            rect.min[1],
+            rect.max[0],
+            rect.max[1],
+          ),
+    );
+    postChangedChunks(changed, ["zones"]);
     return;
   }
 

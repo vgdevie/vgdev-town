@@ -2428,7 +2428,27 @@ fn commit_road_changes<S: ChunkSource>(
     pieces: &[GlobalRoadPiece],
     touched: &BTreeSet<(i32, i32)>,
 ) -> Result<Vec<(i32, i32)>, WorldError> {
-    let (edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
+    let (mut edits, changed) = prepare_road_changes(world, original_chunks, pieces, touched)?;
+    let zone_tiles = pieces
+        .iter()
+        .map(|piece| (i32::from(piece.piece.x), i32::from(piece.piece.z)))
+        .collect::<BTreeSet<_>>();
+    for zone_edit in world.clear_zones_at_tiles(&zone_tiles)? {
+        if let Some(road_edit) = edits
+            .iter_mut()
+            .find(|edit| edit.cx == zone_edit.cx && edit.cz == zone_edit.cz)
+        {
+            let mut road_after = decode_chunk(&road_edit.after)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            let zone_after = decode_chunk(&zone_edit.after)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            road_after.zones = zone_after.zones;
+            road_edit.after = encode_chunk(&road_after)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+        } else {
+            edits.push(zone_edit);
+        }
+    }
     apply_prepared_road_changes(world, edits)?;
     Ok(changed)
 }

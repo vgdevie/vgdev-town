@@ -6,6 +6,7 @@ pub mod constants;
 mod manifest;
 mod props;
 mod roads;
+mod zones;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod directory;
@@ -27,6 +28,7 @@ pub use manifest::{
 };
 pub use props::{decode_manual_props, encode_manual_props, ManualProp, ManualProps};
 pub use roads::{decode_roads_section, encode_roads_section, RoadPieceInstance, RoadSection};
+pub use zones::{decode_zones_section, encode_zones_section, ZoneSection};
 
 #[derive(Debug)]
 pub enum FormatError {

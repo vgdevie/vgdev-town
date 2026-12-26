@@ -5,6 +5,20 @@ declare module "*sim_core.js" {
   export function decodeTerrainHeights(buffer: Uint8Array): Int16Array;
   export function decodeTerrainSurfaces(buffer: Uint8Array): Uint8Array;
   export class GeneratedWorld {
+    setZone(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      zone: string,
+      density: string,
+    ): Int32Array;
+    clearZone(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+    ): Int32Array;
     setTransitActiveRegions(regionsJson: string): void;
     transitVehicleIds(): BigUint64Array;
     transitCongestionData(): string;
@@ -81,6 +95,20 @@ declare module "*sim_core.js" {
     ): Int32Array;
     undo(): Int32Array;
     redo(): Int32Array;
+    setZone(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      zone: string,
+      density: string,
+    ): Int32Array;
+    clearZone(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+    ): Int32Array;
     free(): void;
   }
 }

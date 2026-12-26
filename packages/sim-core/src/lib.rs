@@ -19,6 +19,7 @@ pub mod traffic;
 pub mod vegetation;
 pub mod water;
 pub mod world;
+pub mod zones;
 
 use crate::road_catalog::RoadTriangle;
 use terrain::TerrainChunk;
@@ -206,6 +207,9 @@ fn flatten_history(delta: HistoryDelta) -> Vec<i32> {
     }
     for chunk in delta.props {
         *chunks.entry(chunk).or_insert(0) |= 8;
+    }
+    for chunk in delta.zones {
+        *chunks.entry(chunk).or_insert(0) |= 32;
     }
     for chunk in delta.markers {
         *chunks.entry(chunk).or_insert(0) |= 16;
@@ -594,6 +598,37 @@ impl FlatWorld {
     pub fn remove_building(&mut self, x: i32, z: i32) -> Result<Vec<i32>, JsValue> {
         self.world
             .remove_building(x, z)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
+
+    #[wasm_bindgen(js_name = setZone)]
+    pub fn set_zone(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        zone: &str,
+        density: &str,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .set_zone((min_x, min_z), (max_x, max_z), zone, density)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = clearZone)]
+    pub fn clear_zone(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .clear_zone((min_x, min_z), (max_x, max_z))
             .map(flatten_chunks)
             .map_err(wasm_world_error)
     }
@@ -1390,6 +1425,36 @@ impl GeneratedWorld {
             .map_err(wasm_world_error)
     }
 
+    #[wasm_bindgen(js_name = setZone)]
+    pub fn set_zone(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        zone: &str,
+        density: &str,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .set_zone((min_x, min_z), (max_x, max_z), zone, density)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = clearZone)]
+    pub fn clear_zone(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .clear_zone((min_x, min_z), (max_x, max_z))
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
     #[wasm_bindgen(js_name = demolishArea)]
     pub fn demolish_area(
         &mut self,
@@ -1854,6 +1919,19 @@ pub fn decode_vegetation_suppression(encoded: Vec<u8>) -> Result<Vec<u8>, JsValu
     let chunk = world_format::decode_chunk(&encoded)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     Ok(chunk.vegetation_suppression.to_vec())
+}
+
+#[wasm_bindgen(js_name = decodeZones)]
+pub fn decode_zones(encoded: Vec<u8>) -> Result<Vec<u8>, JsValue> {
+    let chunk = world_format::decode_chunk(&encoded)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    match world_format::decode_zones_section(&chunk.zones) {
+        Ok(world_format::ZoneSection::V1(codes)) => Ok(codes.to_vec()),
+        Ok(world_format::ZoneSection::Unknown(_)) => Err(JsValue::from_str(
+            "unsupported_zones_version",
+        )),
+        Err(error) => Err(JsValue::from_str(&error.to_string())),
+    }
 }
 
 #[wasm_bindgen(js_name = decodeTerrainWallMetadata)]

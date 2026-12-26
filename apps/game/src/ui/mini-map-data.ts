@@ -114,6 +114,7 @@ export async function decodeMiniMapChunk(
     (version !== GAME_CONSTANTS.worldFormat.chunkVersion &&
       version !== GAME_CONSTANTS.worldFormat.vegetationChunkVersion &&
       version !== GAME_CONSTANTS.worldFormat.edgeOverridesChunkVersion &&
+      version !== GAME_CONSTANTS.worldFormat.manualPropsChunkVersion &&
       version !== GAME_CONSTANTS.worldFormat.legacyChunkVersion)
   ) {
     throw new Error("Unsupported encoded chunk format for the mini-map.");
@@ -161,8 +162,11 @@ export async function decodeMiniMapChunk(
       GAME_CONSTANTS.worldFormat.sectionVegetationSuppression,
     );
   }
-  if (version === GAME_CONSTANTS.worldFormat.chunkVersion) {
+  if (version >= GAME_CONSTANTS.worldFormat.manualPropsChunkVersion) {
     requiredSections.push(GAME_CONSTANTS.worldFormat.sectionManualProps);
+  }
+  if (version >= GAME_CONSTANTS.worldFormat.zonesChunkVersion) {
+    requiredSections.push(GAME_CONSTANTS.worldFormat.sectionZones);
   }
   const seenSections = new Set<number>();
   let offset = 0;

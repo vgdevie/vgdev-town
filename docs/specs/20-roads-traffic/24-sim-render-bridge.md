@@ -28,6 +28,8 @@
 { t: "building.place", assetId, size: [w, d], origin, rotation, terrace: "none" }   // M1-12
 { t: "building.preview" | "building.commit", requestId, assetId, size: [w, d], origin, rotation, terrace: "none" }
 { t: "building.remove", tile }                                                       // M1-12
+{ t: "zone.set", rect: { min, max }, zone, density }                                  // C-59
+{ t: "zone.clear", rect: { min, max } }                                                // C-59
 { t: "sim.speed", value }
 { t: "sim.intensity", value }
 { t: "view.update", frustum: Float32Array(24), cameraChunk: [cx, cz], cameraLocal: [x, y, z] }  // ≤ 10 раз/с
@@ -129,6 +131,8 @@ history: { canUndo, canRedo } }` сообщает доступность по ф
   Клиент игнорирует состояние старого мира и отключает историю, пока мир не готов.
 - `kinds` включает `buildings` для каждого чанка, затронутого постановкой,
   удалением и undo/redo здания; соседние меши пересобирает очередь рендера.
+- `kinds` включает `zones` для каждого чанка, изменённого `zone.set`,
+  `zone.clear`, постройкой дороги/появлением воды и undo/redo зон.
 - Маска подавления деревьев входит в кодированный чанк (v3+) и считывается
   Mesh Worker. Изменение маски при сносе и undo/redo пересобирает `terrain`.
   Ручные пропсы хранятся в секции чанка v4; их изменения передают `props`

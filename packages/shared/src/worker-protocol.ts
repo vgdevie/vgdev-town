@@ -206,6 +206,16 @@ export type SimWorkerCommand =
       add: boolean;
     }
   | {
+      t: "zone.set";
+      rect: { min: TileCoordinate; max: TileCoordinate };
+      zone: "residential" | "commercial" | "office" | "industrial" | "logistics" | "mixed";
+      density: "low" | "medium" | "high" | "one";
+    }
+  | {
+      t: "zone.clear";
+      rect: { min: TileCoordinate; max: TileCoordinate };
+    }
+  | {
       t: "edge.override";
       tile: TileCoordinate;
       edge: EdgeSide;
