@@ -25,6 +25,17 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     tags: ["residential","lowrise","apartment"],
   },
   {
+    assetId: "core:building/building_ref_9",
+    directory: `${import.meta.env.BASE_URL}buildings/building_ref_9`,
+    thumbnail: `${import.meta.env.BASE_URL}buildings/building_ref_9/thumb.png`,
+    size: [1, 1],
+    label: "Gabled Terrace House",
+    name: {"en":"Gabled Terrace House","uk":"Будинок із терасою"},
+    status: "approved",
+    category: "residential/low",
+    tags: ["residential","lowrise"],
+  },
+  {
     assetId: "core:building/commercial_center_small",
     directory: `${import.meta.env.BASE_URL}buildings/commercial_center_small`,
     thumbnail: `${import.meta.env.BASE_URL}buildings/commercial_center_small/thumb.png`,

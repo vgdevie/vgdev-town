@@ -1,0 +1,102 @@
+{
+  "id": "core:building/building_ref_9",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "wall_main": {
+      "palette": 47
+    },
+    "wall_accent": {
+      "palette": 28
+    },
+    "frame": {
+      "palette": 24
+    },
+    "glass": {
+      "palette": 101
+    },
+    "door": {
+      "palette": 19
+    },
+    "plinth": {
+      "palette": 22
+    },
+    "roof": {
+      "palette": 52
+    },
+    "canopy": {
+      "palette": 50
+    },
+    "parapet": {
+      "palette": 26
+    },
+    "grass": {
+      "palette": 7
+    },
+    "paving": {
+      "palette": 58
+    },
+    "asphalt": {
+      "palette": 64
+    }
+  },
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "sockets": [],
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "paving",
+        "rect_px": [
+          9,
+          0,
+          8,
+          16
+        ]
+      },
+      {
+        "material": "paving",
+        "rect_px": [
+          17,
+          3,
+          6,
+          3
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          23,
+          0,
+          8,
+          16
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "garden",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          0,
+          0
+        ],
+        "heading": "n"
+      }
+    ]
+  },
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  }
+}

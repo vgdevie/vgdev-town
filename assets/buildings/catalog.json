@@ -84,6 +84,44 @@
       }
     },
     {
+      "id": "core:building/building_ref_9",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Gabled Terrace House",
+        "uk": "Будинок із терасою"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        28,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 2
+      },
+      "trip_profile": {
+        "residents": 2,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
       "id": "core:building/commercial_center_small",
       "footprint": [
         2,

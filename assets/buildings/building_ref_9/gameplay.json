@@ -1,0 +1,22 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/building_ref_9",
+  "name": {
+    "en": "Gabled Terrace House",
+    "uk": "Будинок із терасою"
+  },
+  "status": "approved",
+  "category": "residential/low",
+  "tags": [
+    "residential",
+    "lowrise"
+  ],
+  "floors": 2,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 2
+  }
+}

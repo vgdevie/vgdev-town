@@ -1,0 +1,77 @@
+{
+  "id": "core:building/building_ref_9",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "size_px": [
+    32,
+    28,
+    32
+  ],
+  "description_hash": "dc23c06e12d895bf8546f5804ba389f92e7c48de0473cf0da5ef5c34afe18c98",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 346,
+      "meshes": 4,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          268,
+          292
+        ],
+        "emissive": [
+          268,
+          292
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 70,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          67,
+          73
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 38,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [],
+  "palette": "core"
+}
