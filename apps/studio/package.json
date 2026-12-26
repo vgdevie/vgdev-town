@@ -11,6 +11,7 @@
   "dependencies": {
     "@babylonjs/core": "8.56.2",
     "@babylonjs/loaders": "8.56.2",
+    "@zip.js/zip.js": "2.27.0",
     "ajv": "8.17.1"
   },
   "devDependencies": {

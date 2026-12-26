@@ -9,6 +9,7 @@ import { createServer as createViteServer } from "vite";
 import {
   allowedStudioWrite,
   atomicWriteJson,
+  readBlenderAgentPackage,
   readBlenderPrompt,
   readJson,
   sha256,
@@ -169,6 +170,15 @@ export async function createStudioServer(options = {}) {
       }
       if (url.pathname === "/api/blender-prompt" && request.method === "GET") {
         return sendJson(response, 200, { text: await readBlenderPrompt(root) });
+      }
+      if (url.pathname === "/api/blender-agent-package" && request.method === "GET") {
+        const zip = await readBlenderAgentPackage(root);
+        response.writeHead(200, {
+          "content-type": "application/zip",
+          "content-disposition": 'attachment; filename="blender-agent-package.zip"',
+          "cache-control": "no-store",
+        });
+        return response.end(zip);
       }
       if (url.pathname === "/api/catalog" && request.method === "GET") {
         return sendJson(response, 200, await readJson(join(root, "assets/buildings/catalog.json")));

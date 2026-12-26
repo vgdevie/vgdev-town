@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { allowedStudioWrite, atomicWriteJson, assertStudioSha, readBlenderPrompt, sha256 } from "./server-lib.mjs";
+import { TextWriter, Uint8ArrayReader, ZipReader } from "@zip.js/zip.js/index-native.js";
+import { allowedStudioWrite, atomicWriteJson, assertStudioSha, readBlenderAgentPackage, readBlenderPrompt, sha256 } from "./server-lib.mjs";
 
 test("studio allowlist rejects paths outside gameplay and registries", () => {
   const root = "C:/repo";
@@ -70,6 +71,26 @@ test("prompt is read from the selected root each time and missing files fail", a
   await assert.rejects(readBlenderPrompt(root), { code: "ENOENT" });
 });
 
+test("agent package contains current complete validator files and instruction", async () => {
+  const project = join(import.meta.dirname, "..", "..");
+  const zip = new ZipReader(new Uint8ArrayReader(await readBlenderAgentPackage(project)));
+  const entries = await zip.getEntries();
+  assert.deepEqual(entries.map(({ filename }) => filename), [
+    "prompt.md", "validator/external_check.py", "validator/main.py",
+    "validator/check.py", "validator/material_roles.py",
+  ]);
+  const prompt = await readBlenderPrompt(project);
+  for (const entry of entries.slice(1)) {
+    const name = entry.filename.split("/")[1];
+    const actual = await entry.getData(new TextWriter());
+    const expected = prompt.split(`### ${name}\n\n\`\`\`python\n`)[1].split("\n```")[0];
+    assert.equal(actual.trimEnd(), expected);
+    assert.doesNotMatch(actual, /__VGDEV_RULES__|__VGDEV_NOTES_SCHEMA__/);
+  }
+  assert.match(await entries[0].getData(new TextWriter()), /validator/);
+  await zip.close();
+});
+
 test("downloaded scripts validate actual Blender exports and report mass mismatches", {
   skip: process.env.BLENDER_PATH ? false : "BLENDER_PATH is not set",
   timeout: 180_000,
@@ -78,14 +99,16 @@ test("downloaded scripts validate actual Blender exports and report mass mismatc
   const root = await mkdtemp(join(tmpdir(), "vgdev external check "));
   t.after(() => rm(root, { recursive: true, force: true }));
   const exec = promisify(execFile);
-  const prompt = await readBlenderPrompt(project);
+  const zip = new ZipReader(new Uint8ArrayReader(await readBlenderAgentPackage(project)));
+  const entries = await zip.getEntries();
   const validator = join(root, "validator");
   await mkdir(validator);
   for (const name of ["external_check.py", "main.py", "check.py", "material_roles.py"]) {
-    const section = prompt.split(`### ${name}\n\n\`\`\`python\n`)[1];
-    assert.ok(section, `missing ${name}`);
-    await writeFile(join(validator, name), section.split("\n```")[0]);
+    const entry = entries.find(({ filename }) => filename === `validator/${name}`);
+    assert.ok(entry, `missing ${name}`);
+    await writeFile(join(validator, name), await entry.getData(new TextWriter()));
   }
+  await zip.close();
   await exec(process.env.BLENDER_PATH, [
     "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
     "--python", join(project, "tools", "blender", "fixtures", "bundle.py"), "--", root,

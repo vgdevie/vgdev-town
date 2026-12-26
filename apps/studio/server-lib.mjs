@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
+import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/index-native.js";
 import { modelCheckRules } from "../../tools/blender/check-rules.mjs";
 
 export function sha256(value) {
@@ -30,7 +31,7 @@ export async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
-export async function readBlenderPrompt(root) {
+async function readBlenderPromptFiles(root) {
   const prompt = await readFile(
     resolve(root, "docs/agents/blender-building-and-lot-prompt.md"),
     "utf8",
@@ -49,7 +50,7 @@ export async function readBlenderPrompt(root) {
             .replace("__VGDEV_RULES__", JSON.stringify(JSON.stringify(modelCheckRules)))
             .replace("__VGDEV_NOTES_SCHEMA__", JSON.stringify(JSON.stringify(JSON.parse(schema))));
         }
-        return `### ${name}\n\n\`\`\`python\n${content.trimEnd()}\n\`\`\``;
+        return { name, content: `${content.trimEnd()}\n`.replaceAll("\r\n", "\n") };
       },
     ),
   );
@@ -58,7 +59,25 @@ export async function readBlenderPrompt(root) {
       .map((id) => `\`${id}\``)
       .join(", ");
   const lists = `## Категории и теги\n\nКатегории: ${await list("categories")}.\n\nТеги: ${await list("tags")}.`;
-  return `${prompt.trimEnd()}\n\n${lists}\n\n## Скрипты автономной проверки\n\n${files.join("\n\n")}\n`.replaceAll("\r\n", "\n");
+  return { instruction: `${prompt.trimEnd()}\n\n${lists}\n`.replaceAll("\r\n", "\n"), files };
+}
+
+export async function readBlenderPrompt(root) {
+  const { instruction, files } = await readBlenderPromptFiles(root);
+  const blocks = files.map(({ name, content }) =>
+    `### ${name}\n\n\`\`\`python\n${content.trimEnd()}\n\`\`\``,
+  );
+  return `${instruction}\n## Скрипты автономной проверки\n\n${blocks.join("\n\n")}\n`.replaceAll("\r\n", "\n");
+}
+
+export async function readBlenderAgentPackage(root) {
+  const { instruction, files } = await readBlenderPromptFiles(root);
+  const zip = new ZipWriter(new Uint8ArrayWriter());
+  await zip.add("prompt.md", new TextReader(instruction));
+  for (const { name, content } of files) {
+    await zip.add(`validator/${name}`, new TextReader(content));
+  }
+  return zip.close();
 }
 
 export async function atomicWriteJson(target, value, options = {}) {

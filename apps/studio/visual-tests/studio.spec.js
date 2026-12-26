@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { TextWriter, Uint8ArrayReader, ZipReader } from "@zip.js/zip.js/index-native.js";
 
 test("studio opens catalog, table, card and JSON screens", async ({ page }) => {
   await page.goto("/");
@@ -110,6 +111,38 @@ test("catalog downloads the latest prompt as a Markdown file", async ({ page }) 
   expect(Buffer.concat(chunks).toString("utf8")).toBe(version);
   await expect(page.getByRole("status")).toHaveText("Prompt downloaded.");
   await expect(page.getByLabel("Blender agent prompt")).toHaveValue(version);
+});
+
+test("catalog downloads the real agent package with validator files", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blender agent prompt" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download agent package (.zip)" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("blender-agent-package.zip");
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const zip = new ZipReader(new Uint8ArrayReader(Buffer.concat(chunks)));
+  const entries = await zip.getEntries();
+  expect(entries.map(({ filename }) => filename)).toEqual([
+    "prompt.md", "validator/external_check.py", "validator/main.py",
+    "validator/check.py", "validator/material_roles.py",
+  ]);
+  const script = await entries[1].getData(new TextWriter());
+  expect(script).toContain("VGDEV_EXTERNAL_CHECK");
+  expect(script).not.toContain("__VGDEV_NOTES_SCHEMA__");
+  await zip.close();
+  await expect(page.getByRole("status")).toHaveText("Agent package downloaded.");
+});
+
+test("catalog reports agent package download errors", async ({ page }) => {
+  await page.route("**/api/blender-agent-package", (route) =>
+    route.fulfill({ status: 500, json: { message: "Validator unavailable" } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Blender agent prompt" }).click();
+  await page.getByRole("button", { name: "Download agent package (.zip)" }).click();
+  await expect(page.getByRole("status")).toContainText("Validator unavailable");
 });
 
 test("catalog copies the real prompt into the system clipboard", async ({ page, context }) => {

@@ -74,10 +74,11 @@ function renderShell() {
     </dialog>
     <dialog id="blender-prompt-dialog" class="dialog prompt-dialog">
       <h2>Blender agent prompt</h2>
-      <p>Copy or download this instruction and send it with your reference images.</p>
+      <p>Recommended: download the agent package and send the ZIP with your reference images. It includes the validator as separate files.</p>
       <textarea id="blender-prompt-text" aria-label="Blender agent prompt" readonly></textarea>
       <p id="blender-prompt-status" role="status"></p>
       <div class="dialog-actions">
+        <button id="download-blender-package" class="primary">Download agent package (.zip)</button>
         <button id="copy-blender-prompt" class="primary">Copy prompt</button>
         <button id="download-blender-prompt" class="secondary">Download prompt</button>
         <button id="close-blender-prompt" class="secondary">Close</button>
@@ -158,16 +159,19 @@ async function openBlenderPrompt() {
   const status = document.getElementById("blender-prompt-status");
   const copy = document.getElementById("copy-blender-prompt");
   const download = document.getElementById("download-blender-prompt");
+  const packageButton = document.getElementById("download-blender-package");
   text.value = "";
   status.textContent = "Loading prompt…";
   copy.disabled = true;
   download.disabled = true;
+  packageButton.disabled = true;
   dialog.showModal();
   try {
     text.value = (await api("/api/blender-prompt")).text;
     status.textContent = "";
     copy.disabled = false;
     download.disabled = false;
+    packageButton.disabled = false;
   } catch (error) {
     status.textContent = `Unable to load prompt: ${error.message}`;
   }
@@ -177,10 +181,25 @@ document.addEventListener("click", async (event) => {
   if (event.target.id === "close-blender-prompt") {
     document.getElementById("blender-prompt-dialog").close();
   }
-  if (!["copy-blender-prompt", "download-blender-prompt"].includes(event.target.id)) return;
+  if (!["copy-blender-prompt", "download-blender-prompt", "download-blender-package"].includes(event.target.id)) return;
   const text = document.getElementById("blender-prompt-text");
   const status = document.getElementById("blender-prompt-status");
   try {
+    if (event.target.id === "download-blender-package") {
+      const response = await fetch("/api/blender-agent-package");
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || error.code || "Studio request failed");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "blender-agent-package.zip";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = "Agent package downloaded.";
+      return;
+    }
     text.value = (await api("/api/blender-prompt")).text;
     if (event.target.id === "copy-blender-prompt") {
       await navigator.clipboard.writeText(text.value);
@@ -195,7 +214,8 @@ document.addEventListener("click", async (event) => {
       status.textContent = "Prompt downloaded.";
     }
   } catch (error) {
-    status.textContent = `Unable to ${event.target.id === "copy-blender-prompt" ? "copy" : "download"} the latest prompt: ${error.message}. Reload the prompt and copy it manually.`;
+    const packageDownload = event.target.id === "download-blender-package";
+    status.textContent = `Unable to ${event.target.id === "copy-blender-prompt" ? "copy" : "download"} ${packageDownload ? "the agent package" : "the latest prompt"}: ${error.message}.${packageDownload ? "" : " Reload the prompt and copy it manually."}`;
   }
 });
 
