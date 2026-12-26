@@ -57,11 +57,19 @@ async function openSettings(page: Page) {
   const navigation = page.locator("#main-menu:visible, #menu-options:visible");
   await expect(navigation).toBeVisible({ timeout: 30_000 });
   if ((await navigation.getAttribute("id")) === "main-menu") {
-    page.once("dialog", (dialog) => dialog.accept());
     await navigation.click();
+    await page.locator(".pause-menu__main-menu").click();
   }
   await page.locator("#menu-options").click();
-  await page.locator(".pwa-panel summary").click();
+  await expect(page.locator(".pwa-panel")).toBeVisible();
+}
+
+async function answerUpdate(page: Page, answer: "accept" | "cancel") {
+  await page.locator(`.confirm-dialog__${answer}`).click();
+}
+
+function buildId(page: Page) {
+  return page.locator(".pwa-panel").getAttribute("data-build-id");
 }
 
 test.beforeEach(async ({ page }) => {
@@ -97,7 +105,6 @@ test("update controls are available from the menu before starting a game @pwa", 
 }) => {
   await page.goto("/");
   await page.locator("#menu-options").click();
-  await page.locator(".pwa-panel summary").click();
   await expect(
     page.getByRole("button", { name: "Check for updates" }),
   ).toBeVisible();
@@ -106,7 +113,7 @@ test("update controls are available from the menu before starting a game @pwa", 
     "up to date",
     { timeout: 30000 },
   );
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("#menu-options-panel")).toBeHidden();
 });
 
@@ -148,48 +155,43 @@ test("A remains active until confirmation; other clients block activation @pwa",
   await expect(page.locator(".pwa-panel")).toBeHidden();
   await expect(page.locator(".pwa-notice")).toBeHidden();
   await openSettings(page);
-  const build = page.locator(".pwa-panel details p").first();
-  const initial = await build.textContent();
-  if (!initial) throw new Error("Missing build ID.");
-  const initialId = initial.replace("Build: ", "");
+  const initialId = await buildId(page);
+  if (!initialId) throw new Error("Missing build ID.");
+  const panel = page.locator(".pwa-panel");
   await expect
     .poll(() => workerLogs.some((line) => line.includes(initialId)))
     .toBe(true);
   await release(page, "B");
   await page.getByRole("button", { name: "Check for updates" }).click();
-  const update = page
-    .locator(".pwa-panel")
-    .getByRole("button", { name: "Update app" });
+  const update = panel.getByRole("button", { name: "Update app" });
   await expect(update).toBeVisible({ timeout: 30000 });
-  expect(await build.textContent()).toBe(initial);
-  page.once("dialog", (dialog) => dialog.dismiss());
+  expect(await buildId(page)).toBe(initialId);
   await update.click();
+  await answerUpdate(page, "cancel");
   await expect(update).toBeVisible();
-  expect(await build.textContent()).toBe(initial);
+  expect(await buildId(page)).toBe(initialId);
   const other = await context.newPage();
   await other.goto("/");
   await other.waitForFunction(
     () => navigator.serviceWorker.controller !== null,
   );
-  page.once("dialog", (dialog) => dialog.accept());
   await update.click();
-  await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
-    "Close other tabs",
-  );
-  expect(await build.textContent()).toBe(initial);
+  await answerUpdate(page, "accept");
+  await expect(panel.getByRole("status")).toContainText("Close other tabs");
+  expect(await buildId(page)).toBe(initialId);
   await other.close();
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(update).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
-  await Promise.all([page.waitForURL("/"), update.click()]);
-  await expect(build).not.toHaveText(initial, { timeout: 30000 });
+  await update.click();
+  await Promise.all([page.waitForURL("/"), answerUpdate(page, "accept")]);
+  await expect(panel).not.toHaveAttribute("data-build-id", initialId, {
+    timeout: 30000,
+  });
   await resumeSavedCity(page);
-  const updated = await build.textContent();
+  const updated = await buildId(page);
   if (!updated) throw new Error("Missing updated build ID.");
   await expect
-    .poll(() =>
-      workerLogs.some((line) => line.includes(updated.replace("Build: ", ""))),
-    )
+    .poll(() => workerLogs.some((line) => line.includes(updated)))
     .toBe(true);
   expect(navigations).toBe(2);
 });
@@ -219,27 +221,29 @@ test("rollback is detected as another distinct build @pwa", async ({
 }) => {
   await ready(page);
   await openSettings(page);
-  const build = page.locator(".pwa-panel details p").first();
-  const original = await build.textContent();
+  const panel = page.locator(".pwa-panel");
+  const original = await buildId(page);
   await release(page, "B");
   await page.getByRole("button", { name: "Check for updates" }).click();
-  const update = page
-    .locator(".pwa-panel")
-    .getByRole("button", { name: "Update app" });
+  const update = panel.getByRole("button", { name: "Update app" });
   await expect(update).toBeVisible({ timeout: 30000 });
-  page.once("dialog", (dialog) => dialog.accept());
   await update.click();
+  await answerUpdate(page, "accept");
   if (!original) throw new Error("Missing initial build ID.");
-  await expect(build).not.toHaveText(original, { timeout: 30000 });
-  const second = await build.textContent();
+  await expect(panel).not.toHaveAttribute("data-build-id", original, {
+    timeout: 30000,
+  });
+  const second = await buildId(page);
   await release(page, "C");
   await openSettings(page);
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(update).toBeVisible({ timeout: 30000 });
-  page.once("dialog", (dialog) => dialog.accept());
   await update.click();
+  await answerUpdate(page, "accept");
   if (!second) throw new Error("Missing second build ID.");
-  await expect(build).not.toHaveText(second, { timeout: 30000 });
+  await expect(panel).not.toHaveAttribute("data-build-id", second, {
+    timeout: 30000,
+  });
 });
 
 test("cached shell and WASM start offline @pwa", async ({ page, context }) => {
@@ -294,10 +298,7 @@ test("incomplete new WASM precache leaves the old app usable @pwa", async ({
 }) => {
   await ready(page);
   await openSettings(page);
-  const initial = await page
-    .locator(".pwa-panel details p")
-    .first()
-    .textContent();
+  const initial = await buildId(page);
   await release(page, "B", "missing");
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
@@ -308,9 +309,7 @@ test("incomplete new WASM precache leaves the old app usable @pwa", async ({
     },
   );
 
-  expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
-    initial,
-  );
+  expect(await buildId(page)).toBe(initial);
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
     "data-renderer",
     /WebGL2|WebGPU/,
@@ -322,10 +321,7 @@ test("corrupted WASM with a valid MIME type does not replace the old version @pw
 }) => {
   await ready(page);
   await openSettings(page);
-  const initial = await page
-    .locator(".pwa-panel details p")
-    .first()
-    .textContent();
+  const initial = await buildId(page);
   await release(page, "B", "corrupt");
   await page.getByRole("button", { name: "Check for updates" }).click();
   await expect(page.locator(".pwa-panel").getByRole("status")).toContainText(
@@ -335,9 +331,7 @@ test("corrupted WASM with a valid MIME type does not replace the old version @pw
       ignoreCase: true,
     },
   );
-  expect(await page.locator(".pwa-panel details p").first().textContent()).toBe(
-    initial,
-  );
+  expect(await buildId(page)).toBe(initial);
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
     "data-renderer",
     /WebGL2|WebGPU/,

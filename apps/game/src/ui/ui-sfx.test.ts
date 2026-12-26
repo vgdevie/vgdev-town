@@ -10,7 +10,7 @@ describe("UI SFX", () => {
 
   it("stays silent at zero volume", async () => {
     uiSfx.setVolume(0);
-    await expect(uiSfx.playFlight("test-flight")).resolves.toBeUndefined();
+    await expect(uiSfx.playFlight()).resolves.toBeUndefined();
     expect(() => uiSfx.stopFlight()).not.toThrow();
   });
 });

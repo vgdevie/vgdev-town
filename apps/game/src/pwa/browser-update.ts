@@ -33,7 +33,6 @@ function messageRecord(value: unknown): Record<string, unknown> {
 export function createBrowserBackend(
   registration: ServiceWorkerRegistration,
   canvas: HTMLCanvasElement,
-  compass: HTMLButtonElement,
   lockTools: (locked: boolean) => void = () => {},
 ): UpdateBackend {
   return {
@@ -86,7 +85,6 @@ export function createBrowserBackend(
     now: () => Date.now(),
     lock: (locked) => {
       canvas.inert = locked;
-      compass.disabled = locked;
       lockTools(locked);
     },
     reload: () => location.reload(),
@@ -95,7 +93,6 @@ export function createBrowserBackend(
 
 export async function registerPwa(
   canvas: HTMLCanvasElement,
-  compass: HTMLButtonElement,
   onState: ConstructorParameters<typeof UpdateManager>[2],
   lockTools: (locked: boolean) => void = () => {},
 ): Promise<UpdateManager> {
@@ -104,7 +101,7 @@ export async function registerPwa(
     updateViaCache: "none",
   });
   const manager = new UpdateManager(
-    createBrowserBackend(registration, canvas, compass, lockTools),
+    createBrowserBackend(registration, canvas, lockTools),
     __BUILD_ID__,
     onState,
   );

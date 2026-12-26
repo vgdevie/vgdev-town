@@ -45,7 +45,7 @@ export class TrafficGateOverlay {
     context.lineWidth = 4;
     context.stroke();
     context.fillStyle = "#ffffff";
-    context.font = "bold 36px sans-serif";
+    context.font = "bold 36px ui-monospace, monospace";
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.fillText("G", 32, 32);

@@ -78,7 +78,7 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
   await expect(
     page.getByRole("heading", { name: "VGDev Town", exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".compass-button")).toBeHidden();
+  await expect(page.locator(".compass-button")).toHaveCount(0);
   const planet = page.locator(".city-planet-menu__canvas");
   await expect(planet).toHaveCSS("image-rendering", "pixelated");
   await expect(planet).toHaveAttribute("width", "195");
@@ -109,10 +109,12 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
     "true",
   );
 
+  // On phones the window starts at the top and covers the header buttons.
+  await page.locator("#menu-options-panel .town-panel__close").click();
   await page.locator("#menu-options").click();
   await expect(page.locator(".graphics-panel")).toBeVisible();
   await expect(page.locator(".new-game-menu__form")).toBeHidden();
-  await page.locator("#menu-options").click();
+  await page.locator("#menu-options-panel .town-panel__close").click();
   await expect(page.locator(".new-game-menu__panel")).toBeHidden();
   expect(errors).toEqual([]);
 });

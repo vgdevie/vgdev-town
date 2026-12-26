@@ -218,6 +218,7 @@
 | [E-02](E-extras/E-02.md) | Открытие импортированных карт в игре | E | agent+human | B-03, B-08, E-01 | standard | todo |
 | [E-03](E-extras/E-03.md) | Экспериментальный бесконечный мир | E | agent+human | B-05, B-09, B-11 | standard | todo |
 | [E-04](E-extras/E-04.md) | Меню нового города и настройки по эскизу, стайл кит HUD, окно паузы, звуки интерфейса | E | agent | — | standard | review |
+| [E-05](E-extras/E-05.md) | Правки UI: пауза, звук облаков, единый шрифт, HUD, обновление PWA без системных диалогов | E | agent | — | standard | review |
 
 ### Поток T
 

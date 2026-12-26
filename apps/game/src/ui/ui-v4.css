@@ -1,24 +1,13 @@
-@font-face {
-  font-family: "Town";
-  src: url("/assets/ui-v4/fonts/pixelify-sans-latin-600-normal.woff2")
-    format("woff2");
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  unicode-range: U+0000-024F, U+2000-206F;
-}
-
-@font-face {
-  font-family: "Town";
-  src: url("/assets/ui-v4/fonts/pixelify-sans-cyrillic-600-normal.woff2")
-    format("woff2");
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  unicode-range: U+0400-052F;
+/* One font for the whole interface: that of the planet menu city button.
+   Overrides the per-component font declarations. */
+body,
+body * {
+  font-family: var(--app-font) !important;
+  font-weight: 700 !important;
 }
 
 :root {
+  --app-font: ui-monospace, monospace;
   --town-ink: #192e2c;
   --town-enamel: #205c43;
   --town-enamel-dark: #184f39;
@@ -177,7 +166,7 @@
 .town-panel .town-button,
 .town-panel .new-game-menu__actions button,
 .town-panel .graphics-panel > button,
-.town-panel .pwa-panel button {
+.town-panel .graphics-panel__actions button {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
@@ -551,6 +540,23 @@
   justify-self: start;
 }
 
+.town-panel .graphics-panel__actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.town-panel .graphics-panel__actions > button,
+.town-panel .graphics-panel__actions > .pwa-panel {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.town-panel .graphics-panel__actions button {
+  margin: 0;
+}
+
 .town-panel .graphics-panel > [hidden] {
   display: none;
 }
@@ -682,12 +688,23 @@
 }
 
 .town-panel .pwa-panel {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+/* In-game confirmation, never a system popup. */
+.confirm-dialog .town-panel__body {
+  gap: 0.75rem;
+}
+
+.confirm-dialog p {
   margin: 0;
-  border: 2px solid var(--town-ink);
-  border-radius: 6px;
-  background: var(--town-cream);
-  color: var(--town-ink);
-  font-family: Town, system-ui, sans-serif;
 }
 
 /* Pause window */
@@ -791,6 +808,29 @@
 
   .new-game-menu--planet .new-game-menu__presets label::before {
     height: 6.25rem;
+  }
+}
+
+/* Phones: the windows start right at the top of the screen. */
+@media (max-width: 620px), (max-height: 500px) {
+  .new-game-menu--planet .new-game-menu__panel,
+  .new-game-menu--planet .new-game-menu__panel.town-panel {
+    z-index: 20;
+    inset-block: max(0.5rem, env(safe-area-inset-top))
+      calc(var(--planet-menu-bottom) + 3.75rem);
+    max-height: calc(
+      100dvh - max(0.5rem, env(safe-area-inset-top)) -
+        var(--planet-menu-bottom) - 3.75rem
+    );
+    margin-block: 0 auto;
+  }
+
+  .pause-menu:has(.pause-menu__panel--settings) {
+    margin-block: max(0.5rem, env(safe-area-inset-top)) auto;
+  }
+
+  .pause-menu:has(.pause-menu__panel--settings) .pause-menu__panel {
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top));
   }
 }
 

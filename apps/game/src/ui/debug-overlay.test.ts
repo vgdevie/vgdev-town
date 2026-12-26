@@ -16,7 +16,7 @@ describe("tool notices", () => {
     vi.useFakeTimers();
     const overlay = createDebugOverlay(document.body);
     overlay.update(59.6);
-    expect(overlay.root.textContent).toBe("FPS60N");
+    expect(overlay.root.textContent).toBe("FPS60");
     overlay.setError("Renderer lost");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
       "Renderer lost",

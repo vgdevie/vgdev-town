@@ -11,6 +11,8 @@ import { createKitIcon, type KitIcon } from "./town-panel";
 
 export interface GraphicsPanel {
   root: HTMLElement;
+  /** Bottom row with "Reset"; the PWA update control is added to its end. */
+  actions: HTMLElement;
   setRenderPixelRatio(ratio: number): void;
   setDecorationDensityPercent(percent: number): void;
 }
@@ -315,12 +317,16 @@ export function createGraphicsPanel(
     reload.hidden = !required;
   });
 
-  root.append(form, pixelRatio, reloadNotice, reload, reset);
+  const actions = document.createElement("div");
+  actions.className = "graphics-panel__actions";
+  actions.append(reset);
+  root.append(form, pixelRatio, reloadNotice, reload, actions);
   container.append(root);
   for (const refresh of refreshers) refresh();
 
   return {
     root,
+    actions,
     setRenderPixelRatio(ratio) {
       pixelRatio.textContent = `${strings.graphicsActivePixelRatio}: ${ratio.toFixed(2)}`;
     },

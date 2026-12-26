@@ -31,6 +31,8 @@ export interface TrafficDebugPanel {
 interface TrafficDebugPanelOptions {
   initialOpen?: boolean;
   initialReportMode?: boolean;
+  /** Extra button placed in the same row, before the panel toggle. */
+  barStart?: HTMLElement | undefined;
   onChange(state: TrafficDebugState): void;
   onReportMode(enabled: boolean): void;
 }
@@ -175,7 +177,11 @@ export function createTrafficDebugPanel(
   }
 
   panel.append(header, layers, hint, selection, stats);
-  root.append(toggle, panel);
+  const bar = document.createElement("div");
+  bar.className = "traffic-debug__bar";
+  if (options.barStart) bar.append(options.barStart);
+  bar.append(toggle);
+  root.append(panel, bar);
   container.append(root);
 
   let reportModeEnabled = false;

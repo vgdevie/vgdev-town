@@ -335,7 +335,7 @@ let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
 if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
   enableInstalledFullscreen();
-  pwaPanel = startPwaUi(app, canvas, overlay.compassButton, (locked) => {
+  pwaPanel = startPwaUi(app, canvas, (locked) => {
     toolsLocked = locked;
     canvas.inert = locked;
     if (tools) {
@@ -2451,7 +2451,6 @@ async function startGame(
     canvas,
     (mesh) => (meshes ? meshes.isGround(mesh) : mesh === ground),
     scene,
-    overlay.compassButton,
     (rotating) => {
       graphics.setRotating(rotating);
       showPixelRatio();
@@ -2718,6 +2717,7 @@ async function startGame(
   if (testScene === null && !waterPreview && liveTraffic) {
     const reportMode = parameters.get("trafficReport") === "1";
     trafficDebugPanel = createTrafficDebugPanel(applicationRoot, {
+      barStart: perfPanel?.button,
       initialOpen: reportMode || parameters.get("trafficDebug") === "1",
       initialReportMode: reportMode,
       onChange: (state) => {
@@ -2821,6 +2821,8 @@ async function startGame(
       canvas.removeEventListener("pointerdown", handlePointerDown);
       canvas.removeEventListener("pointerup", handlePointerUp);
       canvas.removeEventListener("pointercancel", handlePointerCancel);
+      // The Rec button outlives the panel that hosts it.
+      if (perfPanel) applicationRoot.append(perfPanel.button);
       trafficDebugPanel?.dispose();
       trafficDebugPanel = undefined;
     };
@@ -3867,12 +3869,12 @@ if (isTestMode || waterPreview) {
       newGameMenu.root.querySelector<HTMLElement>("#settings-menu");
     if (!settings) throw new Error("Settings menu was not found.");
     settingsSection = settings;
-    if (pwaPanel) settings.append(pwaPanel);
     graphicsPanel = createGraphicsPanel(settings, graphicsSettings, (next) => {
       saveGraphicsSettings(localStorage, next);
       Object.assign(graphicsSettings, next);
       applyGraphics?.(next);
     });
+    if (pwaPanel) graphicsPanel.actions.append(pwaPanel);
     newGameMenu.setLocked(toolsLocked);
     graphicsPanel.root.inert = toolsLocked;
     if (shouldStartDirectly) {

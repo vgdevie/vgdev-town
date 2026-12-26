@@ -14,6 +14,7 @@ const mime = {
   ".css": "text/css",
   ".wasm": "application/wasm",
   ".png": "image/png",
+  ".svg": "image/svg+xml",
   ".json": "application/json",
   ".webmanifest": "application/manifest+json",
 };

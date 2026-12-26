@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 import { openSourceHarness } from "./source-harness";
 
-test("camera starts diagonally, compass points north, and touch taps focus @ui", async ({
+test("camera starts diagonally and touch taps focus @ui", async ({
   page,
 }) => {
   await openSourceHarness(page);
@@ -28,13 +28,11 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
     const initialAlpha = camera.alpha;
     const initialBeta = camera.beta;
     scene.activeCamera = camera;
-    const button = document.createElement("button");
     const controls = attachCameraControls(
       camera,
       canvas,
       (mesh) => mesh === ground,
       scene,
-      button,
     );
     await scene.whenReadyAsync();
     scene.render();
@@ -67,8 +65,6 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
         z: pick.pickedPoint.z,
       },
     };
-    button.click();
-    const compassAlpha = camera.alpha;
     canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -180 }));
     const viewHeight = () => camera.orthoTop! - camera.orthoBottom!;
     const savedHeight = viewHeight();
@@ -86,14 +82,12 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
       ...target,
       initialAlpha,
       initialBeta,
-      compassAlpha,
       savedHeight,
       farHeight,
       halfwayHeight,
       restoredHeight,
     };
   });
-  expect(result.initialAlpha - result.compassAlpha).toBeCloseTo(Math.PI / 4);
   expect(result.initialBeta).toBeCloseTo(Math.PI / 3);
   expect(result.farHeight).toBe(
     GAME_CONSTANTS.grid.metersPerSimulationRegionEdge,
@@ -101,12 +95,6 @@ test("camera starts diagonally, compass points north, and touch taps focus @ui",
   expect(result.halfwayHeight).toBeGreaterThan(result.savedHeight);
   expect(result.halfwayHeight).toBeLessThan(result.farHeight);
   expect(result.restoredHeight).toBe(result.savedHeight);
-  expect(Math.cos(result.compassAlpha)).toBeCloseTo(
-    -GAME_CONSTANTS.camera.northDirectionX,
-  );
-  expect(Math.sin(result.compassAlpha)).toBeCloseTo(
-    -GAME_CONSTANTS.camera.northDirectionZ,
-  );
   expect(result.hit).toBe(true);
   expect(result.point).toBeTruthy();
   if (!result.point) throw new Error("Expected a picked ground point.");

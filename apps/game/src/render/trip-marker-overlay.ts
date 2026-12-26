@@ -64,11 +64,11 @@ function createBatch(
   context.roundRect(2, 2, 60, 60, 12);
   context.fill();
   context.fillStyle = markerColors[kind];
-  context.font = "bold 38px sans-serif";
+  context.font = "bold 38px ui-monospace, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(markerGlyphs[kind], 25, 30);
-  context.font = "bold 22px sans-serif";
+  context.font = "bold 22px ui-monospace, monospace";
   context.fillStyle = "#ffffff";
   context.fillText(String(size), 49, 49);
   texture.update();

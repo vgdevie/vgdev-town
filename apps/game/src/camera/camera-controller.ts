@@ -83,7 +83,6 @@ export function attachCameraControls(
   canvas: HTMLCanvasElement,
   isGround: (mesh: AbstractMesh) => boolean,
   scene: Scene,
-  compassButton: HTMLButtonElement,
   onRotationChange?: (rotating: boolean) => void,
   canFocus: () => boolean = () => true,
   allowSinglePointerPan: () => boolean = () => true,
@@ -308,21 +307,12 @@ export function attachCameraControls(
     }
   };
 
-  const handleCompassClick = () => {
-    camera.alpha = getNorthFacingAlpha();
-    camera.inertialAlphaOffset = 0;
-    camera.inertialBetaOffset = 0;
-    camera.inertialRadiusOffset = 0;
-    snapTarget();
-  };
-
   canvas.addEventListener("pointerdown", handlePointerDown);
   canvas.addEventListener("pointermove", handlePointerMove);
   canvas.addEventListener("pointerup", finishPointer);
   canvas.addEventListener("pointercancel", finishPointer);
   canvas.addEventListener("wheel", handleWheel, { passive: false });
   canvas.addEventListener("dblclick", handleDoubleClick);
-  compassButton.addEventListener("click", handleCompassClick);
 
   return {
     get viewHeight() {
@@ -342,7 +332,6 @@ export function attachCameraControls(
       canvas.removeEventListener("pointercancel", finishPointer);
       canvas.removeEventListener("wheel", handleWheel);
       canvas.removeEventListener("dblclick", handleDoubleClick);
-      compassButton.removeEventListener("click", handleCompassClick);
     },
   };
 }

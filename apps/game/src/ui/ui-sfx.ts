@@ -9,6 +9,7 @@ export type UiSfxName =
   | "confirm"
   | "flight";
 
+import { UI_AUDIO } from "@vgdev/shared";
 import {
   getAudioSettings,
   subscribeAudioSettings,
@@ -36,6 +37,7 @@ class UiSfx {
   private shortSources = new Set<AudioBufferSourceNode>();
   private flightSource?: AudioBufferSourceNode;
   private flightGain?: GainNode;
+  private flightRequest = 0;
 
   unlock(): void {
     if (typeof AudioContext === "undefined") return;
@@ -97,22 +99,29 @@ class UiSfx {
     }
   }
 
-  async playFlight(id: string): Promise<void> {
+  async playFlight(): Promise<void> {
     this.stopFlight();
+    const request = this.flightRequest;
     const promise = this.decode("flight");
     if (!promise) return;
     try {
       const buffer = await promise;
-      if (this.volume === 0 || !this.context || this.flightSource) return;
+      // Stopped or restarted while the file was still decoding.
+      if (request !== this.flightRequest) return;
+      if (this.volume === 0 || !this.context) return;
       const source = this.context.createBufferSource();
       const gain = this.context.createGain();
-      gain.gain.value = 1;
+      const limiter = this.context.createDynamicsCompressor();
+      limiter.threshold.value = -3;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.003;
+      gain.gain.value = UI_AUDIO.flightGain;
       source.buffer = buffer;
       source.connect(gain);
-      gain.connect(this.output(this.context));
+      gain.connect(limiter);
+      limiter.connect(this.output(this.context));
       this.flightSource = source;
       this.flightGain = gain;
-      void id;
       source.addEventListener("ended", () => {
         if (this.flightSource === source) this.stopFlight();
       });
@@ -123,6 +132,7 @@ class UiSfx {
   }
 
   stopFlight(): void {
+    this.flightRequest++;
     if (!this.flightSource || !this.context || !this.flightGain) return;
     const source = this.flightSource;
     const gain = this.flightGain;

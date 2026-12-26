@@ -36,7 +36,7 @@ test("inspection is silent, the panel resets, and the eyedropper selects a built
   await expect(page.locator(".game-error")).toBeHidden();
   await expect(page.locator(".debug-overlay__metric")).toHaveCount(1);
   const fps = page.locator(".debug-overlay");
-  await expect(fps).toHaveText(/FPS\d+N/);
+  await expect(fps).toHaveText(/FPS\d+$/);
   const box = await fps.boundingBox();
   expect(box && Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(1);
   expect(

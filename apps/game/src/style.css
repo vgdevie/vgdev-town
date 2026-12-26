@@ -91,31 +91,12 @@ body {
   touch-action: manipulation;
 }
 
-.compass-button {
-  position: fixed;
-  inset-block-start: 4.5rem;
-  inset-inline-start: 1rem;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 0;
-  border-radius: 50%;
-  color: #f3f5f4;
-  background: #263634;
-  font: inherit;
-  pointer-events: auto;
-  touch-action: manipulation;
-}
-
-#app:has(.city-planet-menu) .compass-button {
-  display: none;
-}
-
 .perf-record-button {
   position: fixed;
   z-index: 110;
-  inset-block-start: 4.5rem;
-  inset-inline-start: 4rem;
-  height: 2.5rem;
+  inset-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  inset-inline-end: max(0.75rem, env(safe-area-inset-right));
+  height: 2.75rem;
   padding-inline: 0.75rem;
   border: 0;
   border-radius: 1.25rem;
@@ -123,6 +104,25 @@ body {
   background: #263634;
   font: 0.875rem sans-serif;
   touch-action: manipulation;
+}
+
+.traffic-debug__bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.traffic-debug__bar > * {
+  pointer-events: auto;
+}
+
+.traffic-debug__bar .perf-record-button {
+  position: static;
+}
+
+.traffic-debug__bar .traffic-debug__toggle {
+  margin: 0;
 }
 
 .perf-record-button[aria-pressed="true"] {
@@ -182,7 +182,7 @@ body {
 
 .mini-map {
   position: absolute;
-  inset-block-start: 10.5rem;
+  inset-block-start: 4.5rem;
   inset-inline-start: 1rem;
   color: #f3f5f4;
   font: 0.875rem sans-serif;
@@ -259,11 +259,6 @@ body {
 }
 
 .pwa-panel {
-  margin-bottom: 0.75rem;
-  padding: 0.6rem;
-  color: #f3f5f4;
-  background: #263634;
-  font-family: sans-serif;
   font-size: 0.875rem;
 }
 

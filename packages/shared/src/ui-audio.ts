@@ -4,4 +4,6 @@ export const UI_AUDIO = {
   defaultSfxPercent: 100,
   volumeStepPercent: 5,
   sliderTickThrottleMs: 85,
+  /** Boost of the cloud flight so that it carries like the menu music. */
+  flightGain: 2,
 } as const;

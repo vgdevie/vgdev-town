@@ -2,7 +2,6 @@
 
 .main-menu-button,
 .time-controls button,
-.compass-button,
 .perf-record-button,
 .mini-map__toggle,
 .build-tools__toggle,
@@ -47,7 +46,6 @@
 
 .main-menu-button:active,
 .time-controls button:active,
-.compass-button:active,
 .perf-record-button:active,
 .mini-map__toggle:active,
 .build-tools__toggle:active,
@@ -60,7 +58,6 @@
 
 .main-menu-button:focus-visible,
 .time-controls button:focus-visible,
-.compass-button:focus-visible,
 .perf-record-button:focus-visible,
 .mini-map__toggle:focus-visible,
 .mini-map__viewport:focus-visible,
@@ -70,19 +67,6 @@
 .intersection-window input:focus-visible {
   outline: 3px solid var(--town-focus);
   outline-offset: 2px;
-}
-
-.compass-button,
-.perf-record-button {
-  height: 2.75rem;
-}
-
-.compass-button {
-  width: 2.75rem;
-}
-
-.perf-record-button {
-  inset-inline-start: 4.25rem;
 }
 
 .perf-record-button[aria-pressed="true"] {
