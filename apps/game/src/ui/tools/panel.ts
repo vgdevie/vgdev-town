@@ -84,6 +84,19 @@ export function createBuildToolsPanel(
     debugTrafficBenchVehicles: strings.debugTrafficBenchVehicles,
     debugTrafficBenchSeed: strings.debugTrafficBenchSeed,
     buildingsTitle: strings.buildingsTitle,
+    zonesTitle: strings.zonesTitle,
+    zoneResidential: strings.zoneResidential,
+    zoneCommercial: strings.zoneCommercial,
+    zoneOffice: strings.zoneOffice,
+    zoneIndustrial: strings.zoneIndustrial,
+    zoneLogistics: strings.zoneLogistics,
+    zoneMixed: strings.zoneMixed,
+    zoneClear: strings.zoneClear,
+    zoneManualBuilding: strings.zoneManualBuilding,
+    zoneLow: strings.zoneLow,
+    zoneMedium: strings.zoneMedium,
+    zoneHigh: strings.zoneHigh,
+    zoneServices: strings.zoneServices,
     buildToolRoadGraph: strings.buildToolRoadGraph,
   };
   const root = document.createElement("section");
@@ -176,7 +189,7 @@ export function createBuildToolsPanel(
       return {
         icon: "building",
         label: building ? buildingLabel(building) : buildingId,
-        parent: "buildings",
+        parent: "manual-buildings",
       };
     }
     const entry = TOOL_REGISTRY.find(
@@ -306,32 +319,71 @@ export function createBuildToolsPanel(
       }
       grid.append(button);
     }
-    if (currentCategory === "buildings") {
-      for (const building of BUILDING_CATALOG) {
-        const id = buildingToolId(building.assetId);
-        const name = buildingLabel(building);
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "build-tools__item build-tools__item--building";
-        button.dataset.toolId = id;
-        button.dataset.kind = "tool";
-        button.setAttribute("aria-label", name.toLocaleLowerCase());
-        button.setAttribute("aria-pressed", String(currentTool === id));
-        const thumbnail = document.createElement("img");
-        thumbnail.className = "build-tools__thumbnail";
-        thumbnail.src = building.thumbnail;
-        thumbnail.alt = "";
-        thumbnail.loading = "lazy";
-        const label = document.createElement("span");
-        label.textContent = name;
-        button.append(thumbnail, label);
-        button.addEventListener("click", () => {
-          setCurrentTool(id);
-          currentCategory = null;
-          lastCategory = null;
-          close();
-        });
-        grid.append(button);
+    const manualCategory =
+      currentCategory !== null &&
+      (currentCategory.startsWith("manual-") || currentCategory === "manual-buildings");
+    if (manualCategory) {
+      let categoryPrefix: string | undefined;
+      if (currentCategory === "manual-residential-low")
+        categoryPrefix = "residential/low";
+      else if (currentCategory === "manual-residential-medium")
+        categoryPrefix = "residential/medium";
+      else if (currentCategory === "manual-residential-high")
+        categoryPrefix = "residential/high";
+      else if (currentCategory === "manual-commercial-low")
+        categoryPrefix = "commercial/low";
+      else if (currentCategory === "manual-commercial-high")
+        categoryPrefix = "commercial/high";
+      else if (currentCategory === "manual-office-low")
+        categoryPrefix = "office/low";
+      else if (currentCategory === "manual-office-high")
+        categoryPrefix = "office/high";
+      else if (currentCategory === "manual-industrial-light")
+        categoryPrefix = "industrial/light";
+      else if (currentCategory === "manual-industrial-heavy")
+        categoryPrefix = "industrial/heavy";
+      else if (currentCategory === "manual-logistics")
+        categoryPrefix = "logistics";
+      else if (currentCategory === "manual-mixed")
+        categoryPrefix = "mixed";
+      else if (currentCategory === "manual-services")
+        categoryPrefix = "civic/";
+
+      if (categoryPrefix) {
+        for (const building of BUILDING_CATALOG) {
+          if (
+            building.status !== "approved" ||
+            (categoryPrefix.endsWith("/") &&
+              !building.category?.startsWith(categoryPrefix)) ||
+            (!categoryPrefix.endsWith("/") &&
+              building.category !== categoryPrefix)
+          )
+            continue;
+          const id = buildingToolId(building.assetId);
+          const name = buildingLabel(building);
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "build-tools__item build-tools__item--building";
+          button.dataset.toolId = id;
+          button.dataset.kind = "tool";
+          button.setAttribute("aria-label", name.toLocaleLowerCase());
+          button.setAttribute("aria-pressed", String(currentTool === id));
+          const thumbnail = document.createElement("img");
+          thumbnail.className = "build-tools__thumbnail";
+          thumbnail.src = building.thumbnail;
+          thumbnail.alt = "";
+          thumbnail.loading = "lazy";
+          const label = document.createElement("span");
+          label.textContent = `${name} · ${building.size[0]}×${building.size[1]}`;
+          button.append(thumbnail, label);
+          button.addEventListener("click", () => {
+            setCurrentTool(id);
+            currentCategory = null;
+            lastCategory = null;
+            close();
+          });
+          grid.append(button);
+        }
       }
     }
   };

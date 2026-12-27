@@ -55,6 +55,8 @@ import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
 import { createDemolitionTool } from "./ui/demolition-tool";
+import { createZoneTool } from "./ui/zone-tool";
+import { createZoneLayer } from "./render/zone-layer";
 import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
 import { buildingAssetId, type ActiveToolId } from "./ui/tools/registry";
 import { workerErrorReason } from "./ui/worker-error";
@@ -327,6 +329,8 @@ const waterPreview = previewScene !== undefined;
 let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
 let demolitionTool: ReturnType<typeof createDemolitionTool> | undefined;
+let zoneTool: ReturnType<typeof createZoneTool> | undefined;
+let zoneLayer: ReturnType<typeof createZoneLayer> | undefined;
 let debugTools: ReturnType<typeof createDebugTools> | undefined;
 let buildingTool: ReturnType<typeof createBuildingTool> | undefined;
 let disposeIntersection: (() => void) | undefined;
@@ -346,6 +350,7 @@ if (__PWA_ENABLED__ && !isTestMode && !waterPreview) {
       if (locked) roadTools.clearPreview();
     }
     demolitionTool?.setLocked(locked);
+    zoneTool?.setLocked(locked);
     if (buildTools) {
       if (locked) buildTools.close();
       buildTools.root.inert = locked;
@@ -787,6 +792,7 @@ function enterBackgroundCity(): void {
       overlay.root.style.display = "";
       roadTools?.setLocked(toolsLocked);
       demolitionTool?.setLocked(toolsLocked);
+      zoneTool?.setLocked(toolsLocked);
       if (buildTools) buildTools.root.inert = toolsLocked;
       if (timeControls) timeControls.root.hidden = false;
       if (mainMenuButton) {
@@ -1751,6 +1757,8 @@ async function startGame(
     tools?.dispose();
     roadTools?.dispose();
     demolitionTool?.dispose();
+    zoneTool?.dispose();
+    zoneLayer?.dispose();
     debugTools?.dispose();
     buildingTool?.dispose();
     buildTools?.dispose();
@@ -1995,6 +2003,23 @@ async function startGame(
         )
       : undefined;
   demolitionTool?.setLocked(toolsLocked);
+  zoneTool =
+    meshes &&
+    isStreaming &&
+    (testScene === null || testScene === "chunk_streaming")
+      ? createZoneTool(
+          canvas,
+          scene,
+          meshes,
+          worldBounds,
+          () => [originX, originZ],
+          client,
+          reportActionError,
+          (notice) => overlay.showNotice(notice),
+        )
+      : undefined;
+  zoneTool?.setLocked(toolsLocked);
+  zoneLayer = createZoneLayer(scene, client, () => [originX, originZ]);
   debugTools =
     meshes &&
     isStreaming &&
@@ -2035,6 +2060,38 @@ async function startGame(
           onToolChange: (tool) => {
             tools?.cancel();
             demolitionTool?.setActive(tool === "demolish");
+            const zoneSelection =
+              tool?.match(/^zone-(residential|commercial|office|industrial)-(low|medium|high)$/);
+            if (tool === "zone-logistics") {
+              zoneTool?.setSelection({ zone: "logistics", density: "one" });
+            } else if (tool === "zone-mixed") {
+              zoneTool?.setSelection({ zone: "mixed", density: "one" });
+            } else if (zoneSelection) {
+              const density =
+                zoneSelection[2] === "medium"
+                  ? "medium"
+                  : zoneSelection[2] === "high"
+                    ? "high"
+                    : "low";
+              zoneTool?.setSelection({
+                zone: zoneSelection[1] as
+                  | "residential"
+                  | "commercial"
+                  | "office"
+                  | "industrial",
+                density,
+              });
+            } else if (tool === "zone-clear") {
+              zoneTool?.setClear(true);
+            }
+            zoneTool?.setActive(
+              typeof tool === "string" &&
+                (tool.startsWith("zone-") || tool === "zone-clear"),
+            );
+            zoneLayer?.setVisible(
+              typeof tool === "string" &&
+                (tool.startsWith("zone-") || tool === "zone-clear"),
+            );
             updateBuildingSubmenu = undefined;
             debugTools?.setTool(
               buildingAssetId(tool) === undefined ? tool : null,
@@ -2639,6 +2696,7 @@ async function startGame(
       buildTools?.setCurrentTool(null);
       roadTools?.setLocked(true);
       demolitionTool?.setLocked(true);
+      zoneTool?.setLocked(true);
       if (buildTools) {
         buildTools.close();
         buildTools.root.inert = true;
@@ -2702,6 +2760,7 @@ async function startGame(
           canvas.inert = false;
           roadTools?.setLocked(toolsLocked);
           demolitionTool?.setLocked(toolsLocked);
+          zoneTool?.setLocked(toolsLocked);
           if (buildTools) buildTools.root.inert = toolsLocked;
           if (mainMenuButton) mainMenuButton.root.disabled = false;
         });

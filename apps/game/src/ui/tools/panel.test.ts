@@ -8,6 +8,40 @@ afterEach(() => {
 });
 
 describe("build tool selection", () => {
+  it("shows zones and manual building categories instead of a root buildings category", () => {
+    const panel = createBuildToolsPanel(document.body, {
+      graphVisible: false,
+      onToolChange: vi.fn(),
+      onToggle: vi.fn(),
+      onUnavailable: vi.fn(),
+      onError: vi.fn(),
+    });
+    const toggle = panel.root.querySelector<HTMLButtonElement>(
+      ".build-tools__toggle",
+    );
+    toggle?.click();
+    expect(
+      panel.root.querySelector('[data-tool-id="zones"]'),
+    ).not.toBeNull();
+    expect(
+      panel.root.querySelector('[data-tool-id="buildings"]'),
+    ).toBeNull();
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="zones"]')
+      ?.click();
+    expect(
+      panel.root.querySelector('[data-tool-id="manual-buildings"]'),
+    ).not.toBeNull();
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="manual-buildings"]')
+      ?.click();
+    expect(
+      panel.root.querySelector('[data-tool-id="manual-residential"]'),
+    ).not.toBeNull();
+    panel.setCurrentTool("zone-clear");
+    panel.setCurrentTool(null);
+    panel.dispose();
+  });
   it("returns to the root after selecting and cancelling a tool, including the eyedropper", () => {
     const panel = createBuildToolsPanel(document.body, {
       graphVisible: false,

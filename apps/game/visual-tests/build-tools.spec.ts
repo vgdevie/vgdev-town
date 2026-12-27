@@ -167,8 +167,8 @@ test("tree navigation selects a street and the graph is an independent toggle @u
   ).toBe("rgba(225, 235, 229, 0.94)");
   await expect(panel.locator(".build-tools__item")).toHaveText([
     "Roads",
+    "Zones",
     "Terrain",
-    "Buildings",
     "Demolish",
     "Eyedropper",
     "Debug",
@@ -979,7 +979,13 @@ test("building tool previews and places buildings with LODs @ui", async ({
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const toolPanel = page.getByRole("dialog", { name: "Tools" });
   await toolPanel
-    .getByRole("button", { name: "Buildings", exact: true })
+    .getByRole("button", { name: "Zones", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "Place building manually", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "Services", exact: true })
     .click();
   const school = toolPanel.getByRole("button", {
     name: "senior school c49",
@@ -1418,7 +1424,13 @@ test("building tool previews and places buildings with LODs @ui", async ({
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await toolPanel
-    .getByRole("button", { name: "Buildings", exact: true })
+    .getByRole("button", { name: "Zones", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "Place building manually", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "Services", exact: true })
     .click();
   await school.click();
   await expect
@@ -1489,7 +1501,13 @@ test("building tool previews and places buildings with LODs @ui", async ({
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await toolPanel
-    .getByRole("button", { name: "Buildings", exact: true })
+    .getByRole("button", { name: "Zones", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "Place building manually", exact: true })
+    .click();
+  await toolPanel
+    .getByRole("button", { name: "Services", exact: true })
     .click();
   await school.click();
   await page.getByRole("button", { name: "Cancel tool" }).click();

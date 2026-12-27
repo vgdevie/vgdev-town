@@ -206,7 +206,7 @@
 |---|---|---|---|---|---|---|
 | [C-59](C-buildings/C-59.md) | Слой зон: команды, хранение, чанк v5 | C | agent | — | heavy | review |
 | [C-60](C-buildings/C-60.md) | Категории по плотности, `growable` и `income` у зданий | C | agent | — | standard | review |
-| [C-61](C-buildings/C-61.md) | Инструменты зон: панель, разметка, слой зон | C | agent | C-59, C-60 | standard | todo |
+| [C-61](C-buildings/C-61.md) | Инструменты зон: панель, разметка, слой зон | C | agent | C-59, C-60 | standard | review |
 | [C-62](C-buildings/C-62.md) | Автозастройка зон и украшения остатков | C | agent | C-59, C-60 | heavy | todo |
 | [C-63](C-buildings/C-63.md) | Здания как источники поездок | C | agent | C-60 | standard | todo |
 
