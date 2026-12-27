@@ -10,22 +10,28 @@
   background: none;
   cursor: pointer;
   touch-action: manipulation;
+  isolation: isolate;
 }
 
 .city-flight::before {
   position: absolute;
+  z-index: 1;
   inset: 0;
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='cloud'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.014' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .59 0 0 0 0 .65 0 0 0 0 .72 .85 0 0 0 -.15'/%3E%3C/filter%3E%3Cpath fill='white' filter='url(%23cloud)' d='M0 0h360v360H0z'/%3E%3C/svg%3E"),
-    radial-gradient(ellipse at 28% 62%, #fcfdfd 12%, transparent 61%),
-    radial-gradient(ellipse at 85% 12%, #fafbfc 18%, transparent 58%), #dce7ec;
+    radial-gradient(ellipse at 24% 58%, #fff 10%, transparent 52%),
+    radial-gradient(ellipse at 72% 38%, #fff 16%, transparent 58%),
+    radial-gradient(ellipse at 88% 82%, #fafdfe 12%, transparent 54%), #dce7ec;
   opacity: var(--cloud-opacity, 0);
   transform: scale(var(--cloud-scale, 1));
+  transform-origin: center;
+  will-change: opacity, transform;
   content: "";
 }
 
 .city-flight::after {
   position: absolute;
+  z-index: 2;
   inset: 0;
   background: linear-gradient(#e8f1f4b3, transparent 65%);
   opacity: var(--city-haze-opacity, 0);

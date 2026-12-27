@@ -39,6 +39,8 @@ export async function runCityFlight(
   void uiSfx.playFlight();
 
   const paint = (opacity: number, amount: number, cityHaze: number) => {
+    // Keep all visual state on the overlay itself. A missing city/canvas frame
+    // must never make the cloud bank disappear or expose the swap gap.
     clouds.style.setProperty("--cloud-opacity", String(opacity));
     clouds.style.setProperty("--cloud-scale", String(1 + amount));
     clouds.style.setProperty("--city-haze-opacity", String(cityHaze));
