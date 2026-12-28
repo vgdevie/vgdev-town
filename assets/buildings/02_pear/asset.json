@@ -1,0 +1,72 @@
+{
+  "id": "core:building/02_pear",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "size_px": [
+    32,
+    26,
+    32
+  ],
+  "description_hash": "e78d7c43d437150ee025470a9e2fecde3ba82917536b252010c1968e0e11b01d",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 26,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          120,
+          148
+        ],
+        "emissive": [
+          120,
+          148
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 26,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          30,
+          37
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [],
+  "sockets": [],
+  "palette": "core"
+}

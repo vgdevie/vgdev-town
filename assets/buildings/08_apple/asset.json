@@ -1,0 +1,72 @@
+{
+  "id": "core:building/08_apple",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "size_px": [
+    32,
+    16,
+    32
+  ],
+  "description_hash": "083120f1c9331a2ac47ffb3714f24ec92b1579d26c5ae1a5be58c188de601dc6",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 26,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          108,
+          144
+        ],
+        "emissive": [
+          108,
+          144
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 26,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          27,
+          36
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [],
+  "sockets": [],
+  "palette": "core"
+}

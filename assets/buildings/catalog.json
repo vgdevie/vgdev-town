@@ -2,6 +2,386 @@
   "schema": "building-catalog/1",
   "buildings": [
     {
+      "id": "core:building/01_quince",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Quince",
+        "uk": "Айва"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        26,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 3
+      },
+      "trip_profile": {
+        "residents": 3,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/02_pear",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Pear",
+        "uk": "Груша"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        26,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 3
+      },
+      "trip_profile": {
+        "residents": 3,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/03_peach",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Peach",
+        "uk": "Персик"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        26,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 3
+      },
+      "trip_profile": {
+        "residents": 3,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/04_plum",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Plum",
+        "uk": "Слива"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        26,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 3
+      },
+      "trip_profile": {
+        "residents": 3,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/05_mango",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Mango",
+        "uk": "Манго"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        26,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 3
+      },
+      "trip_profile": {
+        "residents": 3,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/06_blueberry",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Blueberry",
+        "uk": "Лохина"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        16,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 1
+      },
+      "trip_profile": {
+        "residents": 1,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/07_melon",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Melon",
+        "uk": "Диня"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        16,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 1
+      },
+      "trip_profile": {
+        "residents": 1,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/08_apple",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Apple",
+        "uk": "Яблуко"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        16,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 1
+      },
+      "trip_profile": {
+        "residents": 1,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/09_lemon",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Lemon",
+        "uk": "Лимон"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        16,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 1
+      },
+      "trip_profile": {
+        "residents": 1,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/10_fig",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Fig",
+        "uk": "Інжир"
+      },
+      "status": "approved",
+      "category": "residential/low",
+      "size_px": [
+        32,
+        16,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 1
+      },
+      "trip_profile": {
+        "residents": 1,
+        "jobs": 0,
+        "visitors": 1,
+        "freight": 0
+      }
+    },
+    {
       "id": "core:building/apartments_block_120",
       "footprint": [
         2,

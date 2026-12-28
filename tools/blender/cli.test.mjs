@@ -27,6 +27,17 @@ const cli = join(import.meta.dirname, "cli.mjs");
 const { blenderTimeoutMs: timeout, blenderViewPixels } =
   GAME_CONSTANTS.building;
 
+test("mass bounds accept internal base junctions but reject mismatched corners", {
+  skip: process.env.BLENDER_PATH ? false : "BLENDER_PATH is not set",
+  timeout,
+}, async () => {
+  await exec(process.env.BLENDER_PATH, [
+    "--background", "--factory-startup", "--disable-autoexec",
+    "--python-exit-code", "1",
+    "--python", join(import.meta.dirname, "fixtures", "mass_bounds_test.py"),
+  ], { timeout, windowsHide: true });
+});
+
 function readGeometry(glb) {
   const jsonEnd = 20 + glb.readUInt32LE(12);
   const doc = JSON.parse(glb.toString("utf8", 20, jsonEnd));

@@ -1611,6 +1611,15 @@ test("gap decisions either allow a workaround or resume after a linked task clos
   assert.equal(resumed.version, 2);
   assert.equal(resumed.result.status, "ready_for_review");
   assert.equal(resumed.result.schema_gaps[0].resolved, true);
+  const resultPath = join(waitingRun.folder, "result.json");
+  const pending = await waitingRun.read("result.json");
+  pending.schema_gaps[0].resolved = false;
+  await writeFile(resultPath, JSON.stringify(pending));
+  assert.equal((await waitingRun.run("accept", "sample")).errors[0].code, "REVIEW_STATE");
+  pending.schema_gaps[0].resolved = true;
+  await writeFile(resultPath, JSON.stringify(pending));
+  const accepted = await waitingRun.run("accept", "sample");
+  assert.equal(accepted.code, 0, JSON.stringify(accepted.errors ?? accepted.issues));
 });
 
 test("camera sheet selection is saved, rerenders ref and persists for later versions", async (t) => {

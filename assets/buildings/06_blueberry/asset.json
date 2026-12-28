@@ -1,0 +1,72 @@
+{
+  "id": "core:building/06_blueberry",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "size_px": [
+    32,
+    16,
+    32
+  ],
+  "description_hash": "f1284c2bf4f54ab810fe7bd073923bbe8eab23adc0c0bcd82f34aba58ec0a710",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 26,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          108,
+          144
+        ],
+        "emissive": [
+          108,
+          144
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 26,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          27,
+          36
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [],
+  "sockets": [],
+  "palette": "core"
+}

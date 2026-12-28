@@ -1,0 +1,72 @@
+{
+  "id": "core:building/09_lemon",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "size_px": [
+    32,
+    16,
+    32
+  ],
+  "description_hash": "81aa93024658cfd714b1859fb013a74ea38656f3231615e64634c58100751cb6",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 24,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          104,
+          116
+        ],
+        "emissive": [
+          104,
+          116
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 24,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          26,
+          29
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [],
+  "sockets": [],
+  "palette": "core"
+}

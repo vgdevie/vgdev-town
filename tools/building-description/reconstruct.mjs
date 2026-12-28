@@ -2195,7 +2195,7 @@ async function accept(folder, id, result, assets, examples) {
     result.status !== "ready_for_review" ||
     !Number.isSafeInteger(version) ||
     version < 1 ||
-    result.schema_gaps.some(({ impact }) => impact === "high")
+    result.schema_gaps.some(({ impact, resolved }) => impact === "high" && !resolved)
   ) {
     throw new CliError(
       "REVIEW_STATE",

@@ -1,0 +1,22 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/01_quince",
+  "name": {
+    "en": "Quince",
+    "uk": "Айва"
+  },
+  "status": "approved",
+  "category": "residential/low",
+  "tags": [
+    "residential",
+    "lowrise"
+  ],
+  "floors": 2,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 3
+  }
+}

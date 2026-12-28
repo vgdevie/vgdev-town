@@ -1,0 +1,22 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/02_pear",
+  "name": {
+    "en": "Pear",
+    "uk": "Груша"
+  },
+  "status": "approved",
+  "category": "residential/low",
+  "tags": [
+    "residential",
+    "lowrise"
+  ],
+  "floors": 2,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 3
+  }
+}

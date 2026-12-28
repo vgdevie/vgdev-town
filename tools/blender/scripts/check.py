@@ -256,9 +256,13 @@ def validate_polygon_notes(mass, rules, report):
 def validate_mass_bounds(points, mesh, masses, rules, report):
     tolerance = rules["snapTolerance"]
     epsilon = rules["epsilon"]
+    base_points = set()
     wall_base_points = set()
     for face in mesh.polygons:
         face_points = [points[index] for index in face.vertices]
+        base_points.update(
+            (point.x, point.y) for point in face_points if abs(point.z) <= epsilon
+        )
         if min(point.z for point in face_points) <= epsilon and max(
             point.z for point in face_points
         ) > epsilon:
@@ -275,7 +279,7 @@ def validate_mass_bounds(points, mesh, masses, rules, report):
         for vertex in polygon:
             if not any(
                 hypot(vertex[0] - point[0], vertex[1] - point[1]) <= tolerance
-                for point in wall_base_points
+                for point in base_points
             ):
                 hint = (
                     " Add polygon_m for non-rectangular or rotated masses."

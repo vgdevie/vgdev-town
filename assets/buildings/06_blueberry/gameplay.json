@@ -1,0 +1,22 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/06_blueberry",
+  "name": {
+    "en": "Blueberry",
+    "uk": "Лохина"
+  },
+  "status": "approved",
+  "category": "residential/low",
+  "tags": [
+    "residential",
+    "lowrise"
+  ],
+  "floors": 1,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 1
+  }
+}

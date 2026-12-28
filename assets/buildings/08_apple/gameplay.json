@@ -1,0 +1,22 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/08_apple",
+  "name": {
+    "en": "Apple",
+    "uk": "Яблуко"
+  },
+  "status": "approved",
+  "category": "residential/low",
+  "tags": [
+    "residential",
+    "lowrise"
+  ],
+  "floors": 1,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 1
+  }
+}
