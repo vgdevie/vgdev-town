@@ -227,6 +227,17 @@ if (
 ) {
   run("building geometry tests", "pnpm", ["test:building-gen"]);
 }
+if (
+  changed.length === 0 ||
+  normalized.some(
+    (file) =>
+      file.startsWith("assets/props/") ||
+      file === "tools/catalog/prompt-props.mjs" ||
+      file === "docs/agents/blender-building-and-lot-prompt.md",
+  )
+) {
+  run("prompt prop table", "pnpm", ["prompt-props:check"]);
+}
 if (!quiet) console.log("\ncheck:fast passed.");
 if (checkFingerprint) {
   saveCheckCache(checkCachePath(root), checkFingerprint);
