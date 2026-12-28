@@ -6,6 +6,7 @@
 .mini-map__toggle,
 .build-tools__toggle,
 .build-tools__current,
+.build-tools__quick-tool,
 .build-tools__back,
 .tool-submenu__button,
 .traffic-debug__toggle,
@@ -50,6 +51,7 @@
 .mini-map__toggle:active,
 .build-tools__toggle:active,
 .build-tools__current:active,
+.build-tools__quick-tool:active,
 .tool-submenu__button:active,
 .traffic-debug button:active,
 .intersection-window__close:active {
@@ -124,34 +126,286 @@
 }
 
 .build-tools__panel {
-  border-inline-start: 3px solid var(--town-ink);
-  background-color: rgb(225 235 229 / 94%);
-  background-image:
-    linear-gradient(rgb(24 79 57 / 13%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(24 79 57 / 13%) 1px, transparent 1px);
-  background-size: 16px 16px;
+  --tile: 3.875rem;
+  padding: 4.25rem 0.375rem 0.75rem;
+  border: 0;
+  background: none;
+  scrollbar-width: none;
+}
+
+/* White raised keys shared by everything clickable in the build menu. */
+.build-tools__quick-tool,
+.build-tools__back,
+.build-tools__item,
+.build-tools__zone-mode {
+  box-sizing: border-box;
+  border: 2px solid var(--town-ink);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow:
+    inset 0 -3px #c3ccc0,
+    0 2px 0 var(--town-ink);
+  color: var(--town-ink);
+  text-shadow: none;
+}
+
+.build-tools__quick-tool:active,
+.build-tools__back:active,
+.build-tools__item:active {
+  translate: 0 2px;
+  box-shadow: inset 0 -1px #c3ccc0;
+}
+
+.build-tools__quick-tool[aria-pressed="true"],
+.build-tools__item[aria-pressed="true"] {
+  border-color: var(--town-amber-edge);
+  background: #ffe2b0;
+  box-shadow:
+    inset 0 -3px var(--town-amber),
+    0 2px 0 var(--town-amber-edge);
+}
+
+.build-tools__header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  margin-bottom: 0.5rem;
 }
 
 .build-tools__back {
-  justify-self: start;
-  padding: 0 0.75rem;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+  place-items: center;
+  padding: 0 0 3px;
+}
+
+.build-tools__back svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.build-tools__path {
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  background: var(--town-ink);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 400;
+}
+
+.build-tools__zone-mode {
+  display: flex;
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.625rem auto;
+  padding: 0 0.625rem 3px;
+  cursor: pointer;
+  font-size: 0.6875rem;
+}
+
+.build-tools__zone-mode > span {
+  opacity: 0.45;
+}
+
+.build-tools__zone-mode > span:has(+ input:not(:checked)),
+.build-tools__zone-mode > input:checked + span {
+  opacity: 1;
+}
+
+.build-tools__zone-mode input {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex: none;
+  appearance: none;
+  margin: 0;
+  border: 2px solid var(--town-ink);
+  border-radius: 11px;
+  background: #c3ccc0;
+  cursor: pointer;
+}
+
+.build-tools__zone-mode input::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--town-ink);
+  transition: translate 120ms steps(3);
+}
+
+.build-tools__zone-mode input:checked {
+  background: var(--town-enamel);
+}
+
+.build-tools__zone-mode input:checked::before {
+  translate: 18px;
+}
+
+.build-tools__grid {
+  grid-template-columns: repeat(auto-fill, var(--tile));
+  justify-content: end;
+  gap: 0.375rem;
+  padding-block-end: 2px;
 }
 
 .build-tools__item {
-  border: 2px solid var(--town-ink);
-  border-radius: 6px;
-  background: var(--town-cream);
-  box-shadow: 0 2px 0 var(--town-ink);
-  color: var(--town-ink);
-  font: 0.75rem Town, system-ui, sans-serif;
+  position: relative;
+  width: var(--tile);
+  height: var(--tile);
+  min-height: 0;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 1px 5px;
+  font:
+    0.5625rem/1.1 Town,
+    system-ui,
+    sans-serif;
+  hyphens: auto;
 }
 
-.build-tools__item[aria-pressed="true"] {
-  border-color: var(--town-amber-edge);
-  background: var(--town-amber);
-  box-shadow:
-    inset 0 0 0 2px #ffe9c6,
-    0 2px 0 var(--town-amber-edge);
+/* Each zone family with several densities starts its own row. */
+.build-tools__item[data-tool-id="zone-commercial-low"],
+.build-tools__item[data-tool-id="zone-industrial-low"] {
+  grid-column-start: 1;
+}
+
+@media (orientation: landscape) {
+  .build-tools__panel {
+    --tile: 3.75rem;
+    padding-block-start: 1rem;
+  }
+
+  /* The header shares the top row with the tools button. */
+  .build-tools__header {
+    min-height: 44px;
+    margin-inline-end: 3.5rem;
+  }
+
+  .build-tools__item[data-tool-id="zone-clear"] {
+    grid-column-start: 1;
+  }
+}
+
+.build-tools__badge {
+  --badge: var(--town-enamel);
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--badge);
+  color: #fff;
+}
+
+.build-tools__badge svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Zone colours follow the zone layer drawn on the map. */
+.build-tools__item[data-zone="residential"] .build-tools__badge {
+  --badge: #b86b3d;
+}
+
+.build-tools__item[data-zone="commercial"] .build-tools__badge {
+  --badge: #3385c7;
+}
+
+.build-tools__item[data-zone="office"] .build-tools__badge {
+  --badge: #6c84d8;
+}
+
+.build-tools__item[data-zone="industrial"] .build-tools__badge {
+  --badge: #a8862a;
+}
+
+.build-tools__item[data-zone="logistics"] .build-tools__badge {
+  --badge: #4f9a6c;
+}
+
+.build-tools__item[data-zone="mixed"] .build-tools__badge {
+  --badge: #a35fac;
+}
+
+.build-tools__item[data-tool-id="zone-clear"] .build-tools__badge {
+  --badge: #b4452f;
+}
+
+.build-tools__density {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+}
+
+.build-tools__density i {
+  width: 5px;
+  height: 5px;
+  background: #d5dbd2;
+}
+
+.build-tools__density i[data-on] {
+  background: var(--town-ink);
+}
+
+/* Buildings need room for the picture, so a card spans two key columns. */
+.build-tools__item--building {
+  width: auto;
+  height: auto;
+  grid-column: span 2;
+  justify-content: flex-start;
+  padding: 4px 4px 7px;
+}
+
+.build-tools__thumbnail {
+  width: 100%;
+  height: 4rem;
+  aspect-ratio: auto;
+  border-radius: 4px;
+  background: #dfe6da;
+}
+
+.build-tools__size {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: var(--town-ink);
+  color: #fff;
+}
+
+@media (orientation: portrait) {
+  .build-tools__panel {
+    --tile: 3.5rem;
+  }
+
+  .build-tools__item[data-tool-id="zone-office-low"] {
+    grid-column-start: 1;
+  }
+
+  .build-tools__header {
+    flex-wrap: wrap;
+  }
+
+  .build-tools__item--building {
+    grid-column: 1 / -1;
+  }
 }
 
 .tool-submenu__label {
@@ -217,7 +471,10 @@
   background: #b4452f;
   box-shadow: 0 4px 0 var(--town-ink);
   color: var(--town-text-light);
-  font: 0.95rem Town, system-ui, sans-serif;
+  font:
+    0.95rem Town,
+    system-ui,
+    sans-serif;
 }
 
 .world-loading {

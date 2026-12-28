@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUILDING_CATALOG } from "../../render/building-catalog";
 import { UI_STRINGS } from "../strings";
 import { createBuildToolsPanel, TOOL_CHANGE_EVENT } from "./panel";
 
@@ -8,7 +9,7 @@ afterEach(() => {
 });
 
 describe("build tool selection", () => {
-  it("shows zones and manual building categories instead of a root buildings category", () => {
+  it("shows all zone subtypes together and selects zone marking by default", () => {
     const panel = createBuildToolsPanel(document.body, {
       graphVisible: false,
       onToolChange: vi.fn(),
@@ -20,26 +21,139 @@ describe("build tool selection", () => {
       ".build-tools__toggle",
     );
     toggle?.click();
-    expect(
-      panel.root.querySelector('[data-tool-id="zones"]'),
-    ).not.toBeNull();
-    expect(
-      panel.root.querySelector('[data-tool-id="buildings"]'),
-    ).toBeNull();
+    expect(panel.root.querySelector('[data-tool-id="zones"]')).not.toBeNull();
+    expect(panel.root.querySelector('[data-tool-id="buildings"]')).toBeNull();
     panel.root
       .querySelector<HTMLButtonElement>('[data-tool-id="zones"]')
       ?.click();
     expect(
-      panel.root.querySelector('[data-tool-id="manual-buildings"]'),
+      panel.root.querySelector('[data-tool-id="zone-residential"]'),
+    ).toBeNull();
+    expect(
+      panel.root.querySelector('[data-tool-id="zone-residential-low"]'),
     ).not.toBeNull();
+    expect(
+      panel.root.querySelector('[data-tool-id="zone-residential-medium"]'),
+    ).not.toBeNull();
+    expect(
+      panel.root.querySelector('[data-tool-id="zone-residential-high"]'),
+    ).not.toBeNull();
+    expect(
+      panel.root.querySelector('[data-tool-id="zone-commercial-low"]'),
+    ).not.toBeNull();
+    expect(
+      panel.root.querySelector<HTMLInputElement>(
+        ".build-tools__zone-mode input",
+      )?.checked,
+    ).toBe(true);
+    expect(
+      Array.from(
+        panel.root.querySelectorAll<HTMLButtonElement>(".build-tools__item"),
+      ).map((button) => button.dataset.toolId),
+    ).toEqual([
+      "zone-residential-low",
+      "zone-residential-medium",
+      "zone-residential-high",
+      "zone-commercial-low",
+      "zone-commercial-high",
+      "zone-office-low",
+      "zone-office-high",
+      "zone-industrial-low",
+      "zone-industrial-high",
+      "zone-logistics",
+      "zone-mixed",
+      "zone-clear",
+      "manual-services",
+    ]);
     panel.root
-      .querySelector<HTMLButtonElement>('[data-tool-id="manual-buildings"]')
+      .querySelector<HTMLButtonElement>('[data-tool-id="zone-residential-low"]')
+      ?.click();
+    expect(panel.currentTool).toBe("zone-residential-low");
+    panel.dispose();
+  });
+
+  it("opens the matching catalog in manual mode and keeps service buildings accessible", () => {
+    const panel = createBuildToolsPanel(document.body, {
+      graphVisible: false,
+      onToolChange: vi.fn(),
+      onToggle: vi.fn(),
+      onUnavailable: vi.fn(),
+      onError: vi.fn(),
+    });
+    panel.root
+      .querySelector<HTMLButtonElement>(".build-tools__toggle")
+      ?.click();
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="zones"]')
+      ?.click();
+    const zoneModeSwitch = panel.root.querySelector<HTMLInputElement>(
+      ".build-tools__zone-mode input",
+    );
+    expect(zoneModeSwitch).not.toBeNull();
+    if (!zoneModeSwitch) throw new Error("Missing zone mode switch.");
+    zoneModeSwitch.checked = false;
+    zoneModeSwitch.dispatchEvent(new Event("change", { bubbles: true }));
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="zone-residential-low"]')
+      ?.click();
+
+    const expectedResidentialBuildings = BUILDING_CATALOG.filter(
+      (building) =>
+        building.status === "approved" &&
+        building.category === "residential/low",
+    ).map((building) => `building:${building.assetId}`);
+    const visibleBuildingIds = Array.from(
+      panel.root.querySelectorAll<HTMLElement>(".build-tools__item--building"),
+    ).map((button) => button.dataset.toolId);
+    expect(visibleBuildingIds).toEqual(expectedResidentialBuildings);
+    expect(panel.root.querySelector(".build-tools__path")?.textContent).toBe(
+      `Tools › Zones › ${UI_STRINGS.en.zoneResidentialLow}`,
+    );
+
+    panel.root.querySelector<HTMLButtonElement>(".build-tools__back")?.click();
+    expect(zoneModeSwitch.checked).toBe(false);
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="manual-services"]')
       ?.click();
     expect(
-      panel.root.querySelector('[data-tool-id="manual-residential"]'),
+      panel.root.querySelector(".build-tools__item--building"),
     ).not.toBeNull();
-    panel.setCurrentTool("zone-clear");
-    panel.setCurrentTool(null);
+    panel.dispose();
+  });
+
+  it("keeps demolition and the eyedropper outside the panel and hides them while it is open", () => {
+    const panel = createBuildToolsPanel(document.body, {
+      graphVisible: false,
+      onToolChange: vi.fn(),
+      onToggle: vi.fn(),
+      onUnavailable: vi.fn(),
+      onError: vi.fn(),
+    });
+    const quickTools = panel.root.querySelector<HTMLElement>(
+      ".build-tools__quick-tools",
+    );
+    expect(quickTools?.hidden).toBe(false);
+    panel.root
+      .querySelector<HTMLButtonElement>(".build-tools__toggle")
+      ?.click();
+    expect(quickTools?.hidden).toBe(true);
+    expect(
+      panel.root.querySelector('.build-tools__panel [data-tool-id="demolish"]'),
+    ).toBeNull();
+    expect(
+      panel.root.querySelector(
+        '.build-tools__panel [data-tool-id="eyedropper"]',
+      ),
+    ).toBeNull();
+    panel.root
+      .querySelector<HTMLButtonElement>(".build-tools__toggle")
+      ?.click();
+    panel.root
+      .querySelector<HTMLButtonElement>(
+        '.build-tools__quick-tool[data-tool-id="eyedropper"]',
+      )
+      ?.click();
+    expect(panel.currentTool).toBe("eyedropper");
     panel.dispose();
   });
   it("returns to the root after selecting and cancelling a tool, including the eyedropper", () => {
@@ -67,7 +181,9 @@ describe("build tool selection", () => {
       "Tools",
     );
     panel.root
-      .querySelector<HTMLButtonElement>('[data-tool-id="eyedropper"]')
+      .querySelector<HTMLButtonElement>(
+        '.build-tools__quick-tool[data-tool-id="eyedropper"]',
+      )
       ?.click();
     expect(panel.currentTool).toBe("eyedropper");
     panel.dispose();

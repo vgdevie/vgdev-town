@@ -136,6 +136,7 @@
 | [M6-13](A-engine/M6-13.md) | UI v4: новый город и настройки на общих компонентах | A | agent | M6-12 | standard | review |
 | [M6-14](A-engine/M6-14.md) | UI v4: звуки действий и интеграция с пролётом | A | agent | M6-12, M6-11 | standard | review |
 | [M6-15](A-engine/M6-15.md) | UI v4: автотесты, визуальная и мобильная приёмка | A | agent | M6-12, M6-13, M6-14 | standard | review |
+| [M6-16](A-engine/M6-16.md) | Обновление меню инструментов строительства | A | agent | C-61 | standard | review |
 
 ### M7
 

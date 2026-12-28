@@ -15,6 +15,7 @@ import {
   type ToolLabelKey,
 } from "./registry";
 import { createToolSubmenu, type ToolSubmenuRow } from "./submenu";
+import { createTile } from "./tile";
 
 const buildingLabel = (entry: BuildingCatalogEntry) =>
   entry.name?.en ?? entry.label.replaceAll("_", " ");
@@ -83,20 +84,23 @@ export function createBuildToolsPanel(
     debugTrafficBenchSize: strings.debugTrafficBenchSize,
     debugTrafficBenchVehicles: strings.debugTrafficBenchVehicles,
     debugTrafficBenchSeed: strings.debugTrafficBenchSeed,
-    buildingsTitle: strings.buildingsTitle,
     zonesTitle: strings.zonesTitle,
-    zoneResidential: strings.zoneResidential,
-    zoneCommercial: strings.zoneCommercial,
-    zoneOffice: strings.zoneOffice,
-    zoneIndustrial: strings.zoneIndustrial,
     zoneLogistics: strings.zoneLogistics,
     zoneMixed: strings.zoneMixed,
     zoneClear: strings.zoneClear,
-    zoneManualBuilding: strings.zoneManualBuilding,
-    zoneLow: strings.zoneLow,
-    zoneMedium: strings.zoneMedium,
-    zoneHigh: strings.zoneHigh,
+    zoneResidentialLow: strings.zoneResidentialLow,
+    zoneResidentialMedium: strings.zoneResidentialMedium,
+    zoneResidentialHigh: strings.zoneResidentialHigh,
+    zoneCommercialLow: strings.zoneCommercialLow,
+    zoneCommercialHigh: strings.zoneCommercialHigh,
+    zoneOfficeLow: strings.zoneOfficeLow,
+    zoneOfficeHigh: strings.zoneOfficeHigh,
+    zoneIndustrialLow: strings.zoneIndustrialLow,
+    zoneIndustrialHigh: strings.zoneIndustrialHigh,
     zoneServices: strings.zoneServices,
+    zoneModeLabel: strings.zoneModeLabel,
+    zoneModeZones: strings.zoneModeZones,
+    zoneModeManual: strings.zoneModeManual,
     buildToolRoadGraph: strings.buildToolRoadGraph,
   };
   const root = document.createElement("section");
@@ -131,20 +135,34 @@ export function createBuildToolsPanel(
   const back = document.createElement("button");
   back.type = "button";
   back.className = "build-tools__back";
-  back.textContent = `‹ ${strings.back}`;
+  back.setAttribute("aria-label", strings.back);
+  back.title = strings.back;
+  back.append(createIcon("arrow-left"));
   const path = document.createElement("nav");
   path.className = "build-tools__path";
   path.setAttribute("aria-label", strings.buildToolsPath);
   header.append(back, path);
+  const zoneModeControl = document.createElement("label");
+  zoneModeControl.className = "build-tools__zone-mode";
+  const zoneModeZones = document.createElement("span");
+  zoneModeZones.textContent = strings.zoneModeZones;
+  const zoneModeSwitch = document.createElement("input");
+  zoneModeSwitch.type = "checkbox";
+  zoneModeSwitch.setAttribute("role", "switch");
+  zoneModeSwitch.setAttribute("aria-label", strings.zoneModeLabel);
+  zoneModeSwitch.checked = true;
+  const zoneModeManual = document.createElement("span");
+  zoneModeManual.textContent = strings.zoneModeManual;
+  // The knob sits on the right when zones are on, so "Zones" goes last.
+  zoneModeControl.append(zoneModeManual, zoneModeSwitch, zoneModeZones);
   const grid = document.createElement("div");
   grid.className = "build-tools__grid";
-  panel.append(header, grid);
+  panel.append(header, zoneModeControl, grid);
   const submenu = createToolSubmenu(options.onUnavailable);
-  root.append(shield, panel, submenu.root, currentToolButton, toggle);
-  container.append(root);
 
   let currentCategory = lastCategory;
   let currentTool: ActiveToolId | null = null;
+  let manualZoneSelection: ActiveToolId | undefined;
   let toolRows: readonly ToolSubmenuRow[] = [];
   let historyRow: ToolSubmenuRow | undefined;
   const toggleValues: Record<ToggleId, boolean> = {
@@ -152,7 +170,35 @@ export function createBuildToolsPanel(
   };
   const toggleButtons = new Map<ToggleId, HTMLButtonElement>();
   const shieldPointers = new Set<number>();
+  let manualPlacement = false;
   let pendingClose = false;
+  const quickTools = document.createElement("div");
+  quickTools.className = "build-tools__quick-tools";
+  for (const id of ["demolish", "eyedropper"] as const) {
+    const entry = TOOL_REGISTRY.find((item) => item.id === id);
+    if (!entry || entry.kind !== "tool") {
+      throw new Error(`Unknown quick tool: ${id}`);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "build-tools__quick-tool";
+    button.dataset.toolId = entry.id;
+    button.dataset.kind = entry.kind;
+    button.setAttribute("aria-label", labels[entry.labelKey]);
+    button.title = labels[entry.labelKey];
+    button.append(createIcon(entry.icon));
+    button.addEventListener("click", () => setCurrentTool(entry.id));
+    quickTools.append(button);
+  }
+  root.append(
+    shield,
+    panel,
+    submenu.root,
+    currentToolButton,
+    quickTools,
+    toggle,
+  );
+  container.append(root);
 
   const category = (id: CategoryId) => {
     const entry = TOOL_REGISTRY.find(
@@ -189,7 +235,7 @@ export function createBuildToolsPanel(
       return {
         icon: "building",
         label: building ? buildingLabel(building) : buildingId,
-        parent: "manual-buildings",
+        parent: "zones",
       };
     }
     const entry = TOOL_REGISTRY.find(
@@ -204,8 +250,71 @@ export function createBuildToolsPanel(
       parent: entry.parent,
     };
   };
+  const zoneCategoryPrefix = (tool: ActiveToolId): string | undefined => {
+    const categories: Partial<Record<ActiveToolId, string>> = {
+      "zone-residential-low": "residential/low",
+      "zone-residential-medium": "residential/medium",
+      "zone-residential-high": "residential/high",
+      "zone-commercial-low": "commercial/low",
+      "zone-commercial-high": "commercial/high",
+      "zone-office-low": "office/low",
+      "zone-office-high": "office/high",
+      "zone-industrial-low": "industrial/light",
+      "zone-industrial-high": "industrial/heavy",
+      "zone-logistics": "logistics",
+      "zone-mixed": "mixed",
+    };
+    return categories[tool];
+  };
+  const renderBuildingChoices = (categoryPrefix: string) => {
+    for (const building of BUILDING_CATALOG) {
+      if (
+        building.status !== "approved" ||
+        (categoryPrefix.endsWith("/") &&
+          !building.category?.startsWith(categoryPrefix)) ||
+        (!categoryPrefix.endsWith("/") && building.category !== categoryPrefix)
+      )
+        continue;
+      const id = buildingToolId(building.assetId);
+      const name = buildingLabel(building);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "build-tools__item build-tools__item--building";
+      button.dataset.toolId = id;
+      button.dataset.kind = "tool";
+      button.setAttribute("aria-label", name.toLocaleLowerCase());
+      button.setAttribute("aria-pressed", String(currentTool === id));
+      const thumbnail = document.createElement("img");
+      thumbnail.className = "build-tools__thumbnail";
+      thumbnail.src = building.thumbnail;
+      thumbnail.alt = "";
+      thumbnail.loading = "lazy";
+      const label = document.createElement("span");
+      label.className = "build-tools__caption";
+      label.textContent = name;
+      const size = document.createElement("span");
+      size.className = "build-tools__size";
+      size.textContent = `${building.size[0]}×${building.size[1]}`;
+      button.title = `${name} · ${size.textContent}`;
+      button.append(thumbnail, label, size);
+      button.addEventListener("click", () => {
+        setCurrentTool(id);
+        currentCategory = null;
+        lastCategory = null;
+        close();
+      });
+      grid.append(button);
+    }
+  };
   const updateControls = () => {
     submenu.root.hidden = currentTool === null || !panel.hidden;
+    quickTools.hidden = !panel.hidden;
+    for (const button of quickTools.querySelectorAll("button")) {
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.toolId === currentTool),
+      );
+    }
     toggle.replaceChildren(
       createIcon(currentTool === null ? "hammer" : "close"),
     );
@@ -233,6 +342,7 @@ export function createBuildToolsPanel(
     if (currentTool === tool) return;
     currentTool = tool;
     currentCategory = null;
+    manualZoneSelection = undefined;
     lastCategory = null;
     toolRows = [];
     renderSubmenuRows();
@@ -272,22 +382,40 @@ export function createBuildToolsPanel(
       segments.splice(1, 0, labels[entry.labelKey]);
       id = entry.parent;
     }
+    if (manualZoneSelection !== undefined) {
+      const selectedZone = TOOL_REGISTRY.find(
+        (entry) => entry.id === manualZoneSelection,
+      );
+      if (!selectedZone) {
+        throw new Error(`Unknown manual zone: ${manualZoneSelection}`);
+      }
+      segments.push(labels[selectedZone.labelKey]);
+    }
     path.textContent = segments.join(" › ");
-    back.hidden = currentCategory === null;
+    // At the root the path only repeats the button the player just pressed.
+    path.classList.toggle("visually-hidden", segments.length === 1);
+    back.hidden = currentCategory === null && manualZoneSelection === undefined;
+    zoneModeControl.hidden =
+      currentCategory !== "zones" || manualZoneSelection !== undefined;
+    zoneModeSwitch.checked = !manualPlacement;
     toggleButtons.clear();
     grid.replaceChildren();
     for (const entry of TOOL_REGISTRY) {
-      if (entry.parent !== currentCategory) continue;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "build-tools__item";
-      button.dataset.toolId = entry.id;
+      if (
+        manualZoneSelection !== undefined ||
+        entry.parent !== currentCategory ||
+        (currentCategory === null &&
+          (entry.id === "demolish" || entry.id === "eyedropper"))
+      )
+        continue;
+      const button = createTile(
+        entry.id,
+        entry.icon,
+        strings.tileLabels[entry.id] ?? labels[entry.labelKey],
+      );
       button.dataset.kind = entry.kind;
       button.setAttribute("aria-label", labels[entry.labelKey]);
-      const icon = createIcon(entry.icon);
-      const label = document.createElement("span");
-      label.textContent = labels[entry.labelKey];
-      button.append(icon, label);
+      button.title = labels[entry.labelKey];
       if (entry.kind === "category") {
         button.addEventListener("click", () => {
           currentCategory = entry.id;
@@ -311,6 +439,15 @@ export function createBuildToolsPanel(
       } else {
         button.setAttribute("aria-pressed", String(currentTool === entry.id));
         button.addEventListener("click", () => {
+          if (
+            currentCategory === "zones" &&
+            !zoneModeSwitch.checked &&
+            zoneCategoryPrefix(entry.id) !== undefined
+          ) {
+            manualZoneSelection = entry.id;
+            render();
+            return;
+          }
           setCurrentTool(entry.id);
           currentCategory = null;
           lastCategory = null;
@@ -319,72 +456,16 @@ export function createBuildToolsPanel(
       }
       grid.append(button);
     }
-    const manualCategory =
-      currentCategory !== null &&
-      (currentCategory.startsWith("manual-") || currentCategory === "manual-buildings");
-    if (manualCategory) {
-      let categoryPrefix: string | undefined;
-      if (currentCategory === "manual-residential-low")
-        categoryPrefix = "residential/low";
-      else if (currentCategory === "manual-residential-medium")
-        categoryPrefix = "residential/medium";
-      else if (currentCategory === "manual-residential-high")
-        categoryPrefix = "residential/high";
-      else if (currentCategory === "manual-commercial-low")
-        categoryPrefix = "commercial/low";
-      else if (currentCategory === "manual-commercial-high")
-        categoryPrefix = "commercial/high";
-      else if (currentCategory === "manual-office-low")
-        categoryPrefix = "office/low";
-      else if (currentCategory === "manual-office-high")
-        categoryPrefix = "office/high";
-      else if (currentCategory === "manual-industrial-light")
-        categoryPrefix = "industrial/light";
-      else if (currentCategory === "manual-industrial-heavy")
-        categoryPrefix = "industrial/heavy";
-      else if (currentCategory === "manual-logistics")
-        categoryPrefix = "logistics";
-      else if (currentCategory === "manual-mixed")
-        categoryPrefix = "mixed";
-      else if (currentCategory === "manual-services")
-        categoryPrefix = "civic/";
-
-      if (categoryPrefix) {
-        for (const building of BUILDING_CATALOG) {
-          if (
-            building.status !== "approved" ||
-            (categoryPrefix.endsWith("/") &&
-              !building.category?.startsWith(categoryPrefix)) ||
-            (!categoryPrefix.endsWith("/") &&
-              building.category !== categoryPrefix)
-          )
-            continue;
-          const id = buildingToolId(building.assetId);
-          const name = buildingLabel(building);
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "build-tools__item build-tools__item--building";
-          button.dataset.toolId = id;
-          button.dataset.kind = "tool";
-          button.setAttribute("aria-label", name.toLocaleLowerCase());
-          button.setAttribute("aria-pressed", String(currentTool === id));
-          const thumbnail = document.createElement("img");
-          thumbnail.className = "build-tools__thumbnail";
-          thumbnail.src = building.thumbnail;
-          thumbnail.alt = "";
-          thumbnail.loading = "lazy";
-          const label = document.createElement("span");
-          label.textContent = `${name} · ${building.size[0]}×${building.size[1]}`;
-          button.append(thumbnail, label);
-          button.addEventListener("click", () => {
-            setCurrentTool(id);
-            currentCategory = null;
-            lastCategory = null;
-            close();
-          });
-          grid.append(button);
-        }
+    if (manualZoneSelection !== undefined) {
+      const categoryPrefix = zoneCategoryPrefix(manualZoneSelection);
+      if (!categoryPrefix) {
+        throw new Error(
+          `No manual building category for ${manualZoneSelection}`,
+        );
       }
+      renderBuildingChoices(categoryPrefix);
+    } else if (currentCategory === "manual-services") {
+      renderBuildingChoices("civic/");
     }
   };
   const open = () => {
@@ -412,9 +493,19 @@ export function createBuildToolsPanel(
     open();
   });
   back.addEventListener("click", () => {
+    if (manualZoneSelection !== undefined) {
+      manualZoneSelection = undefined;
+      render();
+      return;
+    }
     if (currentCategory === null) return;
     currentCategory = category(currentCategory).parent;
     lastCategory = currentCategory;
+    render();
+  });
+  zoneModeSwitch.addEventListener("change", () => {
+    manualPlacement = !zoneModeSwitch.checked;
+    manualZoneSelection = undefined;
     render();
   });
   shield.addEventListener("pointerdown", (event) => {

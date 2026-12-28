@@ -27,7 +27,10 @@ test("inspection is silent, the panel resets, and the eyedropper selects a built
   await page.getByRole("button", { name: "Cancel tool", exact: true }).click();
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await expect(panel.getByRole("navigation")).toHaveText("Tools");
-  await panel.getByRole("button", { name: "Eyedropper", exact: true }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page
+    .locator('.build-tools__quick-tool[aria-label="Eyedropper"]')
+    .click();
   await page.touchscreen.tap(195, 575);
   await expect(page.locator(".build-tools")).toHaveAttribute(
     "data-current-tool",
@@ -176,8 +179,9 @@ for (const loseSimulation of [false, true]) {
       "ready",
     );
     await page.getByRole("button", { name: "Tools", exact: true }).click();
-    await panel
-      .getByRole("button", { name: "Eyedropper", exact: true })
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await page
+      .locator('.build-tools__quick-tool[aria-label="Eyedropper"]')
       .click();
     await page.touchscreen.tap(195, 575);
     await expect(page.locator(".build-tools")).toHaveAttribute(

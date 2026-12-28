@@ -52,8 +52,10 @@ Game client
 - [render/traffic-perf-sample.ts](../apps/game/src/render/traffic-perf-sample.ts) — No module summary.
 - [render/tree-foliage.ts](../apps/game/src/render/tree-foliage.ts) — No module summary.
 - [render/trip-marker-overlay.ts](../apps/game/src/render/trip-marker-overlay.ts) — No module summary.
+- [render/vehicle-models.ts](../apps/game/src/render/vehicle-models.ts) — No module summary.
 - [render/vehicle-renderer.ts](../apps/game/src/render/vehicle-renderer.ts) — No module summary.
 - [render/water-material.ts](../apps/game/src/render/water-material.ts) — No module summary.
+- [render/zone-layer.ts](../apps/game/src/render/zone-layer.ts) — No module summary.
 - [startup-loading.ts](../apps/game/src/startup-loading.ts) — No module summary.
 - [streaming/bridge-geometry.ts](../apps/game/src/streaming/bridge-geometry.ts) — No module summary.
 - [streaming/chunk-buildings.ts](../apps/game/src/streaming/chunk-buildings.ts) — Reads placed building instances from an encoded world chunk (`buildings` section v1).
@@ -113,12 +115,14 @@ Game client
 - [ui/tools/panel.ts](../apps/game/src/ui/tools/panel.ts) — No module summary.
 - [ui/tools/registry.ts](../apps/game/src/ui/tools/registry.ts) — No module summary.
 - [ui/tools/submenu.ts](../apps/game/src/ui/tools/submenu.ts) — No module summary.
+- [ui/tools/tile.ts](../apps/game/src/ui/tools/tile.ts) — No module summary.
 - [ui/town-panel.ts](../apps/game/src/ui/town-panel.ts) — No module summary.
 - [ui/traffic-debug-panel.ts](../apps/game/src/ui/traffic-debug-panel.ts) — No module summary.
 - [ui/ui-sfx.ts](../apps/game/src/ui/ui-sfx.ts) — No module summary.
 - [ui/ui-sounds.ts](../apps/game/src/ui/ui-sounds.ts) — No module summary.
 - [ui/worker-error.ts](../apps/game/src/ui/worker-error.ts) — No module summary.
 - [ui/world-loading.ts](../apps/game/src/ui/world-loading.ts) — No module summary.
+- [ui/zone-tool.ts](../apps/game/src/ui/zone-tool.ts) — No module summary.
 - [wasm-modules.d.ts](../apps/game/src/wasm-modules.d.ts) — No module summary.
 
 ### [packages/shared](../packages/shared)
@@ -252,6 +256,7 @@ Chunked world serialization
 - [ui/debug-tools.test.ts](../apps/game/src/ui/debug-tools.test.ts)
 - [ui/demolition-tool.test.ts](../apps/game/src/ui/demolition-tool.test.ts)
 - [ui/intersection-panel.test.ts](../apps/game/src/ui/intersection-panel.test.ts)
+- [ui/menu-planet/city-flight.test.ts](../apps/game/src/ui/menu-planet/city-flight.test.ts)
 - [ui/menu-planet/city-location.test.ts](../apps/game/src/ui/menu-planet/city-location.test.ts)
 - [ui/menu-planet/city-selection.test.ts](../apps/game/src/ui/menu-planet/city-selection.test.ts)
 - [ui/menu-planet/gestures.test.ts](../apps/game/src/ui/menu-planet/gestures.test.ts)
@@ -267,6 +272,7 @@ Chunked world serialization
 - [ui/traffic-debug-panel.test.ts](../apps/game/src/ui/traffic-debug-panel.test.ts)
 - [ui/ui-sfx.test.ts](../apps/game/src/ui/ui-sfx.test.ts)
 - [ui/world-loading.test.ts](../apps/game/src/ui/world-loading.test.ts)
+- [ui/zone-tool.test.ts](../apps/game/src/ui/zone-tool.test.ts)
 
 ### apps/game/visual-tests
 

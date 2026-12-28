@@ -40,3 +40,4 @@
 | [0034](0034-planet-menu-layout-and-selection.md) | Компоновка меню планеты и выбор города |
 | [0035](0035-explicit-city-loading-and-new-city-site.md) | Явная загрузка города и точка нового города |
 | [0036](0036-zones-auto-growth.md) | Зоны, автозастройка и украшения остатков |
+| [0037](0037-build-tools-menu-refresh.md) | Обновление меню инструментов строительства |

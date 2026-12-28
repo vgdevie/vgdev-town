@@ -33,51 +33,27 @@ export type ToolLabelKey =
   | "debugTrafficBenchSize"
   | "debugTrafficBenchVehicles"
   | "debugTrafficBenchSeed"
-  | "buildingsTitle"
   | "zonesTitle"
-  | "zoneResidential"
-  | "zoneCommercial"
-  | "zoneOffice"
-  | "zoneIndustrial"
   | "zoneLogistics"
   | "zoneMixed"
   | "zoneClear"
-  | "zoneManualBuilding"
-  | "zoneLow"
-  | "zoneMedium"
-  | "zoneHigh"
+  | "zoneResidentialLow"
+  | "zoneResidentialMedium"
+  | "zoneResidentialHigh"
+  | "zoneCommercialLow"
+  | "zoneCommercialHigh"
+  | "zoneOfficeLow"
+  | "zoneOfficeHigh"
+  | "zoneIndustrialLow"
+  | "zoneIndustrialHigh"
   | "zoneServices"
+  | "zoneModeLabel"
+  | "zoneModeZones"
+  | "zoneModeManual"
   | "buildToolRoadGraph";
 
 type ToolCategoryId =
-  | "roads"
-  | "terrain"
-  | "buildings"
-  | "debug"
-  | "zones"
-  | "zone-residential"
-  | "zone-commercial"
-  | "zone-office"
-  | "zone-industrial"
-  | "zone-services"
-  | "manual-buildings"
-  | "manual-residential"
-  | "manual-commercial"
-  | "manual-office"
-  | "manual-industrial"
-  | "manual-logistics"
-  | "manual-mixed"
-  | "manual-residential-low"
-  | "manual-residential-medium"
-  | "manual-residential-high"
-  | "manual-commercial-low"
-  | "manual-commercial-high"
-  | "manual-office-low"
-  | "manual-office-high"
-  | "manual-industrial-light"
-  | "manual-industrial-heavy"
-  | "manual-logistics"
-  | "manual-mixed";
+  "roads" | "terrain" | "debug" | "zones" | "manual-services";
 
 interface ToolDefinition {
   id: string;
@@ -98,7 +74,7 @@ export const TOOL_REGISTRY = [
   {
     id: "zones",
     parent: null,
-    icon: "terrain",
+    icon: "zones",
     labelKey: "zonesTitle",
     kind: "category",
   },
@@ -209,45 +185,66 @@ export const TOOL_REGISTRY = [
     kind: "tool",
   },
   {
-    id: "zone-residential",
+    id: "zone-residential-low",
     parent: "zones",
     icon: "building",
-    labelKey: "zoneResidential",
-    kind: "category",
+    labelKey: "zoneResidentialLow",
+    kind: "tool",
   },
   {
-    id: "zone-commercial",
+    id: "zone-residential-medium",
     parent: "zones",
     icon: "building",
-    labelKey: "zoneCommercial",
-    kind: "category",
+    labelKey: "zoneResidentialMedium",
+    kind: "tool",
   },
   {
-    id: "zone-office",
+    id: "zone-residential-high",
     parent: "zones",
     icon: "building",
-    labelKey: "zoneOffice",
-    kind: "category",
+    labelKey: "zoneResidentialHigh",
+    kind: "tool",
   },
   {
-    id: "zone-industrial",
+    id: "zone-commercial-low",
     parent: "zones",
     icon: "building",
-    labelKey: "zoneIndustrial",
-    kind: "category",
+    labelKey: "zoneCommercialLow",
+    kind: "tool",
   },
   {
-    id: "manual-buildings",
+    id: "zone-commercial-high",
     parent: "zones",
     icon: "building",
-    labelKey: "zoneManualBuilding",
-    kind: "category",
+    labelKey: "zoneCommercialHigh",
+    kind: "tool",
   },
   {
-    id: "zone-clear",
+    id: "zone-office-low",
     parent: "zones",
-    icon: "demolish",
-    labelKey: "zoneClear",
+    icon: "building",
+    labelKey: "zoneOfficeLow",
+    kind: "tool",
+  },
+  {
+    id: "zone-office-high",
+    parent: "zones",
+    icon: "building",
+    labelKey: "zoneOfficeHigh",
+    kind: "tool",
+  },
+  {
+    id: "zone-industrial-low",
+    parent: "zones",
+    icon: "building",
+    labelKey: "zoneIndustrialLow",
+    kind: "tool",
+  },
+  {
+    id: "zone-industrial-high",
+    parent: "zones",
+    icon: "building",
+    labelKey: "zoneIndustrialHigh",
     kind: "tool",
   },
   {
@@ -265,178 +262,17 @@ export const TOOL_REGISTRY = [
     kind: "tool",
   },
   {
-    id: "zone-residential-low",
-    parent: "zone-residential",
-    icon: "building",
-    labelKey: "zoneLow",
+    id: "zone-clear",
+    parent: "zones",
+    icon: "demolish",
+    labelKey: "zoneClear",
     kind: "tool",
-  },
-  {
-    id: "zone-residential-medium",
-    parent: "zone-residential",
-    icon: "building",
-    labelKey: "zoneMedium",
-    kind: "tool",
-  },
-  {
-    id: "zone-residential-high",
-    parent: "zone-residential",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "tool",
-  },
-  {
-    id: "zone-commercial-low",
-    parent: "zone-commercial",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "tool",
-  },
-  {
-    id: "zone-commercial-high",
-    parent: "zone-commercial",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "tool",
-  },
-  {
-    id: "zone-office-low",
-    parent: "zone-office",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "tool",
-  },
-  {
-    id: "zone-office-high",
-    parent: "zone-office",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "tool",
-  },
-  {
-    id: "zone-industrial-low",
-    parent: "zone-industrial",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "tool",
-  },
-  {
-    id: "zone-industrial-high",
-    parent: "zone-industrial",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "tool",
-  },
-  {
-    id: "manual-residential",
-    parent: "manual-buildings",
-    icon: "building",
-    labelKey: "zoneResidential",
-    kind: "category",
-  },
-  {
-    id: "manual-commercial",
-    parent: "manual-buildings",
-    icon: "building",
-    labelKey: "zoneCommercial",
-    kind: "category",
-  },
-  {
-    id: "manual-office",
-    parent: "manual-buildings",
-    icon: "building",
-    labelKey: "zoneOffice",
-    kind: "category",
-  },
-  {
-    id: "manual-industrial",
-    parent: "manual-buildings",
-    icon: "building",
-    labelKey: "zoneIndustrial",
-    kind: "category",
-  },
-  {
-    id: "manual-logistics",
-    parent: "manual-buildings",
-    icon: "building",
-    labelKey: "zoneLogistics",
-    kind: "category",
-  },
-  {
-    id: "manual-mixed",
-    parent: "manual-buildings",
-    icon: "building",
-    labelKey: "zoneMixed",
-    kind: "category",
   },
   {
     id: "manual-services",
-    parent: "manual-buildings",
+    parent: "zones",
     icon: "building",
     labelKey: "zoneServices",
-    kind: "category",
-  },
-  {
-    id: "manual-residential-low",
-    parent: "manual-residential",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "category",
-  },
-  {
-    id: "manual-residential-medium",
-    parent: "manual-residential",
-    icon: "building",
-    labelKey: "zoneMedium",
-    kind: "category",
-  },
-  {
-    id: "manual-residential-high",
-    parent: "manual-residential",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "category",
-  },
-  {
-    id: "manual-commercial-low",
-    parent: "manual-commercial",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "category",
-  },
-  {
-    id: "manual-commercial-high",
-    parent: "manual-commercial",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "category",
-  },
-  {
-    id: "manual-office-low",
-    parent: "manual-office",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "category",
-  },
-  {
-    id: "manual-office-high",
-    parent: "manual-office",
-    icon: "building",
-    labelKey: "zoneHigh",
-    kind: "category",
-  },
-  {
-    id: "manual-industrial-light",
-    parent: "manual-industrial",
-    icon: "building",
-    labelKey: "zoneLow",
-    kind: "category",
-  },
-  {
-    id: "manual-industrial-heavy",
-    parent: "manual-industrial",
-    icon: "building",
-    labelKey: "zoneHigh",
     kind: "category",
   },
   {
