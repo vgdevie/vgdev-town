@@ -43,6 +43,8 @@
 | Чиллеры | `industrial_chiller_twin`, `industrial_chiller_quad`, `industrial_chiller_hex`, `industrial_chiller_mega` |
 | Паллеты | `pallet_empty`, `pallet_stack`, `pallet_boxes`, `pallet_wrapped`, `pallet_barrels` |
 | Вилочные погрузчики (декорация) | `forklift`, `forklift_loaded` |
+| Высокие клумбы с травой | `planter_square_grass`, `planter_long_grass`, `planter_round_grass`, `planter_corner_grass` |
+| Высокие клумбы с цветами | `planter_square_flowers`, `planter_long_flowers`, `planter_round_flowers`, `planter_corner_flowers` |
 | Мусорные контейнеры | `industrial_dumpster_lidded`, `industrial_dumpster_skip` |
 | Морские контейнеры | `shipping_container_red`, `shipping_container_blue`, `shipping_container_green`, `shipping_container_sand` |
 | Топливные бочки | `fuel_barrel`, `fuel_barrel_pallet` |

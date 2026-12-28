@@ -450,6 +450,54 @@
         "cell": [15, 18]
       },
       {
+        "kind": "prop",
+        "id": "planter1",
+        "asset": "core:prop/planter_square_grass",
+        "cell": [14, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "planter2",
+        "asset": "core:prop/planter_square_flowers",
+        "cell": [16, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "planter3",
+        "asset": "core:prop/planter_long_grass",
+        "cell": [18, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "planter4",
+        "asset": "core:prop/planter_long_flowers",
+        "cell": [21, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "planter5",
+        "asset": "core:prop/planter_round_grass",
+        "cell": [24, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "planter6",
+        "asset": "core:prop/planter_round_flowers",
+        "cell": [27, 1]
+      },
+      {
+        "kind": "prop",
+        "id": "planter7",
+        "asset": "core:prop/planter_corner_grass",
+        "cell": [14, 3]
+      },
+      {
+        "kind": "prop",
+        "id": "planter8",
+        "asset": "core:prop/planter_corner_flowers",
+        "cell": [17, 3]
+      },
+      {
         "kind": "parking",
         "id": "trucks",
         "cells": [22, 19, 8, 5],

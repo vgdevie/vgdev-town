@@ -53,7 +53,14 @@ export type PropEffect =
 
 type Nature = "tree" | "shrub" | "grass" | "flower" | "boulder";
 type Yard =
-  "bench" | "bin" | "utility" | "playground" | "pool" | "fence" | "industrial";
+  | "bench"
+  | "bin"
+  | "utility"
+  | "playground"
+  | "pool"
+  | "fence"
+  | "planter"
+  | "industrial";
 type PropId = `core:prop/${string}`;
 
 export interface PropDefinition {

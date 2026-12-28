@@ -20,6 +20,9 @@ LEAF = "#637b4b"
 BLUE = "#466c86"
 WATER = "#5f87ab"
 FOAM = "#87a1c0"
+SOIL = "#76513d"
+MEADOW = "#6e8a54"
+LAVENDER = "#8a6f9e"
 
 
 class Model:
@@ -454,6 +457,88 @@ def forklift(m, loaded):
             m.box(TRIM, 0, 4.75, 3.6, .6, .08, 3.62)
 
 
+def blade(m, color, x, y, z, width, height, lean_x, lean_z):
+    base = [(x + math.cos(i * math.tau / 3) * width / 2, y,
+             z + math.sin(i * math.tau / 3) * width / 2) for i in range(3)]
+    tip = (x + lean_x, y + height, z + lean_z)
+    m.mesh("blade", color, base + [tip], [((i + 1) % 3, i, 3) for i in range(3)])
+
+
+def plant(m, flowers, x, y, z, seed):
+    if not flowers:
+        for i in range(6):
+            angle = seed * 2.4 + i * math.tau / 6
+            u, v = math.cos(angle), math.sin(angle)
+            blade(m, (GREEN, LEAF, MEADOW)[(seed + i) % 3], x + u * .3, y, z + v * .3,
+                  1, 2.4 + (seed * 7 + i * 3) % 5 * .4, u * .75, v * .75)
+        return
+    for i in range(4):
+        angle = seed * 1.7 + i * math.tau / 4
+        u, v = math.cos(angle), math.sin(angle)
+        blade(m, (LEAF, GREEN)[i % 2], x + u * .25, y, z + v * .25, 1.5, 1.6, u * .8, v * .8)
+    color = (RED, WHITE, YELLOW, LAVENDER)[seed % 4]
+    for i in range(3):
+        angle = seed + i * math.tau / 3
+        u, v = x + math.cos(angle) * .55, z + math.sin(angle) * .55
+        top = y + 1.7 + (seed + i) % 3 * .45
+        blade(m, GREEN, u, y, v, .35, top - y + .1, 0, 0)
+        m.cylinder(color, u, top, v, 1.35, .6, 4, .6)
+
+
+def planter(m, shape, flowers):
+    height = 4.2
+    fill = RED if flowers else LEAF
+    if shape == "round":
+        sides = 16 if m.detailed else 8
+        m.loft(CONCRETE, 0, 0, [(0, 12.4, 12.4), (height, 13.4, 13.4)], sides)
+        if not m.detailed:
+            m.cylinder(fill, 0, height, 0, 11.6, 1.1, sides)
+            return
+        m.loft(TRIM, 0, 0, [(height, 13.8, 13.8), (height + .55, 13.8, 13.8),
+                           (height + .55, 12, 12), (height, 12, 12)], sides, caps=False)
+        m.cylinder(SOIL, 0, height, 0, 12.1, .3, sides)
+        spots = [(0, 0)] + [(math.cos(i * math.tau / count) * radius,
+                             math.sin(i * math.tau / count) * radius)
+                            for radius, count in ((2.2, 6), (4.4, 12)) for i in range(count)]
+    else:
+        # Axis-aligned footprint rectangles as (x0, x1, z0, z1) and the rim outline.
+        rects, outline = {
+            "square": ([(-3.6, 3.6, -3.6, 3.6)],
+                       [(-3.6, -3.6), (3.6, -3.6), (3.6, 3.6), (-3.6, 3.6)]),
+            "long": ([(-7.6, 7.6, -3.2, 3.2)],
+                     [(-7.6, -3.2), (7.6, -3.2), (7.6, 3.2), (-7.6, 3.2)]),
+            "corner": ([(-7.5, 7.5, -7.5, -1.5), (-7.5, -1.5, -1.5, 7.5)],
+                       [(-7.5, -7.5), (7.5, -7.5), (7.5, -1.5), (-1.5, -1.5),
+                        (-1.5, 7.5), (-7.5, 7.5)]),
+        }[shape]
+        for x0, x1, z0, z1 in rects:
+            m.box(CONCRETE, (x0 + x1) / 2, 0, (z0 + z1) / 2, x1 - x0, height, z1 - z0)
+        if not m.detailed:
+            for x0, x1, z0, z1 in rects:
+                m.box(fill, (x0 + x1) / 2, height, (z0 + z1) / 2, x1 - x0 - .9, 1.1, z1 - z0 - .9)
+            return
+        for (ax, az), (bx, bz) in zip(outline, outline[1:] + outline[:1]):
+            # The outline runs counterclockwise, so the interior is to the left of each edge.
+            length = math.hypot(bx - ax, bz - az)
+            nx, nz = -(bz - az) / length, (bx - ax) / length
+            m.box(TRIM, (ax + bx) / 2 + nx * .35, height, (az + bz) / 2 + nz * .35,
+                  abs(bx - ax) + .02 if ax != bx else .7, .55,
+                  abs(bz - az) + .02 if az != bz else .7)
+        spots = []
+        for index, (x0, x1, z0, z1) in enumerate(rects):
+            # The second arm of the corner planter continues the first one's soil.
+            if index:
+                z0 -= 1.4
+            m.box(SOIL, (x0 + x1) / 2, height, (z0 + z1) / 2, x1 - x0 - 1.3, .3, z1 - z0 - 1.3)
+            columns, rows = max(2, round((x1 - x0 - 1.4) / 2)), max(2, round((z1 - z0 - 1.4) / 2))
+            for row in range(rows):
+                for column in range(columns):
+                    spots.append((x0 + 1.6 + column * (x1 - x0 - 3.2) / (columns - 1),
+                                  z0 + 1.6 + row * (z1 - z0 - 3.2) / (rows - 1)))
+    for seed, (x, z) in enumerate(spots):
+        plant(m, flowers, x, height + .3, z, seed)
+
+
 def export_mesh(collection, step):
     colors = {}
     for obj in collection.objects:
@@ -544,6 +629,9 @@ def generate_props(options):
         add("pallet_" + kind, "industrial", (1, 1), pallet_load, kind)
     add("forklift", "industrial", (1, 2), forklift, False)
     add("forklift_loaded", "industrial", (1, 2), forklift, True)
+    for shape, footprint in (("square", (1, 1)), ("long", (2, 1)), ("round", (2, 2)), ("corner", (2, 2))):
+        for kind in ("grass", "flowers"):
+            add(f"planter_{shape}_{kind}", "planter", footprint, planter, shape, kind == "flowers")
 
     target = Path(options["output"])
     target.mkdir(parents=True, exist_ok=True)
