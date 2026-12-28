@@ -5,7 +5,11 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { afterEach, expect, it } from "vitest";
-import { averageVehicleColor, VehicleRenderer } from "./vehicle-renderer";
+import {
+  averageVehicleColor,
+  createVehicleModel,
+  VehicleRenderer,
+} from "./vehicle-renderer";
 
 const engines: NullEngine[] = [];
 const vehicleIds = ["car_a", "car_b", "truck", "bus"] as const;
@@ -269,6 +273,21 @@ it("rebases existing vehicles until the next origin-relative frame arrives", () 
     renderer.dispose();
     scene.dispose();
   }
+});
+
+it("builds parked-only truck liveries with the truck's shape", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const truck = createVehicleModel(scene, "truck");
+  const colors = new Set([averageVehicleColor(truck).toHexString()]);
+  for (const id of ["truck_b", "truck_c"]) {
+    const variant = createVehicleModel(scene, id);
+    expect(variant.getTotalIndices()).toBe(truck.getTotalIndices());
+    colors.add(averageVehicleColor(variant).toHexString());
+  }
+  expect(colors.size).toBe(3);
+  scene.dispose();
 });
 
 it("rejects malformed frame data instead of rendering invalid positions", () => {

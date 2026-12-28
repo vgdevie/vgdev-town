@@ -6,7 +6,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   isBlenderProp,
   isEffectOnlyProp,
@@ -323,7 +323,7 @@ it("renders each catalog prop with fewer triangles in LOD1 at the same placement
     const steamSources = PROP_CATALOG.filter(
       ({ effect }) => effect?.kind === "steam",
     );
-    expect(steamSources).toHaveLength(3);
+    expect(steamSources).toHaveLength(5);
     for (const [index, prop] of steamSources.entries()) {
       expect(prop.lods, prop.id).toEqual([[], []]);
       expect(prop.effect, prop.id).toEqual({
@@ -417,7 +417,8 @@ it("lights spires only at night and keeps plumes out of simplified meshes", () =
     templates.setGameTime(GAME_CONSTANTS.traffic.gameDaySeconds / 2);
     expect(beacon.isEnabled()).toBe(false);
     for (const kind of ["smoke", "steam"]) {
-      const counts = ["low", "medium", "high"].map((intensity) => {
+      const levels = ["low", "medium", "high", "heavy", "massive"];
+      const counts = levels.map((intensity) => {
         const id = `core:prop/industrial_${kind}_${intensity}`;
         expect(
           simple.createProp("simplified", id, null).getChildMeshes(),
@@ -430,8 +431,22 @@ it("lights spires only at night and keeps plumes out of simplified meshes", () =
       });
       expect(counts[0]).toBeGreaterThan(0);
       expect(counts[1]).toBeGreaterThan(counts[0]);
-      expect(counts[2]).toBeGreaterThan(counts[1]);
+      for (let level = 2; level < counts.length; level++) {
+        expect(counts[level]).toBeGreaterThan(counts[level - 1]);
+      }
     }
+    const chiller = "core:prop/industrial_chiller_hex";
+    const [rotor] = templates
+      .createProp("fans", chiller, null)
+      .getChildMeshes();
+    if (!(rotor instanceof Mesh)) throw new Error("Missing rotor mesh");
+    expect(rotor.thinInstanceCount).toBe(6);
+    const update = vi.spyOn(rotor, "thinInstanceBufferUpdated");
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    expect(update).toHaveBeenCalledWith("matrix");
+    expect(
+      simple.createProp("still-fans", chiller, null).getChildMeshes(),
+    ).toHaveLength(0);
   } finally {
     templates.dispose();
     simple.dispose();

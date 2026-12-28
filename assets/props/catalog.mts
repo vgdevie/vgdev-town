@@ -42,7 +42,13 @@ export type PropEffect =
   | {
       readonly kind: "smoke" | "steam";
       readonly height: number;
-      readonly intensity: 1 | 2 | 3;
+      readonly intensity: 1 | 2 | 3 | 4 | 5;
+    }
+  | {
+      readonly kind: "fans";
+      readonly height: number;
+      /** Rotor hubs as [x, y, z, diameter] in texture pixels. */
+      readonly fans: readonly (readonly [number, number, number, number])[];
     };
 
 type Nature = "tree" | "shrub" | "grass" | "flower" | "boulder";

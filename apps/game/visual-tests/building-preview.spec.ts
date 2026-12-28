@@ -317,8 +317,10 @@ async function checkProps(
       expect(
         steamProps.sort(([left], [right]) => left.localeCompare(right)),
       ).toEqual([
+        ["core:prop/industrial_steam_heavy", [210, 29, 103]],
         ["core:prop/industrial_steam_high", [160, 37, 110]],
         ["core:prop/industrial_steam_low", [130, 29, 78]],
+        ["core:prop/industrial_steam_massive", [228, 29, 103]],
         ["core:prop/industrial_steam_medium", [145, 33, 95]],
       ]);
     }

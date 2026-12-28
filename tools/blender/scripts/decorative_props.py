@@ -28,6 +28,7 @@ class Model:
         self.step = step
         self.materials = materials
         self.detailed = detailed
+        self.fans = []
 
     def mesh(self, name, color, points, faces):
         mesh = bpy.data.meshes.new(name)
@@ -87,14 +88,12 @@ class Model:
 
     def fan(self, x, y, z, diameter):
         self.cylinder(VENT, x, y, z, diameter, .15, 10 if self.detailed else 6)
+        # Blades are not baked: the game spins a shared rotor at each LOD0 fan.
         if self.detailed:
-            self.cylinder(METAL, x, y + .14, z, diameter * .23, .26, 6)
-            for i in range(5):
-                angle = math.tau * i / 5
-                u, v = math.cos(angle), math.sin(angle)
-                self.beam(METAL, (x, y + .17, z),
-                          (x + diameter * u * .43, y + .17, z + diameter * v * .43),
-                          .13, diameter * .15)
+            self.fans.append([round(v, 4) for v in (x, y + .17, z, diameter)])
+
+    def fan_effect(self):
+        return {"kind": "fans", "height": 0, "fans": self.fans} if self.fans else None
 
 
 def ac(m, style):
@@ -113,6 +112,7 @@ def ac(m, style):
     if m.detailed:
         m.box(WHITE, 0, h + .15, -d * .435, w, .29, .21)
         m.box(BLUE, w * .36, 1.3, -d * .495, .62, .64, .18)
+    return m.fan_effect()
 
 
 def solar_panel(m, style):
@@ -273,7 +273,7 @@ def emission_point(m, kind, level):
 
 
 def chiller(m, style):
-    w, d, h = ((14, 7, 4.8), (21.5, 12, 6.8))[style]
+    w, d, h = ((14, 7, 4.8), (21.5, 12, 6.8), (30, 14.5, 8.2), (46, 21.5, 10))[style]
     m.box(STEEL, 0, 0, 0, w * .99, .61, d * .92)
     m.box(PALE, 0, .6, 0, w, h, d, .97)
     for z in (-d * .489, d * .489):
@@ -281,14 +281,19 @@ def chiller(m, style):
         if m.detailed:
             for j in range(6):
                 m.box(METAL, 0, 1.4 + j * h * .104, z * 1.035, w * .79, .15, .16)
-    for x in (-w * .242, w * .242):
-        if style:
-            for z in (-d * .23, d * .23):
-                m.fan(x, h + .6, z, d * .43)
-        else:
-            m.fan(x, h + .6, 0, d * .83)
+    columns, rows = ((2, 1), (2, 2), (3, 2), (4, 2))[style]
+    xs = [-w * .242, w * .242] if columns == 2 else [(i - (columns - 1) / 2) * w * .93 / columns for i in range(columns)]
+    zs = [0] if rows == 1 else [-d * .23, d * .23]
+    for x in xs:
+        for z in zs:
+            m.fan(x, h + .6, z, d * (.83 if rows == 1 else .43))
+    if style > 1:
+        # Larger units get a header pipe and end cabinet for silhouette.
+        for z in (-d * .47, d * .47):
+            m.box(STEEL, 0, h + .6, z, w * .94, .45, .5)
     if m.detailed:
         m.box(BLUE, -w * .47, 2.6, d * .5, .6, 1.16, .15)
+    return m.fan_effect()
 
 
 def dumpster(m, style):
@@ -346,6 +351,107 @@ def barrels(m, pallet):
                 m.cylinder(color, x, height + y, z, 3.13, .16, n)
             m.cylinder(STEEL, x + .56, height + 3.41, z, .39, .13, 6)
             m.box(TRIM, x, height + 1.53, z + 1.46, .72, .65, .12)
+
+
+WOOD = "#a27454"
+BARK = "#76513d"
+CARDBOARD = "#c0a385"
+YELLOW = "#bcab7a"
+
+
+def pallet(m, y=0):
+    """Europallet footprint 7.4×6.2 px; returns the top of its deck."""
+    if not m.detailed:
+        m.box(WOOD, 0, y, 0, 7.4, 1, 6.2)
+        return y + 1
+    for x in (-3.25, 0, 3.25):
+        for z in (-2.7, 0, 2.7):
+            m.box(BARK, x, y + .2, z, .9, .55, .8)
+    for z in (-2.7, 0, 2.7):
+        m.box(WOOD, 0, y, z, 7.4, .22, .8)
+    for z in (-2.7, -1.35, 0, 1.35, 2.7):
+        m.box(WOOD, 0, y + .75, z, 7.4, .25, .85)
+    return y + 1
+
+
+def carton_load(m, y):
+    if not m.detailed:
+        m.box(CARDBOARD, 0, y, 0, 6.8, 5, 5.7)
+        return
+    for level in range(2):
+        for x in (-1.72, 1.72):
+            for z in (-1.45, 1.45):
+                if level == 1 and x > 0 and z > 0:
+                    continue
+                m.box(CARDBOARD, x, y + level * 2.52, z, 3.28, 2.48, 2.76)
+                m.box(TRIM, x, y + level * 2.52 + 2.48, z, .5, .06, 2.78)
+                m.box(WHITE, x, y + level * 2.52 + .85, z + (1.4 if z > 0 else -1.4), 1.1, .7, .06)
+
+
+def pallet_load(m, kind):
+    if kind == "stack":
+        for i in range(5 if m.detailed else 1):
+            pallet(m, i * 1.05)
+        if not m.detailed:
+            m.box(WOOD, 0, 1, 0, 7.4, 4.2, 6.2)
+        return
+    y = pallet(m)
+    if kind == "boxes":
+        carton_load(m, y)
+    elif kind == "wrapped":
+        m.box(PALE, 0, y, 0, 6.9, 5.4, 5.8, .97)
+        if m.detailed:
+            m.box(WHITE, 0, y + 5.4, 0, 6.3, .3, 5.2)
+            for x in (-2, 2):
+                m.box(BLUE, x, y, 0, .4, 5.45, 5.86)
+    elif kind == "barrels":
+        sides = 10 if m.detailed else 6
+        for x, z in ((-1.8, -1.5), (1.8, -1.5), (-1.8, 1.5), (1.8, 1.5)):
+            m.cylinder(BLUE, x, y, z, 2.95, 3.6, sides)
+            if m.detailed:
+                for band in (.6, 2.8):
+                    m.cylinder(METAL, x, y + band, z, 3.08, .18, sides)
+                m.cylinder(WHITE, x + .55, y + 3.6, z, .5, .15, 6)
+
+
+def forklift(m, loaded):
+    # +Z is forward: forks, then mast, then cab and counterweight.
+    def wheel(x, z, diameter):
+        if m.detailed:
+            m.beam(VENT, (x - .55, diameter / 2, z), (x + .55, diameter / 2, z), diameter * .8)
+            m.beam(VENT, (x - .6, diameter / 2, z), (x + .6, diameter / 2, z), diameter * .55, diameter)
+            m.beam(METAL, (x - .65, diameter / 2, z), (x + .65, diameter / 2, z), diameter * .3)
+        else:
+            m.box(VENT, x, 0, z, 1.1, diameter, diameter)
+
+    for x in (-2.55, 2.55):
+        wheel(x, 0, 2.4)
+        wheel(x, -5, 1.8)
+    m.box(YELLOW, 0, .7, -2.6, 4.4, 2.1, 6.8)
+    m.box(YELLOW, 0, 1.6, -6.2, 5.2, 2.6, 1.9, .9)
+    for x in (-1.55, 1.55):
+        m.box(VENT, x, .3, 1.3, .45, 9.6 if loaded else 9, .55)
+    for x in (-1.3, 1.3):
+        m.box(VENT, x, .15, 3.6, .7, .3, 4.3)
+    for x in (-1.9, 1.9):
+        for z in (-.2, -4.7):
+            m.box(VENT, x, 2.8, z, .28, 4.4, .28)
+    m.box(VENT, 0, 7.2, -2.45, 4.4, .3, 4.9)
+    if m.detailed:
+        for y in (3.1, 6.2, 9):
+            m.box(VENT, 0, y, 1.3, 3.55, .3, .35)
+        m.box(VENT, 0, 2.8, -3.7, 1.9, .5, 1.5)
+        m.box(VENT, 0, 3.3, -4.4, 1.9, 1.7, .35)
+        m.beam(VENT, (0, 2.8, -.7), (0, 4.4, -1.4), .25)
+        m.cylinder(RED, 0, 7.5, -2.6, .7, .55, 6)
+        for x in (-1.6, 1.6):
+            m.box(WHITE, x, 2.1, .85, .7, .45, .15)
+    if loaded:
+        # A small carton pallet raised just above the forks.
+        m.box(WOOD, 0, .45, 3.6, 5.4, .7, 4)
+        m.box(CARDBOARD, 0, 1.15, 3.6, 4.9, 3.6, 3.6)
+        if m.detailed:
+            m.box(TRIM, 0, 4.75, 3.6, .6, .08, 3.62)
 
 
 def export_mesh(collection, step):
@@ -427,6 +533,17 @@ def generate_props(options):
         add("shipping_container_" + name, "industrial", (3, 1), container, color)
     add("fuel_barrel", "industrial", (1, 1), barrels, False)
     add("fuel_barrel_pallet", "industrial", (1, 1), barrels, True)
+    # Appended after the C-55 set so existing Blender asset layout stays stable.
+    for i, intensity in ((3, "heavy"), (4, "massive")):
+        for kind in ("smoke", "steam"):
+            add(f"industrial_{kind}_{intensity}", "industrial", (1, 1),
+                emission_point, kind, i, roof=True)
+    add("industrial_chiller_hex", "industrial", (4, 2), chiller, 2, roof=True)
+    add("industrial_chiller_mega", "industrial", (6, 3), chiller, 3, roof=True)
+    for kind in ("empty", "stack", "boxes", "wrapped", "barrels"):
+        add("pallet_" + kind, "industrial", (1, 1), pallet_load, kind)
+    add("forklift", "industrial", (1, 2), forklift, False)
+    add("forklift_loaded", "industrial", (1, 2), forklift, True)
 
     target = Path(options["output"])
     target.mkdir(parents=True, exist_ok=True)

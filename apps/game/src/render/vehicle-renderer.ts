@@ -134,6 +134,25 @@ const VEHICLE_TYPES: readonly VehicleTypeDefinition[] = [
   },
 ];
 
+/** Parked-only liveries; traffic frames index `VEHICLE_TYPES` and never use them. */
+const PARKED_VARIANTS: readonly VehicleTypeDefinition[] = [
+  ["truck_b", "#466c86", "#c4ccd8"],
+  ["truck_c", "#586c42", "#c0a385"],
+].map(([id, cab, cargo]) => {
+  const truck = VEHICLE_TYPES.find((type) => type.id === "truck")!;
+  return {
+    ...truck,
+    id: id!,
+    parts: truck.parts.map((part) =>
+      part.name === "cab"
+        ? { ...part, color: cab! }
+        : part.name === "cargo"
+          ? { ...part, color: cargo! }
+          : part,
+    ),
+  };
+});
+
 interface InstanceBatch {
   mesh: Mesh;
   matrices: Float32Array;
@@ -209,13 +228,15 @@ function createModel(
   return { mesh, material };
 }
 
-/** Disabled template of a vehicle model by id (`car_a`, `car_b`, `truck`, `bus`); +Z is the front. */
+/** Disabled template of a vehicle model by id (`car_a`, `car_b`, `truck`, `truck_b`, `truck_c`, `bus`); +Z is the front. */
 export function createVehicleModel(
   scene: Scene,
   id: string,
   simplified = false,
 ): Mesh {
-  const type = VEHICLE_TYPES.find((candidate) => candidate.id === id);
+  const type = [...VEHICLE_TYPES, ...PARKED_VARIANTS].find(
+    (candidate) => candidate.id === id,
+  );
   if (!type) throw new Error(`Unknown vehicle model: ${id}`);
   const model = createModel(scene, type);
   if (!simplified) return model.mesh;

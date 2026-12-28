@@ -9,4 +9,8 @@ export const PROP_EFFECTS = {
   plumeStartDiameterPixels: 0.8,
   plumeGrowthPixels: 4.5,
   previewSeconds: 1.4,
+  /** Extra size, rise, drift and lifetime per intensity step above 3. */
+  heavyPlumeScalePerIntensity: 0.8,
+  fanRevolutionsPerSecond: 0.9,
+  fanBladeCount: 5,
 } as const;

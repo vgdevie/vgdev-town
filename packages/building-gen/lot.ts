@@ -61,7 +61,7 @@ const MARKING = -1;
 const opposite: Record<Side, Side> = { n: "s", s: "n", e: "w", w: "e" };
 const vehicleModels: Record<ParkingVehicleClass, readonly string[]> = {
   car: ["car_a", "car_b"],
-  truck: ["truck"],
+  truck: ["truck", "truck_b", "truck_c"],
   bus: ["bus"],
 };
 

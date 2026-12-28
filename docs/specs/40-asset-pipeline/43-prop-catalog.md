@@ -38,9 +38,11 @@
 | Шпили с красным ночным огнём | `roof_spire_needle`, `roof_spire_lattice` |
 | Бассейны | `pool_rectangular`, `pool_round`, `pool_lap` |
 | Ограждения | `fence_concrete`, `fence_mesh`, `fence_hedge` |
-| Чёрный дым (только точки выброса, без труб) | `industrial_smoke_low`, `industrial_smoke_medium`, `industrial_smoke_high` |
-| Пар (только точки выброса, без вентилей и труб) | `industrial_steam_low`, `industrial_steam_medium`, `industrial_steam_high` |
-| Чиллеры | `industrial_chiller_twin`, `industrial_chiller_quad` |
+| Чёрный дым (только точки выброса, без труб) | `industrial_smoke_low`, `industrial_smoke_medium`, `industrial_smoke_high`, `industrial_smoke_heavy`, `industrial_smoke_massive` |
+| Пар (только точки выброса, без вентилей и труб) | `industrial_steam_low`, `industrial_steam_medium`, `industrial_steam_high`, `industrial_steam_heavy`, `industrial_steam_massive` |
+| Чиллеры | `industrial_chiller_twin`, `industrial_chiller_quad`, `industrial_chiller_hex`, `industrial_chiller_mega` |
+| Паллеты | `pallet_empty`, `pallet_stack`, `pallet_boxes`, `pallet_wrapped`, `pallet_barrels` |
+| Вилочные погрузчики (декорация) | `forklift`, `forklift_loaded` |
 | Мусорные контейнеры | `industrial_dumpster_lidded`, `industrial_dumpster_skip` |
 | Морские контейнеры | `shipping_container_red`, `shipping_container_blue`, `shipping_container_green`, `shipping_container_sand` |
 | Топливные бочки | `fuel_barrel`, `fuel_barrel_pallet` |
@@ -49,6 +51,11 @@
 и пара; вентили и трубы моделируются в здании. Остальные модели предназначены
 для участка. Все модели доступны
 в [витрине описания](../../../tools/building-description/fixtures/decorative-props.json).
+
+Интенсивности `heavy` и `massive` предназначены для крупной тяжёлой индустрии:
+шлейф растёт по размеру, высоте и времени жизни. Вентиляторы кондиционеров и
+чиллеров вращаются только в LOD0; дальнее представление статично и идёт в общих
+батчах.
 
 При добавлении, удалении или изменении ID, размеров и допустимого места пропса
 обязательно обновлять таблицу каталога в автономном

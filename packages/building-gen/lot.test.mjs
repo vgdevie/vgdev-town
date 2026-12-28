@@ -265,6 +265,14 @@ test("fills parking deterministically from the seed and occupancy", () => {
     ["bus", "bus", "bus"],
   );
   assert.equal(fillParking([{ ...parking[0], occupancy: 0 }], 42).length, 0);
+  assert.deepEqual(
+    new Set(
+      fillParking([{ ...parking[0], vehicle_class: "truck" }], 42).map(
+        (vehicle) => vehicle.model,
+      ),
+    ),
+    new Set(["truck", "truck_b", "truck_c"]),
+  );
   assert.equal(parkingSeed(7, 10, -3), parkingSeed(7, 10, -3));
   assert.notEqual(parkingSeed(7, 10, -3), parkingSeed(7, -3, 10));
   assert.notEqual(parkingSeed(7, 10, -3), parkingSeed(8, 10, -3));
