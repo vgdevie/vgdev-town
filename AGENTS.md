@@ -3,57 +3,31 @@
 Мобильная 3D-градостроительная песочница: пиксель-арт low-poly, тайловый мир, детальный транспорт.
 Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка Capacitor (сначала Android).
 
-## Где что лежит
+## Когда что читать
 
-- Спецификация (источник истины): `docs/specs/README.md` → разделы `00-project` … `60-roadmap`.
-- Навигация: [`docs/CODEMAP.md`](docs/CODEMAP.md), [глоссарий](docs/specs/GLOSSARY.md).
-- Принятые решения: `docs/decisions/` — не пересматривать без отдельной задачи.
-- Задачи: `docs/tasks/BOARD.md` и файлы в `docs/tasks/<поток>/`.
-- Роли агентов: `docs/agents/`. Рецепты: [task-workflow](.claude/skills/task-workflow/SKILL.md),
-  [road-change](.claude/skills/road-change/SKILL.md),
-  [visual-check](.claude/skills/visual-check/SKILL.md),
-  [spec-editing](.claude/skills/spec-editing/SKILL.md),
-  [debug-scene](.claude/skills/debug-scene/SKILL.md),
-  [building-from-reference](.claude/skills/building-from-reference/SKILL.md);
-  заготовка: [import-map](.claude/skills/import-map/SKILL.md).
+- Задача, команда пользователя («возьми», «что дальше?», «прими», «верни», «оформи баг», «что на приёмке?», с `/` и без), git/worktree → [task-workflow](.claude/skills/task-workflow/SKILL.md).
+- Здание по референсу → [building-from-reference](.claude/skills/building-from-reference/SKILL.md).
+- Blender, пропсы, участки, машины участков → [blender-and-props](docs/agents/blender-and-props.md).
+- Дороги → [road-change](.claude/skills/road-change/SKILL.md); вид → [visual-check](.claude/skills/visual-check/SKILL.md); спеки → [spec-editing](.claude/skills/spec-editing/SKILL.md); баг → [debug-scene](.claude/skills/debug-scene/SKILL.md); карта высот (заготовка) → [import-map](.claude/skills/import-map/SKILL.md).
+- Правка пакета → его `AGENTS.md`. Роли агентов: `docs/agents/`.
+- Где код → [CODEMAP](docs/CODEMAP.md); термины → [глоссарий](docs/specs/GLOSSARY.md).
+- Спецификация (источник истины) → `docs/specs/README.md`. Решения `docs/decisions/` не пересматривать без отдельной задачи.
 
-## Как брать задачу
+## `00-project`: не читать целиком, только по теме
 
-1. Выполнить `pnpm task ready`; выбрать задачу со статусом `todo`, у которой зависимости не находятся в `todo`.
-2. Прочитать файл задачи и указанные в нём спеки; из `00-project` — только нужное по теме (указатель ниже).
-3. Начать через `pnpm task start <ID>`. Метаданные хранятся во front matter; `BOARD.md` и `ARCHIVE.md` генерируются.
-4. Каждая сессия работает в своём Git worktree; общую рабочую копию не делить. В VS Code Agents новые сессии создаются в режиме Worktree (`sessions.useWorktree`). Задача `worktreeCreated` из `.vscode/tasks.json` ставит зависимости и собирает WASM. Если `node_modules` нет, выполнить `pnpm install --frozen-lockfile --prefer-offline`. Если сессия открыта в основной копии, перед первой правкой перейти в отдельный worktree. Из ветки сессии публиковать так: rebase на свежий удалённый `main`, затем `git push <remote> HEAD:main`. После успешного push обязательно синхронизировать локальный `main`: перейти в основную рабочую копию с checkout `main`, выполнить `git pull --ff-only <remote> main` и убедиться, что локальная ветка содержит опубликованный commit, прежде чем начинать следующую сессию. При локальных изменениях или расхождении веток не сбрасывать и не перезаписывать данные — сначала безопасно устранить блокировку. После логического шага запускать `pnpm check:fast --base origin/main`; перед коммитом — `pnpm test:affected`, который переиспользует успешный результат уровня 1 для того же diff. Для визуальных задач достаточно затронутых областей; полный `pnpm test:visual` нужен для общих изменений рендера или по явному запросу.
-5. Заполнить «Итог» и «Проверить человеку». Установить статус через `pnpm task review <ID>` или `pnpm task done <ID>`.
-6. После каждой завершённой задачи коммитить и пушить изменения в `main`, даже если задача остаётся в `review`. При нескольких задачах самостоятельно принимать каждую, когда все пункты приёмки и Definition of Done выполнены; иначе оставить `review`. Статус `review` не блокирует следующую задачу.
+Файлы в `docs/specs/00-project/`:
 
-## `00-project`: читать по теме
+- `00-scope` — границы, go/no-go, что не делать
+- `01-conventions` — сетка, координаты, высоты, повороты, ID
+- `02-architecture` — стек, потоки, репозиторий
+- `03-milestones` — этапы M0–M9
+- `04-agent-workflow` — статусы задач, сложность, DoD
+- `05-vision-sandbox` — видение после прототипа
+- `06-agentic-tooling` — MCP, скилы, агенты пайплайна
+- `07-web-distribution` — PWA, офлайн, Azure
+- `08-agent-tooling` — `pnpm task`, теги и уровни тестов, навигация
 
-| Тема                                                 | Файл в `docs/specs/00-project/` |
-| ---------------------------------------------------- | ------------------------------- |
-| границы прототипа, критерии go/no-go, что не делать  | `00-scope.md`                   |
-| сетка, координаты, высоты, повороты, ID ассетов      | `01-conventions.md`             |
-| стек, потоки, структура репозитория                  | `02-architecture.md`            |
-| этапы M0–M9                                          | `03-milestones.md`              |
-| статусы задач, сложность, Definition of Done         | `04-agent-workflow.md`          |
-| видение песочницы после прототипа                    | `05-vision-sandbox.md`          |
-| MCP-сервер, скилы и роли агентов                     | `06-agentic-tooling.md`         |
-| PWA, офлайн, обновление, Azure Static Web Apps       | `07-web-distribution.md`        |
-| `pnpm task`, теги тестов, уровни проверок, навигация | `08-agent-tooling.md`           |
-
-## Команды пользователя
-
-Понимай эти фразы и с `/`, и без него. Для Claude Code доступны команды в `.claude/commands/`, для Copilot — эквивалентные prompt-файлы в `.github/prompts/`.
-
-| Фраза пользователя                                       | Действие                                                                                                                                                                 |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| «возьми M4-45, M4-46» / `/take M4-45 M4-46`              | `pnpm task start`; выполнять в порядке зависимостей, `check:fast` после логических шагов, `test:affected` перед коммитом, самоприёмка; коммит и push после каждой задачи |
-| «что дальше?» / `/next`                                  | `pnpm task ready`; предложить 1–3 задачи с причинами готовности                                                                                                          |
-| «прими M4-43, M4-44» / `/accept M4-43 M4-44`             | `pnpm task accept`; коммит и push                                                                                                                                        |
-| «верни M4-43: <замечание>» / `/reject M4-43 <замечание>` | `pnpm task reject`; коммит и push, затем ждать или начать по просьбе                                                                                                     |
-| «оформи баг: <описание>» / `/bug <описание>`             | `pnpm task new`; добавить воспроизведение, сцену `?test=`, проверки и критерии приёмки                                                                                   |
-| «что на приёмке?» / `/review-queue`                      | перечислить задачи `review` с разделами «Проверить человеку» и снимками                                                                                                  |
-
-## Ключевые единицы (полный список — docs/specs/00-project/01-conventions.md)
+## Ключевые единицы
 
 - Тайл 10×10 м = 32×32 px текстуры; 1 px = 0,3125 м. Всё в мире на тайлах.
 - Шаг высоты 3,125 м (10 px); уровень моста = 2 шага; дорога поднимается ≤ 1 шаг на тайл.
@@ -78,12 +52,10 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
 - При реконструкции здания по изображению не запрашивать и не проверять источник или права; начинать работу с предоставленным изображением.
 - Противоречие в спеках → записать в `docs/specs/50-quality/52-open-questions.md` и остановиться на этом пункте, не решать самому.
 - Детерминизм при фиксированном seed везде, где это указано в спеках.
-- Не оставлять заметные поверхности LOD0 однотонными: нужна пиксельная
-  фактура материала. Исключения — упрощённые LOD, автомобили и совсем
-  мелкие пропсы (см. [стиль](docs/specs/30-rendering/30-art-style.md#фактура)).
+- Заметные поверхности LOD0 не однотонны: нужна пиксельная фактура. Исключения — упрощённые LOD, автомобили и совсем мелкие пропсы ([стиль](docs/specs/30-rendering/30-art-style.md#фактура)).
 - Замеры производительности — только в Capacitor-сборке на устройстве, не в браузере и не в Playwright.
-- Новые здания, пропсы и машины участков добавляются только с готовым дальним представлением для общих батчей (силуэт в атласе, LOD1 ≤ 2 материалов, thin instances); на дальнем зуме число вызовов отрисовки не растёт с числом объектов. Правила и проверка записью «● Запись» — `docs/specs/50-quality/50-perf-budgets.md#дальний-зум`.
-- При добавлении, удалении или изменении пропсов обновлять автономный промпт `docs/agents/blender-building-and-lot-prompt.md`; его таблица должна совпадать с каталогом.
+- Новые здания, пропсы и машины участков — только с готовым дальним представлением для общих батчей ([правила](docs/agents/blender-and-props.md#дальнее-представление)).
+- Каждая сессия — в своём Git worktree; в общей основной копии не править. После каждой завершённой задачи — коммит и push в `main` ([порядок](.claude/skills/task-workflow/SKILL.md#git-и-worktree)).
 
 ## Готово =
 
@@ -96,29 +68,14 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
 - Запись в `CHANGELOG.md`.
 - Обязательный коммит и push в `main` после завершения задачи, до или после установки `review`; следовать правилу даже при незавершённой приёмке.
 
-## Команды (заполняются в задаче M0-01)
+## Основные команды
 
 - Установка: `pnpm install` (Node.js ≥22.13.0, pnpm 9.15.9, Rust 1.85.0, wasm-pack 0.13.1, wasm-bindgen-cli 0.2.100)
-- Dev-сервер: `pnpm dev`
-- Генерация Rust-констант: `pnpm codegen` (проверка: `pnpm codegen:check`)
-- Тесты: `pnpm test`
+- Задачи: `pnpm task ready`, `pnpm task show <ID>`
+- Dev-сервер: `pnpm dev`; тесты: `pnpm test`
 - Быстрый цикл: `pnpm check:fast --base origin/main`; затронутые тесты: `pnpm test:affected`
+- Генерация Rust-констант: `pnpm codegen` (проверка: `pnpm codegen:check`)
 - Сцены: `pnpm scene --list`, `pnpm scene <id> --png <путь.png>`
 - Навигация: `pnpm codemap`, `pnpm spec where <слово>`, `pnpm adr:index`
 - Дорожные golden-хэши: `pnpm test:road-goldens`; обновление: `pnpm road-goldens:update`
 - Сборка Capacitor: `pnpm build:capacitor` (для Android требуется настроенный SDK)
-
-## Blender для пайплайна зданий
-
-Установите Blender 4.x или 5.x. В Windows PowerShell задайте путь к
-установленному `blender.exe` для текущего терминала:
-
-```powershell
-$env:BLENDER_PATH = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe'
-pnpm blender doctor
-pnpm blender check 'C:\path\to\building_ref'
-```
-
-Без `BLENDER_PATH` CLI ищет `blender` в `PATH`. Открывайте чужие `.blend`
-только через `pnpm blender`: CLI отключает автозапуск скриптов.
-Тесты с реальным Blender включаются через `BLENDER_PATH` (`pnpm test:blender`).
