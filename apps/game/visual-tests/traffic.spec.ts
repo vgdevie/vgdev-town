@@ -360,7 +360,7 @@ test("generated regional traffic moves across the camera view @traffic", async (
   );
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
     "data-vehicle-draw-calls",
-    /^[1-8]$/,
+    /^([1-9]|1[0-3])$/,
   );
   await waitForNextRenderedFrame(page);
   await page
@@ -388,7 +388,7 @@ test("city freight travels between markers on a player-built street @traffic", a
   );
   await expect(page.locator(".debug-overlay")).toHaveAttribute(
     "data-vehicle-draw-calls",
-    /^[1-8]$/,
+    /^([1-9]|1[0-3])$/,
   );
   await waitForNextRenderedFrame(page);
   await page

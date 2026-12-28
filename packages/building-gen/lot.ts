@@ -52,6 +52,8 @@ export interface ParkedVehicle {
   readonly parking: string;
   readonly stall: number;
   readonly model: string;
+  /** Picks the body color; independent of the model choice. */
+  readonly paintSeed: number;
   readonly pos_px: PointXYZ;
   readonly heading: Side;
 }
@@ -59,11 +61,29 @@ export interface ParkedVehicle {
 export const LOT_MARKING_MATERIAL = "lot_marking";
 const MARKING = -1;
 const opposite: Record<Side, Side> = { n: "s", s: "n", e: "w", w: "e" };
-const vehicleModels: Record<ParkingVehicleClass, readonly string[]> = {
-  car: ["car_a", "car_b"],
-  truck: ["truck", "truck_b", "truck_c"],
-  bus: ["bus"],
-};
+const vehicleModels = Object.fromEntries(
+  Object.entries(GAME_CONSTANTS.traffic.vehicleRender.parkedShapes).map(
+    ([vehicleClass, shares]) => [vehicleClass, Object.entries(shares)],
+  ),
+) as unknown as Record<
+  ParkingVehicleClass,
+  readonly (readonly [string, number])[]
+>;
+
+/** Picks a model by its share; `hash` is uint32. */
+function pickModel(
+  models: readonly (readonly [string, number])[],
+  hash: number,
+): string {
+  let sample =
+    (hash / 0x100000000) *
+    models.reduce((total, [, weight]) => total + weight, 0);
+  for (const [model, weight] of models) {
+    sample -= weight;
+    if (sample < 0) return model;
+  }
+  return models[models.length - 1]![0];
+}
 
 export function assetLotProps(description: BuildingDescription) {
   type Far = "silhouette" | "lod1_instances" | null;
@@ -72,7 +92,7 @@ export function assetLotProps(description: BuildingDescription) {
     if (prop.kind === "tree") {
       entries.set("tree", "silhouette");
     } else if (prop.kind === "parking") {
-      for (const model of vehicleModels[prop.vehicle_class]) {
+      for (const [model] of vehicleModels[prop.vehicle_class]) {
         entries.set(model, "lod1_instances");
       }
     } else if (prop.kind === "prop") {
@@ -482,7 +502,8 @@ export function fillParking(
       parked.push({
         parking: parking.id,
         stall,
-        model: models[(hash >>> 16) % models.length],
+        model: pickModel(models, mix(hash)),
+        paintSeed: mix(~hash),
         pos_px: place.pos_px,
         heading: place.heading,
       });

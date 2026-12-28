@@ -1,5 +1,5 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { Scene } from "@babylonjs/core/scene.js";
@@ -10,9 +10,17 @@ import {
   createVehicleModel,
   VehicleRenderer,
 } from "./vehicle-renderer";
+import {
+  trafficShapeIndex,
+  VEHICLE_SHAPES,
+  vehiclePaint,
+} from "./vehicle-models";
 
 const engines: NullEngine[] = [];
 const vehicleIds = ["car_a", "car_b", "truck", "bus"] as const;
+/** Model shape drawn for the vehicle at `index` of a test frame. */
+const shapeId = (type: number, index = 0) =>
+  VEHICLE_SHAPES[trafficShapeIndex(type, index + 1)]!.id;
 
 function frame(entries: readonly (readonly number[])[]) {
   const buffer = Float64Array.from(entries.flat()).buffer;
@@ -52,12 +60,12 @@ it("batches four vehicle types into model and rectangle LODs within eight draws"
     renderer.update(frame(entries), Vector3.Zero());
 
     expect(renderer.drawCallCount).toBe(8);
-    for (const id of vehicleIds) {
-      const model = scene.getMeshByName(`vehicle-${id}-model`);
-      const modelBatch = scene.getMeshByName(`vehicles-${id}-model`);
+    for (const [type, id] of vehicleIds.entries()) {
+      const shape = shapeId(type, type);
+      const model = scene.getMeshByName(`vehicle-${shape}-model`);
+      const modelBatch = scene.getMeshByName(`vehicles-${shape}-model`);
       const rectBatch = scene.getMeshByName(`vehicles-${id}-rect`);
-      expect(model?.getTotalIndices()).toBeGreaterThanOrEqual(300);
-      expect(model?.getTotalIndices()).toBeLessThanOrEqual(900);
+      expect(model).toBeInstanceOf(Mesh);
       expect(modelBatch).toBeInstanceOf(Mesh);
       expect(rectBatch).toBeInstanceOf(Mesh);
       if (!(modelBatch instanceof Mesh) || !(rectBatch instanceof Mesh)) {
@@ -70,7 +78,14 @@ it("batches four vehicle types into model and rectangle LODs within eight draws"
         GAME_CONSTANTS.traffic.vehicleRender.rectHeightMeters,
       );
     }
-    const carAModel = scene.getMeshByName("vehicles-car_a-model");
+    for (const { id } of VEHICLE_SHAPES) {
+      const indices = scene
+        .getMeshByName(`vehicle-${id}-model`)!
+        .getTotalIndices();
+      expect(indices, id).toBeGreaterThanOrEqual(300);
+      expect(indices, id).toBeLessThanOrEqual(900);
+    }
+    const carAModel = scene.getMeshByName(`vehicles-${shapeId(0)}-model`);
     if (!(carAModel instanceof Mesh)) {
       throw new Error("Vehicle instance mesh was not created.");
     }
@@ -94,11 +109,10 @@ it("draws every vehicle as a rectangle once the camera zooms out", () => {
   const renderer = new VehicleRenderer(scene);
   const { rectLodViewHeightMeters, lodHysteresisFraction } =
     GAME_CONSTANTS.traffic.vehicleRender;
+  const truckModel = `vehicles-${shapeId(2)}-model`;
   const counts = () =>
-    ["model", "rect"].map(
-      (lod) =>
-        (scene.getMeshByName(`vehicles-truck-${lod}`) as Mesh)
-          .thinInstanceCount,
+    [truckModel, "vehicles-truck-rect"].map(
+      (name) => (scene.getMeshByName(name) as Mesh).thinInstanceCount,
     );
   try {
     renderer.update(frame([[0, 0, 0, 0, 0, 2]]), Vector3.Zero());
@@ -119,7 +133,7 @@ it("draws every vehicle as a rectangle once the camera zooms out", () => {
     );
     expect(renderer.rectLodActive).toBe(false);
     expect(counts()).toEqual([1, 0]);
-    const model = scene.getMeshByName("vehicles-truck-model") as Mesh;
+    const model = scene.getMeshByName(truckModel) as Mesh;
     expect(model.thinInstanceGetWorldMatrices()[0]?.getTranslation().x).toBe(
       -160,
     );
@@ -195,8 +209,12 @@ it("tilts models and rectangle LODs to match uphill and downhill lanes", () => {
   };
   try {
     renderer.update(frameData, Vector3.Zero());
-    expect(forwardY("vehicles-car_a-model", 0)).toBeCloseTo(Math.sin(slope));
-    expect(forwardY("vehicles-car_b-model", 0)).toBeCloseTo(-Math.sin(slope));
+    expect(forwardY(`vehicles-${shapeId(0)}-model`, 0)).toBeCloseTo(
+      Math.sin(slope),
+    );
+    expect(forwardY(`vehicles-${shapeId(1, 1)}-model`, 0)).toBeCloseTo(
+      -Math.sin(slope),
+    );
 
     renderer.setViewHeight(
       GAME_CONSTANTS.traffic.vehicleRender.rectLodViewHeightMeters,
@@ -209,46 +227,65 @@ it("tilts models and rectangle LODs to match uphill and downhill lanes", () => {
   }
 });
 
-it("lightens each rectangle's model color without losing the different vehicle colors", () => {
+it("tints each rectangle with the lightened color of the model drawn up close", () => {
   const engine = new NullEngine();
   engines.push(engine);
   const scene = new Scene(engine);
   const renderer = new VehicleRenderer(scene);
+  const { rectColorLightenFraction: lift, rectLodViewHeightMeters } =
+    GAME_CONSTANTS.traffic.vehicleRender;
   try {
-    const colors = vehicleIds.map((id) => {
-      const model = scene.getMeshByName(`vehicle-${id}-model`) as Mesh;
-      const rect = scene.getMeshByName(`vehicle-${id}-rect`);
-      const color = averageVehicleColor(model);
-      const material = rect?.material;
-      if (!(material instanceof StandardMaterial)) {
-        throw new Error("Missing vehicle rectangle material.");
-      }
-      const lightened = material.diffuseColor;
-      const base = color.asArray();
-      const lift = lightened.asArray().map((channel, index) => {
-        expect(channel).toBeGreaterThan(base[index]!);
-        expect(channel).toBeLessThan(1);
-        return (channel - base[index]!) / (1 - base[index]!);
-      });
-      expect(lift[0]).toBeCloseTo(lift[1]!);
-      expect(lift[0]).toBeCloseTo(lift[2]!);
-      return lightened.toHexString();
-    });
-    expect(new Set(colors).size).toBe(vehicleIds.length);
-
-    const heights = vehicleIds.map(
-      (id) =>
-        scene.getMeshByName(`vehicle-${id}-model`)!.getBoundingInfo()
-          .boundingBox.maximum.y,
-    );
-    expect(heights[1]!).toBeGreaterThan(heights[0]!);
-    expect(Math.min(heights[2]!, heights[3]!)).toBeGreaterThan(
-      1.5 * heights[1]!,
-    );
+    renderer.setViewHeight(rectLodViewHeightMeters);
+    renderer.update(frame([[0, 0, 0, 0, 0, 2]]), Vector3.Zero());
+    const rect = scene.getMeshByName("vehicles-truck-rect") as Mesh;
+    const { data } = Reflect.get(rect, "_userThinInstanceBuffersStorage") as {
+      data: Record<string, Float32Array>;
+    };
+    const rgba = data["instanceColor"] ?? data["color"]!;
+    const model = createVehicleModel(scene, shapeId(2), false, 1);
+    const expected = averageVehicleColor(model)
+      .asArray()
+      .map((channel) => channel + (1 - channel) * lift);
+    for (const [index, channel] of expected.entries()) {
+      expect(rgba[index]).toBeCloseTo(channel, 4);
+    }
   } finally {
     renderer.dispose();
     scene.dispose();
   }
+});
+
+it("paints most passenger cars white, black or gray and keeps a vehicle's look", () => {
+  const { car } = GAME_CONSTANTS.traffic.vehicleRender.paints;
+  const neutral = new Set(
+    [car.white, car.black, car.gray, car.silver].map(({ rgb: [r, g, b] }) =>
+      Color3.FromInts(r, g, b).toHexString(),
+    ),
+  );
+  const shapes = new Set<string>();
+  const colors = new Set<string>();
+  let neutralCars = 0;
+  const total = 4000;
+  for (let id = 1; id <= total; id += 1) {
+    const shape = trafficShapeIndex(id % 2, id);
+    const color = vehiclePaint(shape, id).paint.toHexString();
+    shapes.add(VEHICLE_SHAPES[shape]!.id);
+    colors.add(color);
+    neutralCars += Number(neutral.has(color));
+    expect(trafficShapeIndex(id % 2, id)).toBe(shape);
+  }
+  expect(neutralCars / total).toBeGreaterThan(0.75);
+  expect(neutralCars / total).toBeLessThan(0.85);
+  expect(colors.size).toBe(Object.keys(car).length);
+  expect(shapes.size).toBe(5);
+  expect(
+    new Set(
+      Array.from(
+        { length: 100 },
+        (_, id) => VEHICLE_SHAPES[trafficShapeIndex(2, id)]!.id,
+      ),
+    ),
+  ).toEqual(new Set(["truck", "truck_tent", "truck_container"]));
 });
 
 it("rebases existing vehicles until the next origin-relative frame arrives", () => {
@@ -258,7 +295,7 @@ it("rebases existing vehicles until the next origin-relative frame arrives", () 
   const renderer = new VehicleRenderer(scene);
   try {
     renderer.update(frame([[10, 0, 20, 0, 0, 0]]), new Vector3(10, 0, 20));
-    const model = scene.getMeshByName("vehicles-car_a-model");
+    const model = scene.getMeshByName(`vehicles-${shapeId(0)}-model`);
     expect(model?.position.asArray()).toEqual([0, 0, 0]);
 
     renderer.setOrigin(160, -160);
@@ -273,21 +310,6 @@ it("rebases existing vehicles until the next origin-relative frame arrives", () 
     renderer.dispose();
     scene.dispose();
   }
-});
-
-it("builds parked-only truck liveries with the truck's shape", () => {
-  const engine = new NullEngine();
-  engines.push(engine);
-  const scene = new Scene(engine);
-  const truck = createVehicleModel(scene, "truck");
-  const colors = new Set([averageVehicleColor(truck).toHexString()]);
-  for (const id of ["truck_b", "truck_c"]) {
-    const variant = createVehicleModel(scene, id);
-    expect(variant.getTotalIndices()).toBe(truck.getTotalIndices());
-    colors.add(averageVehicleColor(variant).toHexString());
-  }
-  expect(colors.size).toBe(3);
-  scene.dispose();
 });
 
 it("rejects malformed frame data instead of rendering invalid positions", () => {

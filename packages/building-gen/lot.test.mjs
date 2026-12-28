@@ -258,7 +258,7 @@ test("fills parking deterministically from the seed and occupancy", () => {
   assert.ok(Math.abs(cars.length / 200 - 0.7) < 0.1, `${cars.length}`);
   assert.deepEqual(
     new Set(cars.map((vehicle) => vehicle.model)),
-    new Set(["car_a", "car_b"]),
+    new Set(["car_a", "car_hatch", "car_b", "car_wagon", "car_pickup"]),
   );
   assert.deepEqual(
     first.filter((vehicle) => vehicle.parking === "p2").map((v) => v.model),
@@ -271,7 +271,7 @@ test("fills parking deterministically from the seed and occupancy", () => {
         (vehicle) => vehicle.model,
       ),
     ),
-    new Set(["truck", "truck_b", "truck_c"]),
+    new Set(["truck", "truck_tent", "truck_container"]),
   );
   assert.equal(parkingSeed(7, 10, -3), parkingSeed(7, 10, -3));
   assert.notEqual(parkingSeed(7, 10, -3), parkingSeed(7, -3, 10));

@@ -35,6 +35,7 @@ import { flatGrassTilePixels, sharedTerrainArt } from "./terrain-material";
 import { receiveTerrainShadows } from "./terrain-shadows";
 import { createTreeFoliageTexture, treeFoliageUvs } from "./tree-foliage";
 import { createVehicleModel } from "./vehicle-renderer";
+import { vehiclePaint, vehicleShapeIndex } from "./vehicle-models";
 
 export type Rgb = [number, number, number];
 export type Side = "n" | "e" | "s" | "w";
@@ -723,11 +724,15 @@ export class LotPropTemplates {
     name: string,
     model: string,
     parent: TransformNode | null,
+    seed = 0,
   ): Mesh {
-    let template = this.vehicles.get(model);
+    const index = vehicleShapeIndex(model);
+    const { paint, cab } = vehiclePaint(index, seed);
+    const key = `${model}:${paint.toHexString()}:${cab.toHexString()}`;
+    let template = this.vehicles.get(key);
     if (!template) {
-      template = createVehicleModel(this.scene, model, this.simplified);
-      this.vehicles.set(model, template);
+      template = createVehicleModel(this.scene, model, this.simplified, seed);
+      this.vehicles.set(key, template);
     }
     const mesh = template.clone(name, parent);
     mesh.setEnabled(true);
@@ -815,7 +820,11 @@ export class LotPropTemplates {
 /** Places lot props; `toSpace` maps description pixels into the parent space. */
 export function placeLotProps(
   templates: LotPropTemplates,
-  props: Pick<BuildingMetadata, "trees" | "vehicles" | "props">,
+  props: Pick<BuildingMetadata, "trees" | "props"> & {
+    vehicles?: (NonNullable<BuildingMetadata["vehicles"]>[number] & {
+      paintSeed?: number;
+    })[];
+  },
   toSpace: (point: readonly [number, number, number]) => Vector3,
   headingAngle: (side: Side) => number,
   parent: TransformNode | null,
@@ -833,6 +842,7 @@ export function placeLotProps(
       `${prefix}-vehicle-${index}`,
       vehicle.model,
       parent,
+      vehicle.paintSeed ?? index,
     );
     mesh.position.copyFrom(toSpace(vehicle.pos_px));
     mesh.rotation.y = headingAngle(vehicle.heading);

@@ -194,7 +194,14 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
                 Array.from(matrices.slice(index * 16, (index + 1) * 16)),
               );
             })
-            .map((matrix) => matrix.map((value) => Math.round(value * 10000)))
+            // Far rectangles are scaled to each footprint; compare pose only.
+            .map((matrix) => {
+              for (const row of [0, 8]) {
+                const length = Math.hypot(...matrix.slice(row, row + 3));
+                for (let i = row; i < row + 3; i++) matrix[i]! /= length;
+              }
+              return matrix.map((value) => Math.round(value * 10000));
+            })
             .sort((a, b) => a[12]! - b[12]! || a[14]! - b[14]!);
         const closeVehicleTransforms = (meshes: AbstractMesh[]) =>
           meshes
@@ -209,9 +216,6 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         const closeVehicleMatrices = closeVehicleTransforms(closeVehicleMeshes);
         const originShiftX = Math.round(-grid.metersPerChunkEdge * 10000);
         const originShiftZ = Math.round(grid.metersPerChunkEdge * 10000);
-        const vehicleModelCount = new Set(
-          closeVehicleMeshes.map((mesh) => mesh.geometry),
-        ).size;
         const totalThinVehicles = vehicleBatchMeshes.reduce(
           (sum, mesh) => sum + thinCount(mesh),
           0,
@@ -397,7 +401,6 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           drawRanges,
           mixedDrawRanges,
           closeVehicleCount: closeVehicleMeshes.length,
-          vehicleModelCount,
           vehicleBatchCount: vehicleBatchMeshes.length,
           totalThinVehicles,
           closeVehicleMatrices,
@@ -445,7 +448,7 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   );
   expect(result.farBuildingVisible).toBe(true);
   expect(result.closeVehicleCount).toBeGreaterThan(0);
-  expect(result.vehicleBatchCount).toBe(result.vehicleModelCount);
+  expect(result.vehicleBatchCount).toBe(1);
   expect(result.totalThinVehicles).toBe(result.closeVehicleCount);
   expect(result.initialVehicleMatrices).toEqual(result.closeVehicleMatrices);
   expect(

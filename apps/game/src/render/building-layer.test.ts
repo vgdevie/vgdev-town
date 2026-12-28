@@ -137,13 +137,14 @@ it("keeps parked-vehicle instance bindings independent across chunks and removal
     position: Vector3.Zero(),
     rotationY: 0,
     parkingIndex: 0,
+    paintSeed: 0,
   };
   const rebuild = Reflect.get(layer, "rebuildLotVehicleBatch") as (
     key: string,
     placements: readonly (typeof placement)[],
   ) => void;
   const batchMesh = (key: string) => {
-    const mesh = scene.getMeshByName(`building-chunk-${key}-vehicle-car_a`);
+    const mesh = scene.getMeshByName(`building-chunk-${key}-vehicle-rects`);
     if (!(mesh instanceof Mesh)) throw new Error("Missing parked-car batch.");
     return mesh;
   };

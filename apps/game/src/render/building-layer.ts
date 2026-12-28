@@ -32,6 +32,13 @@ import {
   type BuildingMetadata,
   type PointPx,
 } from "./building-assets";
+import {
+  createVehicleRect,
+  VEHICLE_SHAPES,
+  vehiclePaint,
+  vehicleRectColorToRef,
+  vehicleShapeIndex,
+} from "./vehicle-models";
 import { buildingCatalogEntry } from "./building-catalog";
 import { BuildingLodDither, buildingLodBlend } from "./building-lod-dither";
 import {
@@ -83,6 +90,7 @@ interface PlacedNode {
 interface LotVehiclePlacement {
   instance: PlacedBuildingInstance;
   model: string;
+  paintSeed: number;
   position: Vector3;
   rotationY: number;
   parkingIndex: number;
@@ -96,7 +104,7 @@ interface LotVehicleInstanceGroup {
 
 interface ChunkLotVehicleBatch {
   root: TransformNode;
-  groups: readonly LotVehicleInstanceGroup[];
+  group: LotVehicleInstanceGroup;
 }
 
 interface ChunkPropBatch {
@@ -206,6 +214,7 @@ export class BuildingLayer {
   private readonly assets = new Map<string, Promise<LoadedBuilding>>();
   private readonly chunks = new Map<string, PlacedNode[]>();
   private readonly lotVehicleBatches = new Map<string, ChunkLotVehicleBatch>();
+  private lotVehicleMaterial?: StandardMaterial;
   private readonly propBatches = new Map<string, ChunkPropBatch>();
   private readonly lod2Batches = new Map<string, ChunkLod2Batch>();
   private readonly lod2Material: StandardMaterial;
@@ -436,7 +445,7 @@ export class BuildingLayer {
       for (const node of nodes) this.position(node);
     }
     for (const batch of this.lotVehicleBatches.values()) {
-      for (const group of batch.groups) this.updateLotVehicleMatrices(group);
+      this.updateLotVehicleMatrices(batch.group);
     }
     for (const batch of this.propBatches.values()) {
       batch.root.position.set(batch.x - originX, 0, batch.z - originZ);
@@ -544,6 +553,7 @@ export class BuildingLayer {
     for (const key of this.lotVehicleBatches.keys()) {
       this.removeLotVehicleBatch(key);
     }
+    this.lotVehicleMaterial?.dispose();
     this.templates.dispose();
     this.simpleTemplates.dispose();
     this.fill.dispose();
@@ -760,6 +770,7 @@ export class BuildingLayer {
       (vehicle, parkingIndex): LotVehiclePlacement => ({
         instance,
         model: vehicle.model,
+        paintSeed: vehicle.paintSeed,
         position: localPosition(vehicle.pos_px),
         rotationY: headingAngle(vehicle.heading),
         parkingIndex,
@@ -789,6 +800,7 @@ export class BuildingLayer {
       {
         vehicles: parked.map((vehicle) => ({
           model: vehicle.model,
+          paintSeed: vehicle.paintSeed,
           pos_px: [...vehicle.pos_px] as PointPx,
           heading: vehicle.heading,
         })),
@@ -1041,45 +1053,51 @@ export class BuildingLayer {
 
     const sorted = [...placements].sort(
       (a, b) =>
-        (a.model < b.model ? -1 : a.model > b.model ? 1 : 0) ||
         a.instance.originX - b.instance.originX ||
         a.instance.originZ - b.instance.originZ ||
         a.parkingIndex - b.parkingIndex,
     );
-    const placementsByModel = new Map<string, LotVehiclePlacement[]>();
-    for (const placement of sorted) {
-      const group = placementsByModel.get(placement.model);
-      if (group) group.push(placement);
-      else placementsByModel.set(placement.model, [placement]);
-    }
 
     const root = new TransformNode(
       `building-chunk-${key}-vehicles-1`,
       this.scene,
     );
     root.setEnabled(this.vehicleLod === 1);
-    const groups: LotVehicleInstanceGroup[] = [];
-    for (const [model, groupPlacements] of placementsByModel) {
-      const mesh = this.simpleTemplates.createVehicle(
-        `building-chunk-${key}-vehicle-${model}`,
-        model,
-        root,
+    // One unit rectangle per chunk; footprint and color are per instance.
+    const { mesh, material } = createVehicleRect(
+      this.scene,
+      `building-chunk-${key}-vehicle-rects`,
+      1,
+      1,
+    );
+    this.lotVehicleMaterial ??= material;
+    if (material !== this.lotVehicleMaterial) material.dispose();
+    mesh.material = this.lotVehicleMaterial;
+    mesh.bakeCurrentTransformIntoVertices();
+    mesh.parent = root;
+    mesh.setEnabled(true);
+    const group: LotVehicleInstanceGroup = {
+      mesh,
+      placements: sorted,
+      matrices: new Float32Array(sorted.length * 16),
+    };
+    const colors = new Float32Array(sorted.length * 4);
+    for (const [index, { model, paintSeed }] of sorted.entries()) {
+      const shape = vehicleShapeIndex(model);
+      vehicleRectColorToRef(
+        this.scene,
+        shape,
+        vehiclePaint(shape, paintSeed),
+        colors,
+        index * 4,
       );
-      // Thin-instance vertex bindings belong to the geometry, not the clone.
-      mesh.makeGeometryUnique();
-      mesh.isPickable = false;
-      const group: LotVehicleInstanceGroup = {
-        mesh,
-        placements: groupPlacements,
-        matrices: new Float32Array(groupPlacements.length * 16),
-      };
-      this.writeLotVehicleMatrices(group);
-      mesh.thinInstanceSetBuffer("matrix", group.matrices, 16, false);
-      mesh.thinInstanceCount = groupPlacements.length;
-      mesh.thinInstanceRefreshBoundingInfo(true);
-      groups.push(group);
     }
-    this.lotVehicleBatches.set(key, { root, groups });
+    this.writeLotVehicleMatrices(group);
+    mesh.thinInstanceSetBuffer("matrix", group.matrices, 16, false);
+    mesh.thinInstanceSetBuffer("color", colors, 4, true);
+    mesh.thinInstanceCount = sorted.length;
+    mesh.thinInstanceRefreshBoundingInfo(true);
+    this.lotVehicleBatches.set(key, { root, group });
   }
 
   private updateLotVehicleMatrices(group: LotVehicleInstanceGroup): void {
@@ -1106,10 +1124,12 @@ export class BuildingLayer {
         0,
         0,
       );
-      Matrix.Compose(Vector3.One(), rotation, position).copyToArray(
-        group.matrices,
-        index * 16,
-      );
+      const shape = VEHICLE_SHAPES[vehicleShapeIndex(placement.model)]!;
+      Matrix.Compose(
+        new Vector3(shape.width, 1, shape.length),
+        rotation,
+        position,
+      ).copyToArray(group.matrices, index * 16);
     }
   }
 

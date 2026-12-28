@@ -438,7 +438,300 @@ pub mod traffic {
         pub const DIFFUSE_FILL: f64 = 0.32;
         pub const RECT_COLOR_LIGHTEN_FRACTION: f64 = 0.28;
         pub const WHEEL_TESSELLATION: i32 = 6;
+        pub mod shapes {
+            pub mod car_a {
+                pub const CAR_A: i32 = 60;
+                pub const CAR_HATCH: i32 = 40;
+            }
+            pub mod car_b {
+                pub const CAR_B: i32 = 55;
+                pub const CAR_WAGON: i32 = 30;
+                pub const CAR_PICKUP: i32 = 15;
+            }
+            pub mod truck {
+                pub const TRUCK: i32 = 25;
+                pub const TRUCK_TENT: i32 = 35;
+                pub const TRUCK_CONTAINER: i32 = 40;
+            }
+            pub mod bus {
+                pub const BUS: i32 = 100;
+            }
+        }
+        pub mod parked_shapes {
+            pub mod car {
+                pub const CAR_A: i32 = 32;
+                pub const CAR_HATCH: i32 = 24;
+                pub const CAR_B: i32 = 24;
+                pub const CAR_WAGON: i32 = 13;
+                pub const CAR_PICKUP: i32 = 7;
+            }
+            pub mod truck {
+                pub const TRUCK: i32 = 25;
+                pub const TRUCK_TENT: i32 = 35;
+                pub const TRUCK_CONTAINER: i32 = 40;
+            }
+            pub mod bus {
+                pub const BUS: i32 = 100;
+            }
+        }
+        pub mod paints {
+            pub mod car {
+                pub mod white {
+                    pub const RGB: [i32; 3] = [230, 231, 228];
+                    pub const WEIGHT: i32 = 30;
+                }
+                pub mod black {
+                    pub const RGB: [i32; 3] = [39, 41, 45];
+                    pub const WEIGHT: i32 = 24;
+                }
+                pub mod gray {
+                    pub const RGB: [i32; 3] = [119, 124, 129];
+                    pub const WEIGHT: i32 = 16;
+                }
+                pub mod silver {
+                    pub const RGB: [i32; 3] = [182, 187, 192];
+                    pub const WEIGHT: i32 = 10;
+                }
+                pub mod red {
+                    pub const RGB: [i32; 3] = [185, 67, 58];
+                    pub const WEIGHT: i32 = 5;
+                }
+                pub mod blue {
+                    pub const RGB: [i32; 3] = [61, 104, 168];
+                    pub const WEIGHT: i32 = 5;
+                }
+                pub mod dark_blue {
+                    pub const RGB: [i32; 3] = [43, 63, 99];
+                    pub const WEIGHT: i32 = 3;
+                }
+                pub mod green {
+                    pub const RGB: [i32; 3] = [77, 122, 82];
+                    pub const WEIGHT: i32 = 2;
+                }
+                pub mod beige {
+                    pub const RGB: [i32; 3] = [194, 173, 133];
+                    pub const WEIGHT: i32 = 2;
+                }
+                pub mod brown {
+                    pub const RGB: [i32; 3] = [117, 80, 58];
+                    pub const WEIGHT: i32 = 1;
+                }
+                pub mod orange {
+                    pub const RGB: [i32; 3] = [207, 116, 52];
+                    pub const WEIGHT: i32 = 1;
+                }
+                pub mod yellow {
+                    pub const RGB: [i32; 3] = [216, 178, 60];
+                    pub const WEIGHT: i32 = 1;
+                }
+            }
+            pub mod truck_cab {
+                pub mod white {
+                    pub const RGB: [i32; 3] = [226, 227, 223];
+                    pub const WEIGHT: i32 = 35;
+                }
+                pub mod red {
+                    pub const RGB: [i32; 3] = [168, 68, 58];
+                    pub const WEIGHT: i32 = 15;
+                }
+                pub mod blue {
+                    pub const RGB: [i32; 3] = [70, 108, 134];
+                    pub const WEIGHT: i32 = 15;
+                }
+                pub mod gray {
+                    pub const RGB: [i32; 3] = [110, 117, 123];
+                    pub const WEIGHT: i32 = 10;
+                }
+                pub mod orange {
+                    pub const RGB: [i32; 3] = [185, 103, 63];
+                    pub const WEIGHT: i32 = 10;
+                }
+                pub mod green {
+                    pub const RGB: [i32; 3] = [88, 108, 66];
+                    pub const WEIGHT: i32 = 8;
+                }
+                pub mod black {
+                    pub const RGB: [i32; 3] = [51, 54, 59];
+                    pub const WEIGHT: i32 = 7;
+                }
+            }
+            pub mod truck_box {
+                pub mod white {
+                    pub const RGB: [i32; 3] = [222, 223, 218];
+                    pub const WEIGHT: i32 = 45;
+                }
+                pub mod cream {
+                    pub const RGB: [i32; 3] = [216, 210, 194];
+                    pub const WEIGHT: i32 = 20;
+                }
+                pub mod silver {
+                    pub const RGB: [i32; 3] = [170, 176, 180];
+                    pub const WEIGHT: i32 = 15;
+                }
+                pub mod blue {
+                    pub const RGB: [i32; 3] = [159, 178, 196];
+                    pub const WEIGHT: i32 = 10;
+                }
+                pub mod tan {
+                    pub const RGB: [i32; 3] = [192, 163, 133];
+                    pub const WEIGHT: i32 = 10;
+                }
+            }
+            pub mod truck_tent {
+                pub mod blue {
+                    pub const RGB: [i32; 3] = [58, 102, 160];
+                    pub const WEIGHT: i32 = 26;
+                }
+                pub mod gray {
+                    pub const RGB: [i32; 3] = [139, 144, 149];
+                    pub const WEIGHT: i32 = 18;
+                }
+                pub mod white {
+                    pub const RGB: [i32; 3] = [217, 218, 214];
+                    pub const WEIGHT: i32 = 16;
+                }
+                pub mod green {
+                    pub const RGB: [i32; 3] = [72, 112, 76];
+                    pub const WEIGHT: i32 = 14;
+                }
+                pub mod red {
+                    pub const RGB: [i32; 3] = [168, 69, 59];
+                    pub const WEIGHT: i32 = 12;
+                }
+                pub mod orange {
+                    pub const RGB: [i32; 3] = [201, 112, 47];
+                    pub const WEIGHT: i32 = 7;
+                }
+                pub mod yellow {
+                    pub const RGB: [i32; 3] = [205, 168, 58];
+                    pub const WEIGHT: i32 = 7;
+                }
+            }
+            pub mod truck_container {
+                pub mod rust {
+                    pub const RGB: [i32; 3] = [154, 74, 54];
+                    pub const WEIGHT: i32 = 22;
+                }
+                pub mod blue {
+                    pub const RGB: [i32; 3] = [47, 93, 140];
+                    pub const WEIGHT: i32 = 20;
+                }
+                pub mod green {
+                    pub const RGB: [i32; 3] = [60, 115, 86];
+                    pub const WEIGHT: i32 = 13;
+                }
+                pub mod gray {
+                    pub const RGB: [i32; 3] = [128, 134, 138];
+                    pub const WEIGHT: i32 = 12;
+                }
+                pub mod orange {
+                    pub const RGB: [i32; 3] = [196, 101, 47];
+                    pub const WEIGHT: i32 = 10;
+                }
+                pub mod maroon {
+                    pub const RGB: [i32; 3] = [122, 47, 56];
+                    pub const WEIGHT: i32 = 8;
+                }
+                pub mod white {
+                    pub const RGB: [i32; 3] = [210, 211, 207];
+                    pub const WEIGHT: i32 = 7;
+                }
+                pub mod teal {
+                    pub const RGB: [i32; 3] = [47, 128, 135];
+                    pub const WEIGHT: i32 = 4;
+                }
+                pub mod yellow {
+                    pub const RGB: [i32; 3] = [198, 156, 53];
+                    pub const WEIGHT: i32 = 4;
+                }
+            }
+            pub mod bus {
+                pub mod yellow {
+                    pub const RGB: [i32; 3] = [208, 182, 78];
+                    pub const WEIGHT: i32 = 100;
+                }
+            }
+        }
         pub mod models {
+            pub mod car_hatch {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.34;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.24;
+                pub const WHEEL_AXLES_Z: [f64; 2] = [-1.3, 1.3];
+                pub mod parts {
+                    pub const BODY: [f64; 5] = [1.8, 0.6, 4.1, 0.52, 0.0];
+                    pub const GLASS: [f64; 5] = [1.6, 0.55, 2.4, 1.09, -0.5];
+                    pub const ROOF: [f64; 5] = [1.5, 0.08, 2.0, 1.4, -0.6];
+                    pub const HEADLIGHTS: [f64; 5] = [1.4, 0.12, 0.08, 0.62, 2.07];
+                    pub const TAILLIGHTS: [f64; 5] = [1.5, 0.14, 0.08, 0.7, -2.07];
+                }
+            }
+            pub mod car_wagon {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.35;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.24;
+                pub const WHEEL_AXLES_Z: [f64; 2] = [-1.45, 1.45];
+                pub mod parts {
+                    pub const BODY: [f64; 5] = [1.8, 0.6, 4.5, 0.52, 0.0];
+                    pub const GLASS: [f64; 5] = [1.58, 0.5, 3.0, 1.07, -0.7];
+                    pub const ROOF: [f64; 5] = [1.5, 0.08, 2.9, 1.36, -0.73];
+                    pub const RAILS: [f64; 5] = [1.3, 0.06, 2.2, 1.43, -0.75];
+                    pub const HEADLIGHTS: [f64; 5] = [1.4, 0.12, 0.08, 0.62, 2.27];
+                    pub const TAILLIGHTS: [f64; 5] = [1.5, 0.14, 0.08, 0.7, -2.27];
+                }
+            }
+            pub mod car_pickup {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.4;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.28;
+                pub const WHEEL_AXLES_Z: [f64; 2] = [-1.45, 1.45];
+                pub mod parts {
+                    pub const BODY: [f64; 5] = [1.8, 0.55, 4.5, 0.65, 0.0];
+                    pub const GLASS: [f64; 5] = [1.66, 0.6, 1.6, 1.22, 0.4];
+                    pub const ROOF: [f64; 5] = [1.58, 0.08, 1.45, 1.56, 0.35];
+                    pub const BED_FLOOR: [f64; 5] = [1.56, 0.04, 1.7, 0.94, -1.35];
+                    pub const BED_LEFT: [f64; 6] = [0.12, 0.32, 1.8, 1.08, -1.35, -0.84];
+                    pub const BED_RIGHT: [f64; 6] = [0.12, 0.32, 1.8, 1.08, -1.35, 0.84];
+                    pub const TAILGATE: [f64; 5] = [1.56, 0.32, 0.12, 1.08, -2.19];
+                    pub const HEADLIGHTS: [f64; 5] = [1.4, 0.14, 0.08, 0.75, 2.27];
+                    pub const TAILLIGHTS: [f64; 5] = [1.6, 0.14, 0.08, 0.75, -2.27];
+                }
+            }
+            pub mod truck_tent {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.5;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.3;
+                pub const WHEEL_AXLES_Z: [f64; 3] = [3.6, -2.6, -3.7];
+                pub mod parts {
+                    pub const CHASSIS: [f64; 5] = [2.2, 0.4, 10.0, 0.75, 0.0];
+                    pub const CAB: [f64; 5] = [2.4, 1.6, 2.0, 1.75, 3.95];
+                    pub const GLASS: [f64; 5] = [2.44, 0.6, 1.3, 2.15, 4.36];
+                    pub const TENT: [f64; 5] = [2.4, 2.2, 7.4, 2.05, -1.2];
+                    pub const TENT_TOP: [f64; 5] = [2.0, 0.3, 7.4, 3.3, -1.2];
+                    pub const BUMPER: [f64; 5] = [2.3, 0.3, 0.15, 0.7, 4.95];
+                    pub const HEADLIGHTS: [f64; 5] = [2.0, 0.15, 0.08, 1.15, 4.98];
+                    pub const TAILLIGHTS: [f64; 5] = [2.2, 0.15, 0.08, 1.0, -4.96];
+                }
+                pub mod ribs {
+                    pub const BOX: [f64; 4] = [2.44, 2.22, 0.12, 2.05];
+                    pub const CENTERS_Z: [f64; 4] = [-4.0, -2.1, -0.2, 1.7];
+                }
+            }
+            pub mod truck_container {
+                pub const WHEEL_RADIUS_METERS: f64 = 0.5;
+                pub const WHEEL_WIDTH_METERS: f64 = 0.3;
+                pub const WHEEL_AXLES_Z: [f64; 3] = [3.6, -2.6, -3.7];
+                pub mod parts {
+                    pub const CHASSIS: [f64; 5] = [2.2, 0.4, 10.0, 0.75, 0.0];
+                    pub const CAB: [f64; 5] = [2.4, 1.6, 2.0, 1.75, 3.95];
+                    pub const GLASS: [f64; 5] = [2.44, 0.6, 1.3, 2.15, 4.36];
+                    pub const CONTAINER: [f64; 5] = [2.4, 2.6, 7.4, 2.25, -1.2];
+                    pub const DOORS: [f64; 5] = [2.1, 2.3, 0.06, 2.25, -4.91];
+                    pub const BUMPER: [f64; 5] = [2.3, 0.3, 0.15, 0.7, 4.95];
+                    pub const HEADLIGHTS: [f64; 5] = [2.0, 0.15, 0.08, 1.15, 4.98];
+                    pub const TAILLIGHTS: [f64; 5] = [2.2, 0.15, 0.08, 1.0, -4.96];
+                }
+                pub mod ribs {
+                    pub const BOX: [f64; 4] = [2.48, 2.66, 0.35, 2.25];
+                    pub const CENTERS_Z: [f64; 4] = [-4.2, -2.2, -0.2, 1.8];
+                }
+            }
             pub mod car_a {
                 pub const WHEEL_RADIUS_METERS: f64 = 0.34;
                 pub const WHEEL_WIDTH_METERS: f64 = 0.24;
