@@ -12,6 +12,7 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
 - Правка пакета → его `AGENTS.md`. Роли агентов: `docs/agents/`.
 - Где код → [CODEMAP](docs/CODEMAP.md); термины → [глоссарий](docs/specs/GLOSSARY.md).
 - Спецификация (источник истины) → `docs/specs/README.md`. Решения `docs/decisions/` не пересматривать без отдельной задачи.
+- Не читать целиком `docs/tasks/BOARD.md` (вместо него `pnpm task ready`, `pnpm task show <ID>`), `assets/roads/catalog.json` (точечная выборка: [road-change](.claude/skills/road-change/SKILL.md)) и `pnpm-lock.yaml`.
 
 ## `00-project`: не читать целиком, только по теме
 

@@ -1,4 +1,11 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(./assets/roads/catalog.json)",
+      "Read(./pnpm-lock.yaml)",
+      "Read(./docs/tasks/BOARD.md)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
