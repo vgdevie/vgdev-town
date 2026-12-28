@@ -243,6 +243,7 @@
 | [T-11](T-tooling/T-11.md) | CI: быстрые проверки на push, визуальные по расписанию; хук Claude Code | T | agent | T-04, T-05 | standard | review |
 | [T-12](T-tooling/T-12.md) | Пилот: доска и приёмка новой схемой | T | agent+human | T-03, T-10 | standard | review |
 | [T-13](T-tooling/T-13.md) | Ускорить агентный цикл и сократить лишние проверки | T | agent | — | heavy | review |
+| [T-14](T-tooling/T-14.md) | Оптимизация расхода токенов агентами | T | agent | — | standard | in-progress |
 
 ## Ворота этапов (закрывает человек)
 
