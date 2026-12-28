@@ -15,7 +15,7 @@ import {
 } from "../../packages/shared/constants.ts";
 import { decodeImage } from "../building-description/validate.mjs";
 import { facadeDetails } from "./facade-details.mjs";
-import { paletteQuantizer, stylizePixel } from "./stylize.mjs";
+import { modelPaletteQuantizer, stylizePixel } from "./stylize.mjs";
 
 const { atlasPaddingPixels: pad } = GAME_CONSTANTS.buildingTextures;
 const divisor = BUILDING_LOD_BUDGETS.lod1TextureDivisor;
@@ -164,7 +164,7 @@ function windowMask(materials, glassColors) {
   };
 }
 
-export async function bakeModel(directory, palette, glassColors, outlines) {
+export async function bakeModel(directory, palette, colors, outlines) {
   const { faces, materials } = JSON.parse(
     await readFile(join(directory, "faces.json"), "utf8"),
   );
@@ -184,7 +184,10 @@ export async function bakeModel(directory, palette, glassColors, outlines) {
     }
     material.texture = images.get(material.image);
   }
-  const mask = windowMask(materials, glassColors);
+  const mask = windowMask(
+    materials,
+    colors.filter(({ role }) => role === "glass").map(({ rgb }) => rgb),
+  );
   const sourceCharts = project(faces);
   const reprojected = sourceCharts.some((chart) => {
     const material = materials[chart.material];
@@ -226,7 +229,7 @@ export async function bakeModel(directory, palette, glassColors, outlines) {
   const distantPixels = new Uint8Array(width * height);
   const emissive = new Uint8Array(width * height);
   let hasVisibleEmissive = false;
-  const quantize = paletteQuantizer(palette);
+  const quantize = modelPaletteQuantizer(palette, colors);
   const close = new MeshBuilder("model_walls");
   const walls = new MeshBuilder("LOD1-facade");
   const roof = new MeshBuilder("LOD1-surfaces");

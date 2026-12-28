@@ -773,6 +773,34 @@ test(
         },
       );
     }
+    await t.test("adapt keeps textured light frames distinct from walls and glass", async () => {
+      const directory = join(root, "light frame");
+      await writeFile(
+        join(directory, "notes.json"),
+        JSON.stringify({
+          ...notes,
+          materials: [
+            { role: "wall_main", hex: "#f3dfbc" },
+            { role: "frame", hex: "#fff6df" },
+            { role: "glass", hex: "#0000ff" },
+          ],
+        }),
+      );
+      const out = join(root, "adapted light frame");
+      const { exit, report } = await run(["adapt", directory, "--out", out]);
+      assert.equal(exit, 0, JSON.stringify(report));
+      const geometry = readGeometry(await readFile(join(out, "model.glb")));
+      const albedo = await decodeImage("albedo.png", await readFile(join(out, "albedo.png")));
+      const mask = await decodeImage("emissive.png", await readFile(join(out, "emissive.png")));
+      const sample = (image, x) => wallPixel(geometry, 0, image, [x, 5.5, 0], 2);
+      const wall = sample(albedo, 1.5);
+      const frame = sample(albedo, 4.5);
+      assert.ok(frame.every((channel, i) => channel > wall[i]), `${wall} vs ${frame}`);
+      assert.deepEqual(
+        [1.5, 4.5, 8.5, 11.5, 14.5].map((x) => sample(mask, x)[0]),
+        [0, 0, 255, 0, 0],
+      );
+    });
     await t.test("adapt preserves different roof materials across sections", async () => {
       const directory = join(root, "roof sections");
       await writeFile(

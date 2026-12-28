@@ -41,7 +41,7 @@ def polygon_windows(shape):
             uv.data[loop].uv = ((p - start).dot(horizontal) / (step * size), p.z / (step * size))
 
 
-def textured_windows(shape, emissive):
+def textured_windows(shape, emissive, light_frame=False):
     material = shape.data.materials[0]
     nodes = material.node_tree.nodes
     shader = nodes.get("Principled BSDF")
@@ -56,7 +56,12 @@ def textured_windows(shape, emissive):
         return node
 
     # The middle texels straddle the DeltaE 3 threshold (2.93 and 3.06).
-    texture("fixture-colors", [(0, 0, 1), (0, 0, 232 / 255), (0, 0, 231 / 255), (0, 1, 0), (1, 0, 0)], "Base Color")
+    colors = [(0, 0, 1), (0, 0, 232 / 255), (0, 0, 231 / 255), (0, 1, 0), (1, 0, 0)]
+    if light_frame:
+        wall = (243 / 255, 223 / 255, 188 / 255)
+        frame = (1, 246 / 255, 223 / 255)
+        colors = [wall, frame, (0, 0, 1), wall, frame]
+    texture("fixture-colors", colors, "Base Color")
     base_uv = shape.data.uv_layers.active
     emissive_uv = shape.data.uv_layers.new(name="Window mask UV") if emissive else None
     if emissive:
@@ -175,7 +180,7 @@ def roof_sections():
 root = Path(sys.argv[sys.argv.index("--") + 1])
 for name in (
     "valid", "off grid", "missing role", "over budget", "facade",
-    "color windows", "emissive windows", "offset parcel", "triangle",
+    "color windows", "emissive windows", "light frame", "offset parcel", "triangle",
     "octagonal pyramid", "free roof", "rotated 30", "L wing", "acute angle",
     "short wall", "tilted wall", "roof sections",
 ):
@@ -247,8 +252,8 @@ for name in (
     )
     if name == "facade":
         facade_fixture(shape)
-    if name in ("color windows", "emissive windows"):
-        textured_windows(shape, name == "emissive windows")
+    if name in ("color windows", "emissive windows", "light frame"):
+        textured_windows(shape, name == "emissive windows", name == "light frame")
     if name == "over budget":
         vertices = []
         faces = []

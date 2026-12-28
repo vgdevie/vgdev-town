@@ -371,9 +371,10 @@ export async function adaptGeometry(directory, description, palette) {
       throw new BlenderError(code, message);
     }
     const { bakeModel } = await import("./adapt.mjs");
-    const glassColors = (notes.materials ?? [])
-      .filter(({ role }) => role === "glass")
-      .map(({ hex }) => rgbOf(hex));
+    const colors = (notes.materials ?? []).map(({ role, hex }) => ({
+      role,
+      rgb: rgbOf(hex),
+    }));
     const outlines = notes.masses.map(modelMassOutline);
     const prisms = outlines.map((outline, index) => {
       try {
@@ -389,7 +390,7 @@ export async function adaptGeometry(directory, description, palette) {
     const baked = await bakeModel(
       directoryForBake,
       palette,
-      glassColors,
+      colors,
       outlines,
     );
     const roofMaterial = "x_model_roof";
