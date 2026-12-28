@@ -199,6 +199,7 @@
 | [C-57](C-buildings/C-57.md) | Промпт Blender-агента в студии ассетов | C | agent | C-56 | standard | review |
 | [C-58](C-buildings/C-58.md) | Солнечные панели для плоских крыш | C | agent | C-57 | standard | review |
 | [C-64](C-buildings/C-64.md) | Классы жителей, работники, этажность у зданий и подсказки внешнего агента | C | agent | C-60 | standard | review |
+| [C-65](C-buildings/C-65.md) | Сохранить контраст светлых оконных рам при стилизации моделей | C | agent | C-49 | heavy | in-progress |
 
 ### M8
 
