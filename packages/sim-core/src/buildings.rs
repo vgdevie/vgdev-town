@@ -94,14 +94,16 @@ fn placements(cx: i32, cz: i32, data: &ChunkData) -> Result<Vec<PlacedBuilding>,
 
 impl<S: ChunkSource> ChunkWorld<S> {
     pub fn building_occupancy_mask(&mut self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError> {
-        self.building_occupancy_mask_with_cache(cx, cz, &mut BTreeMap::new())
+        self.building_occupancy_mask_with_cache(cx, cz, &mut BTreeMap::new(), false)
     }
 
+    /// `ignore_fillers` answers whether player construction is blocked rather than what stands there.
     pub(crate) fn building_occupancy_mask_with_cache(
         &mut self,
         cx: i32,
         cz: i32,
         placements_by_chunk: &mut BTreeMap<(i32, i32), Vec<PlacedBuilding>>,
+        ignore_fillers: bool,
     ) -> Result<Vec<u8>, WorldError> {
         let bounds = self.bounds();
         if !bounds.contains_chunk(cx, cz) {
@@ -134,6 +136,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
                     entry.insert(placements(source_x, source_z, &data)?);
                 }
                 for placed in &placements_by_chunk[&key] {
+                    if ignore_fillers && self.is_filler(placed) {
+                        continue;
+                    }
                     for (x, z) in placed.tiles()? {
                         if chunk_of(x, z) == (cx, cz) && bounds.contains_tile(x, z) {
                             let index = tile_index(x, z);
@@ -220,7 +225,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut min_height = i16::MAX;
         let mut max_height = i16::MIN;
         for &(x, z) in &tiles {
-            if self.building_at(x, z)?.is_some() {
+            if self
+                .building_at(x, z)?
+                .is_some_and(|other| !self.is_filler(&other))
+            {
                 return Err(WorldError::Building(BuildingErrorCode::FootprintOccupied));
             }
             if !self.road_pieces_at(x, z)?.is_empty() {
@@ -374,6 +382,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let after =
             encode_chunk(&data).map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
         self.put(cx, cz, after.clone())?;
+        self.note_player_removal(&placed);
         self.push_history(vec![ChunkEdit {
             cx,
             cz,

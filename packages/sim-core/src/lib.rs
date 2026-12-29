@@ -5,6 +5,8 @@ use wasm_bindgen::prelude::*;
 pub mod buildings;
 pub mod constants;
 mod demolition;
+pub mod growth;
+mod growth_plan;
 pub mod layers;
 pub mod markers;
 pub mod props;

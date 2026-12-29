@@ -336,6 +336,9 @@ pub struct ChunkWorld<S: ChunkSource> {
     pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
     pub(crate) markers: Vec<world_format::TripMarker>,
     pub(crate) zone_changes: BTreeSet<(i32, i32)>,
+    pub(crate) growth: crate::growth::Growth,
+    /// Bumped by every chunk write; restarts a growth step computed on older data.
+    pub(crate) revision: u64,
     undo: Vec<HistoryEdit>,
     redo: Vec<HistoryEdit>,
 }
@@ -394,6 +397,8 @@ impl<S: ChunkSource> ChunkWorld<S> {
             lane_graph_cache: crate::roads::LaneGraphCache::default(),
             markers: Vec::new(),
             zone_changes: BTreeSet::new(),
+            growth: crate::growth::Growth::default(),
+            revision: 0,
             undo: Vec::new(),
             redo: Vec::new(),
         })
@@ -412,6 +417,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
         chunks: Vec<ChunkEdit>,
         markers: Vec<MarkerEdit>,
     ) {
+        let added: Vec<_> = markers
+            .iter()
+            .filter(|marker| marker.added)
+            .map(|marker| marker.marker.clone())
+            .collect();
+        // Chunks come from this very edit, so decoding them cannot fail.
+        let evicted = self.evict_automatic(&chunks, &added, true);
+        debug_assert!(evicted.is_ok(), "{evicted:?}");
         self.undo.push(HistoryEdit { chunks, markers });
         self.redo.clear();
     }
@@ -427,6 +440,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             self.markers.clone(),
             self.undo.clone(),
             self.redo.clone(),
+            self.growth_history_state(),
         );
         match operation(self) {
             Ok(result) => {
@@ -457,6 +471,8 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 self.markers = snapshot.2;
                 self.undo = snapshot.3;
                 self.redo = snapshot.4;
+                self.restore_growth_history_state(snapshot.5);
+                self.revision += 1;
                 self.lane_graph_cache = crate::roads::LaneGraphCache::default();
                 self.regional_gate_roads = None;
                 Err(error)
@@ -498,12 +514,34 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let Some(edit) = edits.cloned() else {
             return Ok(HistoryDelta::default());
         };
-        let edits = &edit.chunks;
+        // The game may have built or demolished since the step: merge with what stands now.
+        let mut applied = Vec::with_capacity(edit.chunks.len());
+        for step in &edit.chunks {
+            let was_resident = self.is_resident(step.cx, step.cz);
+            let current = self.get(step.cx, step.cz)?.to_vec();
+            if !was_resident {
+                self.release(step.cx, step.cz);
+            }
+            let (expected, target) = if undo {
+                (&step.after, &step.before)
+            } else {
+                (&step.before, &step.after)
+            };
+            let after =
+                crate::growth::reconcile_history((step.cx, step.cz), &current, expected, target)?;
+            applied.push(ChunkEdit {
+                cx: step.cx,
+                cz: step.cz,
+                before: current,
+                after,
+            });
+        }
+        let edits = &applied;
         if self.regional_locked {
-            crate::roads::validate_regional_history(self, edits, undo)?;
+            crate::roads::validate_regional_history(self, edits, false)?;
         }
         let mut changed = HistoryDelta {
-            terrain: prepare_changes(self, edits, !undo)?.into_iter().collect(),
+            terrain: prepare_changes(self, edits, true)?.into_iter().collect(),
             roads: BTreeSet::new(),
             buildings: BTreeSet::new(),
             props: BTreeSet::new(),
@@ -545,9 +583,8 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 )?);
         }
         for edit in edits {
-            let data = if undo { &edit.before } else { &edit.after };
             let was_resident = self.is_resident(edit.cx, edit.cz);
-            self.put(edit.cx, edit.cz, data.clone())?;
+            self.put(edit.cx, edit.cz, edit.after.clone())?;
             if !was_resident {
                 self.release(edit.cx, edit.cz);
             }
@@ -568,6 +605,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 marker.marker.z.div_euclid(CHUNK_SIDE as i32),
             ));
         }
+        let restored: Vec<_> = edit
+            .markers
+            .iter()
+            .filter(|marker| marker.added != undo)
+            .map(|marker| marker.marker.clone())
+            .collect();
+        self.evict_automatic(&applied, &restored, false)?;
+        changed.buildings.extend(self.take_building_changes());
         if undo {
             self.undo.pop();
             self.redo.push(edit);
@@ -705,6 +750,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.invalidate_regional_gate_roads(cx, cz);
         self.modified.insert((cx, cz), encoded.clone());
         self.resident.insert((cx, cz), encoded);
+        self.revision += 1;
         Ok(())
     }
 
@@ -735,6 +781,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.lane_graph_cache.invalidate_chunk(cx, cz);
         self.invalidate_regional_gate_roads(cx, cz);
         self.resident.insert((cx, cz), encoded);
+        self.revision += 1;
         Ok(())
     }
 

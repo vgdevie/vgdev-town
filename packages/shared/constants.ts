@@ -931,6 +931,22 @@ export const GAME_CONSTANTS = {
     logistics: 10,
     mixed: 11,
   },
+  zoneGrowth: {
+    stepSeconds: 2,
+    perStep: 4,
+    budgetMs: 1,
+    repeatRadiusTiles: 12,
+    fillerMinAgeSeconds: 60,
+    regrowCooldownSeconds: 30,
+    fillerBonusCap: 10,
+    /** Demand v1: share of residents looking for work. */
+    workShare: 0.5,
+    /** Jobs an empty city offers newcomers, so housing demand starts above zero. */
+    housingBaseJobs: 40,
+    demandScale: 40,
+    shopJobsPerResident: 0.2,
+    shopDemandScale: 20,
+  },
   edge: {
     sidesPerTile: 4,
     north: 0,

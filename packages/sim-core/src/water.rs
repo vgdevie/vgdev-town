@@ -272,7 +272,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         if add {
             for &(x, z) in tiles {
-                if self.bounds().contains_tile(x, z) && self.building_at(x, z)?.is_some() {
+                if self.bounds().contains_tile(x, z)
+                    && self
+                        .building_at(x, z)?
+                        .is_some_and(|placed| !self.is_filler(&placed))
+                {
                     return Err(WorldError::Building(BuildingErrorCode::FootprintOccupied));
                 }
             }

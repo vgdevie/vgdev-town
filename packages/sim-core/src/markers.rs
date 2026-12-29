@@ -50,7 +50,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if self.markers.len() >= limits::MAX_TRIP_MARKERS as usize {
             return Err(WorldError::EditRejected(EditRejection::TooManyMarkers));
         }
-        if self.building_at(tile.0, tile.1)?.is_some()
+        if self
+            .building_at(tile.0, tile.1)?
+            .is_some_and(|placed| !self.is_filler(&placed))
             || !self.road_pieces_at(tile.0, tile.1)?.is_empty()
         {
             return Err(WorldError::EditRejected(EditRejection::InvalidMarker));

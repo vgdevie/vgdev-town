@@ -1519,7 +1519,9 @@ trait TileOccupancy {
 
 impl<S: ChunkSource> TileOccupancy for ChunkWorld<S> {
     fn building_occupies(&mut self, tile: (i32, i32)) -> Result<bool, WorldError> {
-        Ok(self.building_at(tile.0, tile.1)?.is_some())
+        Ok(self
+            .building_at(tile.0, tile.1)?
+            .is_some_and(|placed| !self.is_filler(&placed)))
     }
 }
 
@@ -2677,6 +2679,30 @@ fn prepare_road_changes<S: ChunkSource>(
 }
 
 /// Global tiles that the edits cover with road and that had none before.
+pub(crate) type RoadTiles = Vec<((i32, i32), bool)>;
+
+/// Road tiles of one chunk and whether a lot may use that road to get out.
+pub(crate) fn chunk_road_tiles(
+    cx: i32,
+    cz: i32,
+    data: &ChunkData,
+) -> Result<RoadTiles, WorldError> {
+    let section = decode_roads_section(&data.roads)
+        .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+    let mut tiles = Vec::new();
+    for piece in &section.pieces {
+        let road = global_road_piece(cx, cz, &section, piece.clone())?.placed();
+        let index = catalog()?;
+        let usable = allows_trip_access(&definition(index, &road)?.profile);
+        tiles.extend(
+            footprint_tiles(index, &road)?
+                .into_iter()
+                .map(|tile| (tile, usable)),
+        );
+    }
+    Ok(tiles)
+}
+
 fn newly_covered_tiles(edits: &[ChunkEdit]) -> Result<BTreeSet<(i32, i32)>, WorldError> {
     let index = catalog()?;
     let (mut before, mut after) = (BTreeSet::new(), BTreeSet::new());

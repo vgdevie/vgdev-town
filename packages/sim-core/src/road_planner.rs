@@ -296,6 +296,7 @@ impl RoadPlanningContext {
                 key.0,
                 key.1,
                 &mut self.building_placements,
+                true,
             )?);
         }
         let offset = usize::from(local_of(tile.1)) * CHUNK_SIDE + usize::from(local_of(tile.0));

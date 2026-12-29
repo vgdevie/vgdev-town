@@ -1061,6 +1061,21 @@ pub mod zones {
     pub const MIXED: i32 = 11;
 }
 
+pub mod zone_growth {
+    pub const STEP_SECONDS: i32 = 2;
+    pub const PER_STEP: i32 = 4;
+    pub const BUDGET_MS: i32 = 1;
+    pub const REPEAT_RADIUS_TILES: i32 = 12;
+    pub const FILLER_MIN_AGE_SECONDS: i32 = 60;
+    pub const REGROW_COOLDOWN_SECONDS: i32 = 30;
+    pub const FILLER_BONUS_CAP: i32 = 10;
+    pub const WORK_SHARE: f64 = 0.5;
+    pub const HOUSING_BASE_JOBS: i32 = 40;
+    pub const DEMAND_SCALE: i32 = 40;
+    pub const SHOP_JOBS_PER_RESIDENT: f64 = 0.2;
+    pub const SHOP_DEMAND_SCALE: i32 = 20;
+}
+
 pub mod edge {
     pub const SIDES_PER_TILE: i32 = 4;
     pub const NORTH: i32 = 0;
