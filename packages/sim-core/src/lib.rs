@@ -150,14 +150,9 @@ impl GeneratedWorld {
         let Some(transit) = &mut self.transit else {
             return Ok(false);
         };
-        let pending = self
-            .world
-            .population_work(|origin| transit.home_linked(origin))
-            .map_err(wasm_world_error)?;
-        for (origin, residents) in self.world.take_population_changes() {
-            transit.set_home_residents(origin, residents);
-        }
-        Ok(pending)
+        self.world
+            .serve_population(transit)
+            .map_err(wasm_world_error)
     }
 
     /// `[population, free low, free medium, free high]`; empty without population.
@@ -1194,6 +1189,7 @@ impl GeneratedWorld {
             .configure_transit(&gates, self.world.bounds())
             .map_err(traffic_error)?;
         transit.configure_city_trips(sites);
+        self.world.hand_commute_to(&mut transit);
         self.transit_graph_build_ms[1] = transit.road_graph_build_ms();
         if let Some(previous) = &self.transit {
             transit.inherit_transit_clock(previous);

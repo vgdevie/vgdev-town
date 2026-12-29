@@ -4,6 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::Serialize;
 
+use super::cell_times::CellTimes;
 use super::GraphPoint;
 use super::{diagnostic_now_ms, IntersectionControlKind, SimLane, SimManeuver, VehicleType};
 use crate::constants::traffic as config;
@@ -908,6 +909,7 @@ pub(super) struct RoutePlanner {
     lane_previous: Vec<usize>,
     lane_open: Vec<(usize, usize)>,
     metrics: RouteSearchMetrics,
+    pub(super) cell_times: CellTimes,
 }
 
 impl RoutePlanner {
@@ -952,6 +954,7 @@ impl RoutePlanner {
             lane_previous: vec![UNASSIGNED; lanes.len() * 2],
             lane_open: Vec::with_capacity(lanes.len()),
             metrics: RouteSearchMetrics::default(),
+            cell_times: CellTimes::default(),
         };
         planner.update_tree_metrics();
         planner
@@ -1047,7 +1050,60 @@ impl RoutePlanner {
             );
         }
         self.metrics.invalidations += invalidated;
+        let graph = &self.graph;
+        let trees = &self.trees;
+        self.cell_times.inherit(&previous.cell_times, |goal| {
+            remap[goal].filter(|&new| {
+                graph.cell_root(new) == new && trees.contains_key(&(new, PASSENGER_TREE))
+            })
+        });
         self.update_tree_metrics();
+    }
+
+    /// Lanes the stored cell times start from, one per home cell. New cells get their
+    /// times with a background refresh of the trees that already stand.
+    pub(super) fn set_cell_origins(&mut self, origins: Vec<(Cell, usize)>) {
+        if !self.cell_times.set_origins(origins) {
+            return;
+        }
+        let keys: Vec<_> = self
+            .trees
+            .keys()
+            .copied()
+            .filter(|&(_, variant)| variant == PASSENGER_TREE)
+            .collect();
+        for key in keys {
+            self.request_build(key, BuildKind::Refresh);
+        }
+    }
+
+    /// Stored passenger time from a home cell to the destination cell of `goal`.
+    pub(super) fn cell_seconds(&self, home: Cell, goal: usize) -> Option<f64> {
+        let &edge = self.graph.lane_edge.get(goal)?;
+        if edge == UNASSIGNED {
+            return None;
+        }
+        self.cell_times.seconds(self.graph.cell_root(edge), home)
+    }
+
+    /// Reads the times of the home cells from the finished build.
+    fn record_cell_times(&mut self, goal: usize) {
+        if self.cell_times.origins().is_empty() {
+            return;
+        }
+        let graph = &self.graph;
+        let costs = &self.builder.costs;
+        self.cell_times.record(goal, |lane| {
+            let &edge = graph.lane_edge.get(lane)?;
+            if edge == UNASSIGNED {
+                return None;
+            }
+            let weight = graph.edges[edge]
+                .weights
+                .for_vehicle(tree_vehicle(PASSENGER_TREE));
+            let rest = if edge == goal { 0.0 } else { costs[edge] };
+            rest.is_finite().then_some(weight + rest)
+        });
     }
 
     fn remap_steps(
@@ -1246,6 +1302,9 @@ impl RoutePlanner {
 
     fn install_built_tree(&mut self) {
         let key = self.builder.key.take().expect("completed tree build");
+        if key.1 == PASSENGER_TREE {
+            self.record_cell_times(key.0);
+        }
         self.metrics.searches += 1;
         self.metrics.route_tree_builds += 1;
         self.generation += 1;

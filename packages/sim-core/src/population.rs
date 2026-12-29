@@ -7,12 +7,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
+use std::sync::Arc;
 
 use world_format::CHUNK_SIDE;
 
 use crate::buildings::PlacedBuilding;
 use crate::constants::{population as config, traffic};
+use crate::traffic::TrafficSimulation;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
+
+mod work;
+pub(crate) use work::Distribution;
+pub use work::{commute_minutes, BuildingWork};
 
 const SIDE: i32 = CHUNK_SIDE as i32;
 pub(crate) const INCOMES: usize = 3;
@@ -89,6 +95,25 @@ enum Phase {
     Idle,
     Gather(Option<Key>, Totals),
     Apply(Option<Key>, Apply),
+    Work(Box<work::Matching>),
+}
+
+/// What the matching of residents and jobs has to know about the roads. A plain
+/// `linked` closure answers only the first question; times are then estimated.
+pub(crate) trait CityRoads {
+    /// Whether trips can reach the building at this origin.
+    fn linked(&self, origin: Key) -> bool;
+
+    /// Driving time between two buildings, when a route tree knows it.
+    fn driving_seconds(&self, _home: Key, _job: Key) -> Option<f64> {
+        None
+    }
+}
+
+impl<F: Fn(Key) -> bool> CityRoads for F {
+    fn linked(&self, origin: Key) -> bool {
+        self(origin)
+    }
 }
 
 pub(crate) struct Population {
@@ -105,6 +130,14 @@ pub(crate) struct Population {
     /// Homes whose number of residents changed since the last `take_changed`.
     changed: Vec<(Key, u32)>,
     summary: CitySummary,
+    /// Who works where, as of the last finished matching.
+    work: BTreeMap<Key, BuildingWork>,
+    work_changed: Vec<(Key, u32, u32)>,
+    distribution: Option<Arc<Distribution>>,
+    /// The distribution was not handed to trip demand yet.
+    published: bool,
+    /// Match again without waiting for a cycle.
+    rematch: bool,
     /// Every house gets this until the rating of C-72 exists.
     pub(crate) rating: u8,
 }
@@ -123,6 +156,11 @@ impl Default for Population {
             revision: None,
             changed: Vec::new(),
             summary: CitySummary::default(),
+            work: BTreeMap::new(),
+            work_changed: Vec::new(),
+            distribution: None,
+            published: false,
+            rematch: true,
             rating: config::NEUTRAL_RATING as u8,
         }
     }
@@ -184,6 +222,44 @@ impl Population {
         std::mem::take(&mut self.changed)
     }
 
+    pub(crate) fn work_at(&self, origin: Key) -> Option<BuildingWork> {
+        self.work
+            .get(&origin)
+            .filter(|_| self.buildings.contains_key(&origin))
+            .copied()
+    }
+
+    /// Up to `limit` of `(origin, employed, occupied)` of buildings whose numbers
+    /// changed, oldest first, and whether more are waiting.
+    pub(crate) fn take_work_changes(&mut self, limit: usize) -> (Vec<(Key, u32, u32)>, bool) {
+        let count = limit.min(self.work_changed.len());
+        let taken = self.work_changed.drain(..count).collect();
+        (taken, !self.work_changed.is_empty())
+    }
+
+    /// Numbers of every building, for a new trip demand.
+    pub(crate) fn work_plans(&self) -> impl Iterator<Item = (Key, u32, u32)> + '_ {
+        self.work
+            .iter()
+            .map(|(&key, work)| (key, work.employed, work.occupied.iter().sum()))
+    }
+
+    pub(crate) fn distribution(&self) -> Option<Arc<Distribution>> {
+        self.distribution.clone()
+    }
+
+    /// The distribution of a matching that finished since the last call.
+    pub(crate) fn take_distribution(&mut self) -> Option<Arc<Distribution>> {
+        std::mem::take(&mut self.published)
+            .then(|| self.distribution.clone())
+            .flatten()
+    }
+
+    /// The roads changed: match again before the next cycle.
+    pub(crate) fn request_rematch(&mut self) {
+        self.rematch = true;
+    }
+
     pub(crate) fn advance(&mut self, seconds: f64) {
         if !seconds.is_finite() || seconds <= 0.0 {
             return;
@@ -241,6 +317,7 @@ impl Population {
         let Some(building) = self.buildings.remove(&key) else {
             return;
         };
+        self.work.remove(&key);
         for (pool, residents) in self.pool.iter_mut().zip(building.residents) {
             for (pool, count) in pool.iter_mut().zip(residents) {
                 if count > 0 {
@@ -256,13 +333,13 @@ impl Population {
     }
 
     pub(crate) fn has_work(&self) -> bool {
-        !self.pool_is_empty() || self.due > 0 || !matches!(self.phase, Phase::Idle)
+        !self.pool_is_empty() || self.due > 0 || self.rematch || !matches!(self.phase, Phase::Idle)
     }
 
-    /// Processes up to `limit` buildings; a portion is applied as a whole.
-    pub(crate) fn step(&mut self, limit: usize, linked: impl Fn(Key) -> bool) {
+    /// Processes up to `limit` buildings or one home cell; a portion is applied as a whole.
+    pub(crate) fn step(&mut self, limit: usize, roads: impl CityRoads) {
         if !self.pool_is_empty() {
-            self.relocate(limit, linked);
+            self.relocate(limit, |origin| roads.linked(origin));
             return;
         }
         match std::mem::replace(&mut self.phase, Phase::Idle) {
@@ -270,12 +347,14 @@ impl Population {
                 if self.due > 0 {
                     self.due -= 1;
                     self.phase = Phase::Gather(None, Totals::default());
+                } else if std::mem::take(&mut self.rematch) {
+                    self.phase = Phase::Work(Box::new(work::Matching::new(false)));
                 }
             }
             Phase::Gather(mut cursor, mut totals) => {
                 let mut visited = 0;
                 for (&key, building) in portion(&mut self.buildings, cursor, limit) {
-                    let linked = building.is_house() && linked(key);
+                    let linked = building.is_house() && roads.linked(key);
                     for income in 0..INCOMES {
                         totals.residents[income] += u64::from(building.total(income));
                         totals.jobs[income] += u64::from(building.jobs[income]);
@@ -292,7 +371,22 @@ impl Population {
                     Phase::Gather(cursor, totals)
                 };
             }
-            Phase::Apply(cursor, apply) => self.apply(cursor, apply, limit, linked),
+            Phase::Apply(cursor, apply) => {
+                self.apply(cursor, apply, limit, |origin| roads.linked(origin))
+            }
+            Phase::Work(mut matching) => {
+                let mut target = work::Target {
+                    buildings: &self.buildings,
+                    work: &mut self.work,
+                    changed: &mut self.work_changed,
+                    distribution: &mut self.distribution,
+                };
+                if matching.step(&mut target, limit, &roads) {
+                    self.published = true;
+                } else {
+                    self.phase = Phase::Work(matching);
+                }
+            }
         }
     }
 
@@ -396,6 +490,8 @@ impl Population {
                 population: rounded(residents),
                 free_housing: std::array::from_fn(|income| rounded(apply.after[INCOMES + income])),
             };
+            self.rematch = false;
+            self.phase = Phase::Work(Box::new(work::Matching::new(true)));
         } else {
             self.phase = Phase::Apply(cursor, apply);
         }
@@ -619,6 +715,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         }
         population.refresh_summary();
         population.changed.clear();
+        population.rematch = true;
         Ok(loaded || saved.is_none())
     }
 
@@ -642,12 +739,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.population.as_ref().map(|value| value.summary())
     }
 
+    /// Work of the residents and jobs of the building at this origin.
+    pub fn building_work(&self, origin: (i32, i32)) -> Option<BuildingWork> {
+        self.population.as_ref()?.work_at(origin)
+    }
+
     /// One bounded unit: either takes over building changes or processes one portion.
     /// Returns `true` while more work is pending.
-    pub(crate) fn population_work(
-        &mut self,
-        linked: impl Fn((i32, i32)) -> bool,
-    ) -> Result<bool, WorldError> {
+    pub(crate) fn population_work(&mut self, roads: impl CityRoads) -> Result<bool, WorldError> {
         let revision = self.revision;
         let Some(population) = &self.population else {
             return Ok(false);
@@ -663,15 +762,54 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if !population.has_work() {
             return Ok(false);
         }
-        population.step(config::PORTION_BUILDINGS as usize, linked);
+        population.step(config::PORTION_BUILDINGS as usize, roads);
         Ok(population.has_work())
     }
 
+    #[cfg(test)]
     pub(crate) fn take_population_changes(&mut self) -> Vec<((i32, i32), u32)> {
         self.population
             .as_mut()
             .map(|value| value.take_changed())
             .unwrap_or_default()
+    }
+
+    /// One unit of population work and the hand-over of its results to trip demand.
+    pub(crate) fn serve_population(
+        &mut self,
+        transit: &mut TrafficSimulation,
+    ) -> Result<bool, WorldError> {
+        let mut pending = self.population_work(&*transit)?;
+        if let Some(population) = &mut self.population {
+            for (origin, residents) in population.take_changed() {
+                transit.set_home_residents(origin, residents);
+            }
+            if let Some(distribution) = population.take_distribution() {
+                transit.set_commute(distribution);
+            }
+            // A first matching changes every building: hand it over in portions too.
+            let (changes, more) = population.take_work_changes(config::PORTION_BUILDINGS as usize);
+            for (origin, employed, occupied) in changes {
+                transit.set_work_plan(origin, employed, occupied);
+            }
+            pending |= more;
+        }
+        Ok(pending)
+    }
+
+    /// Gives a new trip demand the last matching and asks for a fresh one, because
+    /// a new road graph changes what is linked.
+    pub(crate) fn hand_commute_to(&mut self, transit: &mut TrafficSimulation) {
+        let Some(population) = &mut self.population else {
+            return;
+        };
+        if let Some(distribution) = population.distribution() {
+            transit.set_commute(distribution);
+            for (origin, employed, occupied) in population.work_plans() {
+                transit.set_work_plan(origin, employed, occupied);
+            }
+        }
+        population.request_rematch();
     }
 
     fn sync_population(&mut self) -> Result<(), WorldError> {

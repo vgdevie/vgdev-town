@@ -216,6 +216,37 @@ fn the_saved_city_comes_back_and_a_demolished_house_is_skipped() {
     assert!(residents(&world) < before);
 }
 
+/// `city.bin` written by C-69: flats at `(-8, 1)`, a factory at `(8, 1)`, three cycles.
+const C69_CITY: &str = concat!(
+    // Magic, version, catalog hash and cycle.
+    "56474354010000006362663239636534383432323233323503000000",
+    "00000000",
+    // Twelve empty pool counts and one record.
+    "000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000",
+    "01000000",
+    "f8ffffff01000000ac02000023030000a000000000000000aa000000f1020000",
+    "34020000a000000000000000aa0000009c020000200300000000000000000000",
+    // Empty demand summary and checksum.
+    "0000f8210a1a7e7b1eca",
+);
+
+#[test]
+fn a_city_saved_before_commutes_still_opens() {
+    let saved: Vec<u8> = (0..C69_CITY.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&C69_CITY[at..at + 2], 16).unwrap())
+        .collect();
+    let mut world = town();
+    place(&mut world, "flats", -8, 1);
+    place(&mut world, "factory", 8, 1);
+    assert!(world.enable_population(Some(&saved)).unwrap());
+    assert_eq!(world.city_summary().unwrap().population, 19);
+    run(&mut world, 1, 64, all);
+    let factory = population(&world).work_at((8, 1)).unwrap();
+    assert!(factory.occupied[1] > 0, "{factory:?}");
+}
+
 #[test]
 fn an_older_city_starts_four_fifths_full() {
     let mut world = town();
@@ -315,6 +346,17 @@ fn population_work_on_five_thousand_buildings() {
             place(&mut world, name, -100 + column * 2, z + 1);
         }
     }
+    // Streets are useless for matching unless they form one network.
+    for x in [-101, 101] {
+        world
+            .build_road_path(
+                &[(x, -156), (x, 138)],
+                "street",
+                RoadHeightMode::Follow,
+                0.0,
+            )
+            .unwrap();
+    }
     let started = Instant::now();
     world.enable_population(None).unwrap();
     println!("load of 5000 buildings: {:?}", started.elapsed());
@@ -324,12 +366,7 @@ fn population_work_on_five_thousand_buildings() {
 
     let mut unit = |world: &mut ChunkWorld<FlatSource>| {
         let started = Instant::now();
-        let pending = world
-            .population_work(|origin| transit.home_linked(origin))
-            .unwrap();
-        for (origin, residents) in world.take_population_changes() {
-            transit.set_home_residents(origin, residents);
-        }
+        let pending = world.serve_population(&mut transit).unwrap();
         (pending, started.elapsed())
     };
     let mut durations = Vec::new();
@@ -366,4 +403,129 @@ fn population_work_on_five_thousand_buildings() {
     let started = Instant::now();
     let bytes = world.export_population().unwrap().unwrap();
     println!("export: {:?}, {} bytes", started.elapsed(), bytes.len());
+    transit.build_route_trees();
+    println!("cell times: {} bytes", transit.cell_time_bytes());
+
+    // The traffic tick with matched commutes against the previous gravity choice.
+    for matched in [false, true] {
+        let network = world.traffic_network(1, false).unwrap();
+        let mut sim = crate::traffic::TrafficSimulation::new(network.graph, 1, 800).unwrap();
+        sim.configure_city_trips(network.sites);
+        if matched {
+            world.hand_commute_to(&mut sim);
+            while world.serve_population(&mut sim).unwrap() {}
+        }
+        sim.build_route_trees();
+        let mut ticks = Vec::new();
+        for _ in 0..6000 {
+            let started = Instant::now();
+            sim.advance(0.1, [0.0; 3]).unwrap();
+            ticks.push(started.elapsed());
+        }
+        let total: std::time::Duration = ticks.iter().sum();
+        ticks.sort_unstable();
+        println!(
+            "matched {matched}: mean tick {:?}, p99 {:?}, {} vehicles, cell times {} bytes",
+            total / 6000,
+            ticks[ticks.len() * 99 / 100],
+            sim.active_count(),
+            sim.cell_time_bytes()
+        );
+    }
+}
+
+fn seeking_and_taken(world: &ChunkWorld<FlatSource>) -> (u32, u32, u32, u32) {
+    let state = population(world);
+    let mut totals = (0, 0, 0, 0);
+    for (&key, building) in &state.buildings {
+        let work = state.work_at(key).unwrap_or_default();
+        totals.0 += work.workers;
+        totals.1 += work.employed;
+        totals.2 += building.jobs.iter().sum::<u32>();
+        totals.3 += work.occupied.iter().sum::<u32>();
+    }
+    totals
+}
+
+#[test]
+fn no_more_people_work_than_there_are_workers_or_jobs() {
+    for (houses, factories) in [(12, 2), (2, 12)] {
+        let mut world = town();
+        for index in 0..houses {
+            place(&mut world, "flats", -40 + index * 3, 1);
+        }
+        for index in 0..factories {
+            place(&mut world, "factory", -40 + index * 3, -2);
+        }
+        world.enable_population(None).unwrap();
+        run(&mut world, 1, 64, all);
+        let (workers, employed, jobs, occupied) = seeking_and_taken(&world);
+        assert!(employed > 0 && occupied > 0);
+        assert!(employed <= jobs && employed <= workers);
+        assert!(occupied <= jobs && occupied <= workers);
+        for &key in population(&world).buildings.keys() {
+            let work = world.building_work(key).unwrap();
+            assert!(work.employed <= work.workers, "{work:?}");
+            assert!(work.employed_share() <= 1.0);
+        }
+    }
+}
+
+#[test]
+fn a_nearer_job_is_taken_first() {
+    let mut world = ChunkWorld::new(
+        WorldBounds {
+            min_x: -640,
+            min_z: -64,
+            max_x: 639,
+            max_z: 63,
+        },
+        FlatSource::new().unwrap(),
+    )
+    .unwrap();
+    world.set_growth_catalog(assets());
+    world
+        .build_road_path(&[(-40, 0), (600, 0)], "street", RoadHeightMode::Follow, 0.0)
+        .unwrap();
+    place(&mut world, "flats", -38, 1);
+    place(&mut world, "factory", -34, -2);
+    place(&mut world, "factory", 590, -2);
+    world.enable_population(None).unwrap();
+    run(&mut world, 1, 64, all);
+    let near = world.building_work((-34, -2)).unwrap().occupied[1];
+    let far = world.building_work((590, -2)).unwrap().occupied[1];
+    assert!(near > far, "near {near}, far {far}");
+}
+
+#[test]
+fn a_workplace_short_of_workers_is_flagged_after_three_days() {
+    let mut world = town();
+    place(&mut world, "factory", -8, -2);
+    world.enable_population(None).unwrap();
+    let days = config::WORKER_SHORTAGE_DAYS as u32;
+    run(&mut world, days * cycles_per_day() as u32 - 2, 64, all);
+    let factory = |world: &ChunkWorld<FlatSource>| world.building_work((-8, -2)).unwrap();
+    assert_eq!(factory(&world).short_of_workers, [false; INCOMES]);
+    run(&mut world, 3, 64, all);
+    assert_eq!(factory(&world).short_of_workers, [false, true, false]);
+}
+
+#[test]
+fn the_matching_does_not_depend_on_the_portion_size() {
+    let play = |limit: usize| {
+        let mut world = town();
+        for x in 0..20 {
+            place(&mut world, "flats", -40 + x * 3, 1);
+            place(&mut world, "factory", -40 + x * 3, -2);
+        }
+        world.enable_population(None).unwrap();
+        run(&mut world, 5, limit, all);
+        let keys: Vec<_> = population(&world).buildings.keys().copied().collect();
+        keys.into_iter()
+            .map(|key| world.building_work(key).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let whole = play(1000);
+    assert_eq!(play(1), whole);
+    assert_eq!(play(7), whole);
 }

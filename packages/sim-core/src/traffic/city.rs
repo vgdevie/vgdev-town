@@ -1,7 +1,10 @@
 //! City trip demand: commute, shopping and freight journeys between markers and buildings.
+use std::sync::Arc;
+
 use super::routing::TreeRouteLookup;
 use super::*;
-use crate::constants::{grid, traffic::city_trips as config};
+use crate::constants::{grid, population, traffic::city_trips as config};
+use crate::population::{CityRoads, Distribution};
 use crate::roads::{allows_trip_access, TripCapacity, TripSite, TripSourceId};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,13 +25,31 @@ impl Purpose {
         Self::FreightBack,
     ];
 
-    /// Capacity that generates departures of this purpose at a source.
-    fn origin_units(self, capacity: &TripCapacity) -> u32 {
+    /// Capacity of a source that makes departures of this purpose possible at all.
+    fn installed_units(self, capacity: &TripCapacity) -> u32 {
         match self {
             Self::CommuteOut | Self::Shopping => capacity.residents,
             Self::CommuteBack => capacity.jobs,
             Self::FreightOut => capacity.depot,
             Self::FreightBack => capacity.freight,
+        }
+    }
+
+    /// Departures a day from a source.
+    fn origin_units(self, zone: &Zone) -> u32 {
+        match self {
+            Self::CommuteOut => zone.employed_residents(),
+            Self::CommuteBack => zone.taken_jobs(),
+            _ => self.installed_units(&zone.capacity),
+        }
+    }
+
+    /// Whether the worker matching, not gravity, decides these journeys.
+    fn matched(self, zone: &Zone) -> bool {
+        match self {
+            Self::CommuteOut => zone.employed.is_some(),
+            Self::CommuteBack => zone.occupied.is_some(),
+            _ => false,
         }
     }
 
@@ -52,8 +73,8 @@ impl Purpose {
     fn target_capacity(self, zone: &Zone) -> u32 {
         let capacity = &zone.capacity;
         match self {
-            Self::CommuteOut => capacity
-                .jobs
+            Self::CommuteOut => zone
+                .taken_jobs()
                 .saturating_sub(zone.at_work + zone.reserved_jobs),
             Self::CommuteBack => zone.away.saturating_sub(zone.reserved_returns),
             Self::Shopping => capacity.visitors.saturating_sub(zone.reserved_visits),
@@ -64,7 +85,8 @@ impl Purpose {
 
     fn can_depart(self, zone: &Zone) -> bool {
         match self {
-            Self::CommuteOut | Self::Shopping => zone.away < zone.capacity.residents,
+            Self::CommuteOut => zone.away < zone.employed_residents(),
+            Self::Shopping => zone.away < zone.capacity.residents,
             Self::CommuteBack => zone.at_work > 0,
             Self::FreightOut | Self::FreightBack => true,
         }
@@ -198,6 +220,9 @@ struct Zone {
     access: Option<Access>,
     /// A demolished building kept only for journeys that still refer to it.
     retired: bool,
+    /// Residents with a job and taken jobs of a building, once workers are matched.
+    employed: Option<u32>,
+    occupied: Option<u32>,
     away: u32,
     at_work: u32,
     reserved_jobs: u32,
@@ -214,6 +239,33 @@ struct Zone {
 impl Zone {
     fn is_building(&self) -> bool {
         matches!(self.id, TripSourceId::Building { .. })
+    }
+
+    fn origin(&self) -> (i32, i32) {
+        match self.id {
+            TripSourceId::Building { x, z, .. } => (x, z),
+            TripSourceId::Marker { x, z, .. } => (x, z),
+        }
+    }
+
+    fn employed_residents(&self) -> u32 {
+        let residents = self.capacity.residents;
+        self.employed
+            .map_or(residents, |count| count.min(residents))
+    }
+
+    fn taken_jobs(&self) -> u32 {
+        let jobs = self.capacity.jobs;
+        self.occupied.map_or(jobs, |count| count.min(jobs))
+    }
+
+    /// Close enough to the other end to walk.
+    fn walks_to(&self, other: &Self) -> bool {
+        let distance =
+            (self.anchor.0 - other.anchor.0).abs() + (self.anchor.1 - other.anchor.1).abs();
+        self.is_building()
+            && other.is_building()
+            && distance < f64::from(population::WALK_MAX_TILES)
     }
 
     /// A marker shares one reservation pool between shoppers and freight.
@@ -298,6 +350,11 @@ pub(super) struct CityDemand {
     warm_regions: VecDeque<([i32; 2], usize)>,
     pending_routes: usize,
     lane_ids: Option<BTreeMap<String, usize>>,
+    /// Who works where; `None` without a matched population.
+    commute: Option<Arc<Distribution>>,
+    /// Building zones of every cell.
+    cells: BTreeMap<Cell, Vec<usize>>,
+    walked: u64,
     /// Access points looked up by the last configuration.
     #[cfg(test)]
     located: usize,
@@ -438,16 +495,105 @@ impl CityDemand {
     fn building_zone(&self, origin: (i32, i32)) -> Option<usize> {
         let range = self.building_zones.clone();
         self.zones[range.clone()]
-            .binary_search_by_key(&origin, |zone| match zone.id {
-                TripSourceId::Building { x, z, .. } => (x, z),
-                TripSourceId::Marker { x, z, .. } => (x, z),
-            })
+            .binary_search_by_key(&origin, Zone::origin)
             .ok()
             .map(|index| range.start + index)
+    }
+
+    /// Target of a matched commuter: a cell by the flows of the own cell, then a
+    /// building of that cell by its free places. `None` falls back to gravity.
+    fn commute_target(&self, from: usize, purpose: Purpose, sample: f64) -> Option<usize> {
+        let commute = self.commute.as_deref()?;
+        let outbound = purpose == Purpose::CommuteOut;
+        let (own, other, flows) = if outbound {
+            (&commute.home_cells, &commute.job_cells, &commute.forward)
+        } else {
+            (&commute.job_cells, &commute.home_cells, &commute.reverse)
+        };
+        let cell = cell_of(self.zones[from].origin());
+        let flows = &flows[own.binary_search(&cell).ok()?];
+        let total: f64 = flows.iter().map(|&(_, workers)| f64::from(workers)).sum();
+        let mut rank = sample * total;
+        let &(at, workers) = flows.iter().find(|&&(_, workers)| {
+            let inside = rank < f64::from(workers);
+            if !inside {
+                rank -= f64::from(workers);
+            }
+            inside
+        })?;
+        let buildings = self.cells.get(&other[at as usize])?;
+        let places = |zone: usize| {
+            let zone = &self.zones[zone];
+            if zone.access.is_some() {
+                u64::from(purpose.target_capacity(zone))
+            } else {
+                0
+            }
+        };
+        let free: u64 = buildings.iter().map(|&zone| places(zone)).sum();
+        if free == 0 {
+            return None;
+        }
+        // The part of the draw inside the chosen flow picks the building.
+        let mut place = ((rank / f64::from(workers) * free as f64) as u64).min(free - 1);
+        buildings.iter().copied().find(|&zone| {
+            let count = places(zone);
+            let inside = place < count;
+            if !inside {
+                place -= count;
+            }
+            inside
+        })
+    }
+
+    fn departure(&mut self, purpose: Purpose, from: usize) -> Option<&mut Departure> {
+        // Departures are grouped by purpose and ordered by zone inside a group.
+        let index = self
+            .departures
+            .binary_search_by_key(&(purpose as usize, from), |departure| {
+                (departure.purpose as usize, departure.from)
+            })
+            .ok()?;
+        self.departures.get_mut(index)
+    }
+
+    /// New numbers of one zone: departure rates and free places follow them.
+    fn refresh_zone(&mut self, zone: usize) {
+        for purpose in [Purpose::CommuteOut, Purpose::CommuteBack, Purpose::Shopping] {
+            let units = purpose.origin_units(&self.zones[zone]);
+            if let Some(departure) = self.departure(purpose, zone) {
+                departure.tick_rate = f64::from(units) * tick_rate(purpose.curve());
+            }
+        }
+        self.targets.update(zone, &self.zones[zone]);
+    }
+}
+
+impl CityRoads for &TrafficSimulation {
+    fn linked(&self, origin: (i32, i32)) -> bool {
+        self.home_linked(origin)
+    }
+
+    fn driving_seconds(&self, home: (i32, i32), job: (i32, i32)) -> Option<f64> {
+        let zone = self.city.building_zone(job)?;
+        let access = self.city.zones[zone].access?;
+        self.route_planner.cell_seconds(cell_of(home), access.lane)
     }
 }
 
 impl TrafficSimulation {
+    /// Size of the stored cell times.
+    #[cfg(test)]
+    pub(crate) fn cell_time_bytes(&self) -> usize {
+        self.route_planner.cell_times.bytes()
+    }
+
+    /// Builds every queued route tree at once.
+    #[cfg(test)]
+    pub(crate) fn build_route_trees(&mut self) {
+        self.route_planner.advance_trees(f64::INFINITY, || 0.0);
+    }
+
     /// Whether trips can reach the building at this origin.
     pub(crate) fn home_linked(&self, origin: (i32, i32)) -> bool {
         self.city
@@ -457,24 +603,27 @@ impl TrafficSimulation {
 
     /// Changes how many residents of one house make trips, without rebuilding demand.
     pub(crate) fn set_home_residents(&mut self, origin: (i32, i32), residents: u32) {
-        let Some(from) = self.city.building_zone(origin) else {
+        let Some(zone) = self.city.building_zone(origin) else {
             return;
         };
-        let zone = &mut self.city.zones[from];
-        zone.capacity.residents = residents;
-        for purpose in [Purpose::CommuteOut, Purpose::Shopping] {
-            // Departures are grouped by purpose and ordered by zone inside a group.
-            let found = self
-                .city
-                .departures
-                .binary_search_by_key(&(purpose as usize, from), |departure| {
-                    (departure.purpose as usize, departure.from)
-                });
-            if let Ok(index) = found {
-                self.city.departures[index].tick_rate =
-                    f64::from(residents) * tick_rate(purpose.curve());
-            }
-        }
+        self.city.zones[zone].capacity.residents = residents;
+        self.city.refresh_zone(zone);
+    }
+
+    /// From now on commuters follow the matched workers. A building keeps gravity
+    /// until its numbers arrive; one built later sends nobody before that.
+    pub(crate) fn set_commute(&mut self, distribution: Arc<Distribution>) {
+        self.city.commute = Some(distribution);
+    }
+
+    /// Residents of one building with a job and its taken jobs.
+    pub(crate) fn set_work_plan(&mut self, origin: (i32, i32), employed: u32, occupied: u32) {
+        let Some(zone) = self.city.building_zone(origin) else {
+            return;
+        };
+        self.city.zones[zone].employed = Some(employed);
+        self.city.zones[zone].occupied = Some(occupied);
+        self.city.refresh_zone(zone);
     }
 
     /// Buildings without a road that trips can use: the «нет связи» flag.
@@ -504,6 +653,7 @@ impl TrafficSimulation {
             .collect();
         #[cfg(test)]
         let mut located = 0;
+        let commute = previous.commute.take();
         let mut matched = Vec::with_capacity(sites.len());
         // Markers come first, then buildings in coordinate order; retired zones follow.
         let first_building = sites
@@ -530,6 +680,8 @@ impl TrafficSimulation {
                         self.site_access(&lane_ids, &site)
                     }
                 };
+                let plan = (commute.is_some() && matches!(site.id, TripSourceId::Building { .. }))
+                    .then_some(0);
                 Zone {
                     id: site.id,
                     anchor: site.anchor,
@@ -539,6 +691,8 @@ impl TrafficSimulation {
                     road: site.road,
                     access,
                     retired: false,
+                    employed: plan,
+                    occupied: plan,
                     away: 0,
                     at_work: 0,
                     reserved_jobs: 0,
@@ -602,15 +756,15 @@ impl TrafficSimulation {
             let curve = purpose.curve();
             let tick_rate = tick_rate(curve);
             departures.extend(zones.iter().enumerate().filter_map(|(from, zone)| {
-                let units = purpose.origin_units(&zone.capacity);
+                let installed = purpose.installed_units(&zone.capacity);
                 // An empty house keeps its departure, so residents moving in only change a rate.
                 let empty_house = matches!(purpose, Purpose::CommuteOut | Purpose::Shopping)
                     && zone.resident_slots > 0;
-                (zone.access.is_some() && (units > 0 || empty_house)).then(|| Departure {
+                (zone.access.is_some() && (installed > 0 || empty_house)).then(|| Departure {
                     from,
                     purpose,
                     credit: credits.remove(&(from, purpose as usize)).unwrap_or(0.0),
-                    tick_rate: f64::from(units) * tick_rate,
+                    tick_rate: f64::from(purpose.origin_units(zone)) * tick_rate,
                     pending: false,
                 })
             }));
@@ -629,6 +783,16 @@ impl TrafficSimulation {
         }
         let pending_routes =
             self.remap_city_requests(&previous.departures, &remap, &zones, &mut departures);
+        let mut cells = BTreeMap::<Cell, Vec<usize>>::new();
+        let mut origins = BTreeMap::new();
+        for index in building_zones.clone() {
+            let zone = &zones[index];
+            let cell = cell_of(zone.origin());
+            cells.entry(cell).or_default().push(index);
+            if let Some(access) = zone.access.filter(|_| zone.resident_slots > 0) {
+                origins.entry(cell).or_insert(access.lane);
+            }
+        }
         self.city = CityDemand {
             building_zones,
             targets: CityTargets::new(&zones),
@@ -639,6 +803,9 @@ impl TrafficSimulation {
             warm_regions,
             pending_routes,
             lane_ids: Some(lane_ids),
+            commute,
+            cells,
+            walked: previous.walked,
             #[cfg(test)]
             located,
         };
@@ -648,6 +815,8 @@ impl TrafficSimulation {
             let destinations = self.city.route_destinations();
             self.route_planner.queue_warm_destinations(&destinations);
         }
+        self.route_planner
+            .set_cell_origins(origins.into_iter().collect());
     }
 
     /// Drivable lanes of the main road component that trips may start on.
@@ -826,6 +995,10 @@ impl TrafficSimulation {
                 }
             }
             let (to, finish) = target;
+            let matched = purpose.matched(&self.city.zones[from]);
+            if matched && self.city.zones[from].walks_to(&self.city.zones[to]) {
+                continue;
+            }
             let wrap = start.lane == finish.lane && start.position >= finish.position;
             let path = match self.route_planner.route_with_budget(
                 start.lane,
@@ -855,11 +1028,17 @@ impl TrafficSimulation {
                 vehicle,
                 0.0,
             );
+            // Matched commuters go anyway: the matching has already weighed the time.
+            let willing = if matched {
+                1.0
+            } else {
+                (-purpose.beta() * seconds).exp()
+            };
             let positions = self.warm_route_positions(
                 &path,
                 start.position,
                 finish.position,
-                rate * (-purpose.beta() * seconds).exp(),
+                rate * willing,
                 &BTreeSet::from([region]),
             );
             let journey = Journey {
@@ -959,10 +1138,15 @@ impl TrafficSimulation {
             let zone = &self.city.zones[source.from];
             let factor = daily_factors[source.purpose as usize];
             if factor == 0.0 || self.trip_intensity == 0.0 || !source.purpose.can_depart(zone) {
-                source.credit = 0.0;
+                // Half a departure of head start rounds a day of matched commutes.
+                source.credit = if source.purpose.matched(zone) {
+                    0.5
+                } else {
+                    0.0
+                };
             } else {
                 source.credit = (source.credit + factor * source.tick_rate * self.trip_intensity)
-                    .min(f64::from(source.purpose.origin_units(&zone.capacity)));
+                    .min(f64::from(source.purpose.origin_units(zone)));
             }
         }
         for _ in 0..count {
@@ -1005,6 +1189,15 @@ impl TrafficSimulation {
                 purpose,
                 finish,
             };
+            let walking =
+                self.city.commute.is_some() && self.city.zones[from].walks_to(&self.city.zones[to]);
+            if walking {
+                self.city.depart(journey);
+                self.city.finish(journey, Arrival::Reached);
+                self.city.walked += 1;
+                self.city.departures[index].credit -= 1.0;
+                continue;
+            }
             let wrap = start.lane == finish.lane && start.position >= finish.position;
             let lookup_counted =
                 !self
@@ -1102,7 +1295,9 @@ impl TrafficSimulation {
             0.0,
         );
         // Capacity chooses the proposal; travel time controls its probability of departure.
-        if trip.acceptance_sample >= (-purpose.beta() * seconds).exp() {
+        if !purpose.matched(&self.city.zones[from])
+            && trip.acceptance_sample >= (-purpose.beta() * seconds).exp()
+        {
             return;
         }
         if let Some(entry) = path.iter().position(|&lane| self.lane_available(lane)) {
@@ -1127,7 +1322,11 @@ impl TrafficSimulation {
     }
 
     fn city_target(&self, from: usize, purpose: Purpose, sample: f64) -> Option<(usize, Access)> {
-        let target = self.city.targets.select(from, purpose, sample)?;
+        let matched = purpose.matched(&self.city.zones[from]);
+        let target = matched
+            .then(|| self.city.commute_target(from, purpose, sample))
+            .flatten()
+            .or_else(|| self.city.targets.select(from, purpose, sample))?;
         self.city.zones[target]
             .access
             .map(|access| (target, access))
@@ -1149,6 +1348,10 @@ impl TrafficSimulation {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "commute_tests.rs"]
+mod commute_tests;
 
 #[cfg(test)]
 mod tests {

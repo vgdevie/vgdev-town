@@ -3,10 +3,12 @@ use std::hash::{Hash, Hasher};
 
 use serde::Serialize;
 
+mod cell_times;
 mod city;
 mod routing;
 mod transit;
 mod warm_start;
+pub(crate) use cell_times::{cell_of, Cell};
 use city::{Arrival, CityDemand, PendingCityTrip};
 use routing::{RoutePlanner, RouteSearchMetrics};
 use transit::TransitDemand;

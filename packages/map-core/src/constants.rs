@@ -1083,6 +1083,14 @@ pub mod population {
     pub const SAVE_VERSION: i32 = 1;
     pub const SAVE_MAX_BYTES: i32 = 16777216;
     pub const AUTOSAVE_INTERVAL_MS: i32 = 30000;
+    pub const WALK_MAX_TILES: i32 = 24;
+    pub const WALK_SPEED_KMH: i32 = 5;
+    pub const ESTIMATE_SPEED_KMH: i32 = 30;
+    pub const MATCH_ROUNDS: i32 = 4;
+    pub const CELL_TIMES_BUDGET_BYTES: i32 = 8388608;
+    pub const TRAVEL_SECONDS_PER_MINUTE: i32 = 4;
+    pub const WORKER_SHORTAGE_SHARE: f64 = 0.5;
+    pub const WORKER_SHORTAGE_DAYS: i32 = 3;
 }
 
 pub mod zone_growth {

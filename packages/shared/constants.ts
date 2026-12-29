@@ -959,6 +959,19 @@ export const GAME_CONSTANTS = {
     saveVersion: 1,
     saveMaxBytes: 16777216,
     autosaveIntervalMs: 30000,
+    /** Workers and jobs closer than this walk instead of driving. */
+    walkMaxTiles: 24,
+    walkSpeedKmh: 5,
+    /** Commute speed assumed while no route tree reaches a job cell. */
+    estimateSpeedKmh: 30,
+    /** Passes of the home cell to job cell matching; full cells drop out of later passes. */
+    matchRounds: 4,
+    cellTimesBudgetBytes: 8388608,
+    /** Travel seconds in one «city» minute shown to the player. */
+    travelSecondsPerMinute: 4,
+    /** A workplace lacks workers while less than this share of its jobs is taken. */
+    workerShortageShare: 0.5,
+    workerShortageDays: 3,
   },
   zoneGrowth: {
     stepSeconds: 2,
