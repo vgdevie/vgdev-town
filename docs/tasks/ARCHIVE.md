@@ -20,6 +20,7 @@
 | [B-19](B-maps/B-19.md) | Магистрали на конечной карте | B | agent | B-06, M4-06, M4-17, M4-18, M4-21, M4-37, M4-38 | heavy | done |
 | [B-20](B-maps/B-20.md) | Генерация кольца тумана | B | agent | B-06, B-19 | heavy | done |
 | [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | heavy | done |
+| [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | done |
 | [M0-01](A-engine/M0-01.md) | Монорепозиторий и инструменты | A | agent | — | standard | done |
 | [M0-02](A-engine/M0-02.md) | Константы и codegen | A | agent | M0-01 | standard | done |
 | [M0-03](A-engine/M0-03.md) | Сцена Babylon и камера | A | agent | M0-01, M0-02 | standard | done |

@@ -165,7 +165,6 @@
 | [C-22](C-buildings/C-22.md) | Субагент-критик со схемой ответа | C | agent | C-20 | standard | review |
 | [C-23](C-buildings/C-23.md) | Ракурс референса по пресетам камеры | C | agent | C-20, C-04 | standard | review |
 | [C-24](C-buildings/C-24.md) | Галерея утверждения, accept/reject и примеры для скила | C | agent+human | C-20, C-22, C-25 | standard | review |
-| [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | done |
 | [C-26](C-buildings/C-26.md) | Три уровня детализации в генераторе и метаданные `asset.json` | C | agent | C-02, C-03 | heavy | review |
 | [C-27](C-buildings/C-27.md) | Бюджеты LOD в валидаторе и оркестраторе | C | agent | C-26, C-25, C-20 | standard | done |
 | [C-28](C-buildings/C-28.md) | Рендер уровней и раздел «Уровни детализации» в галерее | C | agent | C-26, C-27, C-24 | standard | review |
@@ -243,7 +242,7 @@
 | [T-11](T-tooling/T-11.md) | CI: быстрые проверки на push, визуальные по расписанию; хук Claude Code | T | agent | T-04, T-05 | standard | review |
 | [T-12](T-tooling/T-12.md) | Пилот: доска и приёмка новой схемой | T | agent+human | T-03, T-10 | standard | review |
 | [T-13](T-tooling/T-13.md) | Ускорить агентный цикл и сократить лишние проверки | T | agent | — | heavy | review |
-| [T-14](T-tooling/T-14.md) | Оптимизация расхода токенов агентами | T | agent | — | standard | in-progress |
+| [T-14](T-tooling/T-14.md) | Оптимизация расхода токенов агентами | T | agent | — | standard | review |
 
 ## Ворота этапов (закрывает человек)
 
