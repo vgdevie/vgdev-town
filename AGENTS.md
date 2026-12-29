@@ -74,7 +74,7 @@ Babylon.js + TypeScript, ядро Rust → WASM в Web Worker, упаковка 
 - Установка: `pnpm install` (Node.js ≥22.13.0, pnpm 9.15.9, Rust 1.85.0, wasm-pack 0.13.1, wasm-bindgen-cli 0.2.100)
 - Задачи: `pnpm task ready`, `pnpm task show <ID>`
 - Dev-сервер: `pnpm dev`; тесты: `pnpm test`
-- Быстрый цикл: `pnpm check:fast --base origin/main`; затронутые тесты: `pnpm test:affected`
+- Быстрый цикл: `pnpm check:fast --quiet --base origin/main`; затронутые тесты: `pnpm test:affected --quiet` (успех свёрнут, вывод упавшего шага — целиком)
 - Генерация Rust-констант: `pnpm codegen` (проверка: `pnpm codegen:check`)
 - Сцены: `pnpm scene --list`, `pnpm scene <id> --png <путь.png>`
 - Навигация: `pnpm codemap`, `pnpm spec where <слово>`, `pnpm adr:index`

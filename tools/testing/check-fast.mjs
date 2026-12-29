@@ -9,6 +9,7 @@ import {
   diffFingerprint,
   saveCheckCache,
 } from "./check-fast-cache.mjs";
+import { createRunner } from "./run-step.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -16,23 +17,13 @@ const root = path.resolve(
 );
 const quiet = process.argv.includes("--quiet");
 const skipIfCurrent = process.argv.includes("--skip-if-current");
+const runStep = createRunner({ quiet, cwd: root });
+const cargoQuiet = quiet ? ["--quiet"] : [];
+const vitestQuiet = quiet ? ["--reporter=dot", "--silent=passed-only"] : [];
 
 function run(label, command, args) {
   if (!quiet) console.log(`\n> ${label}`);
-  try {
-    execFileSync(command, args, {
-      cwd: root,
-      stdio: quiet ? ["ignore", "ignore", "inherit"] : "inherit",
-      shell: process.platform === "win32",
-    });
-  } catch (error) {
-    throw new Error(
-      `${label} failed with exit code ${error.status ?? "unknown"}.`,
-      {
-        cause: error,
-      },
-    );
-  }
+  runStep(label, command, args, { shell: process.platform === "win32" });
 }
 
 const explicitFiles = [];
@@ -179,6 +170,7 @@ if (normalized.some((file) => /^apps\/game\/src\/.*\.(?:ts|tsx)$/.test(file))) {
     "vitest",
     ...(gameSourceFiles.length ? ["related"] : []),
     "--run",
+    ...vitestQuiet,
     ...gameSourceFiles.map((file) => file.slice("apps/game/".length)),
   ]);
 }
@@ -187,7 +179,7 @@ for (const [directory, crate] of [
   ["packages/map-core/", "map-core"],
 ]) {
   if (normalized.some((file) => file.startsWith(directory))) {
-    run(`${crate} tests`, "cargo", ["test", "-p", crate]);
+    run(`${crate} tests`, "cargo", ["test", ...cargoQuiet, "-p", crate]);
   }
 }
 if (
@@ -238,7 +230,7 @@ if (
 ) {
   run("prompt prop table", "pnpm", ["prompt-props:check"]);
 }
-if (!quiet) console.log("\ncheck:fast passed.");
+console.log("check:fast passed.");
 if (checkFingerprint) {
   saveCheckCache(checkCachePath(root), checkFingerprint);
 }

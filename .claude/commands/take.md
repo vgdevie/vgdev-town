@@ -9,8 +9,8 @@ Default to one task per session. If several IDs were given, do only the first in
 For the task:
 
 1. Run `pnpm task start <ID>`.
-2. Implement only its requested scope. After each logical step run `pnpm check:fast --base origin/main`.
-3. Complete every acceptance item that can be verified locally. Run `pnpm test:affected`; do not repeat level 1 if its cached diff fingerprint is current. Full `pnpm test:visual` is only for shared rendering/test infrastructure changes.
+2. Implement only its requested scope. After each logical step run `pnpm check:fast --quiet --base origin/main`.
+3. Complete every acceptance item that can be verified locally. Run `pnpm test:affected --quiet`; do not repeat level 1 if its cached diff fingerprint is current. Full `pnpm test:visual` is only for shared rendering/test infrastructure changes.
 4. Fill `Итог` and `Проверить человеку`. Use `pnpm task done <ID>` only when all acceptance and Definition of Done requirements are met; otherwise use `pnpm task review <ID>`.
 5. Before committing, reuse the passing `test:affected` result from step 3 if no files changed; otherwise rerun it. Commit and push to `main`.
 

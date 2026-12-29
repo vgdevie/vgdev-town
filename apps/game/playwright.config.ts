@@ -18,7 +18,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: [
-    ["list"],
+    [process.env.QUIET_TESTS ? "dot" : "list"],
     ["json", { outputFile: "test-results/visual-results.json" }],
     ["html", { open: "never" }],
     ["../../tools/testing/slow-reporter.mjs"],

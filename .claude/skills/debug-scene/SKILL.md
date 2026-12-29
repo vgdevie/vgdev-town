@@ -13,5 +13,5 @@ description: Рецепт воспроизведения бага минимал
    параметры `?test=`, `focus`, `camera` для повторяемости.
 5. Добавить регрессионный unit/golden-тест; оставить Playwright-снимок только
    как витрину внешнего вида.
-6. После логического шага выполнить `pnpm check:fast --base origin/main`;
-   перед сдачей — `pnpm test:affected`.
+6. После логического шага выполнить `pnpm check:fast --quiet --base origin/main`;
+   перед сдачей — `pnpm test:affected --quiet`.

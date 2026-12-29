@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -6,6 +5,7 @@ import {
   changedFiles,
   changedVisualSpecs,
 } from "./affected.mjs";
+import { createRunner } from "./run-step.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -18,11 +18,13 @@ if (baseIndex >= 0 && (!base || base.startsWith("--"))) {
 }
 const quiet = process.argv.includes("--quiet");
 
+const runStep = createRunner({ quiet, cwd: root });
+
 function run(args) {
-  execFileSync(process.execPath, [process.env.npm_execpath, ...args], {
-    cwd: root,
-    stdio: quiet ? ["ignore", "ignore", "inherit"] : "inherit",
-  });
+  runStep(`pnpm ${args[0]}`, process.execPath, [
+    process.env.npm_execpath,
+    ...args,
+  ]);
 }
 
 if (!process.env.npm_execpath) {
@@ -38,7 +40,7 @@ run([
   ...(quiet ? ["--quiet"] : []),
 ]);
 console.log(`Affected areas: ${areas.join(", ") || "none"}`);
-for (const reason of reasons) console.log(`- ${reason}`);
+if (!quiet) for (const reason of reasons) console.log(`- ${reason}`);
 if (areas.includes("roads")) run(["test:road-goldens"]);
 if (areas.length) {
   const grep = areas.map((area) => `@${area}`).join("|");
@@ -52,3 +54,4 @@ if (areas.includes("pwa")) run(["test:pwa", "--grep", "@pwa"]);
 if (!areas.length && !visualSpecs.length) {
   console.log("No tagged Playwright areas or visual specs are affected.");
 }
+console.log("test:affected passed.");
