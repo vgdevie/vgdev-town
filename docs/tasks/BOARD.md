@@ -137,6 +137,10 @@
 | [M6-14](A-engine/M6-14.md) | UI v4: звуки действий и интеграция с пролётом | A | agent | M6-12, M6-11 | standard | review |
 | [M6-15](A-engine/M6-15.md) | UI v4: автотесты, визуальная и мобильная приёмка | A | agent | M6-12, M6-13, M6-14 | standard | review |
 | [M6-16](A-engine/M6-16.md) | Обновление меню инструментов строительства | A | agent | C-61 | standard | review |
+| [M6-17](A-engine/M6-17.md) | Показ данных: поле, окраска зданий, столбики и линии | A | agent | M6-20 | heavy | todo |
+| [M6-18](A-engine/M6-18.md) | Кнопка и список слоёв; слои зон и пробок | A | agent | M6-17, C-61 | standard | todo |
+| [M6-19](A-engine/M6-19.md) | Карточка здания | A | agent | C-60, C-64 | standard | todo |
+| [M6-20](A-engine/M6-20.md) | Белый мир: режим рендера для информационных слоёв | A | agent | — | heavy | todo |
 
 ### M7
 
@@ -213,6 +217,14 @@
 | [C-61](C-buildings/C-61.md) | Инструменты зон: панель, разметка, слой зон | C | agent | C-59, C-60 | standard | review |
 | [C-62](C-buildings/C-62.md) | Автозастройка зон и украшения остатков | C | agent | C-59, C-60 | heavy | todo |
 | [C-63](C-buildings/C-63.md) | Здания как источники поездок | C | agent | C-60 | standard | todo |
+| [C-69](C-buildings/C-69.md) | Население: заселение, отъезд и хранение | C | agent | C-62, C-63 | heavy | todo |
+| [C-70](C-buildings/C-70.md) | Работа и время в пути | C | agent | C-69 | heavy | todo |
+| [C-71](C-buildings/C-71.md) | Спрос по зонам: расчёт, плашка и окно | C | agent | C-70 | standard | todo |
+| [C-72](C-buildings/C-72.md) | Довольство жителей | C | agent | C-70 | standard | todo |
+| [C-73](C-buildings/C-73.md) | Рост плотности и доход места | C | agent | C-71, C-72 | heavy | todo |
+| [C-74](C-buildings/C-74.md) | Образование: места, уровни и рынок труда | C | agent | C-70, C-72 | heavy | todo |
+| [C-75](C-buildings/C-75.md) | Население и образование в карточке и слоях | C | agent | C-72, C-74, M6-18, M6-19 | standard | todo |
+| [C-76](C-buildings/C-76.md) | Здания колледжа и университета | C | agent | C-74 | standard | todo |
 
 ### Поток E
 
