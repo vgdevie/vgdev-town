@@ -1230,6 +1230,14 @@ pub mod info_layers {
     pub const DEBUG_PHASE_MS: i32 = 4000;
 }
 
+pub mod building_card {
+    pub const REFRESH_MS: i32 = 1000;
+    pub const UNDO_NOTICE_MS: i32 = 6000;
+    pub const CAMERA_SHIFT_MS: i32 = 250;
+    pub const OUTLINE_THICKNESS_METERS: f64 = 0.5;
+    pub const OUTLINE_MARGIN_METERS: f64 = 0.25;
+}
+
 pub mod rotation {
     pub const OBJECT_QUARTER_TURN_DEGREES: i32 = 90;
 }

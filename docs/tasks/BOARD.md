@@ -139,7 +139,7 @@
 | [M6-16](A-engine/M6-16.md) | Обновление меню инструментов строительства | A | agent | C-61 | standard | review |
 | [M6-17](A-engine/M6-17.md) | Показ данных: поле, окраска зданий, столбики и линии | A | agent | M6-20 | heavy | review |
 | [M6-18](A-engine/M6-18.md) | Кнопка и список слоёв; слои зон и пробок | A | agent | M6-17, C-61 | standard | review |
-| [M6-19](A-engine/M6-19.md) | Карточка здания | A | agent | C-60, C-64 | standard | todo |
+| [M6-19](A-engine/M6-19.md) | Карточка здания | A | agent | C-60, C-64 | standard | review |
 | [M6-20](A-engine/M6-20.md) | Белый мир: режим рендера для информационных слоёв | A | agent | — | heavy | review |
 
 ### M7

@@ -35,6 +35,10 @@ import { InfoDataStore } from "./render/info-layers/data-store";
 import { debugField } from "./bridge/info-layer-debug";
 import { createInfoWhiteControls } from "./ui/info-white-controls";
 import {
+  createBuildingSelection,
+  type BuildingSelection,
+} from "./ui/building-selection";
+import {
   cameraViewHeightFromZoom,
   clampCameraTarget,
   clampCameraViewHeight,
@@ -344,6 +348,7 @@ let zoneTool: ReturnType<typeof createZoneTool> | undefined;
 let debugTools: ReturnType<typeof createDebugTools> | undefined;
 let buildingTool: ReturnType<typeof createBuildingTool> | undefined;
 let disposeIntersection: (() => void) | undefined;
+let buildingSelection: BuildingSelection | undefined;
 let buildTools: BuildToolsPanel | undefined;
 let toolsLocked = false;
 let pwaPanel: HTMLElement | undefined;
@@ -2197,6 +2202,7 @@ async function startGame(
       ? createBuildToolsPanel(applicationRoot, {
           graphVisible: laneGraphVisible,
           onToolChange: (tool) => {
+            if (tool !== null) buildingSelection?.close();
             tools?.cancel();
             demolitionTool?.setActive(tool === "demolish");
             const zoneSelection = tool?.match(
@@ -2693,6 +2699,24 @@ async function startGame(
       },
       reportActionError,
     );
+    const selection =
+      buildingLayer &&
+      createBuildingSelection({
+        container: applicationRoot,
+        canvas,
+        scene,
+        camera,
+        layer: buildingLayer,
+        client,
+        strings: uiStrings.buildingCard,
+        viewHeight: () => cameraControls.viewHeight,
+        locked: () => toolsLocked,
+        openLayer: (id, source) => layerChoice?.openLayer(id, source),
+        activeLayer: () => infoLayers?.active,
+        onError: reportActionError,
+      });
+    buildingSelection = selection;
+    infoLayers?.onChange(() => selection?.layerChanged());
     let pointerStart: { id: number; x: number; y: number } | undefined;
     let latestRequest = 0;
     const handlePointerDown = (event: PointerEvent) => {
@@ -2732,41 +2756,52 @@ async function startGame(
         }
         return;
       }
-      const pick = scene.pick(
-        event.clientX - rect.left,
-        event.clientY - rect.top,
-        (mesh) => (meshes ? meshes.isGround(mesh) : mesh === ground),
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const pick = scene.pick(x, y, (mesh) =>
+        meshes ? meshes.isGround(mesh) : mesh === ground,
       );
-      if (!pick?.hit || !pick.pickedPoint) return;
-      const meters = GAME_CONSTANTS.grid.metersPerTile;
-      const tile: readonly [number, number] = [
-        Math.floor((pick.pickedPoint.x + originX) / meters),
-        Math.floor((pick.pickedPoint.z + originZ) / meters),
-      ];
-      if (
-        tile[0] < worldBounds.minX ||
-        tile[0] > worldBounds.maxX ||
-        tile[1] < worldBounds.minZ ||
-        tile[1] > worldBounds.maxZ
-      ) {
-        return;
+      let groundHit:
+        { tile: readonly [number, number]; distance: number } | undefined;
+      if (pick?.hit && pick.pickedPoint) {
+        const meters = GAME_CONSTANTS.grid.metersPerTile;
+        const tile: readonly [number, number] = [
+          Math.floor((pick.pickedPoint.x + originX) / meters),
+          Math.floor((pick.pickedPoint.z + originZ) / meters),
+        ];
+        if (
+          tile[0] >= worldBounds.minX &&
+          tile[0] <= worldBounds.maxX &&
+          tile[1] >= worldBounds.minZ &&
+          tile[1] <= worldBounds.maxZ
+        ) {
+          groundHit = { tile, distance: pick.distance };
+        }
       }
       const request = ++latestRequest;
-      void client.getIntersection(tile).then(
-        (info) => {
-          if (
-            request !== latestRequest ||
-            buildTools?.currentTool !== null ||
-            canvas.inert
-          ) {
-            return;
-          }
-          intersectionPanel.open(tile, info.crosswalks, [
-            event.clientX,
-            event.clientY,
-          ]);
-        },
-        (error: unknown) => {
+      const openIntersection = async () => {
+        if (!groundHit) return;
+        const { tile } = groundHit;
+        const info = await client.getIntersection(tile);
+        if (
+          request !== latestRequest ||
+          buildTools?.currentTool !== null ||
+          canvas.inert
+        ) {
+          return;
+        }
+        intersectionPanel.open(tile, info.crosswalks, [
+          event.clientX,
+          event.clientY,
+        ]);
+      };
+      const tapBuilding =
+        selection && buildTools?.currentTool === null
+          ? selection.tap(x, y, groundHit)
+          : Promise.resolve(false);
+      void tapBuilding
+        .then((opened) => (opened ? undefined : openIntersection()))
+        .catch((error: unknown) => {
           if (
             error instanceof SimulationError &&
             (error.reason?.code === "not_an_intersection" ||
@@ -2777,8 +2812,7 @@ async function startGame(
           reportActionError(
             error instanceof Error ? error : new Error(String(error)),
           );
-        },
-      );
+        });
     };
     const handlePointerCancel = () => {
       pointerStart = undefined;
@@ -2792,6 +2826,8 @@ async function startGame(
       canvas.removeEventListener("pointerup", handlePointerUp);
       canvas.removeEventListener("pointercancel", handlePointerCancel);
       intersectionPanel.dispose();
+      selection?.dispose();
+      if (buildingSelection === selection) buildingSelection = undefined;
     };
   }
   const disposeWorld = disposeStreaming;
@@ -2825,6 +2861,7 @@ async function startGame(
       if (mainMenuButton) mainMenuButton.root.disabled = true;
       canvas.inert = true;
       tools?.cancel();
+      buildingSelection?.close();
       buildTools?.setCurrentTool(null);
       roadTools?.setLocked(true);
       demolitionTool?.setLocked(true);

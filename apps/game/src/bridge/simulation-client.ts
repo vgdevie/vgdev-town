@@ -4,9 +4,11 @@ import {
   isDemolishResultMessage,
   isIntersectionInfoMessage,
   isBuildingResultMessage,
+  isBuildingInfoMessage,
   isLayerDataMessage,
 } from "@vgdev/shared";
 import type {
+  BuildingInfoMessage,
   LayerDataMessage,
   BuildingResultMessage,
   BufferTransferResultMessage,
@@ -87,6 +89,11 @@ type PendingRequest =
   | {
       kind: "intersection";
       resolve: (message: IntersectionInfoMessage) => void;
+      reject: (error: Error) => void;
+    }
+  | {
+      kind: "buildingInfo";
+      resolve: (message: BuildingInfoMessage) => void;
       reject: (error: Error) => void;
     }
   | {
@@ -415,6 +422,30 @@ export class SimulationClient {
     });
   }
 
+  async getBuilding(
+    tile: readonly [number, number],
+  ): Promise<BuildingInfoMessage> {
+    await this.waitUntilReady();
+    if (!this.isReady() || this.currentWorldId === undefined) {
+      throw new Error("Simulation world is not ready.");
+    }
+    const requestId = this.nextRequestId++;
+    const worldId = this.currentWorldId;
+    const worker = this.getWorker();
+    return new Promise((resolve, reject) => {
+      this.pending.set(requestId, { kind: "buildingInfo", resolve, reject });
+      this.postMessage(
+        worker,
+        {
+          t: "world.command",
+          worldId,
+          command: { t: "building.get", tile, requestId },
+        },
+        requestId,
+      );
+    });
+  }
+
   async requestBuilding(
     command: Omit<
       Extract<SimWorkerCommand, { t: "building.preview" | "building.commit" }>,
@@ -630,6 +661,20 @@ export class SimulationClient {
       if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       for (const listener of this.citySummaryListeners) {
         listener(message);
+      }
+      return;
+    }
+
+    if (message.t === "building.info") {
+      if (message.worldId !== this.currentWorldId) return;
+      if (!isBuildingInfoMessage(message)) {
+        this.handleWorkerFailure(new Error("Invalid building information."));
+        return;
+      }
+      const pending = this.pending.get(message.requestId);
+      if (pending?.kind === "buildingInfo") {
+        this.pending.delete(message.requestId);
+        pending.resolve(message);
       }
       return;
     }

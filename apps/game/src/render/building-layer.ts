@@ -13,6 +13,9 @@ import {
 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder.js";
+import type { Ray } from "@babylonjs/core/Culling/ray.core.js";
+import "@babylonjs/core/Culling/ray.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import "@babylonjs/core/Rendering/outlineRenderer.js";
@@ -250,7 +253,79 @@ export function buildingAnchor(
   };
 }
 
+/** Box around the walls of a building; lot props and vehicles stay outside. */
+function modelBounds(
+  node: PlacedNode,
+): { min: Vector3; max: Vector3 } | undefined {
+  let min: Vector3 | undefined;
+  let max: Vector3 | undefined;
+  for (const mesh of node.casters[0]) {
+    mesh.computeWorldMatrix(true);
+    const box = mesh.getBoundingInfo().boundingBox;
+    min = min ? Vector3.Minimize(min, box.minimumWorld) : box.minimumWorld;
+    max = max ? Vector3.Maximize(max, box.maximumWorld) : box.maximumWorld;
+  }
+  return min && max
+    ? { min: min.clone(), max: max.clone() }
+    : undefined;
+}
+
+/** Base frame, corner posts and top frame around a footprint, as one mesh. */
+function createOutline(
+  scene: Scene,
+  instance: PlacedBuildingInstance,
+  height: number,
+): Mesh {
+  const { outlineThicknessMeters: line, outlineMarginMeters: margin } =
+    GAME_CONSTANTS.buildingCard;
+  const tile = GAME_CONSTANTS.grid.metersPerTile;
+  const odd = instance.rotation % 2 === 1;
+  const halfX = ((odd ? instance.depth : instance.width) * tile) / 2 + margin;
+  const halfZ = ((odd ? instance.width : instance.depth) * tile) / 2 + margin;
+  const bars: Mesh[] = [];
+  const bar = (
+    width: number,
+    tall: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+  ) => {
+    const box = CreateBox(
+      "building-outline",
+      { width, height: tall, depth },
+      scene,
+    );
+    box.position.set(x, y, z);
+    bars.push(box);
+  };
+  for (const y of [line / 2, height]) {
+    for (const side of [-1, 1]) {
+      bar(2 * halfX + line, line, line, 0, y, side * halfZ);
+      bar(line, line, 2 * halfZ + line, side * halfX, y, 0);
+    }
+  }
+  for (const x of [-halfX, halfX]) {
+    for (const z of [-halfZ, halfZ]) bar(line, height, line, x, height / 2, z);
+  }
+  const mesh = Mesh.MergeMeshes(bars, true, true)!;
+  mesh.name = "building-outline";
+  mesh.isPickable = false;
+  return mesh;
+}
+
+/** Unlit accent, kept colored in the white world of information layers. */
+function outlineMaterial(scene: Scene): StandardMaterial {
+  const material = new StandardMaterial("building-outline-material", scene);
+  material.disableLighting = true;
+  material.emissiveColor = Color3.FromHexString("#f5a74c");
+  setInfoRole(material, "overlay");
+  return material;
+}
+
 export class BuildingLayer {
+  private outlined?: { mesh: Mesh; instance: PlacedBuildingInstance };
+  private outlineMaterial?: StandardMaterial;
   private readonly assets = new Map<string, Promise<LoadedBuilding>>();
   private readonly chunks = new Map<string, PlacedNode[]>();
   /** Drawn buildings by chunk, for the columns of information layers. */
@@ -511,9 +586,78 @@ export class BuildingLayer {
     this.setLotBillboards(key, []);
   }
 
+  /**
+   * The nearest building whose model the ray hits, at any LOD: the full model
+   * stands in for the batches and instances that are actually drawn.
+   */
+  pick(
+    ray: Ray,
+  ): { originX: number; originZ: number; distance: number } | undefined {
+    let found:
+      { originX: number; originZ: number; distance: number } | undefined;
+    for (const nodes of this.chunks.values()) {
+      for (const node of nodes) {
+        const bounds = modelBounds(node);
+        if (!bounds || !ray.intersectsBoxMinMax(bounds.min, bounds.max)) {
+          continue;
+        }
+        for (const mesh of node.casters[0]) {
+          const hit = ray.intersectsMesh(mesh, false);
+          if (!hit.hit || (found && hit.distance >= found.distance)) continue;
+          const { originX, originZ } = node.instance;
+          found = { originX, originZ, distance: hit.distance };
+        }
+      }
+    }
+    return found;
+  }
+
+  /** Box of a drawn building in scene coordinates. */
+  buildingBounds(
+    originX: number,
+    originZ: number,
+  ): { min: Vector3; max: Vector3 } | undefined {
+    for (const nodes of this.chunks.values()) {
+      const node = nodes.find(
+        ({ instance }) =>
+          instance.originX === originX && instance.originZ === originZ,
+      );
+      if (node) return modelBounds(node);
+    }
+    return undefined;
+  }
+
+  /** Draws the outline of one building, or removes it. */
+  outline(instance: PlacedBuildingInstance | undefined): void {
+    this.outlined?.mesh.dispose(false, false);
+    this.outlined = undefined;
+    if (!instance || this.disposed) return;
+    const bounds = this.buildingBounds(instance.originX, instance.originZ);
+    const anchor = buildingAnchor(instance, 0, 0);
+    const height = bounds
+      ? bounds.max.y - anchor.y
+      : GAME_CONSTANTS.grid.metersPerTile;
+    const mesh = createOutline(this.scene, instance, height);
+    this.outlineMaterial ??= outlineMaterial(this.scene);
+    mesh.material = this.outlineMaterial;
+    this.outlined = { mesh, instance };
+    this.positionOutline();
+  }
+
+  private positionOutline(): void {
+    if (!this.outlined) return;
+    const { x, y, z } = buildingAnchor(
+      this.outlined.instance,
+      this.originX,
+      this.originZ,
+    );
+    this.outlined.mesh.position.set(x, y, z);
+  }
+
   setOrigin(originX: number, originZ: number): void {
     this.originX = originX;
     this.originZ = originZ;
+    this.positionOutline();
     for (const nodes of this.chunks.values()) {
       for (const node of nodes) this.position(node);
     }
@@ -632,6 +776,8 @@ export class BuildingLayer {
     this.templates.dispose();
     this.simpleTemplates.dispose();
     this.fill.dispose();
+    this.outline(undefined);
+    this.outlineMaterial?.dispose();
     this.lod2Material.dispose();
     for (const asset of this.assets.values()) {
       void asset.then(

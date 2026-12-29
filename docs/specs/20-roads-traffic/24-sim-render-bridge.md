@@ -28,6 +28,7 @@
 { t: "building.place", assetId, size: [w, d], origin, rotation, terrace: "none" }   // M1-12
 { t: "building.preview" | "building.commit", requestId, assetId, size: [w, d], origin, rotation, terrace: "none" }
 { t: "building.remove", tile }                                                       // M1-12
+{ t: "building.get", tile, requestId }             // ответ: building.info
 { t: "zone.set", rect: { min, max }, zone, density }                                  // C-59
 { t: "zone.clear", rect: { min, max } }                                                // C-59
 { t: "sim.speed", value }
@@ -56,6 +57,12 @@
 result: { valid: true, baseHeight } | { valid: false, reason } }`.
 При успешном подтверждении также отправляется `world.delta`. Технический
 сбой сообщается через `error` с тем же `requestId`.
+
+`building.get` возвращает `{ t: "building.info", worldId, requestId,
+building }`. `building` — `null` на тайле без здания и вне мира (это не
+ошибка), иначе `{ origin: [x, z], assetId, size: [w, d], rotation, baseHeight,
+auto }`: `origin` — минимальный тайл отпечатка, `size` — размер при повороте 0,
+`auto` — здание выросло в зоне. Сведения каталога Worker не повторяет.
 
 `road.preview` и `road.build` принимают `path` из последовательных тайлов,
 соседних по стороне или диагонали, и `profile` из каталога `ROAD_PROFILES`.

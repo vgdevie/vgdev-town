@@ -220,6 +220,18 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.edgeOverrideCalls.push({ x, z, side, wallType });
       return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
     }
+    buildingInfo(x: number, z: number) {
+      return x === 4 && z === 3
+        ? JSON.stringify({
+            origin: [4, 3],
+            assetId: "core:building/test",
+            size: [1, 1],
+            rotation: 0,
+            baseHeight: 0,
+            auto: true,
+          })
+        : "null";
+    }
     getIntersection(x: number, z: number) {
       source.intersectionCalls.push({ action: "get", x, z });
       return JSON.stringify({ crosswalks: true, default: true });
@@ -954,6 +966,31 @@ it("routes intersection settings through WASM and publishes road deltas", async 
       messages.filter((message) => message.t === "chunk.data"),
     ).toHaveLength(2),
   );
+
+  command({ t: "building.get", tile: [4, 3], requestId: 1 });
+  command({ t: "building.get", tile: [5, 3], requestId: 2 });
+  command({ t: "building.get", tile: [500, 3], requestId: 3 });
+  await vi.waitFor(() =>
+    expect(
+      messages.filter((message) => message.t === "building.info"),
+    ).toHaveLength(3),
+  );
+  expect(messages).toContainEqual(
+    expect.objectContaining({
+      t: "building.info",
+      requestId: 1,
+      building: expect.objectContaining({ origin: [4, 3], auto: true }),
+    }),
+  );
+  for (const requestId of [2, 3]) {
+    expect(messages).toContainEqual({
+      t: "building.info",
+      worldId: 0,
+      requestId,
+      building: null,
+    });
+  }
+  expect(messages.some((message) => message.t === "error")).toBe(false);
 
   command({ t: "intersection.get", tile: [4, 3], requestId: 12 });
   command({ t: "intersection.set", tile: [17, 3], crosswalks: false });

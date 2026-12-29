@@ -314,6 +314,12 @@ export type SimWorkerCommand =
       terrace: "none";
     }
   | { t: "building.remove"; tile: TileCoordinate }
+  | {
+      /** The building over a tile, for the building card. */
+      t: "building.get";
+      tile: TileCoordinate;
+      requestId: number;
+    }
   | { t: "sim.speed"; value: number }
   | { t: "sim.intensity"; value: number }
   | { t: "vehicles.request"; requestedAtMs?: number }
@@ -740,6 +746,32 @@ export interface IntersectionInfoMessage {
   default: boolean;
 }
 
+/** A placed building as the core reports it. */
+export interface BuildingInfo {
+  /** Minimum world tile of the footprint; identifies the building. */
+  origin: TileCoordinate;
+  assetId: string;
+  /** Footprint at rotation 0. */
+  size: readonly [widthTiles: number, depthTiles: number];
+  rotation: BuildingRotation;
+  baseHeight: number;
+  /** Grown by the zone; a building placed by hand is never replaced. */
+  auto: boolean;
+}
+
+export interface BuildingInfoMessage {
+  t: "building.info";
+  worldId: number;
+  requestId: number;
+  /** `null` for a tile without a building, also outside the world. */
+  building: BuildingInfo | null;
+}
+
+export type BuildingGetCommand = Extract<
+  SimWorkerCommand,
+  { t: "building.get" }
+>;
+
 export type IntersectionCommand = Extract<
   SimWorkerCommand,
   { t: "intersection.get" | "intersection.set" }
@@ -766,6 +798,7 @@ export type WorkerToMainMessage =
   | WorkerEventMessage
   | WorldExportMessage
   | IntersectionInfoMessage
+  | BuildingInfoMessage
   | LayerDataMessage
   | ErrorMessage;
 
@@ -1086,6 +1119,48 @@ export type BuildingCommand = Extract<
       | "building.commit";
   }
 >;
+
+export function isBuildingGetCommand(
+  value: unknown,
+): value is BuildingGetCommand {
+  return (
+    isRecord(value) &&
+    value.t === "building.get" &&
+    isTileCoordinate(value.tile) &&
+    Number.isSafeInteger(value.requestId) &&
+    Number(value.requestId) >= 0
+  );
+}
+
+function isBuildingInfo(value: unknown): value is BuildingInfo {
+  return (
+    isRecord(value) &&
+    isTileCoordinate(value.origin) &&
+    isNonEmptyString(value.assetId) &&
+    Array.isArray(value.size) &&
+    value.size.length === 2 &&
+    value.size.every(
+      (size: unknown) => Number.isSafeInteger(size) && Number(size) > 0,
+    ) &&
+    isBuildingRotation(value.rotation) &&
+    Number.isSafeInteger(value.baseHeight) &&
+    typeof value.auto === "boolean"
+  );
+}
+
+export function isBuildingInfoMessage(
+  value: unknown,
+): value is BuildingInfoMessage {
+  return (
+    isRecord(value) &&
+    value.t === "building.info" &&
+    Number.isSafeInteger(value.worldId) &&
+    Number(value.worldId) >= 0 &&
+    Number.isSafeInteger(value.requestId) &&
+    Number(value.requestId) >= 0 &&
+    (value.building === null || isBuildingInfo(value.building))
+  );
+}
 
 export function isBuildingCommand(value: unknown): value is BuildingCommand {
   if (!isRecord(value) || typeof value.t !== "string") return false;

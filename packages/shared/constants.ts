@@ -1112,6 +1112,18 @@ export const GAME_CONSTANTS = {
     /** Period of the artificial values of the debug layers. */
     debugPhaseMs: 4000,
   },
+  /** Card of a tapped building (spec 39). */
+  buildingCard: {
+    /** Shortest pause between two refreshes of an open card. */
+    refreshMs: 1000,
+    /** How long the "bring back" notice stays after a demolition. */
+    undoNoticeMs: 6000,
+    /** Camera move that brings a covered building out from under the card. */
+    cameraShiftMs: 250,
+    outlineThicknessMeters: 0.5,
+    /** Gap between the walls of the footprint and the outline. */
+    outlineMarginMeters: 0.25,
+  },
   rotation: {
     objectQuarterTurnDegrees: 90,
   },

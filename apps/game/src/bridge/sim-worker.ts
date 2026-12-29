@@ -23,6 +23,8 @@ import type {
 import {
   GAME_CONSTANTS,
   isBuildingCommand,
+  isBuildingGetCommand,
+  isBuildingInfoMessage,
   isCommandRejection,
   isDemolishAreaCommand,
   isDemolishResultMessage,
@@ -1185,6 +1187,40 @@ async function handleMessage(input: unknown): Promise<void> {
   input = input.command;
   if (!isRecord(input) || typeof input.t !== "string") {
     throw new Error("Invalid world command.");
+  }
+
+  if (input.t === "building.get") {
+    if (!isBuildingGetCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: `Invalid "${input.t}" command.`,
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const [x, z] = input.tile;
+    const inside =
+      x >= generationBounds.minX &&
+      x <= generationBounds.maxX &&
+      z >= generationBounds.minZ &&
+      z <= generationBounds.maxZ;
+    const currentWorld = world;
+    const response = {
+      t: "building.info",
+      worldId: activeWorldId,
+      requestId: input.requestId,
+      building: inside
+        ? (JSON.parse(
+            changeWorld(() => currentWorld.buildingInfo(x, z)),
+          ) as unknown)
+        : null,
+    };
+    if (!isBuildingInfoMessage(response)) {
+      throw new Error("WASM returned invalid building information.");
+    }
+    workerScope.postMessage(response);
+    return;
   }
 
   if (input.t === "intersection.get" || input.t === "intersection.set") {

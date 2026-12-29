@@ -620,6 +620,31 @@ describe("SimulationClient", () => {
     client.dispose();
   });
 
+  it("asks for the building over a tile", async () => {
+    const worker = new FakeWorker();
+    const client = new SimulationClient(() => worker);
+    worker.send({ t: "system.ready", coreVersion: "0.1.0" });
+    await client.waitUntilReady();
+    await initialize(client, worker);
+
+    const request = client.getBuilding([3, -4]);
+    await vi.waitFor(() => {
+      expect(worker.postedMessages.at(-1)).toEqual({
+        t: "world.command",
+        worldId: 0,
+        command: { t: "building.get", tile: [3, -4], requestId: 0 },
+      });
+    });
+    worker.send({
+      t: "building.info",
+      worldId: 0,
+      requestId: 0,
+      building: null,
+    });
+    await expect(request).resolves.toMatchObject({ building: null });
+    client.dispose();
+  });
+
   it("requests intersection settings from the active world", async () => {
     const worker = new FakeWorker();
     const client = new SimulationClient(() => worker);

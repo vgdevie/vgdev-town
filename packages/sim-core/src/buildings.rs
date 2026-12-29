@@ -24,6 +24,19 @@ pub struct PlacedBuilding {
 }
 
 impl PlacedBuilding {
+    /// The building as `building.info` reports it. `size` is at rotation 0.
+    pub fn info_json(&self) -> String {
+        serde_json::json!({
+            "origin": [self.origin.0, self.origin.1],
+            "assetId": self.asset_id,
+            "size": [self.size.0, self.size.1],
+            "rotation": self.rotation,
+            "baseHeight": self.base_height,
+            "auto": self.flags & building::AUTO_FLAG as u8 != 0,
+        })
+        .to_string()
+    }
+
     pub(crate) fn dimensions(&self) -> (i32, i32) {
         let (width, depth) = self.size;
         if self.rotation % 2 == 0 {
@@ -461,6 +474,10 @@ mod tests {
             }
             world.release(-1, -1);
             assert!(world.building_at(0, 0).unwrap().is_some());
+            let info = world.building_at(0, 0).unwrap().unwrap().info_json();
+            assert!(info.contains("\"origin\":[-1,-1]"), "{info}");
+            assert!(info.contains("\"size\":[3,2]"), "{info}");
+            assert!(info.contains("\"auto\":false"), "{info}");
             world.get(-1, -1).unwrap();
             world.remove_building(0, 0).unwrap();
             assert!(world.building_at(0, 0).unwrap().is_none());

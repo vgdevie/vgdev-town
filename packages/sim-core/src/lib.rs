@@ -216,6 +216,16 @@ fn flatten_chunks(chunks: Vec<(i32, i32)>) -> Vec<i32> {
     chunks.into_iter().flat_map(|(cx, cz)| [cx, cz]).collect()
 }
 
+/// JSON of the building over a tile, or `null` for an empty one.
+fn building_info<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    x: i32,
+    z: i32,
+) -> Result<String, JsValue> {
+    let building = world.building_at(x, z).map_err(wasm_world_error)?;
+    Ok(building.map_or_else(|| "null".into(), |placed| placed.info_json()))
+}
+
 fn place_building<S: ChunkSource>(
     world: &mut ChunkWorld<S>,
     asset_id: &str,
@@ -604,6 +614,11 @@ impl FlatWorld {
         let world = ChunkWorld::new(bounds, source)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         Ok(Self { world })
+    }
+
+    #[wasm_bindgen(js_name = buildingInfo)]
+    pub fn building_info(&mut self, x: i32, z: i32) -> Result<String, JsValue> {
+        building_info(&mut self.world, x, z)
     }
 
     #[wasm_bindgen(js_name = setRegionalLocked)]
@@ -1146,6 +1161,11 @@ impl GeneratedWorld {
             },
             sea_level_steps,
         )
+    }
+
+    #[wasm_bindgen(js_name = buildingInfo)]
+    pub fn building_info(&mut self, x: i32, z: i32) -> Result<String, JsValue> {
+        building_info(&mut self.world, x, z)
     }
 
     #[wasm_bindgen(js_name = setRegionalLocked)]
