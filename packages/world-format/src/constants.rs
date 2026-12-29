@@ -1062,6 +1062,29 @@ pub mod zones {
     pub const MIXED: i32 = 11;
 }
 
+pub mod population {
+    pub const CYCLE_SECONDS: i32 = 10;
+    pub const BUDGET_MS: i32 = 1;
+    pub const PORTION_BUILDINGS: i32 = 64;
+    pub const MAX_PENDING_CYCLES: i32 = 2;
+    pub const FIXED_POINT_SCALE: i32 = 256;
+    pub const ARRIVAL_SHARE_PER_DAY: f64 = 0.2;
+    pub const ARRIVALS_PER_FREE_JOB_PER_DAY: i32 = 2;
+    pub const STARTER_POPULATION: i32 = 200;
+    pub const WORKFORCE_SHARE: f64 = 0.55;
+    pub const NEUTRAL_RATING: i32 = 50;
+    pub const MEDIUM_INCOME_RATING: i32 = 40;
+    pub const HIGH_INCOME_RATING: i32 = 60;
+    pub const LEAVE_RATING: i32 = 25;
+    pub const LEAVE_AFTER_DAYS: i32 = 2;
+    pub const LEAVE_SHARE_PER_DAY: f64 = 0.1;
+    pub const LEGACY_OCCUPANCY: f64 = 0.8;
+    pub const ARRIVAL_EDUCATION_PERCENT: [i32; 12] = [40, 50, 10, 0, 10, 45, 35, 10, 0, 10, 40, 50];
+    pub const SAVE_VERSION: i32 = 1;
+    pub const SAVE_MAX_BYTES: i32 = 16777216;
+    pub const AUTOSAVE_INTERVAL_MS: i32 = 30000;
+}
+
 pub mod zone_growth {
     pub const STEP_SECONDS: i32 = 2;
     pub const PER_STEP: i32 = 4;

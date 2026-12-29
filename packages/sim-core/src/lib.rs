@@ -9,6 +9,7 @@ pub mod growth;
 mod growth_plan;
 pub mod layers;
 pub mod markers;
+pub mod population;
 pub mod props;
 pub mod regional_highways;
 pub mod road_catalog;
@@ -118,6 +119,56 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = takeBuildingChanges)]
     pub fn take_building_changes(&mut self) -> Vec<i32> {
         flatten_chunks(self.world.take_building_changes())
+    }
+}
+
+/// Residents of houses; call `enablePopulation` before the first `rebuildTransit`.
+#[wasm_bindgen]
+impl GeneratedWorld {
+    /// `saved` is `city.bin` of the save. Returns `false` when it could not be used.
+    #[wasm_bindgen(js_name = enablePopulation)]
+    pub fn enable_population(&mut self, saved: Option<Vec<u8>>) -> Result<bool, JsValue> {
+        self.world
+            .enable_population(saved.as_deref())
+            .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = exportPopulation)]
+    pub fn export_population(&mut self) -> Result<Option<Vec<u8>>, JsValue> {
+        self.world.export_population().map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = advancePopulation)]
+    pub fn advance_population(&mut self, seconds: f64) {
+        self.world.advance_population(seconds);
+    }
+
+    /// One bounded unit of arrivals and relocation; `true` while more work is pending.
+    #[wasm_bindgen(js_name = populationWork)]
+    pub fn population_work(&mut self) -> Result<bool, JsValue> {
+        // Without trip demand nothing is known about which houses a road reaches.
+        let Some(transit) = &mut self.transit else {
+            return Ok(false);
+        };
+        let pending = self
+            .world
+            .population_work(|origin| transit.home_linked(origin))
+            .map_err(wasm_world_error)?;
+        for (origin, residents) in self.world.take_population_changes() {
+            transit.set_home_residents(origin, residents);
+        }
+        Ok(pending)
+    }
+
+    /// `[population, free low, free medium, free high]`; empty without population.
+    #[wasm_bindgen(js_name = citySummary)]
+    pub fn city_summary(&self) -> Vec<f64> {
+        self.world.city_summary().map_or_else(Vec::new, |summary| {
+            std::iter::once(summary.population)
+                .chain(summary.free_housing)
+                .map(|value| value as f64)
+                .collect()
+        })
     }
 }
 

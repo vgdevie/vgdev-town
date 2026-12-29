@@ -102,6 +102,8 @@ pub(crate) struct TripSite {
     /// Point in tiles that picks the closest lane of the access road.
     pub anchor: (f64, f64),
     pub capacity: TripCapacity,
+    /// Homes of a building that may still fill up; `capacity.residents` live there now.
+    pub resident_slots: u32,
     pub vehicle_mix: Option<[f64; 4]>,
     pub road: Option<((i32, i32), String)>,
 }

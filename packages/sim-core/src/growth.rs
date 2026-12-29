@@ -48,6 +48,10 @@ pub struct GrowthAsset {
     pub jobs: u32,
     /// Resolved catalog profile that makes the building a source of trips.
     pub trip_profile: TripProfile,
+    /// Resident places per income (`low`, `medium`, `high`).
+    pub homes_by_income: Option<[u32; 3]>,
+    /// Workplaces per income level.
+    pub jobs_by_income: Option<[u32; 3]>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -73,6 +77,19 @@ impl TripProfile {
 }
 
 impl GrowthAsset {
+    /// Resident capacity per income; a catalog without levels houses the middle income.
+    pub(crate) fn homes(&self) -> [u32; 3] {
+        self.homes_by_income
+            .filter(|levels| *levels != [0; 3])
+            .unwrap_or([0, self.trip_profile.residents, 0])
+    }
+
+    pub(crate) fn workplaces(&self) -> [u32; 3] {
+        self.jobs_by_income
+            .filter(|levels| *levels != [0; 3])
+            .unwrap_or([0, self.trip_profile.jobs, 0])
+    }
+
     pub(crate) fn oriented(&self, rotation: u8) -> (i32, i32) {
         let (width, depth) = (i32::from(self.footprint[0]), i32::from(self.footprint[1]));
         if rotation % 2 == 0 {

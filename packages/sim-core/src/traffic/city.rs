@@ -191,6 +191,7 @@ struct Zone {
     id: TripSourceId,
     anchor: (f64, f64),
     capacity: TripCapacity,
+    resident_slots: u32,
     vehicle_mix: Option<[f64; 4]>,
     /// Road tile and lanes that `access` was found on.
     road: Option<((i32, i32), String)>,
@@ -280,9 +281,16 @@ pub(super) enum Arrival {
     Lost,
 }
 
+/// Departures per tick of one unit of capacity at the peak of the curve.
+fn tick_rate(curve: &[f64]) -> f64 {
+    curve.len() as f64 * traffic_constants::SIMULATION_STEP_SECONDS
+        / (curve.iter().sum::<f64>() * f64::from(traffic_constants::GAME_DAY_SECONDS))
+}
+
 #[derive(Default)]
 pub(super) struct CityDemand {
     zones: Vec<Zone>,
+    building_zones: std::ops::Range<usize>,
     targets: CityTargets,
     departures: Vec<Departure>,
     next_departure: usize,
@@ -426,7 +434,49 @@ fn release_commuters(zones: &mut [Zone], removed: &[usize], in_flight: &[Option<
     }
 }
 
+impl CityDemand {
+    fn building_zone(&self, origin: (i32, i32)) -> Option<usize> {
+        let range = self.building_zones.clone();
+        self.zones[range.clone()]
+            .binary_search_by_key(&origin, |zone| match zone.id {
+                TripSourceId::Building { x, z, .. } => (x, z),
+                TripSourceId::Marker { x, z, .. } => (x, z),
+            })
+            .ok()
+            .map(|index| range.start + index)
+    }
+}
+
 impl TrafficSimulation {
+    /// Whether trips can reach the building at this origin.
+    pub(crate) fn home_linked(&self, origin: (i32, i32)) -> bool {
+        self.city
+            .building_zone(origin)
+            .is_some_and(|zone| self.city.zones[zone].access.is_some())
+    }
+
+    /// Changes how many residents of one house make trips, without rebuilding demand.
+    pub(crate) fn set_home_residents(&mut self, origin: (i32, i32), residents: u32) {
+        let Some(from) = self.city.building_zone(origin) else {
+            return;
+        };
+        let zone = &mut self.city.zones[from];
+        zone.capacity.residents = residents;
+        for purpose in [Purpose::CommuteOut, Purpose::Shopping] {
+            // Departures are grouped by purpose and ordered by zone inside a group.
+            let found = self
+                .city
+                .departures
+                .binary_search_by_key(&(purpose as usize, from), |departure| {
+                    (departure.purpose as usize, departure.from)
+                });
+            if let Ok(index) = found {
+                self.city.departures[index].tick_rate =
+                    f64::from(residents) * tick_rate(purpose.curve());
+            }
+        }
+    }
+
     /// Buildings without a road that trips can use: the «нет связи» flag.
     pub(crate) fn unlinked_buildings(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
         self.city
@@ -455,6 +505,12 @@ impl TrafficSimulation {
         #[cfg(test)]
         let mut located = 0;
         let mut matched = Vec::with_capacity(sites.len());
+        // Markers come first, then buildings in coordinate order; retired zones follow.
+        let first_building = sites
+            .iter()
+            .take_while(|site| matches!(site.id, TripSourceId::Marker { .. }))
+            .count();
+        let building_zones = first_building..sites.len();
         let mut zones: Vec<_> = sites
             .into_iter()
             .map(|site| {
@@ -478,6 +534,7 @@ impl TrafficSimulation {
                     id: site.id,
                     anchor: site.anchor,
                     capacity: site.capacity,
+                    resident_slots: site.resident_slots,
                     vehicle_mix: site.vehicle_mix,
                     road: site.road,
                     access,
@@ -513,6 +570,7 @@ impl TrafficSimulation {
                 old.access = zone.access;
                 old.road = zone.road.take();
                 old.capacity = zone.capacity;
+                old.resident_slots = zone.resident_slots;
                 old.vehicle_mix = zone.vehicle_mix;
                 *zone = old;
                 remap[old_index] = Some(index);
@@ -542,11 +600,13 @@ impl TrafficSimulation {
         let mut departures = Vec::new();
         for purpose in Purpose::ALL {
             let curve = purpose.curve();
-            let tick_rate = curve.len() as f64 * traffic_constants::SIMULATION_STEP_SECONDS
-                / (curve.iter().sum::<f64>() * f64::from(traffic_constants::GAME_DAY_SECONDS));
+            let tick_rate = tick_rate(curve);
             departures.extend(zones.iter().enumerate().filter_map(|(from, zone)| {
                 let units = purpose.origin_units(&zone.capacity);
-                (zone.access.is_some() && units > 0).then(|| Departure {
+                // An empty house keeps its departure, so residents moving in only change a rate.
+                let empty_house = matches!(purpose, Purpose::CommuteOut | Purpose::Shopping)
+                    && zone.resident_slots > 0;
+                (zone.access.is_some() && (units > 0 || empty_house)).then(|| Departure {
                     from,
                     purpose,
                     credit: credits.remove(&(from, purpose as usize)).unwrap_or(0.0),
@@ -570,6 +630,7 @@ impl TrafficSimulation {
         let pending_routes =
             self.remap_city_requests(&previous.departures, &remap, &zones, &mut departures);
         self.city = CityDemand {
+            building_zones,
             targets: CityTargets::new(&zones),
             zones,
             next_departure: previous.next_departure % departures.len().max(1),

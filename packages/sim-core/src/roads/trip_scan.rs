@@ -1,12 +1,14 @@
 //! Cached scan of roads and buildings for trip demand: a refresh decodes only changed chunks.
 use super::*;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Default)]
 pub(crate) struct TripScanCache {
     chunks: BTreeMap<(i32, i32), CachedChunk>,
     /// Lowest road covering each tile where a trip may start; dropped on any road change.
     access: Option<HashMap<(i32, i32), PlacedRoad>>,
+    /// Chunks whose buildings changed since population last looked at them.
+    building_changes: BTreeSet<(i32, i32)>,
     #[cfg(test)]
     pub(crate) decoded_chunks: u64,
 }
@@ -34,9 +36,13 @@ impl TripScanCache {
     /// record them as modified chunks, including the highway in the fog ring.
     fn sync(&mut self, modified: &HashMap<(i32, i32), Vec<u8>>) -> Result<(), WorldError> {
         let mut roads_changed = false;
+        let building_changes = &mut self.building_changes;
         self.chunks.retain(|key, chunk| {
             let kept = modified.contains_key(key);
             roads_changed |= !kept && !chunk.roads.is_empty();
+            if !kept && !chunk.buildings.is_empty() {
+                building_changes.insert(*key);
+            }
             kept
         });
         let mut result = Ok(());
@@ -48,6 +54,11 @@ impl TripScanCache {
             match read_chunk(cx, cz, encoded, cached) {
                 Ok((chunk, changed)) => {
                     roads_changed |= changed;
+                    if cached.map_or(!chunk.buildings.is_empty(), |cached| {
+                        cached.buildings != chunk.buildings
+                    }) {
+                        self.building_changes.insert((cx, cz));
+                    }
                     self.chunks.insert((cx, cz), chunk);
                     #[cfg(test)]
                     {
@@ -121,6 +132,7 @@ impl Source {
                 f64::from(self.origin.1) + f64::from(self.size.1) / 2.0,
             ),
             id: self.id,
+            resident_slots: self.capacity.residents,
             capacity: self.capacity,
             vehicle_mix: self.vehicle_mix,
             road,
@@ -219,6 +231,26 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.trip_sites(&mut cache)
     }
 
+    /// Buildings of the chunks that changed since the previous call, or of every chunk.
+    pub(crate) fn changed_buildings(
+        &self,
+        all: bool,
+    ) -> Result<Vec<((i32, i32), Vec<PlacedBuilding>)>, WorldError> {
+        let mut cache = self.trip_cache.borrow_mut();
+        cache.sync(&self.modified)?;
+        let mut changed = std::mem::take(&mut cache.building_changes);
+        if all {
+            changed = cache.chunks.keys().copied().collect();
+        }
+        Ok(changed
+            .into_iter()
+            .map(|key| {
+                let buildings = cache.chunks.get(&key).map(|chunk| chunk.buildings.clone());
+                (key, buildings.unwrap_or_default())
+            })
+            .collect())
+    }
+
     /// Markers and buildings with a trip profile, in a deterministic order.
     fn trip_sites(&self, cache: &mut TripScanCache) -> Result<Vec<TripSite>, WorldError> {
         if self.markers.is_empty() && cache.chunks.values().all(|c| c.buildings.is_empty()) {
@@ -255,6 +287,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 .flat_map(|chunk| chunk.sites.iter().flatten().cloned()),
         );
         sites[markers..].sort_by(|a, b| a.id.cmp(&b.id));
+        if let Some(population) = &self.population {
+            // Only residents that moved in make trips; capacity stays the limit.
+            for site in &mut sites[markers..] {
+                if let TripSourceId::Building { x, z, asset_id } = &site.id {
+                    site.capacity.residents = population.occupants((*x, *z), asset_id);
+                }
+            }
+        }
         Ok(sites)
     }
 

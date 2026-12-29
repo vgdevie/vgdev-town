@@ -339,6 +339,8 @@ pub struct ChunkWorld<S: ChunkSource> {
     pub(crate) markers: Vec<world_format::TripMarker>,
     pub(crate) zone_changes: BTreeSet<(i32, i32)>,
     pub(crate) growth: crate::growth::Growth,
+    /// Residents of the buildings; absent in test and benchmark worlds.
+    pub(crate) population: Option<Box<crate::population::Population>>,
     /// Bumped by every chunk write; restarts a growth step computed on older data.
     pub(crate) revision: u64,
     undo: Vec<HistoryEdit>,
@@ -401,6 +403,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             markers: Vec::new(),
             zone_changes: BTreeSet::new(),
             growth: crate::growth::Growth::default(),
+            population: None,
             revision: 0,
             undo: Vec::new(),
             redo: Vec::new(),

@@ -932,6 +932,34 @@ export const GAME_CONSTANTS = {
     logistics: 10,
     mixed: 11,
   },
+  /** Residents of houses (spec 18). Shares are per game day. */
+  population: {
+    cycleSeconds: 10,
+    budgetMs: 1,
+    portionBuildings: 64,
+    maxPendingCycles: 2,
+    fixedPointScale: 256,
+    /** Share of the free linked housing that may be taken in a day. */
+    arrivalSharePerDay: 0.2,
+    /** Arrivals a day per vacant job of the same level at rating 100. */
+    arrivalsPerFreeJobPerDay: 2,
+    /** Residents who come to an empty city without any jobs. */
+    starterPopulation: 200,
+    workforceShare: 0.55,
+    neutralRating: 50,
+    mediumIncomeRating: 40,
+    highIncomeRating: 60,
+    leaveRating: 25,
+    leaveAfterDays: 2,
+    leaveSharePerDay: 0.1,
+    /** Occupancy of the houses of a city saved without population data. */
+    legacyOccupancy: 0.8,
+    /** Education 0–3 of newcomers, four values per income: low, medium, high. */
+    arrivalEducationPercent: [40, 50, 10, 0, 10, 45, 35, 10, 0, 10, 40, 50],
+    saveVersion: 1,
+    saveMaxBytes: 16777216,
+    autosaveIntervalMs: 30000,
+  },
   zoneGrowth: {
     stepSeconds: 2,
     perStep: 4,
