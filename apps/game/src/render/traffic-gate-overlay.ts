@@ -11,6 +11,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
+import { setInfoRole } from "./info-white";
 import type { Observer } from "@babylonjs/core/Misc/observable.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS, type TrafficDebugGate } from "@vgdev/shared";
@@ -61,6 +62,7 @@ export class TrafficGateOverlay {
     this.material.specularColor = Color3.Black();
     this.material.disableLighting = true;
     this.material.backFaceCulling = false;
+    setInfoRole(this.material, "overlay");
     this.mesh = MeshBuilder.CreatePlane(
       "traffic-gate-overlay",
       { size: GAME_CONSTANTS.debug.tripMarkerIconSizeMeters },

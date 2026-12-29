@@ -13,6 +13,7 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import { infoWhiteMix } from "./info-white";
 
 const hillShadePlugins = new Set<BakedTerrainShadowPlugin>();
 let hillShadeEnabled = false;
@@ -20,6 +21,56 @@ let receiverOffset: number = GAME_CONSTANTS.graphics.shadowNormalBias;
 
 function shaderFloat(value: number): string {
   return value.toFixed(6);
+}
+
+/**
+ * White-world shadows: a 3×3 average around the unsnapped receiver point, within
+ * its plane. A uniform turns it on, so no shader is compiled for the switch.
+ */
+function softShadowCode(language: ShaderLanguage): string {
+  const wgsl = language === ShaderLanguage.WGSL;
+  const float = wgsl ? "var" : "float";
+  const vec3 = wgsl ? "let" : "vec3";
+  const vec4 = wgsl ? "let" : "vec4";
+  const vec3Type = wgsl ? "vec3f" : "vec3";
+  const u = wgsl ? "uniforms." : "";
+  const position = wgsl ? "fragmentInputs.vPositionW" : "vPositionW";
+  const softness = `${u}shadowSoftness`;
+  const compare = wgsl
+    ? "computeShadow(softPosition,softDepth,shadowTexture0,shadowTexture0Sampler,light0.shadowsInfo.x,light0.shadowsInfo.w)"
+    : "computeShadow(softPosition,softDepth,shadowTexture0,light0.shadowsInfo.x,light0.shadowsInfo.w)";
+  const taps = [-1, 0, 1]
+    .flatMap((x) => [-1, 0, 1].map((y) => [x, y] as const))
+    .map(
+      ([x, y]) => `{
+  ${vec4} softPosition = ${u}lightMatrix0 * ${wgsl ? "vec4f" : "vec4"}(softCenter + (softTangent * ${x}. + softBitangent * ${y}.) * ${softness}, 1.);
+#ifdef USE_REVERSE_DEPTHBUFFER
+  ${float} softDepth = (-softPosition.z + light0.depthValues.x) / light0.depthValues.y;
+#else
+  ${float} softDepth = (softPosition.z + light0.depthValues.x) / light0.depthValues.y;
+#endif
+  softShadow += softDepth >= 0. && softDepth <= 1. ? ${compare} : 1.;
+}
+`,
+    );
+  // WGSL has no ternary operator.
+  const code = wgsl
+    ? taps.map((tap) =>
+        tap.replace(
+          `softShadow += softDepth >= 0. && softDepth <= 1. ? ${compare} : 1.;`,
+          `softShadow += select(1., ${compare}, softDepth >= 0. && softDepth <= 1.);`,
+        ),
+      )
+    : taps;
+  return `${float} softShadow = 1.;
+if (${softness} > 0.) {
+softShadow = 0.;
+${vec3} softCenter = ${position} + normalW * (${u}shadowReceiverOffset + ${softness} * 0.25);
+${vec3} softTangent = normalize(cross(normalW, abs(normalW.y) < 0.9 ? ${vec3Type}(0., 1., 0.) : ${vec3Type}(1., 0., 0.)));
+${vec3} softBitangent = cross(normalW, softTangent);
+${code.join("")}softShadow /= 9.;
+}
+`;
 }
 
 /**
@@ -65,7 +116,7 @@ if (pixelShadowNdl > 0.) {
 #endif
 }
 let pixelShadowInRange0 = pixelShadowDepth0 >= 0. && pixelShadowDepth0 <= 1.;
-#endif
+${softShadowCode(language)}#endif
 `
     : `#ifdef SHADOW0
 vec3 pixelShadowCell = (floor(vPositionW / ${texel}) + 0.5) * ${texel};
@@ -102,7 +153,7 @@ if (pixelShadowNdl > 0.) {
 #endif
 }
 bool pixelShadowInRange0 = pixelShadowDepth0 >= 0. && pixelShadowDepth0 <= 1.;
-#endif
+${softShadowCode(language)}#endif
 `;
 }
 
@@ -161,13 +212,21 @@ class BakedTerrainShadowPlugin extends MaterialPluginBase {
     fragment: string;
   } {
     return {
-      ubo: [{ name: "shadowReceiverOffset", size: 1, type: "float" }],
-      fragment: "uniform float shadowReceiverOffset;",
+      ubo: [
+        { name: "shadowReceiverOffset", size: 1, type: "float" },
+        { name: "shadowSoftness", size: 1, type: "float" },
+      ],
+      fragment:
+        "uniform float shadowReceiverOffset;\nuniform float shadowSoftness;",
     };
   }
 
-  override bindForSubMesh(uniformBuffer: UniformBuffer): void {
+  override bindForSubMesh(uniformBuffer: UniformBuffer, scene: Scene): void {
     uniformBuffer.updateFloat("shadowReceiverOffset", receiverOffset);
+    uniformBuffer.updateFloat(
+      "shadowSoftness",
+      infoWhiteMix(scene) * GAME_CONSTANTS.infoLayers.shadowSoftnessMeters,
+    );
   }
 
   override getCustomCode(
@@ -188,14 +247,14 @@ if (dot(normalW, -light0.vLightData.xyz) < 0.) { normalW = -normalW; }
         ? {
             "!computeShadow\\(fragmentInputs\\.vPositionFromLight0,fragmentInputs\\.vDepthMetric0,(shadowTexture0,shadowTexture0Sampler,light0\\.shadowsInfo\\.x,light0\\.shadowsInfo\\.w)\\);":
               this.twoSided
-                ? "select(1.,computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),pixelShadowInRange0);"
-                : "select(select(1.,computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),pixelShadowInRange0),light0.shadowsInfo.x,pixelShadowNdl<=0.);",
+                ? "select(select(1.,computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),pixelShadowInRange0),softShadow,uniforms.shadowSoftness>0.);"
+                : "select(select(select(1.,computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1),pixelShadowInRange0),softShadow,uniforms.shadowSoftness>0.),light0.shadowsInfo.x,pixelShadowNdl<=0.);",
           }
         : {
             "!computeShadow\\(vPositionFromLight0,vDepthMetric0,(shadowTexture0,light0\\.shadowsInfo\\.x,light0\\.shadowsInfo\\.w)\\);":
               this.twoSided
-                ? "(pixelShadowInRange0?computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1):1.);"
-                : "(pixelShadowNdl<=0.?light0.shadowsInfo.x:(pixelShadowInRange0?computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1):1.));",
+                ? "(shadowSoftness>0.?softShadow:(pixelShadowInRange0?computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1):1.));"
+                : "(pixelShadowNdl<=0.?light0.shadowsInfo.x:(shadowSoftness>0.?softShadow:(pixelShadowInRange0?computeShadow(pixelShadowPosition0,pixelShadowDepth0,$1):1.)));",
           }),
       CUSTOM_FRAGMENT_BEFORE_FOG:
         (language === ShaderLanguage.WGSL

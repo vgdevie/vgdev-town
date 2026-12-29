@@ -276,6 +276,91 @@ it("renders both building levels only within the dither band", () => {
   }
 });
 
+it("shows only LOD2 in the white world and restores LOD, decor and shadows after it", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const casters = new Set<unknown>();
+  const shadows = {
+    add: (mesh: unknown) => casters.add(mesh),
+    remove: (mesh: unknown) => casters.delete(mesh),
+  };
+  const layer = new BuildingLayer(
+    scene,
+    0,
+    (error) => {
+      throw error;
+    },
+    () => {},
+    () => {},
+    shadows,
+  );
+  const parts = {
+    levels: [
+      new TransformNode("near", scene),
+      new TransformNode("far", scene),
+    ],
+    props: [
+      new TransformNode("props0", scene),
+      new TransformNode("props1", scene),
+    ],
+    vehicles: new TransformNode("vehicles", scene),
+    casters: [
+      [MeshBuilder.CreateBox("near-caster", {}, scene)],
+      [MeshBuilder.CreateBox("far-caster", {}, scene)],
+    ],
+  };
+  const node = {
+    ...parts,
+    anchor: new TransformNode("building", scene),
+    propMeshes: [[], []],
+    propSizeBands: [],
+  };
+  const lod2 = {
+    root: new TransformNode("lod2", scene),
+    mesh: MeshBuilder.CreateBox("lod2-box", {}, scene),
+    x: 0,
+    z: 0,
+  };
+  lod2.root.setEnabled(false);
+  (Reflect.get(layer, "chunks") as Map<string, unknown[]>).set("0,0", [node]);
+  (Reflect.get(layer, "lod2Batches") as Map<string, unknown>).set("0,0", lod2);
+  (Reflect.get(layer, "updateLod") as (node: unknown) => void).call(
+    layer,
+    node,
+  );
+  const state = () => ({
+    levels: parts.levels.map((level) => level.isEnabled()),
+    props: parts.props.map((props) => props.isEnabled()),
+    vehicles: parts.vehicles.isEnabled(),
+    lod2: lod2.root.isEnabled(),
+    casters: [...casters],
+  });
+  try {
+    const before = state();
+    expect(before.casters).toEqual(parts.casters[0]);
+    layer.setInfoWhite(true);
+    expect(state()).toEqual({
+      levels: [false, false],
+      props: [false, false],
+      vehicles: false,
+      lod2: true,
+      casters: [lod2.mesh],
+    });
+    // Zooming does not bring the detail back.
+    layer.setViewHeight(10, 600);
+    expect(parts.levels.map((level) => level.isEnabled())).toEqual([
+      false,
+      false,
+    ]);
+    layer.setInfoWhite(false);
+    expect(state()).toEqual(before);
+  } finally {
+    layer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
 it("simplifies lot trees and parked cars without moving their origins", () => {
   const engine = new NullEngine();
   const scene = new Scene(engine);

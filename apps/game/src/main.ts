@@ -29,6 +29,8 @@ import { TerrainMeshQueue } from "./streaming/terrain-mesh-queue";
 import { startPwaUi } from "./pwa/pwa-ui";
 import { GraphicsController } from "./render/graphics";
 import { attachFogRing } from "./render/fog-ring";
+import { createInfoWhite } from "./render/info-white";
+import { createInfoWhiteControls } from "./ui/info-white-controls";
 import {
   cameraViewHeightFromZoom,
   clampCameraTarget,
@@ -1276,6 +1278,9 @@ async function startGame(
       ? GAME_CONSTANTS.grid.tilesPerChunkEdge
       : GAME_CONSTANTS.grid.tilesPerSimulationRegionEdge,
   );
+  // Before the world materials: their shaders then include the white world.
+  const infoWhite =
+    isStreaming || isFixture ? createInfoWhite(scene) : undefined;
   if (testScene !== null || waterPreview) {
     if (testScene !== null) scene.animationsEnabled = false;
     scene.metadata = { seed, preset, seaLevelSteps };
@@ -1288,6 +1293,7 @@ async function startGame(
     options?.camera?.viewHeight,
   );
   const fogRing = isStreaming ? attachFogRing(scene, worldBounds) : undefined;
+  if (fogRing) infoWhite?.setPrewarmSetup(fogRing.attachMaterial);
   if (testScene === "fog_ring") {
     camera.target.x = -GAME_CONSTANTS.grid.metersPerChunkEdge;
     camera.target.z = worldBounds.minZ * GAME_CONSTANTS.grid.metersPerTile;
@@ -1524,6 +1530,14 @@ async function startGame(
         )
       : undefined;
   buildingLayer?.setOrigin(originX, originZ);
+  infoWhite?.onChange((enabled) => {
+    meshes?.setInfoWhite(enabled);
+    buildingLayer?.setInfoWhite(enabled);
+    vehicleRenderer.setHidden(enabled);
+  });
+  if (testScene !== null && parameters.get("info") === "white") {
+    infoWhite?.setEnabled(true);
+  }
   let streamedBuildings: StreamedBuildings | undefined;
   const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
   const meshQueue = meshes
@@ -2787,6 +2801,7 @@ async function startGame(
     const reportMode = parameters.get("trafficReport") === "1";
     trafficDebugPanel = createTrafficDebugPanel(applicationRoot, {
       barStart: perfPanel?.button,
+      extra: infoWhite && createInfoWhiteControls(infoWhite),
       initialOpen: reportMode || parameters.get("trafficDebug") === "1",
       initialReportMode: reportMode,
       onChange: (state) => {
@@ -3416,6 +3431,7 @@ async function startGame(
         applicationRoot.dataset.testReady = "true";
       }
     }
+    infoWhite?.update();
     const shadowStart = perfRecorder.recording ? performance.now() : 0;
     shadows.update(camera);
     const shadowMs = perfRecorder.recording

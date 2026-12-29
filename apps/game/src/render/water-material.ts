@@ -8,6 +8,7 @@ import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import { setInfoRole } from "./info-white";
 import type { TerrainArt } from "./terrain-material";
 import { receiveTerrainShadows } from "./terrain-shadows";
 
@@ -300,6 +301,7 @@ export function createWaterMaterial(
   texture.wrapV = Texture.CLAMP_ADDRESSMODE;
   const material = new StandardMaterial("water-material", scene);
   material.backFaceCulling = false;
+  setInfoRole(material, "water");
   const water = new WaterPalettePlugin(material, texture);
   receiveTerrainShadows(material, false, true);
   return {

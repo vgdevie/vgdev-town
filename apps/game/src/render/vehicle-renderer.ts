@@ -78,6 +78,7 @@ export class VehicleRenderer {
   private readonly materials: StandardMaterial[] = [];
   private originX = 0;
   private originZ = 0;
+  private hidden = false;
   /** Target batch per vehicle: model shape, or rectangle type offset by the shape count. */
   private slots = new Int8Array(0);
   private rectOnly = false;
@@ -119,8 +120,17 @@ export class VehicleRenderer {
   }
 
   get drawCallCount(): number {
+    if (this.hidden) return 0;
     return [...this.models, ...this.rects].filter((batch) => batch.count > 0)
       .length;
+  }
+
+  /** Vehicles are not drawn in the white world of information layers. */
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    for (const { mesh } of [...this.models, ...this.rects]) {
+      mesh.isVisible = !hidden;
+    }
   }
 
   /** True when the camera is zoomed out far enough to draw only rectangles. */

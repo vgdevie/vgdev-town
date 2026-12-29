@@ -28,6 +28,7 @@ import {
 } from "../render/terrain-material";
 import type { TerrainGeometry } from "./terrain-geometry";
 import { createWaterMaterial } from "../render/water-material";
+import { prewarmForInfoWhite } from "../render/info-white";
 import { generateNaturePlacements } from "./vegetation";
 import { NaturePropTemplates } from "../render/nature-props";
 import {
@@ -128,6 +129,7 @@ export class ChunkMeshSet {
   private natureLod: DecorationLod = 0;
   private groundCoverHidden = false;
   private natureCullBand = 0;
+  private infoWhite = false;
   private selectedRoadLevel = 0;
   private treeDensityPercent: number;
 
@@ -516,6 +518,17 @@ export class ChunkMeshSet {
     this.natureLod = lod;
     this.groundCoverHidden = groundHidden;
     this.natureCullBand = cullBand;
+    this.refreshNature();
+  }
+
+  /** White world of information layers: trees become silhouettes, decor hides. */
+  setInfoWhite(enabled: boolean): void {
+    if (enabled === this.infoWhite) return;
+    this.infoWhite = enabled;
+    this.refreshNature();
+  }
+
+  private refreshNature(): void {
     for (const chunk of this.chunks.values()) {
       for (const entry of chunk.nature)
         entry.mesh.setEnabled(this.natureEnabled(entry));
@@ -650,14 +663,15 @@ export class ChunkMeshSet {
 
   private updateBillboards(chunk: RenderedChunk): void {
     chunk.natureBillboards?.setVisibility(
-      this.natureLod === 2,
+      this.infoWhite || this.natureLod === 2,
       this.natureCullBand,
-      this.groundCoverHidden,
+      this.infoWhite || this.groundCoverHidden,
     );
   }
 
   private natureEnabled({ lod, groundCover, sizeBand }: NatureMesh): boolean {
     return (
+      !this.infoWhite &&
       lod === this.natureLod &&
       !(groundCover && this.groundCoverHidden) &&
       sizeBand > this.natureCullBand
@@ -783,6 +797,10 @@ export class ChunkMeshSet {
     );
     chunk.natureBillboards.mesh.position.copyFrom(chunk.ground.position);
     this.updateBillboards(chunk);
+    const { material } = chunk.natureBillboards.mesh;
+    if (material instanceof StandardMaterial) {
+      prewarmForInfoWhite(material, chunk.natureBillboards.mesh);
+    }
   }
 
   private validateTreeDensity(percent: number): void {

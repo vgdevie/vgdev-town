@@ -10,6 +10,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
+import { setInfoRole } from "./info-white";
 
 /** Vertex attribute with a merged billboard corner offset from its pivot, in meters. */
 export const BILLBOARD_CORNER_KIND = "propCorner";
@@ -153,6 +154,7 @@ export function createBillboardMaterial(
   material.linkEmissiveWithDiffuse = true;
   material.emissiveColor = Color3.White();
   material.backFaceCulling = false;
+  setInfoRole(material, "silhouette");
   new BillboardMaterialPlugin(material, blenderTexture);
   return material;
 }

@@ -13,6 +13,7 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { Observer } from "@babylonjs/core/Misc/observable.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
+import { setInfoRole } from "./info-white";
 import {
   GAME_CONSTANTS,
   type TripMarker,
@@ -83,6 +84,7 @@ function createBatch(
   material.specularColor = Color3.Black();
   material.disableLighting = true;
   material.backFaceCulling = false;
+  setInfoRole(material, "overlay");
   const mesh = MeshBuilder.CreatePlane(
     `trip-marker-${kind}-${size}`,
     { size: GAME_CONSTANTS.debug.tripMarkerIconSizeMeters },

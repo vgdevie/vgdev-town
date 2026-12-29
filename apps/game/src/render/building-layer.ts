@@ -41,6 +41,8 @@ import {
 } from "./vehicle-models";
 import { buildingCatalogEntry } from "./building-catalog";
 import { BuildingLodDither, buildingLodBlend } from "./building-lod-dither";
+import { prewarmForInfoWhite, setInfoRole } from "./info-white";
+import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import {
   decorationCullBand,
   decorationLod,
@@ -191,6 +193,27 @@ export function mergeLod2Template(meshes: Mesh[]): Mesh | null {
   return merged;
 }
 
+/** Height above the base, 0…1 over the fade, kept in the unused vertex alpha. */
+function encodeBaseFade(mesh: Mesh, baseY: number): void {
+  const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
+  const colors = mesh.getVerticesData(VertexBuffer.ColorKind);
+  if (!positions || !colors) return;
+  const stride = mesh.getVertexBuffer(VertexBuffer.ColorKind)!.getSize();
+  const count = positions.length / 3;
+  const next = new Float32Array(count * 4);
+  for (let vertex = 0; vertex < count; vertex++) {
+    for (let channel = 0; channel < 3; channel++) {
+      next[vertex * 4 + channel] = colors[vertex * stride + channel];
+    }
+    const height = positions[vertex * 3 + 1] - baseY;
+    next[vertex * 4 + 3] = Math.min(
+      1,
+      Math.max(0, height / GAME_CONSTANTS.infoLayers.baseFadeMeters),
+    );
+  }
+  mesh.setVerticesData(VertexBuffer.ColorKind, next, false, 4);
+}
+
 /** Anchor transform of a placed building: footprint centre at the base height. */
 export function buildingAnchor(
   instance: PlacedBuildingInstance,
@@ -230,6 +253,7 @@ export class BuildingLayer {
   private originX = 0;
   private originZ = 0;
   private disposed = false;
+  private infoWhite = false;
 
   constructor(
     private readonly scene: Scene,
@@ -252,11 +276,51 @@ export class BuildingLayer {
     this.simpleTemplates = new LotPropTemplates(scene, true);
     this.lod2Material = new StandardMaterial("building-lod2-material", scene);
     this.lod2Material.specularColor.setAll(0);
+    setInfoRole(this.lod2Material, "building");
     this.attachFog?.(this.lod2Material);
   }
 
   setGameTime(seconds: number): void {
     this.templates.setGameTime(seconds);
+  }
+
+  /**
+   * White world of information layers: only LOD2 chunk batches at any zoom,
+   * without lot props or parked vehicles. The batches then cast the shadows.
+   */
+  setInfoWhite(enabled: boolean): void {
+    if (enabled === this.infoWhite) return;
+    this.infoWhite = enabled;
+    for (const batch of this.lod2Batches.values()) this.castLod2(batch);
+    this.refresh();
+  }
+
+  private get shownLod(): 0 | 1 | 2 {
+    return this.infoWhite ? 2 : this.lod;
+  }
+
+  private castLod2({ mesh }: ChunkLod2Batch): void {
+    if (!this.infoWhite) {
+      this.shadows?.remove(mesh);
+      return;
+    }
+    this.shadows?.add(mesh);
+    // Receiving would need another shader variant; the boxes only cast.
+    mesh.receiveShadows = false;
+  }
+
+  private refresh(): void {
+    const lod = this.shownLod;
+    for (const batch of this.lod2Batches.values()) {
+      batch.root.setEnabled(lod === 2);
+    }
+    for (const batch of this.lotVehicleBatches.values()) {
+      batch.root.setEnabled(this.vehicleLod === 1 && lod !== 2);
+    }
+    for (const nodes of this.chunks.values()) {
+      for (const node of nodes) this.updateLod(node);
+    }
+    for (const batch of this.propBatches.values()) this.updatePropBatch(batch);
   }
 
   setViewHeight(
@@ -301,7 +365,6 @@ export class BuildingLayer {
       this.propCullBand,
     );
     const vehicleLod = buildingLod(height, this.vehicleLod, vehicleThreshold);
-    const vehicleLodChanged = vehicleLod !== this.vehicleLod;
     if (
       lod === this.lod &&
       (previousBlend === 0) === (this.lodBlend.fraction === 0) &&
@@ -315,21 +378,7 @@ export class BuildingLayer {
     this.propLod = propLod;
     this.propCullBand = propCullBand;
     this.vehicleLod = vehicleLod;
-    for (const batch of this.lod2Batches.values()) {
-      batch.root.setEnabled(this.lod === 2);
-    }
-    for (const batch of this.lotVehicleBatches.values()) {
-      batch.root.setEnabled(this.vehicleLod === 1 && this.lod !== 2);
-    }
-    if (vehicleLodChanged) {
-      for (const batch of this.lotVehicleBatches.values()) {
-        batch.root.setEnabled(this.vehicleLod === 1 && lod !== 2);
-      }
-    }
-    for (const nodes of this.chunks.values()) {
-      for (const node of nodes) this.updateLod(node);
-    }
-    for (const batch of this.propBatches.values()) this.updatePropBatch(batch);
+    this.refresh();
   }
 
   /** Placed buildings and active LOD levels, for performance diagnostics. */
@@ -416,6 +465,7 @@ export class BuildingLayer {
                     tint: [1, 1, 1],
                     groundCover: false,
                     sizeBand: propSizeBands[i],
+                    lot: true,
                   },
                 ];
               },
@@ -856,7 +906,8 @@ export class BuildingLayer {
   }
 
   private updateLod(node: PlacedNode): void {
-    if (this.lod === 2) {
+    const lod = this.shownLod;
+    if (lod === 2) {
       for (const level of [0, 1] as const) {
         node.props[level].setEnabled(false);
         node.levels[level].setEnabled(false);
@@ -880,10 +931,10 @@ export class BuildingLayer {
       );
     }
     node.vehicles.setEnabled(this.vehicleLod === 0);
-    if (node.casterLod !== this.lod) {
+    if (node.casterLod !== lod) {
       this.removeCasters(node);
-      for (const mesh of node.casters[this.lod]) this.shadows?.add(mesh);
-      node.casterLod = this.lod;
+      for (const mesh of node.casters[lod]) this.shadows?.add(mesh);
+      node.casterLod = lod;
     }
   }
 
@@ -910,10 +961,16 @@ export class BuildingLayer {
     this.removeLotVehicleBatch(key);
     this.propBatches.get(key)?.root.dispose(false, false);
     this.propBatches.delete(key);
-    const oldLod2 = this.lod2Batches.get(key);
-    oldLod2?.root.dispose(false, false);
-    this.lod2Batches.delete(key);
+    this.removeLod2Batch(key);
     if (this.chunks.delete(key) && !this.disposed) this.reportCount();
+  }
+
+  private removeLod2Batch(key: string): void {
+    const batch = this.lod2Batches.get(key);
+    if (!batch) return;
+    this.shadows?.remove(batch.mesh);
+    batch.root.dispose(false, false);
+    this.lod2Batches.delete(key);
   }
 
   private buildLod2Batch(
@@ -923,9 +980,7 @@ export class BuildingLayer {
     nodes: readonly PlacedNode[],
     loaded: readonly LoadedBuilding[],
   ): void {
-    const lod2Batch = this.lod2Batches.get(key);
-    lod2Batch?.root.dispose(false, false);
-    this.lod2Batches.delete(key);
+    this.removeLod2Batch(key);
     const templates = loaded
       .map((building) => building.lod2Mesh)
       .filter((mesh): mesh is Mesh => mesh !== undefined);
@@ -953,6 +1008,7 @@ export class BuildingLayer {
       );
       clone.rotation.y = anchor.rotationY;
       clone.bakeCurrentTransformIntoVertices(true, true);
+      encodeBaseFade(clone, anchor.y);
       clone.setEnabled(true);
       clone.useVertexColors = true;
       parts.push(clone);
@@ -975,8 +1031,11 @@ export class BuildingLayer {
     const root = new TransformNode(`building-lod2-root-${key}`, this.scene);
     root.position.set(x - this.originX, 0, z - this.originZ);
     merged.parent = root;
-    root.setEnabled(this.lod === 2);
-    this.lod2Batches.set(key, { root, mesh: merged, x, z });
+    root.setEnabled(this.shownLod === 2);
+    const batch = { root, mesh: merged, x, z };
+    this.lod2Batches.set(key, batch);
+    if (this.infoWhite) this.castLod2(batch);
+    prewarmForInfoWhite(this.lod2Material, merged);
   }
 
   private buildPropBatch(
@@ -1034,7 +1093,7 @@ export class BuildingLayer {
   }
 
   private updatePropBatch(batch: ChunkPropBatch): void {
-    batch.root.setEnabled(this.propLod === 1 && this.lod !== 2);
+    batch.root.setEnabled(this.propLod === 1 && this.shownLod !== 2);
     if (this.propLod !== 1) return;
     for (const { mesh, sizeBands } of batch.groups) {
       const hidden = sizeBands.findIndex((band) => band <= this.propCullBand);
@@ -1062,7 +1121,7 @@ export class BuildingLayer {
       `building-chunk-${key}-vehicles-1`,
       this.scene,
     );
-    root.setEnabled(this.vehicleLod === 1);
+    root.setEnabled(this.vehicleLod === 1 && this.shownLod !== 2);
     // One unit rectangle per chunk; footprint and color are per instance.
     const { mesh, material } = createVehicleRect(
       this.scene,

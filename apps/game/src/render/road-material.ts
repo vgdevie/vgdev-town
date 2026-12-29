@@ -13,6 +13,7 @@ import {
   type RoadGeometry,
   type RoadLevelGroup,
 } from "../streaming/road-geometry";
+import { setInfoRole } from "./info-white";
 import type { TerrainArt } from "./terrain-material";
 import { receiveTerrainShadows } from "./terrain-shadows";
 
@@ -295,6 +296,7 @@ export function createRoadMaterial(
     material.emissiveTexture = texture;
     material.emissiveColor = Color3.White();
     material.specularColor = Color3.Black();
+    setInfoRole(material, "road");
     receiveTerrainShadows(material, true);
     return material;
   };

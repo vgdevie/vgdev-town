@@ -1032,6 +1032,27 @@ export const GAME_CONSTANTS = {
     defaultAnisotropyLevel: 4,
     msaaSamples: 4,
   },
+  /** White world shown under information layers (spec 38). */
+  infoLayers: {
+    transitionMs: 300,
+    shadowColorRgb: [77, 143, 199],
+    midColorRgb: [169, 203, 230],
+    lightColorRgb: [247, 249, 250],
+    /** Gradient position (0 shadow, 0.5 mid, 1 light) of surfaces by lighting. */
+    backFaceTone: 0.5,
+    flatTone: 0.94,
+    shadowTone: 0.25,
+    silhouetteTone: 0.82,
+    waterTone: 0.7,
+    /** How much darker than the ground roads are. */
+    roadToneStep: 0.2,
+    /** Buildings fade to this tone at their base over the given height. */
+    baseTone: 0.3,
+    baseFadeMeters: 9,
+    shadowSoftnessMeters: 1.5,
+    /** Share of tree silhouettes kept. */
+    treeKeepFraction: 0.5,
+  },
   rotation: {
     objectQuarterTurnDegrees: 90,
   },

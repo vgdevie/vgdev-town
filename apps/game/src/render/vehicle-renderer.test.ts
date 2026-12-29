@@ -102,6 +102,28 @@ it("batches four vehicle types into model and rectangle LODs within eight draws"
   }
 });
 
+it("hides vehicles in the white world and shows them again after it", () => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const renderer = new VehicleRenderer(scene);
+  const batch = () =>
+    scene.getMeshByName(`vehicles-${shapeId(2)}-model`) as Mesh;
+  try {
+    renderer.update(frame([[0, 0, 0, 0, 0, 2]]), Vector3.Zero());
+    renderer.setHidden(true);
+    renderer.update(frame([[1, 0, 0, 0, 0, 2]]), Vector3.Zero());
+    expect(batch().isVisible).toBe(false);
+    expect(renderer.drawCallCount).toBe(0);
+    renderer.setHidden(false);
+    expect(batch().isVisible).toBe(true);
+    expect(renderer.drawCallCount).toBe(1);
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+  }
+});
+
 it("draws every vehicle as a rectangle once the camera zooms out", () => {
   const engine = new NullEngine();
   engines.push(engine);

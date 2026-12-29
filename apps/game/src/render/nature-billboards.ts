@@ -150,6 +150,8 @@ export interface NatureBillboardInstance {
   tint: readonly [number, number, number];
   groundCover: boolean;
   sizeBand: number;
+  /** Belongs to a building lot rather than to nature. */
+  lot?: boolean;
 }
 
 /** Number of leading entries of a descending list that stay above the cut. */
@@ -162,6 +164,14 @@ function visibleCount(bands: readonly number[], cullBand: number): number {
     else high = middle;
   }
   return low;
+}
+
+/** Lot props are hidden and only some nature silhouettes stay in the white world. */
+function infoAlpha({ lot, groundCover, x, z }: NatureBillboardInstance): number {
+  if (lot) return 0.25;
+  if (groundCover) return 0.5;
+  const hash = Math.abs(x * 0.7548776662 + z * 0.5698402909) % 1;
+  return hash < GAME_CONSTANTS.infoLayers.treeKeepFraction ? 1 : 0.5;
 }
 
 /**
@@ -214,7 +224,7 @@ export class NatureBillboardBatch {
         corners[vertex * 2 + 1] = frame.corners[corner][1] * entry.scale;
         uvs[vertex * 2] = frame.uvs[corner * 2];
         uvs[vertex * 2 + 1] = frame.uvs[corner * 2 + 1];
-        colors.set([...entry.tint, 1], vertex * 4);
+        colors.set([...entry.tint, infoAlpha(entry)], vertex * 4);
       }
       // The largest solid and cover props meet in the middle: both visible
       // groups are contiguous even when each loses its smaller entries.

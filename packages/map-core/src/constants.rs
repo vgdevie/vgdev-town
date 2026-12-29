@@ -1169,6 +1169,23 @@ pub mod graphics {
     pub const MSAA_SAMPLES: i32 = 4;
 }
 
+pub mod info_layers {
+    pub const TRANSITION_MS: i32 = 300;
+    pub const SHADOW_COLOR_RGB: [i32; 3] = [77, 143, 199];
+    pub const MID_COLOR_RGB: [i32; 3] = [169, 203, 230];
+    pub const LIGHT_COLOR_RGB: [i32; 3] = [247, 249, 250];
+    pub const BACK_FACE_TONE: f64 = 0.5;
+    pub const FLAT_TONE: f64 = 0.94;
+    pub const SHADOW_TONE: f64 = 0.25;
+    pub const SILHOUETTE_TONE: f64 = 0.82;
+    pub const WATER_TONE: f64 = 0.7;
+    pub const ROAD_TONE_STEP: f64 = 0.2;
+    pub const BASE_TONE: f64 = 0.3;
+    pub const BASE_FADE_METERS: i32 = 9;
+    pub const SHADOW_SOFTNESS_METERS: f64 = 1.5;
+    pub const TREE_KEEP_FRACTION: f64 = 0.5;
+}
+
 pub mod rotation {
     pub const OBJECT_QUARTER_TURN_DEGREES: i32 = 90;
 }

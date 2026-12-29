@@ -3,6 +3,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import { setInfoRole } from "./info-white";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { ChunkDataMessage } from "@vgdev/shared";
 import type { SimulationClient } from "../bridge/simulation-client";
@@ -106,6 +107,7 @@ export function createZoneLayer(
     material.disableLighting = true;
     material.backFaceCulling = false;
     material.alpha = 0.72;
+    setInfoRole(material, "overlay");
     materials.set(key, material);
     const mesh = new Mesh(`zone-layer-${key}`, scene);
     mesh.material = material;
