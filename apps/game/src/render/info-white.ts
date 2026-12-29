@@ -72,7 +72,9 @@ export function prewarmForInfoWhite(
   compiled.add(material);
   state.setup?.(material);
   // A mesh disposed while compiling only means the next one compiles on draw.
-  void material.forceCompilationAsync(mesh).catch(() => compiled.delete(material));
+  void material
+    .forceCompilationAsync(mesh)
+    .catch(() => compiled.delete(material));
 }
 
 const f = (value: number) => value.toFixed(6);
@@ -101,6 +103,9 @@ function fragmentCode(language: ShaderLanguage): string {
   const vec3Type = wgsl ? "vec3f" : "vec3";
   const u = wgsl ? "uniforms." : "";
   const vertexAlpha = wgsl ? "fragmentInputs.vColor.a" : "vColor.a";
+  const batchAlpha = wgsl ? "fragmentInputs.infoAlpha" : "infoAlpha";
+  // The alpha of a building batch holds `slot + fade / 2` (see BuildingLayer).
+  const buildingFade = `clamp((${batchAlpha} - floor(${batchAlpha} + 0.25)) * 2., 0., 1.)`;
   const role = (name: InfoRole) =>
     `abs(infoRole - ${f(ROLE_CODES[name])}) < 0.5`;
   return `if (${u}infoParams.x > 0.) {
@@ -116,7 +121,7 @@ if (numLights > 0.) { infoShade = clamp((1. - aggShadow) * numLights / ${f(1 - d
 ${floatVar} infoTone = min(infoFace, mix(1., ${f(shadowTone)}, infoShade));
 if (${role("road")}) { infoTone -= ${f(roadToneStep)}; }
 #ifdef VERTEXCOLOR
-if (${role("building")}) { infoTone = min(infoTone, mix(${f(baseTone)}, 1., ${vertexAlpha})); }
+if (${role("building")}) { infoTone = min(infoTone, mix(${f(baseTone)}, 1., ${buildingFade})); }
 if (${role("silhouette")} && ${vertexAlpha} < 0.75) { discard; }
 #endif
 ${vec3Var} infoColor = mix(${u}infoShadowColor, ${u}infoMidColor, clamp(infoTone * 2., 0., 1.));
@@ -175,9 +180,30 @@ uniform vec3 infoLightColor;`,
     buffer.updateColor3("infoLightColor", light);
   }
 
-  override getCustomCode(type: string, language: ShaderLanguage) {
+  override getCustomCode(
+    type: string,
+    language: ShaderLanguage,
+  ): Record<string, string> | null {
+    // Babylon keeps `vColor.a` at 1 for meshes without vertex transparency, so
+    // the raw alpha of the vertex travels in its own varying.
+    const wgsl = language === ShaderLanguage.WGSL;
+    const declaration = `#ifdef VERTEXCOLOR
+varying ${wgsl ? "infoAlpha: f32" : "float infoAlpha"};
+#endif
+`;
+    if (type === "vertex")
+      return {
+        CUSTOM_VERTEX_DEFINITIONS: declaration,
+        CUSTOM_VERTEX_MAIN_END: `#ifdef VERTEXCOLOR
+${wgsl ? "vertexOutputs.infoAlpha = vertexInputs.color.a" : "infoAlpha = color.a"};
+#endif
+`,
+      };
     if (type !== "fragment") return null;
-    return { CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: fragmentCode(language) };
+    return {
+      CUSTOM_FRAGMENT_DEFINITIONS: declaration,
+      CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: fragmentCode(language),
+    };
   }
 }
 

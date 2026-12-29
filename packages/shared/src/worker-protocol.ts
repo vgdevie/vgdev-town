@@ -329,9 +329,53 @@ export type SimWorkerCommand =
       list: readonly [cx: number, cz: number, priority: number][];
     }
   | { t: "chunks.release"; list: readonly ChunkCoordinate[] }
+  /** Subscribes to one information layer; replaces the previous subscription. */
+  | {
+      t: "layer.subscribe";
+      layerId: string;
+      requestId: number;
+      /** Origin tile of the selected source building. */
+      source?: TileCoordinate;
+    }
+  | { t: "layer.unsubscribe" }
   | { t: "undo" }
   | { t: "redo" }
   | { t: "world.export"; requestId: number };
+
+export type LayerCommand = Extract<
+  SimWorkerCommand,
+  { t: "layer.subscribe" | "layer.unsubscribe" }
+>;
+
+export interface LayerChunkData {
+  cx: number;
+  cz: number;
+  /** `u8` per tile, row by row along Z; 0 is "no data". */
+  field?: ArrayBuffer;
+  /** `Int32` triples `originX, originZ, value` of the buildings of the chunk. */
+  buildings?: ArrayBuffer;
+  /**
+   * `Float32` sets of `x0, y0, z0, x1, y1, z1, value`; X and Z in metres from
+   * the minimal corner of the chunk.
+   */
+  lines?: ArrayBuffer;
+}
+
+export interface LayerDataMessage {
+  t: "layer.data";
+  worldId: number;
+  /** `requestId` of the subscription this data answers. */
+  requestId: number;
+  layerId: string;
+  /** Grows with every message of one subscription. */
+  version: number;
+  /** Changed chunks only; the first message holds all loaded ones. */
+  chunks: LayerChunkData[];
+  /** Chunks sent earlier that are no longer loaded. */
+  removed: [cx: number, cz: number][];
+  /** City totals for the legend; their meaning is defined by the layer. */
+  summary: number[];
+}
 
 export type DebugMarkerCommand = Extract<
   SimWorkerCommand,
@@ -705,6 +749,7 @@ export type WorkerToMainMessage =
   | WorkerEventMessage
   | WorldExportMessage
   | IntersectionInfoMessage
+  | LayerDataMessage
   | ErrorMessage;
 
 export type SimWorkerMessage = MainToSimWorkerMessage | WorkerToMainMessage;
@@ -770,6 +815,52 @@ export function isSimulationControlCommand(
     Number.isFinite(value.value) &&
     value.value >= minMultiplier &&
     value.value <= maxMultiplier
+  );
+}
+
+export function isLayerCommand(value: unknown): value is LayerCommand {
+  if (!isRecord(value)) return false;
+  if (value.t === "layer.unsubscribe") return true;
+  return (
+    value.t === "layer.subscribe" &&
+    typeof value.layerId === "string" &&
+    value.layerId.length > 0 &&
+    Number.isSafeInteger(value.requestId) &&
+    (value.source === undefined || isTileCoordinate(value.source))
+  );
+}
+
+export function isLayerDataMessage(value: unknown): value is LayerDataMessage {
+  const optionalBuffer = (buffer: unknown, stride: number) =>
+    buffer === undefined ||
+    (buffer instanceof ArrayBuffer && buffer.byteLength % stride === 0);
+  const coordinate = (value: unknown) => Number.isSafeInteger(value);
+  const tiles = GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2;
+  return (
+    isRecord(value) &&
+    value.t === "layer.data" &&
+    Number.isSafeInteger(value.requestId) &&
+    Number.isSafeInteger(value.version) &&
+    typeof value.layerId === "string" &&
+    Array.isArray(value.chunks) &&
+    value.chunks.every(
+      (chunk: unknown) =>
+        isRecord(chunk) &&
+        coordinate(chunk.cx) &&
+        coordinate(chunk.cz) &&
+        (chunk.field === undefined ||
+          (chunk.field instanceof ArrayBuffer &&
+            chunk.field.byteLength === tiles)) &&
+        optionalBuffer(chunk.buildings, Int32Array.BYTES_PER_ELEMENT * 3) &&
+        optionalBuffer(chunk.lines, Float32Array.BYTES_PER_ELEMENT * 7),
+    ) &&
+    Array.isArray(value.removed) &&
+    value.removed.every(
+      (pair: unknown) =>
+        Array.isArray(pair) && coordinate(pair[0]) && coordinate(pair[1]),
+    ) &&
+    Array.isArray(value.summary) &&
+    value.summary.every((item: unknown) => Number.isFinite(item))
   );
 }
 

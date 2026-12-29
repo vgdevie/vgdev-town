@@ -29,6 +29,7 @@ import {
   isEdgeOverrideCommand,
   isIntersectionCommand,
   isIntersectionInfoMessage,
+  isLayerCommand,
   isRoadCommand,
   isRoadCommandType,
   isRoadResponseMessage,
@@ -37,6 +38,9 @@ import {
 import { GROWTH_CATALOG_JSON } from "./growth-catalog";
 import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
 import { activeTrafficRegions } from "./traffic-view";
+import { decodeChunkBuildings } from "../streaming/chunk-buildings";
+import type { LayerLaneGraph } from "./info-layer-debug";
+import { LayerStream } from "./layer-stream";
 
 type WorkerScope = typeof globalThis & {
   close(): void;
@@ -55,6 +59,32 @@ let generationBounds: WorldBounds | undefined;
 let activeWorldId: number | undefined;
 let lastHistory: HistoryState | undefined;
 const residentChunks = new Set<string>();
+const layerStream = new LayerStream({
+  worldId: () => activeWorldId,
+  residentChunks: () => residentChunks,
+  buildings: (cx, cz) => {
+    if (!world) throw new Error("World is not initialized.");
+    const bytes = new Uint8Array(getChunk(world, cx, cz));
+    return decodeChunkBuildings(bytes.slice().buffer, cx, cz);
+  },
+  lanes: (cx, cz) => {
+    const currentWorld = world;
+    if (!currentWorld) throw new Error("World is not initialized.");
+    const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+    return JSON.parse(
+      changeWorld(() =>
+        currentWorld.laneGraph(
+          cx * side,
+          cz * side,
+          cx * side + side - 1,
+          cz * side + side - 1,
+        ),
+      ),
+    ) as LayerLaneGraph;
+  },
+  post: (message, transfer) => workerScope.postMessage(message, transfer),
+  onError: (error) => reportCommandFailure(error),
+});
 let trafficOrigin: [number, number] = [0, 0];
 let trafficNetworkDirty = true;
 /** Buildings changed: trip sites are refreshed without rebuilding the roads. */
@@ -403,6 +433,8 @@ function postChunkData(
   kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[],
 ): void {
   if (activeWorldId === undefined) throw new Error("World is not initialized.");
+  if (kinds.includes("buildings") || kinds.includes("roads"))
+    layerStream.invalidate(cx, cz);
   const buffer = new Uint8Array(getChunk(currentWorld, cx, cz));
   let mask: Uint8Array<ArrayBuffer>;
   try {
@@ -948,6 +980,7 @@ async function handleMessage(input: unknown): Promise<void> {
     trafficTimeScale = GAME_CONSTANTS.traffic.timeScales[0];
     tripIntensity = GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
     residentChunks.clear();
+    layerStream.reset();
     lastHistory = historyState(world);
     workerScope.postMessage({
       t: "world.ready",
@@ -1201,11 +1234,29 @@ async function handleMessage(input: unknown): Promise<void> {
       for (const [cx, cz] of input.list) {
         const key = `${cx},${cz}`;
         residentChunks.delete(key);
+        layerStream.invalidate(cx, cz);
         world.releaseChunk(cx, cz);
       }
     }
     return;
   }
+  if (input.t === "layer.subscribe" || input.t === "layer.unsubscribe") {
+    if (isLayerCommand(input)) {
+      if (input.t === "layer.unsubscribe") {
+        layerStream.unsubscribe();
+        return;
+      }
+      if (layerStream.subscribe(input.layerId, input.requestId)) return;
+    }
+    postError({
+      t: "error",
+      code: "UNSUPPORTED_MESSAGE",
+      message: "Invalid layer command.",
+      worldId: activeWorldId,
+    });
+    return;
+  }
+
   if (input.t === "origin.set") {
     if (!isTileCoordinate(input.chunk)) {
       postError({

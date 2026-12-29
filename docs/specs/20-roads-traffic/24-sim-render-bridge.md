@@ -112,7 +112,25 @@ crosswalks, default }`. `intersection.set` меняет переходы все�
 `highway_opposite_join` и `fog_ring_locked` валидны и для предпросмотра,
 и для линейки. Worker передаёт код, UI локализует текст.
 
+`layer.subscribe { layerId, requestId, source? }` подписывает один
+информационный слой ([38](../30-rendering/38-info-layers.md)) и заменяет
+прежнюю подписку; `source` — тайл `origin` выделенного здания.
+`layer.unsubscribe` прекращает расчёт. Неизвестный `layerId` —
+`UNSUPPORTED_MESSAGE`.
+
 ## Worker → главный
+
+- `{ t: "layer.data", worldId, requestId, layerId, version, chunks, removed, summary }`.
+  `requestId` — из подписки, `version` растёт с каждым сообщением подписки.
+  Первое сообщение содержит все загруженные чанки, далее — только изменения,
+  не чаще `infoLayers.updateMs`; `removed` — пары `[cx, cz]` выгруженных чанков.
+  Без изменений сообщение не отправляется. Поля элемента `chunks`
+  `{ cx, cz, field?, buildings?, lines? }` — transferable `ArrayBuffer`:
+  `field` — `u8` на тайл построчно вдоль Z (0 — нет данных); `buildings` —
+  тройки `Int32` `originX, originZ, value`; `lines` — наборы `Float32`
+  `x0, y0, z0, x1, y1, z1, value`, X и Z в метрах от минимального угла чанка.
+  `summary` — числа по городу для легенды, смысл задаёт слой. Главный поток
+  отбрасывает ответы на заменённую подписку, старую версию и другой мир.
 
 - `{ t: "chunk.data", worldId, cx, cz, kinds, buffers }` — transferable ArrayBuffer'ы для сборки мешей.
 - `buffers[0]` содержит закодированный чанк,

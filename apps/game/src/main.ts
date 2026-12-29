@@ -30,6 +30,9 @@ import { startPwaUi } from "./pwa/pwa-ui";
 import { GraphicsController } from "./render/graphics";
 import { attachFogRing } from "./render/fog-ring";
 import { createInfoWhite } from "./render/info-white";
+import { InfoLayerController } from "./render/info-layers/controller";
+import { InfoDataStore } from "./render/info-layers/data-store";
+import { debugField } from "./bridge/info-layer-debug";
 import { createInfoWhiteControls } from "./ui/info-white-controls";
 import {
   cameraViewHeightFromZoom,
@@ -1281,6 +1284,7 @@ async function startGame(
   // Before the world materials: their shaders then include the white world.
   const infoWhite =
     isStreaming || isFixture ? createInfoWhite(scene) : undefined;
+  const infoData = infoWhite ? new InfoDataStore(scene) : undefined;
   if (testScene !== null || waterPreview) {
     if (testScene !== null) scene.animationsEnabled = false;
     scene.metadata = { seed, preset, seaLevelSteps };
@@ -1530,6 +1534,26 @@ async function startGame(
         )
       : undefined;
   buildingLayer?.setOrigin(originX, originZ);
+  const infoLayers =
+    infoData && infoWhite
+      ? new InfoLayerController({
+          scene,
+          store: infoData,
+          infoWhite,
+          send: isStreaming
+            ? (command) => {
+                if (client.isReady()) client.sendCommand(command);
+              }
+            : undefined,
+          buildings: buildingLayer,
+        })
+      : undefined;
+  infoLayers?.setOrigin(originX, originZ);
+  const unsubscribeLayerData = infoLayers
+    ? trackClientSubscription(
+        client.onLayerData((message) => infoLayers.receive(message)),
+      )
+    : undefined;
   infoWhite?.onChange((enabled) => {
     meshes?.setInfoWhite(enabled);
     buildingLayer?.setInfoWhite(enabled);
@@ -1538,6 +1562,8 @@ async function startGame(
   if (testScene !== null && parameters.get("info") === "white") {
     infoWhite?.setEnabled(true);
   }
+  const testLayer = testScene === null ? null : parameters.get("layer");
+  if (testLayer) infoLayers?.setLayer(testLayer);
   let streamedBuildings: StreamedBuildings | undefined;
   const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
   const meshQueue = meshes
@@ -1765,6 +1791,7 @@ async function startGame(
               markerOverlay?.setOrigin(originX, originZ);
               gateOverlay?.setOrigin(originX, originZ);
               buildingLayer?.setOrigin(originX, originZ);
+              infoLayers?.setOrigin(originX, originZ);
               sendOrigin();
             }
             camera.target.x = globalX - originX;
@@ -1786,6 +1813,8 @@ async function startGame(
     demolitionTool?.dispose();
     zoneTool?.dispose();
     zoneLayer?.dispose();
+    unsubscribeLayerData?.();
+    infoLayers?.dispose();
     debugTools?.dispose();
     buildingTool?.dispose();
     buildTools?.dispose();
@@ -1848,6 +1877,23 @@ async function startGame(
       );
     }
     meshes?.setBordersVisible(false);
+    if (infoLayers?.active) {
+      // Fixtures have no simulation world: feed the field of the debug layer.
+      infoLayers.receive({
+        t: "layer.data",
+        worldId: 0,
+        requestId: infoLayers.subscription,
+        layerId: infoLayers.active,
+        version: 1,
+        chunks: chunks.map(({ cx, cz }) => ({
+          cx,
+          cz,
+          field: debugField(cx, cz, 0).buffer as ArrayBuffer,
+        })),
+        removed: [],
+        summary: [],
+      });
+    }
   }
   if (testScene === "traffic_intersection") {
     const height = GAME_CONSTANTS.debug.roadCatalogPreviewLaneHeightMeters;
@@ -2802,7 +2848,7 @@ async function startGame(
     const reportMode = parameters.get("trafficReport") === "1";
     trafficDebugPanel = createTrafficDebugPanel(applicationRoot, {
       barStart: perfPanel?.button,
-      extra: infoWhite && createInfoWhiteControls(infoWhite),
+      extra: infoWhite && createInfoWhiteControls(infoWhite, infoLayers),
       initialOpen: reportMode || parameters.get("trafficDebug") === "1",
       initialReportMode: reportMode,
       onChange: (state) => {
@@ -3289,6 +3335,7 @@ async function startGame(
         markerOverlay?.setOrigin(originX, originZ);
         gateOverlay?.setOrigin(originX, originZ);
         buildingLayer?.setOrigin(originX, originZ);
+        infoLayers?.setOrigin(originX, originZ);
         sendOrigin();
       }
       if (
@@ -3433,6 +3480,8 @@ async function startGame(
       }
     }
     infoWhite?.update();
+    if (camera.orthoTop !== null && camera.orthoBottom !== null)
+      infoLayers?.update(camera.orthoTop - camera.orthoBottom);
     const shadowStart = perfRecorder.recording ? performance.now() : 0;
     shadows.update(camera);
     const shadowMs = perfRecorder.recording

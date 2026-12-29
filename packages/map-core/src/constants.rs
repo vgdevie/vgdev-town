@@ -1185,6 +1185,18 @@ pub mod info_layers {
     pub const BASE_FADE_METERS: i32 = 9;
     pub const SHADOW_SOFTNESS_METERS: f64 = 1.5;
     pub const TREE_KEEP_FRACTION: f64 = 0.5;
+    pub const UPDATE_MS: i32 = 1000;
+    pub const PALETTE_STEPS: i32 = 5;
+    pub const COLUMN_WIDTH_METERS: i32 = 3;
+    pub const COLUMN_MAX_HEIGHT_METERS: i32 = 30;
+    pub const COLUMN_ROOF_GAP_METERS: i32 = 1;
+    pub const COLUMN_CELL_TILES: i32 = 8;
+    pub const COLUMN_CELL_WIDTH_METERS: i32 = 20;
+    pub const COLUMN_CELL_SUM_LIMIT: i32 = 4;
+    pub const LINE_MIN_WIDTH_METERS: f64 = 0.8;
+    pub const LINE_MAX_WIDTH_METERS: i32 = 3;
+    pub const LINE_LIFT_METERS: f64 = 0.3;
+    pub const DEBUG_PHASE_MS: i32 = 4000;
 }
 
 pub mod rotation {

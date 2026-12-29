@@ -14,6 +14,7 @@ import {
   type RoadLevelGroup,
 } from "../streaming/road-geometry";
 import { setInfoRole } from "./info-white";
+import { attachInfoData } from "./info-layers/data-store";
 import type { TerrainArt } from "./terrain-material";
 import { receiveTerrainShadows } from "./terrain-shadows";
 
@@ -298,6 +299,7 @@ export function createRoadMaterial(
     material.specularColor = Color3.Black();
     setInfoRole(material, "road");
     receiveTerrainShadows(material, true);
+    attachInfoData(material, { kind: "field", cx, cz });
     return material;
   };
   const material = createMaterial(name);

@@ -6,6 +6,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { TerrainGeometry } from "../streaming/terrain-geometry";
+import { attachInfoData } from "./info-layers/data-store";
 import { receiveTerrainShadows } from "./terrain-shadows";
 
 const surfaces = [
@@ -421,6 +422,7 @@ export function createChunkTerrainMaterial(
   material.emissiveColor = Color3.White();
   receiveTerrainShadows(material, true);
   material.specularColor = Color3.Black();
+  attachInfoData(material, { kind: "field", cx, cz });
   return { material, texture };
 }
 

@@ -41,6 +41,7 @@ import {
 } from "./vehicle-models";
 import { buildingCatalogEntry } from "./building-catalog";
 import { BuildingLodDither, buildingLodBlend } from "./building-lod-dither";
+import { attachInfoData, infoDataStore } from "./info-layers/data-store";
 import { prewarmForInfoWhite, setInfoRole } from "./info-white";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import {
@@ -193,8 +194,12 @@ export function mergeLod2Template(meshes: Mesh[]): Mesh | null {
   return merged;
 }
 
-/** Height above the base, 0…1 over the fade, kept in the unused vertex alpha. */
-function encodeBaseFade(mesh: Mesh, baseY: number): void {
+/**
+ * Height above the base, 0…1 over the fade, and the slot of the building in the
+ * value texture of information layers, packed in the unused vertex alpha as
+ * `slot + fade / 2`.
+ */
+function encodeBaseFade(mesh: Mesh, baseY: number, slot: number): void {
   const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
   const colors = mesh.getVerticesData(VertexBuffer.ColorKind);
   if (!positions || !colors) return;
@@ -206,12 +211,24 @@ function encodeBaseFade(mesh: Mesh, baseY: number): void {
       next[vertex * 4 + channel] = colors[vertex * stride + channel];
     }
     const height = positions[vertex * 3 + 1] - baseY;
-    next[vertex * 4 + 3] = Math.min(
-      1,
-      Math.max(0, height / GAME_CONSTANTS.infoLayers.baseFadeMeters),
-    );
+    next[vertex * 4 + 3] =
+      slot +
+      Math.min(
+        1,
+        Math.max(0, height / GAME_CONSTANTS.infoLayers.baseFadeMeters),
+      ) /
+        2;
   }
   mesh.setVerticesData(VertexBuffer.ColorKind, next, false, 4);
+}
+
+/** A drawn building: its origin tile key, global centre and roof height in metres. */
+export interface BuildingSpot {
+  /** `originX,originZ`. */
+  origin: string;
+  x: number;
+  z: number;
+  roofY: number;
 }
 
 /** Anchor transform of a placed building: footprint centre at the base height. */
@@ -236,6 +253,11 @@ export function buildingAnchor(
 export class BuildingLayer {
   private readonly assets = new Map<string, Promise<LoadedBuilding>>();
   private readonly chunks = new Map<string, PlacedNode[]>();
+  /** Drawn buildings by chunk, for the columns of information layers. */
+  readonly spots = new Map<string, readonly BuildingSpot[]>();
+  /** Grows with every change of `spots`. */
+  spotsVersion = 0;
+  private readonly claimed = new Map<string, readonly string[]>();
   private readonly lotVehicleBatches = new Map<string, ChunkLotVehicleBatch>();
   private lotVehicleMaterial?: StandardMaterial;
   private readonly propBatches = new Map<string, ChunkPropBatch>();
@@ -277,6 +299,7 @@ export class BuildingLayer {
     this.lod2Material = new StandardMaterial("building-lod2-material", scene);
     this.lod2Material.specularColor.setAll(0);
     setInfoRole(this.lod2Material, "building");
+    attachInfoData(this.lod2Material, { kind: "buildings" });
     this.attachFog?.(this.lod2Material);
   }
 
@@ -966,6 +989,11 @@ export class BuildingLayer {
   }
 
   private removeLod2Batch(key: string): void {
+    const store = infoDataStore(this.scene);
+    for (const origin of this.claimed.get(key) ?? [])
+      store?.releaseBuilding(origin);
+    this.claimed.delete(key);
+    if (this.spots.delete(key)) this.spotsVersion++;
     const batch = this.lod2Batches.get(key);
     if (!batch) return;
     this.shadows?.remove(batch.mesh);
@@ -986,6 +1014,9 @@ export class BuildingLayer {
       .filter((mesh): mesh is Mesh => mesh !== undefined);
     if (templates.length === 0) return;
     const parts: Mesh[] = [];
+    const spots: BuildingSpot[] = [];
+    const claimed: string[] = [];
+    const store = infoDataStore(this.scene);
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     for (const [index, node] of nodes.entries()) {
       const template = loaded[index]?.lod2Mesh;
@@ -1008,7 +1039,17 @@ export class BuildingLayer {
       );
       clone.rotation.y = anchor.rotationY;
       clone.bakeCurrentTransformIntoVertices(true, true);
-      encodeBaseFade(clone, anchor.y);
+      const origin = `${node.instance.originX},${node.instance.originZ}`;
+      const slot = store?.claimBuilding(origin) ?? 0;
+      if (slot) claimed.push(origin);
+      const global = buildingAnchor(node.instance, 0, 0);
+      spots.push({
+        origin,
+        x: global.x,
+        z: global.z,
+        roofY: anchor.y + template.getBoundingInfo().boundingBox.maximum.y,
+      });
+      encodeBaseFade(clone, anchor.y, slot);
       clone.setEnabled(true);
       clone.useVertexColors = true;
       parts.push(clone);
@@ -1034,6 +1075,9 @@ export class BuildingLayer {
     root.setEnabled(this.shownLod === 2);
     const batch = { root, mesh: merged, x, z };
     this.lod2Batches.set(key, batch);
+    this.claimed.set(key, claimed);
+    this.spots.set(key, spots);
+    this.spotsVersion++;
     if (this.infoWhite) this.castLod2(batch);
     prewarmForInfoWhite(this.lod2Material, merged);
   }

@@ -95,8 +95,13 @@ export type {
   DemolishResultMessage,
   IntersectionCommand,
   IntersectionInfoMessage,
+  LayerChunkData,
+  LayerCommand,
+  LayerDataMessage,
 } from "./worker-protocol.js";
 export {
+  isLayerCommand,
+  isLayerDataMessage,
   isBuildingCommand,
   isBuildingResultMessage,
   isCommandRejection,

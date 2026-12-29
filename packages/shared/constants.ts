@@ -1053,6 +1053,23 @@ export const GAME_CONSTANTS = {
     shadowSoftnessMeters: 1.5,
     /** Share of tree silhouettes kept. */
     treeKeepFraction: 0.5,
+    /** Shortest pause between two `layer.data` updates (spec 38#данные). */
+    updateMs: 1000,
+    /** Colour steps of a layer palette. */
+    paletteSteps: 5,
+    columnWidthMeters: 3,
+    columnMaxHeightMeters: 30,
+    columnRoofGapMeters: 1,
+    /** Columns merge into cells of this many tiles from the far zoom. */
+    columnCellTiles: 8,
+    columnCellWidthMeters: 20,
+    /** A summed cell column grows up to this many full columns. */
+    columnCellSumLimit: 4,
+    lineMinWidthMeters: 0.8,
+    lineMaxWidthMeters: 3,
+    lineLiftMeters: 0.3,
+    /** Period of the artificial values of the debug layers. */
+    debugPhaseMs: 4000,
   },
   rotation: {
     objectQuarterTurnDegrees: 90,

@@ -4,8 +4,10 @@ import {
   isDemolishResultMessage,
   isIntersectionInfoMessage,
   isBuildingResultMessage,
+  isLayerDataMessage,
 } from "@vgdev/shared";
 import type {
+  LayerDataMessage,
   BuildingResultMessage,
   BufferTransferResultMessage,
   ChunkDataMessage,
@@ -145,6 +147,9 @@ export class SimulationClient {
   private readonly laneListeners = new Set<
     (message: DebugLanesDataMessage) => void
   >();
+  private readonly layerListeners = new Set<
+    (message: LayerDataMessage) => void
+  >();
   private readonly trafficDebugListeners = new Set<
     (message: DebugTrafficDataMessage) => void
   >();
@@ -263,6 +268,11 @@ export class SimulationClient {
     this.laneListeners.add(listener);
     return () => this.laneListeners.delete(listener);
   }
+  onLayerData(listener: (message: LayerDataMessage) => void): () => void {
+    this.layerListeners.add(listener);
+    return () => this.layerListeners.delete(listener);
+  }
+
   onDebugTraffic(
     listener: (message: DebugTrafficDataMessage) => void,
   ): () => void {
@@ -633,6 +643,16 @@ export class SimulationClient {
     if (message.t === "debug.lanes.data") {
       if (!this.worldReady) return;
       for (const listener of this.laneListeners) listener(message);
+      return;
+    }
+
+    if (message.t === "layer.data") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      if (!isLayerDataMessage(message)) {
+        this.handleWorkerFailure(new Error("Invalid layer data."));
+        return;
+      }
+      for (const listener of this.layerListeners) listener(message);
       return;
     }
 
