@@ -1,0 +1,21 @@
+{
+  "id": "core:filler/logistics_depot",
+  "schema": "building-description/1",
+  "class": { "type": "logistics", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "asphalt": { "palette": 100 } },
+  "footprint_tiles": [1, 2],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "asphalt",
+    "surfaces": [],
+    "props": [
+      { "id": "green", "kind": "prop", "asset": "core:prop/shipping_container_green", "cell": [0, 0], "heading": "e" },
+      { "id": "sand", "kind": "prop", "asset": "core:prop/shipping_container_sand", "cell": [2, 1], "heading": "e" },
+      { "id": "forklift", "kind": "prop", "asset": "core:prop/forklift_loaded", "cell": [1, 4] },
+      { "id": "pallets", "kind": "prop", "asset": "core:prop/pallet_barrels", "cell": [3, 6] },
+      { "id": "crates", "kind": "prop", "asset": "core:prop/pallet_wrapped", "cell": [0, 7] }
+    ]
+  }
+}

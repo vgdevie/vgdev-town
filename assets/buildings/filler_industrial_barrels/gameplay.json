@@ -1,0 +1,10 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:filler/industrial_barrels",
+  "name": {
+    "en": "Barrel yard",
+    "uk": "Склад бочок"
+  },
+  "status": "approved",
+  "category": "filler/industrial"
+}

@@ -1,0 +1,10 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:filler/logistics_containers",
+  "name": {
+    "en": "Containers",
+    "uk": "Контейнери"
+  },
+  "status": "approved",
+  "category": "filler/logistics"
+}

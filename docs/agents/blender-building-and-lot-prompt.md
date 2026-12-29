@@ -107,6 +107,7 @@
 | `playground_slide` | 1×2 | участок |
 | `playground_swings` | 2×1 | участок |
 | `playground_sandbox` | 2×2 | участок |
+| `industrial_pipes` | 2×1 | участок |
 | `roof_ac_compact` | 1×1 | крыша |
 | `roof_ac_twin` | 2×1 | крыша |
 | `roof_ac_tower` | 1×1 | крыша |

@@ -1,0 +1,22 @@
+{
+  "id": "core:filler/industrial_pallets",
+  "schema": "building-description/1",
+  "class": { "type": "industrial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "asphalt": { "palette": 100 } },
+  "footprint_tiles": [1, 2],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "asphalt",
+    "surfaces": [],
+    "props": [
+      { "id": "stack", "kind": "prop", "asset": "core:prop/pallet_stack", "cell": [0, 1] },
+      { "id": "boxes", "kind": "prop", "asset": "core:prop/pallet_boxes", "cell": [2, 1] },
+      { "id": "empty", "kind": "prop", "asset": "core:prop/pallet_empty", "cell": [0, 3] },
+      { "id": "forklift", "kind": "prop", "asset": "core:prop/forklift", "cell": [2, 3] },
+      { "id": "wrapped", "kind": "prop", "asset": "core:prop/pallet_wrapped", "cell": [0, 6] },
+      { "id": "dumpster", "kind": "prop", "asset": "core:prop/industrial_dumpster_lidded", "cell": [3, 7] }
+    ]
+  }
+}

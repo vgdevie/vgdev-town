@@ -1,0 +1,20 @@
+{
+  "id": "core:filler/commercial_parking",
+  "schema": "building-description/1",
+  "class": { "type": "commercial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "asphalt": { "palette": 100 }, "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 2],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "asphalt",
+    "surfaces": [{ "material": "paving", "rect_px": [0, 56, 32, 8] }],
+    "props": [
+      { "id": "planter_left", "kind": "prop", "asset": "core:prop/planter_square_flowers", "cell": [0, 7] },
+      { "id": "planter_right", "kind": "prop", "asset": "core:prop/planter_square_flowers", "cell": [3, 7] },
+      { "id": "bin", "kind": "prop", "asset": "core:prop/bin_street", "cell": [1, 7] },
+      { "id": "hedge", "kind": "prop", "asset": "core:prop/shrub_hedge", "cell": [3, 2], "heading": "e" }
+    ]
+  }
+}

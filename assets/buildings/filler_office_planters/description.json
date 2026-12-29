@@ -1,0 +1,20 @@
+{
+  "id": "core:filler/office_planters",
+  "schema": "building-description/1",
+  "class": { "type": "office", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 1],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [],
+    "props": [
+      { "id": "planter_a", "kind": "prop", "asset": "core:prop/planter_square_grass", "cell": [0, 0] },
+      { "id": "planter_b", "kind": "prop", "asset": "core:prop/planter_square_grass", "cell": [3, 0] },
+      { "id": "long", "kind": "prop", "asset": "core:prop/planter_long_grass", "cell": [1, 3] },
+      { "id": "bench", "kind": "prop", "asset": "core:prop/bench_stone", "cell": [1, 1] }
+    ]
+  }
+}

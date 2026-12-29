@@ -1,0 +1,10 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:filler/commercial_plaza",
+  "name": {
+    "en": "Plaza",
+    "uk": "Площа"
+  },
+  "status": "approved",
+  "category": "filler/commercial"
+}

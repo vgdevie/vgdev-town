@@ -1,0 +1,21 @@
+{
+  "id": "core:filler/residential_orchard",
+  "schema": "building-description/1",
+  "class": { "type": "residential", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "grass": { "palette": 11 }, "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 2],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [{ "material": "paving", "rect_px": [20, 0, 4, 64] }],
+    "props": [
+      { "id": "oak", "kind": "prop", "asset": "core:prop/tree_oak", "cell": [0, 0] },
+      { "id": "poplar", "kind": "prop", "asset": "core:prop/tree_poplar", "cell": [1, 3] },
+      { "id": "blossom", "kind": "prop", "asset": "core:prop/shrub_blossom", "cell": [0, 4] },
+      { "id": "oak_back", "kind": "prop", "asset": "core:prop/tree_oak", "cell": [0, 5] },
+      { "id": "flowers", "kind": "prop", "asset": "core:prop/flower_poppy", "cell": [3, 6] }
+    ]
+  }
+}

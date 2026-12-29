@@ -669,6 +669,27 @@ export const PROP_CATALOG: readonly PropDefinition[] = [
       sandbox,
     ],
   ),
+  entry(
+    "industrial_pipes",
+    "industrial",
+    "yard",
+    [2, 1],
+    [
+      [
+        ...[-4.6, 4.6].map((x) => box(wood, [x, 0.3, 0], [0.8, 0.6, 6.2])),
+        ...[-2.05, 0, 2.05].map((z) =>
+          beam(slate, [-7, 1.55, z], [7, 1.55, z], 1.9),
+        ),
+        ...[-1.02, 1.02].map((z) =>
+          beam(slate, [-7, 3.35, z], [7, 3.35, z], 1.9),
+        ),
+      ],
+      [
+        box(slate, [0, 1.25, 0], [14, 2.5, 6]),
+        box(slate, [0, 3.35, 0], [14, 1.7, 4]),
+      ],
+    ],
+  ),
   ...BLENDER_DECORATIONS,
 ];
 

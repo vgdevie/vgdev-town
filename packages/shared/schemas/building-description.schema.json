@@ -27,7 +27,17 @@
   },
   "then": {},
   "else": {
-    "required": ["masses", "facades", "details"],
+    "if": {
+      "properties": { "id": { "type": "string", "pattern": ":filler/" } },
+      "not": { "required": ["masses"] }
+    },
+    "then": {
+      "required": ["lot"],
+      "not": {
+        "anyOf": [{ "required": ["facades"] }, { "required": ["details"] }]
+      }
+    },
+    "else": { "required": ["masses", "facades", "details"] },
     "properties": { "colors": { "type": "object", "minProperties": 1 } }
   },
   "properties": {
@@ -239,10 +249,7 @@
       ]
     },
     "massFacade": {
-      "oneOf": [
-        { "$ref": "#/$defs/facade" },
-        { "$ref": "#/$defs/bakedFacade" }
-      ]
+      "oneOf": [{ "$ref": "#/$defs/facade" }, { "$ref": "#/$defs/bakedFacade" }]
     },
     "bakedFacade": {
       "type": "object",

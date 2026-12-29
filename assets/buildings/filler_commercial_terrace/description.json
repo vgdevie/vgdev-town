@@ -1,0 +1,20 @@
+{
+  "id": "core:filler/commercial_terrace",
+  "schema": "building-description/1",
+  "class": { "type": "commercial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 1],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [],
+    "props": [
+      { "id": "planter", "kind": "prop", "asset": "core:prop/planter_long_flowers", "cell": [0, 0] },
+      { "id": "bench", "kind": "prop", "asset": "core:prop/bench_stone", "cell": [1, 2] },
+      { "id": "bench_back", "kind": "prop", "asset": "core:prop/bench_stone", "cell": [2, 2], "heading": "s" },
+      { "id": "bin", "kind": "prop", "asset": "core:prop/bin_street", "cell": [3, 0] }
+    ]
+  }
+}

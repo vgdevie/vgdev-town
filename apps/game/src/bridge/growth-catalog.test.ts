@@ -38,4 +38,19 @@ it("offers approved homes from the real catalog", () => {
         asset.residents > 0,
     ),
   ).toBe(true);
+  for (const zone of [
+    "residential",
+    "commercial",
+    "office",
+    "industrial",
+    "logistics",
+  ])
+    expect(
+      assets.some(
+        (asset) =>
+          asset.approved &&
+          asset.category === `filler/${zone}` &&
+          asset.footprint[0] * asset.footprint[1] === 1,
+      ),
+    ).toBe(true);
 });

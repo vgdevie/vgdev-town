@@ -1,0 +1,20 @@
+{
+  "id": "core:filler/residential_playground",
+  "schema": "building-description/1",
+  "class": { "type": "residential", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "grass": { "palette": 11 }, "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 2],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [{ "material": "paving", "rect_px": [0, 0, 32, 8] }],
+    "props": [
+      { "id": "slide", "kind": "prop", "asset": "core:prop/playground_slide", "cell": [0, 2], "heading": "s" },
+      { "id": "sandbox", "kind": "prop", "asset": "core:prop/playground_sandbox", "cell": [2, 5] },
+      { "id": "birch", "kind": "prop", "asset": "core:prop/tree_birch", "cell": [2, 1] },
+      { "id": "bench", "kind": "prop", "asset": "core:prop/bench_wood", "cell": [0, 1] }
+    ]
+  }
+}

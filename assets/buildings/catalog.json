@@ -937,6 +937,441 @@
         "visitors": 30,
         "freight": 1
       }
+    },
+    {
+      "id": "core:filler/commercial_parking",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "commercial",
+      "name": {
+        "en": "Service yard",
+        "uk": "Господарський двір"
+      },
+      "status": "approved",
+      "category": "filler/commercial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/commercial_plaza",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "commercial",
+      "name": {
+        "en": "Plaza",
+        "uk": "Площа"
+      },
+      "status": "approved",
+      "category": "filler/commercial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/commercial_terrace",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "commercial",
+      "name": {
+        "en": "Terrace",
+        "uk": "Тераса"
+      },
+      "status": "approved",
+      "category": "filler/commercial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/industrial_barrels",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Barrel yard",
+        "uk": "Склад бочок"
+      },
+      "status": "approved",
+      "category": "filler/industrial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/industrial_pallets",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Pallet yard",
+        "uk": "Склад палет"
+      },
+      "status": "approved",
+      "category": "filler/industrial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/industrial_pipes",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Pipe yard",
+        "uk": "Склад труб"
+      },
+      "status": "approved",
+      "category": "filler/industrial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/logistics_containers",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "logistics",
+      "name": {
+        "en": "Containers",
+        "uk": "Контейнери"
+      },
+      "status": "approved",
+      "category": "filler/logistics",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/logistics_depot",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "logistics",
+      "name": {
+        "en": "Container depot",
+        "uk": "Контейнерний майданчик"
+      },
+      "status": "approved",
+      "category": "filler/logistics",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/office_courtyard",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "office",
+      "name": {
+        "en": "Courtyard",
+        "uk": "Внутрішній дворик"
+      },
+      "status": "approved",
+      "category": "filler/office",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/office_planters",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "office",
+      "name": {
+        "en": "Planters",
+        "uk": "Вазони"
+      },
+      "status": "approved",
+      "category": "filler/office",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/residential_flowerbed",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "residential",
+      "name": {
+        "en": "Flowerbed",
+        "uk": "Клумба"
+      },
+      "status": "approved",
+      "category": "filler/residential",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/residential_garden",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "residential",
+      "name": {
+        "en": "Garden",
+        "uk": "Садок"
+      },
+      "status": "approved",
+      "category": "filler/residential",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/residential_orchard",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "residential",
+      "name": {
+        "en": "Orchard",
+        "uk": "Фруктовий сад"
+      },
+      "status": "approved",
+      "category": "filler/residential",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/residential_parking",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "residential",
+      "name": {
+        "en": "Yard",
+        "uk": "Двір"
+      },
+      "status": "approved",
+      "category": "filler/residential",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/residential_playground",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "residential",
+      "name": {
+        "en": "Playground",
+        "uk": "Дитячий майданчик"
+      },
+      "status": "approved",
+      "category": "filler/residential",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
     }
   ]
 }

@@ -100,6 +100,23 @@ test("model geometry replaces procedural masses, facades and details", async () 
   );
 });
 
+test("only filler descriptions may consist of the lot alone", async () => {
+  const filler = JSON.parse(
+    await readFile(
+      resolve(
+        root,
+        "assets/buildings/filler_residential_garden/description.json",
+      ),
+      "utf8",
+    ),
+  );
+  assert.deepEqual((await validateBuildingDescription(filler)).errors, []);
+  const building = { ...filler, id: "core:building/garden" };
+  assert.notDeepEqual((await validateBuildingDescription(building)).errors, []);
+  const { lot, ...empty } = filler;
+  assert.notDeepEqual((await validateBuildingDescription(empty)).errors, []);
+});
+
 test("building descriptions accept a 20×20 footprint but reject larger sides", async () => {
   const validate = (footprint_tiles) =>
     validateBuildingDescription({ ...validDescription, footprint_tiles });

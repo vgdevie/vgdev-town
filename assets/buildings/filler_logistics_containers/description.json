@@ -1,0 +1,19 @@
+{
+  "id": "core:filler/logistics_containers",
+  "schema": "building-description/1",
+  "class": { "type": "logistics", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "asphalt": { "palette": 100 } },
+  "footprint_tiles": [1, 1],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "asphalt",
+    "surfaces": [],
+    "props": [
+      { "id": "red", "kind": "prop", "asset": "core:prop/shipping_container_red", "cell": [0, 0] },
+      { "id": "blue", "kind": "prop", "asset": "core:prop/shipping_container_blue", "cell": [1, 2] },
+      { "id": "barrel", "kind": "prop", "asset": "core:prop/fuel_barrel", "cell": [0, 3] }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:filler/logistics_depot",
+  "name": {
+    "en": "Container depot",
+    "uk": "Контейнерний майданчик"
+  },
+  "status": "approved",
+  "category": "filler/logistics"
+}

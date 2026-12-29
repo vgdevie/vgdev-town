@@ -209,6 +209,12 @@
         "asset": "core:prop/utility_substation",
         "cell": [17, 1],
         "heading": "s"
+      },
+      {
+        "kind": "prop",
+        "id": "pipes",
+        "asset": "core:prop/industrial_pipes",
+        "cell": [1, 14]
       }
     ]
   },

@@ -1,0 +1,20 @@
+{
+  "id": "core:filler/industrial_pipes",
+  "schema": "building-description/1",
+  "class": { "type": "industrial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "asphalt": { "palette": 100 } },
+  "footprint_tiles": [1, 1],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "asphalt",
+    "surfaces": [],
+    "props": [
+      { "id": "pipes_a", "kind": "prop", "asset": "core:prop/industrial_pipes", "cell": [0, 0] },
+      { "id": "pipes_b", "kind": "prop", "asset": "core:prop/industrial_pipes", "cell": [2, 1] },
+      { "id": "pipes_c", "kind": "prop", "asset": "core:prop/industrial_pipes", "cell": [0, 3] },
+      { "id": "barrel", "kind": "prop", "asset": "core:prop/fuel_barrel", "cell": [3, 3] }
+    ]
+  }
+}

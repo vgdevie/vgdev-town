@@ -1,0 +1,19 @@
+{
+  "id": "core:filler/residential_flowerbed",
+  "schema": "building-description/1",
+  "class": { "type": "residential", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "grass": { "palette": 11 }, "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 1],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [{ "material": "grass", "rect_px": [4, 4, 24, 24] }],
+    "props": [
+      { "id": "bed", "kind": "prop", "asset": "core:prop/planter_round_flowers", "cell": [1, 1] },
+      { "id": "shrub", "kind": "prop", "asset": "core:prop/shrub_round", "cell": [0, 3] },
+      { "id": "lavender", "kind": "prop", "asset": "core:prop/flower_lavender", "cell": [3, 0] }
+    ]
+  }
+}

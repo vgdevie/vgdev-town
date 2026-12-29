@@ -1,0 +1,10 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:filler/residential_orchard",
+  "name": {
+    "en": "Orchard",
+    "uk": "Фруктовий сад"
+  },
+  "status": "approved",
+  "category": "filler/residential"
+}

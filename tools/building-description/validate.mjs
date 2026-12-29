@@ -955,6 +955,18 @@ export function validateBuildingSource(source) {
   return [];
 }
 
+/** Zone fillers may describe only the lot: no masses, facades or details. */
+export function withLotOnlyDefaults(description) {
+  if (
+    !description?.lot ||
+    description.masses ||
+    description.geometry?.source === "model" ||
+    !String(description.id).includes(":filler/")
+  )
+    return description;
+  return { ...description, masses: [], facades: {}, details: [] };
+}
+
 export async function validateBuildingDescription(description, options = {}) {
   if (description?.geometry?.source === "model") {
     const conflicts = ["masses", "facades", "details"].filter((field) =>
@@ -991,6 +1003,8 @@ export async function validateBuildingDescription(description, options = {}) {
       warnings,
     };
   }
+
+  description = withLotOnlyDefaults(description);
 
   let evidence;
   let evidenceIsValid = false;

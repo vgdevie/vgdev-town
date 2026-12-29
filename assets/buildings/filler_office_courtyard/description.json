@@ -1,0 +1,21 @@
+{
+  "id": "core:filler/office_courtyard",
+  "schema": "building-description/1",
+  "class": { "type": "office", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "grass": { "palette": 11 }, "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 2],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [{ "material": "paving", "rect_px": [8, 0, 16, 64] }],
+    "props": [
+      { "id": "birch", "kind": "prop", "asset": "core:prop/tree_birch", "cell": [0, 6] },
+      { "id": "hedge", "kind": "prop", "asset": "core:prop/shrub_hedge", "cell": [0, 2], "heading": "e" },
+      { "id": "hedge_right", "kind": "prop", "asset": "core:prop/shrub_hedge", "cell": [3, 2], "heading": "e" },
+      { "id": "planter", "kind": "prop", "asset": "core:prop/planter_round_grass", "cell": [1, 4] },
+      { "id": "bench", "kind": "prop", "asset": "core:prop/bench_stone", "cell": [1, 1] }
+    ]
+  }
+}

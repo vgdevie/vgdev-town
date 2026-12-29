@@ -25,6 +25,7 @@ import {
   makeCliIssue,
   validateLod1MaterialBudget,
   validateBuildingDescription,
+  withLotOnlyDefaults,
 } from "./validate.mjs";
 
 const usage = "Usage: building validate-description <file...|-> [--json]";
@@ -108,7 +109,9 @@ async function loadBakedFacades(description, assetDirectory, palette) {
     }
     const imagePath = resolve(bakedDirectory, entry.file);
     if (!imagePath.startsWith(`${bakedDirectory}${sep}`)) {
-      throw new Error(`Baked facade path escapes its output directory: ${key}.`);
+      throw new Error(
+        `Baked facade path escapes its output directory: ${key}.`,
+      );
     }
     const image = decodeIndexedPng(await readFile(imagePath));
     if (
@@ -116,10 +119,14 @@ async function loadBakedFacades(description, assetDirectory, palette) {
       image.height !== entry.height_px ||
       image.palette.length !== (palette.length / 4) * 3
     ) {
-      throw new Error(`Baked facade PNG dimensions disagree with its manifest: ${key}.`);
+      throw new Error(
+        `Baked facade PNG dimensions disagree with its manifest: ${key}.`,
+      );
     }
     if (image.pixels.some((index) => index >= palette.length / 4)) {
-      throw new Error(`Baked facade PNG uses an invalid palette index: ${key}.`);
+      throw new Error(
+        `Baked facade PNG uses an invalid palette index: ${key}.`,
+      );
     }
     images[key] = {
       width: image.width,
@@ -320,6 +327,7 @@ export async function runCli(args, io = process) {
       }
       return 1;
     }
+    input = withLotOnlyDefaults(input);
     const { buildBuildingGeometry, encodeGlb, glbLodMetrics } =
       await import("../../packages/building-gen/index.ts");
     const assetsRoot = resolve(
@@ -339,11 +347,7 @@ export async function runCli(args, io = process) {
       throw new Error("Core palette dimensions do not match shared constants");
     }
     const palette = new Uint8Array(paletteImage.data);
-    const bakedFacades = await loadBakedFacades(
-      input,
-      assetDirectory,
-      palette,
-    );
+    const bakedFacades = await loadBakedFacades(input, assetDirectory, palette);
     const moduleLibrary = await loadFacadeLibrary(
       resolve(assetsRoot, "facade-modules"),
       palette,

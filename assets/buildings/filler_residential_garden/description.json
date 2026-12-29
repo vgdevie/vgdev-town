@@ -1,0 +1,19 @@
+{
+  "id": "core:filler/residential_garden",
+  "schema": "building-description/1",
+  "class": { "type": "residential", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
+  "colors": { "grass": { "palette": 11 }, "paving": { "palette": 47 } },
+  "footprint_tiles": [1, 1],
+  "sockets": [],
+  "confidence": {},
+  "source": { "type": "own_drawing", "rights": "owned" },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [{ "material": "paving", "rect_px": [12, 0, 8, 32] }],
+    "props": [
+      { "id": "shrub", "kind": "prop", "asset": "core:prop/shrub_blossom", "cell": [0, 2] },
+      { "id": "flowers", "kind": "prop", "asset": "core:prop/flower_daisy", "cell": [3, 0] },
+      { "id": "bench", "kind": "prop", "asset": "core:prop/bench_wood", "cell": [3, 2], "heading": "w" }
+    ]
+  }
+}
