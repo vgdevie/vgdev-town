@@ -14,11 +14,13 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { infoWhiteMix } from "../info-white";
-import type { InfoPalette } from "./registry";
+import { ZONE_COLORS, ZONE_OCCUPIED_BIT, type InfoPalette } from "./registry";
 
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 /** Side of the building value texture; slot 0 means "no building". */
 const BUILDING_SIDE = 256;
+/** Width of the outline of an occupied zone tile, in tiles. */
+const ZONE_OUTLINE_TILES = 0.14;
 
 interface FieldTexture {
   texture: RawTexture;
@@ -30,7 +32,10 @@ const stores = new WeakMap<Scene, InfoDataStore>();
 export class InfoDataStore {
   originX = 0;
   originZ = 0;
-  palette: [Color3, Color3, Color3, Color3, Color3] | undefined;
+  /** Steps of the palette, or one colour per class of a categorical layer. */
+  palette: Color3[] | undefined;
+  /** Field values are class codes, not steps; see `ZONE_OCCUPIED_BIT`. */
+  categorical = false;
   /** Whether the layer paints the buildings themselves. */
   colorBuildings = false;
   private readonly fields = new Map<string, FieldTexture>();
@@ -49,10 +54,13 @@ export class InfoDataStore {
     scene.onDisposeObservable?.addOnce(() => this.dispose());
   }
 
-  setPalette(palette: InfoPalette | undefined): void {
-    this.palette = palette?.map((color) =>
+  setLayer(
+    layer: { palette: InfoPalette; categories?: readonly string[] } | undefined,
+  ): void {
+    this.categorical = layer?.categories !== undefined;
+    this.palette = (layer?.categories ?? layer?.palette)?.map((color) =>
       Color3.FromHexString(color),
-    ) as InfoDataStore["palette"];
+    );
   }
 
   setOrigin(x: number, z: number): void {
@@ -184,7 +192,10 @@ export function infoDataStore(scene: Scene): InfoDataStore | undefined {
 export type InfoDataTarget =
   { kind: "field"; cx: number; cz: number } | { kind: "buildings" };
 
-const paletteNames = [0, 1, 2, 3, 4].map((index) => `infoStep${index}`);
+const paletteNames = Array.from(
+  { length: ZONE_COLORS.length },
+  (_, index) => `infoStep${index}`,
+);
 
 function fragmentCode(language: ShaderLanguage, buildings: boolean): string {
   const wgsl = language === ShaderLanguage.WGSL;
@@ -216,23 +227,35 @@ if (infoLocal.x >= 0. && infoLocal.x <= 1. && infoLocal.y >= 0. && infoLocal.y <
 infoValue = floor(${sample(`clamp(infoLocal, ${vec2Type}(0.001), ${vec2Type}(0.999))`)} * 255. + 0.5);
 }`;
   }
-  const picks = paletteNames
-    .slice(1, steps)
-    .map(
-      (name, index) =>
-        `if (infoStepIndex > ${index}.5) { infoPaint = ${u}${name}; }`,
-    )
-    .join("\n");
+  const picks = (index: string, count: number) =>
+    paletteNames
+      .slice(1, count)
+      .map((name, at) => `if (${index} > ${at}.5) { infoPaint = ${u}${name}; }`)
+      .join("\n");
+  const tile = GAME_CONSTANTS.grid.metersPerTile;
+  // A zone tile under a building keeps only its outline.
+  const categories = buildings
+    ? ""
+    : `if (${u}infoDataParams.y > 0.5) {
+${float} infoOccupied = step(${ZONE_OCCUPIED_BIT - 0.5}, infoValue);
+${float} infoClass = infoValue - infoOccupied * ${ZONE_OCCUPIED_BIT}. - 1.;
+${vec2} infoCell = abs(fract((${position}.xz - ${u}infoDataParams.zw) / ${tile.toFixed(1)}) - 0.5);
+infoPaint = ${u}${paletteNames[0]};
+${picks("infoClass", paletteNames.length)}
+infoAmount = ${u}infoDataParams.x;
+if (infoOccupied > 0.5 && max(infoCell.x, infoCell.y) < ${(0.5 - ZONE_OUTLINE_TILES).toFixed(3)}) { infoAmount = 0.; }
+}\n`;
   return `if (${u}infoDataParams.x > 0.) {
 ${floatVar} infoValue = 0.;
 ${lookup}
 if (infoValue > 0.5) {
 ${float} infoStepIndex = min(${steps - 1}., floor((infoValue - 1.) * ${steps}. / 255.));
 ${vec3Var} infoPaint = ${u}${paletteNames[0]};
-${picks}
-// The white world colour carries the light: it shades the data.
+${picks("infoStepIndex", steps)}
+${floatVar} infoAmount = ${u}infoDataParams.x;
+${categories}// The white world colour carries the light: it shades the data.
 ${float} infoLight = clamp(dot(color.rgb, ${vec3Type}(0.299, 0.587, 0.114)), 0., 1.);
-color = ${wgsl ? "vec4f" : "vec4"}(mix(color.rgb, infoPaint * mix(0.55, 1.05, infoLight), ${u}infoDataParams.x), color.a);
+color = ${wgsl ? "vec4f" : "vec4"}(mix(color.rgb, infoPaint * mix(0.55, 1.05, infoLight), infoAmount), color.a);
 }
 }\n`;
 }
@@ -296,12 +319,13 @@ ${paletteNames.map((name) => `uniform vec3 ${name};`).join("\n")}`,
     buffer.updateFloat4(
       "infoDataParams",
       mix,
-      0,
+      store.categorical ? 1 : 0,
       cx * size - store.originX,
       cz * size - store.originZ,
     );
     paletteNames.forEach((name, index) => {
-      if (palette) buffer.updateColor3(name, palette[index]!);
+      const color = palette?.[index];
+      if (color) buffer.updateColor3(name, color);
     });
     buffer.setTexture("infoData", texture ?? store.emptyField);
   }

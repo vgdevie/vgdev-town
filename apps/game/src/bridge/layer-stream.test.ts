@@ -5,6 +5,8 @@ import {
   type LayerDataMessage,
 } from "@vgdev/shared";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ZONE_OCCUPIED_BIT } from "../render/info-layers/registry";
+import type { SegmentSpeed } from "./info-layer-data";
 import { LayerStream } from "./layer-stream";
 
 const { updateMs, debugPhaseMs } = GAME_CONSTANTS.infoLayers;
@@ -20,19 +22,32 @@ function setup() {
   const lanes = vi.fn(() => ({
     lanes: [
       {
+        id: "lane",
         points: [
           { x: 1, y: 5, z: 1 },
           { x: 9, y: 9, z: 1 },
         ],
       },
     ],
+    segments: [{ id: "road", laneIds: ["lane"] }],
   }));
+  const zoneFields = new Map<string, Uint8Array>();
+  const zones = vi.fn(
+    (cx: number, cz: number) =>
+      zoneFields.get(`${cx},${cz}`)?.slice() ??
+      new Uint8Array(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2),
+  );
+  const zoned: [number, number][] = [];
+  const traffic: { speeds?: SegmentSpeed[] } = {};
   const stream = new LayerStream(
     {
       worldId: () => 7,
       residentChunks: () => resident,
       buildings,
       lanes,
+      zones,
+      zonedChunks: () => zoned,
+      congestion: () => traffic.speeds,
       post: (message) => messages.push(message),
       onError: (error) => {
         throw error;
@@ -41,8 +56,64 @@ function setup() {
     () => clock.now,
   );
   const tick = (ms: number = updateMs) => vi.advanceTimersByTimeAsync(ms);
-  return { stream, resident, messages, clock, buildings, lanes, tick };
+  return {
+    stream,
+    resident,
+    messages,
+    clock,
+    buildings,
+    lanes,
+    zones,
+    zoneFields,
+    zoned,
+    traffic,
+    tick,
+  };
 }
+
+it("sends zone fields and totals of the city, and again after a change", async () => {
+  const { stream, messages, zones, zoneFields, zoned, clock, tick } = setup();
+  const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+  const field = new Uint8Array(side ** 2);
+  field.set([1, 1 | ZONE_OCCUPIED_BIT]);
+  // A zoned chunk far from the view counts in the city totals.
+  zoneFields.set("0,0", field);
+  zoneFields.set("5,5", field);
+  zoned.push([0, 0], [5, 5]);
+
+  stream.subscribe("zones", 2);
+  await tick(0);
+  expect(messages[0]!.summary).toEqual([4, 50]);
+  expect([...new Uint8Array(messages[0]!.chunks[0]!.field!)]).toEqual([
+    ...field,
+  ]);
+  await tick(updateMs * 3);
+  expect(messages).toHaveLength(1);
+  expect(zones).toHaveBeenCalledTimes(2);
+
+  field.set([1], 2);
+  clock.now = updateMs * 10;
+  stream.invalidate(0, 0);
+  stream.poke();
+  await tick(0);
+  expect(messages[1]).toMatchObject({ version: 2, summary: [5, 40] });
+});
+
+it("colors the roads by the traffic speed and resends new numbers", async () => {
+  const { stream, messages, traffic, tick } = setup();
+  stream.subscribe("traffic", 4);
+  await tick(0);
+  expect(messages[0]!.summary).toEqual([]);
+
+  traffic.speeds = [{ id: "road", speedRatio: 0.2, vehicleCount: 3 }];
+  await tick();
+  expect(messages[1]!.summary).toEqual([20, 1]);
+  const lines = new Float32Array(messages[1]!.chunks[0]!.lines!);
+  expect(lines[6]).toBeGreaterThan(0);
+
+  await tick(updateMs * 3);
+  expect(messages).toHaveLength(2);
+});
 
 it("computes nothing without a subscription and rejects unknown layers", async () => {
   const { stream, messages, buildings, lanes, tick } = setup();

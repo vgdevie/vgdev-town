@@ -201,7 +201,8 @@ export class ChunkStreamer {
           kind !== "terrain" &&
           kind !== "roads" &&
           kind !== "buildings" &&
-          kind !== "props",
+          kind !== "props" &&
+          kind !== "zones",
       ) ||
       new Set(message.kinds).size !== message.kinds.length ||
       message.buffers.length !== 2 ||
@@ -212,6 +213,8 @@ export class ChunkStreamer {
     ) {
       throw new Error("Invalid terrain chunk data.");
     }
+    // Zones are drawn by the info layer, so meshes do not change with them.
+    if (entry.state === "resident" && message.kinds.join() === "zones") return;
     this.meshes.setChunk(
       message.cx,
       message.cz,

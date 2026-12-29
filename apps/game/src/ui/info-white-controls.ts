@@ -21,8 +21,11 @@ export function createInfoWhiteControls(
   toggle.setAttribute("aria-pressed", String(infoWhite.enabled));
   toggle.addEventListener("click", () => {
     infoWhite.setEnabled(!infoWhite.enabled);
-    toggle.setAttribute("aria-pressed", String(infoWhite.enabled));
   });
+  // The layers window switches the white world too.
+  infoWhite.onChange((enabled) =>
+    toggle.setAttribute("aria-pressed", String(enabled)),
+  );
   root.append(toggle);
 
   if (layers) {
@@ -37,7 +40,10 @@ export function createInfoWhiteControls(
       );
     select.addEventListener("change", () => {
       layers.setLayer(select.value || undefined);
-      toggle.setAttribute("aria-pressed", String(infoWhite.enabled));
+    });
+    select.value = layers.active ?? "";
+    layers.onChange(() => {
+      select.value = layers.active ?? "";
     });
     label.append(strings.infoLayer, " ", select);
     root.append(label);

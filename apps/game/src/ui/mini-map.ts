@@ -22,6 +22,14 @@ export interface MiniMap {
   updateCamera(globalX: number, globalZ: number): void;
   updateGameTime(seconds: number): void;
   refresh(): void;
+  /** White map with a layer over it, or the plain map. */
+  setLayer(active: boolean): void;
+  /** RGBA per tile of a chunk, row by row along Z. */
+  setLayerChunk(
+    cx: number,
+    cz: number,
+    colors: Uint8ClampedArray | undefined,
+  ): void;
   createSnapshot(): string;
   dispose(): void;
 }
@@ -148,6 +156,7 @@ export function createMiniMap(
   };
 
   let drawRequest: number | undefined;
+  let layerColors: Map<string, Uint8ClampedArray> | undefined;
   let open = false;
   let disposed = false;
   let failed = false;
@@ -164,10 +173,35 @@ export function createMiniMap(
   const scanChunkCount = chunksWide * chunksDeep;
 
   const draw = () => {
-    context.putImageData(image, 0, 0);
+    context.putImageData(layerColors ? layerImage() : image, 0, 0);
     context.strokeStyle = "#d9c46c";
     context.lineWidth = 1;
     context.strokeRect(0, 0, width, height);
+  };
+  /** The white world: the map in light tones with the layer over it. */
+  const layerImage = (): ImageData => {
+    const painted = context.createImageData(width, height);
+    for (let offset = 0; offset < image.data.length; offset += bytesPerPixel) {
+      const light =
+        0.299 * image.data[offset]! +
+        0.587 * image.data[offset + 1]! +
+        0.114 * image.data[offset + 2]!;
+      const tone = 185 + light * 0.27;
+      painted.data.set([tone - 8, tone, tone + 6, 255], offset);
+    }
+    for (const [key, colors] of layerColors!) {
+      const [cx, cz] = key.split(",").map(Number) as [number, number];
+      for (let tile = 0; tile < side * side; tile++) {
+        if (!colors[tile * 4 + 3]) continue;
+        const pixel = pixelOf(
+          cx * side + (tile % side),
+          cz * side + Math.floor(tile / side),
+        );
+        if (pixel === undefined) continue;
+        painted.data.set(colors.subarray(tile * 4, tile * 4 + 4), pixel);
+      }
+    }
+    return painted;
   };
   const refresh = () => {
     if (!open || drawRequest !== undefined) return;
@@ -368,8 +402,22 @@ export function createMiniMap(
       marker.style.top = `${y * 100}%`;
     },
     refresh,
+    setLayer(active) {
+      layerColors = active ? new Map() : undefined;
+      refresh();
+    },
+    setLayerChunk(cx, cz, colors) {
+      if (!layerColors) return;
+      if (colors) layerColors.set(chunkKey(cx, cz), colors);
+      else layerColors.delete(chunkKey(cx, cz));
+      refresh();
+    },
     createSnapshot() {
+      // The thumbnail of a save shows the city, not the layer.
+      const layer = layerColors;
+      layerColors = undefined;
       draw();
+      layerColors = layer;
       const thumbnail = document.createElement("canvas");
       thumbnail.width = 96;
       thumbnail.height = 96;
@@ -385,6 +433,7 @@ export function createMiniMap(
         thumbnail.width,
         thumbnail.height,
       );
+      if (layer) draw();
       return thumbnail.toDataURL("image/webp", 0.65);
     },
     dispose() {

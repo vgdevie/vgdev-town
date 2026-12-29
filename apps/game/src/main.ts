@@ -62,7 +62,9 @@ import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
 import { createDemolitionTool } from "./ui/demolition-tool";
 import { createZoneTool } from "./ui/zone-tool";
-import { createZoneLayer } from "./render/zone-layer";
+import { layerTileColors } from "./render/info-layers/mini-map-field";
+import { createLayerChoice } from "./ui/layer-choice";
+import { createLayersPanel } from "./ui/layers-panel";
 import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
 import { buildingAssetId, type ActiveToolId } from "./ui/tools/registry";
 import { workerErrorReason } from "./ui/worker-error";
@@ -339,7 +341,6 @@ let tools: ReturnType<typeof createTerrainTools> | undefined;
 let roadTools: ReturnType<typeof createRoadTools> | undefined;
 let demolitionTool: ReturnType<typeof createDemolitionTool> | undefined;
 let zoneTool: ReturnType<typeof createZoneTool> | undefined;
-let zoneLayer: ReturnType<typeof createZoneLayer> | undefined;
 let debugTools: ReturnType<typeof createDebugTools> | undefined;
 let buildingTool: ReturnType<typeof createBuildingTool> | undefined;
 let disposeIntersection: (() => void) | undefined;
@@ -1580,11 +1581,25 @@ async function startGame(
         client.onLayerData((message) => infoLayers.receive(message)),
       )
     : undefined;
+  // Layers of the transport group show the vehicles over the white world.
+  const updateVehicleVisibility = () =>
+    vehicleRenderer.setHidden(
+      (infoWhite?.enabled ?? false) &&
+        infoLayers?.definition?.group !== "transport",
+    );
   infoWhite?.onChange((enabled) => {
     meshes?.setInfoWhite(enabled);
     buildingLayer?.setInfoWhite(enabled);
-    vehicleRenderer.setHidden(enabled);
+    updateVehicleVisibility();
   });
+  infoLayers?.onChange(updateVehicleVisibility);
+  const layerChoice =
+    infoLayers &&
+    createLayerChoice({
+      current: () => infoLayers.active,
+      apply: (id, source) => infoLayers.setLayer(id, source),
+      storage: window.localStorage,
+    });
   if (testScene !== null && parameters.get("info") === "white") {
     infoWhite?.setEnabled(true);
   }
@@ -1826,6 +1841,32 @@ async function startGame(
         )
       : undefined;
   activeMiniMap = miniMap;
+  const layersPanel =
+    infoLayers && layerChoice && isStreaming && testScene === null
+      ? createLayersPanel(applicationRoot, {
+          choice: layerChoice,
+          active: () => infoLayers.definition,
+          summary: () => infoLayers.summary,
+        })
+      : undefined;
+  const showMiniMapLayer = () =>
+    miniMap?.setLayer(infoLayers?.definition !== undefined);
+  infoLayers?.onChange(() => {
+    layersPanel?.refresh();
+    showMiniMapLayer();
+  });
+  infoLayers?.onData((message) => {
+    layersPanel?.refreshSummary();
+    const layer = infoLayers.definition;
+    if (!layer) return;
+    for (const chunk of message.chunks) {
+      const colors = layerTileColors(layer, chunk);
+      if (colors) miniMap?.setLayerChunk(chunk.cx, chunk.cz, colors);
+    }
+    for (const [cx, cz] of message.removed)
+      miniMap?.setLayerChunk(cx, cz, undefined);
+  });
+  showMiniMapLayer();
   if (!benchTrafficScene) miniMap?.startScan();
   const disposeBeforeScene = disposeStreaming;
   disposeStreaming = () => {
@@ -1838,7 +1879,7 @@ async function startGame(
     roadTools?.dispose();
     demolitionTool?.dispose();
     zoneTool?.dispose();
-    zoneLayer?.dispose();
+    layersPanel?.dispose();
     unsubscribeLayerData?.();
     infoLayers?.dispose();
     debugTools?.dispose();
@@ -2118,7 +2159,6 @@ async function startGame(
         )
       : undefined;
   zoneTool?.setLocked(toolsLocked);
-  zoneLayer = createZoneLayer(scene, client, () => [originX, originZ]);
   debugTools =
     meshes &&
     isStreaming &&
@@ -2181,14 +2221,9 @@ async function startGame(
             } else if (tool === "zone-clear") {
               zoneTool?.setClear(true);
             }
-            zoneTool?.setActive(
-              typeof tool === "string" &&
-                (tool.startsWith("zone-") || tool === "zone-clear"),
-            );
-            zoneLayer?.setVisible(
-              typeof tool === "string" &&
-                (tool.startsWith("zone-") || tool === "zone-clear"),
-            );
+            const zoning = typeof tool === "string" && tool.startsWith("zone-");
+            zoneTool?.setActive(zoning);
+            layerChoice?.setZoneTool(zoning);
             updateBuildingSubmenu = undefined;
             debugTools?.setTool(
               buildingAssetId(tool) === undefined ? tool : null,

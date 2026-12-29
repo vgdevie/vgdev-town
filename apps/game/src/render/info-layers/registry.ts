@@ -31,12 +31,23 @@ export const QUANTITY_PALETTE: InfoPalette = [
   "#7f2704",
 ];
 
+export interface InfoText {
+  en: string;
+  ru: string;
+}
+
+/** A named group of values of a categorical layer; shades go low to high. */
+export interface InfoClass {
+  label: InfoText;
+  colors: readonly string[];
+}
+
 export interface InfoLayerDefinition {
   id: string;
   group: InfoLayerGroup;
   /** Short symbol until the layer window has its own icons. */
   icon: string;
-  title: { en: string; ru: string };
+  title: InfoText;
   /** The main way and at most one more. */
   methods:
     readonly [InfoLayerMethod] | readonly [InfoLayerMethod, InfoLayerMethod];
@@ -44,11 +55,94 @@ export interface InfoLayerDefinition {
   /** How buildings merged into one far-zoom column combine their values. */
   aggregate: "sum" | "mean";
   /** Provider of the data in the simulation worker. */
-  source: "debug";
+  source: "debug" | "zones" | "traffic";
+  /** Field values are class codes (1…11), coloured by these instead of steps. */
+  categories?: readonly string[];
+  /** Legend of a categorical layer; other layers show the palette steps. */
+  classes?: readonly InfoClass[];
+  /** Ends of the palette in the legend. */
+  scale?: { low: InfoText; high: InfoText };
+  /** City numbers, in the order of `LayerDataMessage.summary`. */
+  stats: readonly { label: InfoText; unit: "" | "%" }[];
 }
+
+/** Bit of a zone field value: a building stands on the tile. */
+export const ZONE_OCCUPIED_BIT = 128;
+
+/**
+ * Colours of the zone codes 1…11 (spec 17): the hue is the type, a darker shade
+ * is a higher density. Checked for deuteranopia and protanopia, no light blue.
+ */
+export const ZONE_COLORS = [
+  "#6ceea2",
+  "#27a059",
+  "#0b6953",
+  "#425cce",
+  "#011085",
+  "#ca7e9e",
+  "#752172",
+  "#f3dc32",
+  "#bc881f",
+  "#a50401",
+  "#142325",
+] as const;
+
+const zoneClass = (
+  en: string,
+  ru: string,
+  from: number,
+  to: number,
+): InfoClass => ({
+  label: { en, ru },
+  colors: ZONE_COLORS.slice(from, to),
+});
 
 /** A new layer is an entry here and a data provider in the worker. */
 export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
+  {
+    id: "zones",
+    group: "city",
+    icon: "▦",
+    title: { en: "Zones", ru: "Зоны" },
+    methods: ["field"],
+    palette: QUANTITY_PALETTE,
+    aggregate: "mean",
+    source: "zones",
+    categories: ZONE_COLORS,
+    classes: [
+      zoneClass("Housing", "Жильё", 0, 3),
+      zoneClass("Commerce", "Торговля", 3, 5),
+      zoneClass("Offices", "Офисы", 5, 7),
+      zoneClass("Industry", "Промышленность", 7, 9),
+      zoneClass("Logistics", "Склады", 9, 10),
+      zoneClass("Mixed", "Смешанная", 10, 11),
+    ],
+    stats: [
+      { label: { en: "Zoned tiles", ru: "Размечено тайлов" }, unit: "" },
+      { label: { en: "Built up", ru: "Застроено" }, unit: "%" },
+    ],
+  },
+  {
+    id: "traffic",
+    group: "transport",
+    icon: "≡",
+    title: { en: "Traffic", ru: "Пробки" },
+    methods: ["lines"],
+    palette: QUALITY_PALETTE,
+    aggregate: "mean",
+    source: "traffic",
+    scale: {
+      low: { en: "Free", ru: "Свободно" },
+      high: { en: "Jam", ru: "Пробка" },
+    },
+    stats: [
+      {
+        label: { en: "Speed of free flow", ru: "Скорость от свободной" },
+        unit: "%",
+      },
+      { label: { en: "Jammed sections", ru: "Участков в пробке" }, unit: "" },
+    ],
+  },
   {
     id: "debug-ground",
     group: "debug",
@@ -58,6 +152,11 @@ export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
     palette: QUALITY_PALETTE,
     aggregate: "mean",
     source: "debug",
+    scale: {
+      low: { en: "Low", ru: "Мало" },
+      high: { en: "High", ru: "Много" },
+    },
+    stats: [{ label: { en: "Average", ru: "Среднее" }, unit: "" }],
   },
   {
     id: "debug-buildings",
@@ -71,6 +170,11 @@ export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
     palette: QUANTITY_PALETTE,
     aggregate: "sum",
     source: "debug",
+    scale: {
+      low: { en: "Low", ru: "Мало" },
+      high: { en: "High", ru: "Много" },
+    },
+    stats: [{ label: { en: "Average", ru: "Среднее" }, unit: "" }],
   },
 ];
 

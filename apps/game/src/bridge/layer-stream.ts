@@ -12,6 +12,12 @@ import {
   debugLines,
   type LayerLaneGraph,
 } from "./info-layer-debug";
+import {
+  trafficLines,
+  trafficSummary,
+  zoneSummary,
+  type SegmentSpeed,
+} from "./info-layer-data";
 
 export interface LayerStreamHost {
   worldId(): number | undefined;
@@ -22,6 +28,12 @@ export interface LayerStreamHost {
     cz: number,
   ): Promise<readonly { originX: number; originZ: number }[]>;
   lanes(cx: number, cz: number): LayerLaneGraph;
+  /** Zone field of a chunk, see `zoneField`. */
+  zones(cx: number, cz: number): Uint8Array;
+  /** Chunks of the city that may hold zones, loaded or not. */
+  zonedChunks(): Iterable<readonly [number, number]>;
+  /** Road sections of the traffic; `undefined` before it runs. */
+  congestion(): readonly SegmentSpeed[] | undefined;
   post(message: LayerDataMessage, transfer: Transferable[]): void;
   onError(error: unknown): void;
 }
@@ -34,6 +46,9 @@ interface Subscription {
   requestId: number;
   version: number;
   sent: Map<string, SentChunk>;
+  summary?: string;
+  postedAt: number;
+  sending: boolean;
   timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -52,6 +67,8 @@ export class LayerStream {
     readonly { originX: number; originZ: number }[]
   >();
   private readonly laneCache = new Map<string, LayerLaneGraph>();
+  private readonly zoneCache = new Map<string, Uint8Array>();
+  private zoneTotals: [number, number] | undefined;
 
   constructor(
     private readonly host: LayerStreamHost,
@@ -62,7 +79,14 @@ export class LayerStream {
   subscribe(layerId: string, requestId: number): boolean {
     if (!infoLayer(layerId)) return false;
     this.unsubscribe();
-    const subscription = { layerId, requestId, version: 0, sent: new Map() };
+    const subscription: Subscription = {
+      layerId,
+      requestId,
+      version: 0,
+      sent: new Map(),
+      postedAt: -Infinity,
+      sending: false,
+    };
     this.current = subscription;
     this.schedule(subscription, 0);
     return true;
@@ -78,24 +102,54 @@ export class LayerStream {
     this.unsubscribe();
     this.buildingCache.clear();
     this.laneCache.clear();
+    this.zoneCache.clear();
+    this.zoneTotals = undefined;
   }
 
-  /** The buildings or roads of a chunk changed or the chunk was released. */
+  /** Zones, buildings or roads of a chunk changed or the chunk was released. */
   invalidate(cx: number, cz: number): void {
     const key = `${cx},${cz}`;
     this.buildingCache.delete(key);
     this.laneCache.delete(key);
+    this.zoneCache.delete(key);
+    this.zoneTotals = undefined;
+  }
+
+  /** Sends the changes as soon as the update rate allows. */
+  poke(): void {
+    const subscription = this.current;
+    if (!subscription || subscription.sending || !subscription.version) return;
+    clearTimeout(subscription.timer);
+    this.schedule(
+      subscription,
+      Math.max(
+        0,
+        subscription.postedAt + GAME_CONSTANTS.infoLayers.updateMs - this.now(),
+      ),
+    );
   }
 
   private schedule(subscription: Subscription, delay: number): void {
     subscription.timer = setTimeout(() => {
+      subscription.sending = true;
       void this.send(subscription)
         .catch((error: unknown) => this.host.onError(error))
         .finally(() => {
+          subscription.sending = false;
           if (this.current === subscription)
             this.schedule(subscription, GAME_CONSTANTS.infoLayers.updateMs);
         });
     }, delay);
+  }
+
+  private zoneData(cx: number, cz: number): Uint8Array {
+    const key = `${cx},${cz}`;
+    let field = this.zoneCache.get(key);
+    if (!field) {
+      field = this.host.zones(cx, cz);
+      this.zoneCache.set(key, field);
+    }
+    return field;
   }
 
   private async send(subscription: Subscription): Promise<void> {
@@ -113,10 +167,17 @@ export class LayerStream {
     const transfer: Transferable[] = [];
     let total = 0;
     let count = 0;
+    const congestion =
+      layer.source === "traffic" ? this.host.congestion() : undefined;
+    const speeds = new Map(
+      congestion?.map(({ id, speedRatio }) => [id, speedRatio]),
+    );
     for (const key of keys) {
       const [cx, cz] = key.split(",").map(Number) as [number, number];
       const data: Partial<Record<ChannelName, Uint8Array<ArrayBuffer>>> = {};
-      if (layer.methods.includes("field")) {
+      if (layer.source === "zones") {
+        data.field = this.zoneData(cx, cz).slice();
+      } else if (layer.methods.includes("field")) {
         const field = debugField(cx, cz, phase);
         data.field = field as Uint8Array<ArrayBuffer>;
         for (const value of field) {
@@ -149,9 +210,11 @@ export class LayerStream {
           graph = this.host.lanes(cx, cz);
           this.laneCache.set(key, graph);
         }
-        data.lines = new Uint8Array(
-          debugLines(graph, cx, cz, phase).buffer as ArrayBuffer,
-        );
+        const lines =
+          layer.source === "traffic"
+            ? trafficLines(graph, cx, cz, speeds)
+            : debugLines(graph, cx, cz, phase);
+        data.lines = new Uint8Array(lines.buffer as ArrayBuffer);
       }
       let previous = subscription.sent.get(key) as SentChunk | undefined;
       const message: LayerChunkData = { cx, cz };
@@ -176,7 +239,26 @@ export class LayerStream {
       subscription.sent.delete(key);
       removed.push(key.split(",").map(Number) as [number, number]);
     }
-    if (subscription.version > 0 && !chunks.length && !removed.length) return;
+    let summary: number[];
+    if (layer.source === "zones") {
+      this.zoneTotals ??= zoneSummary(
+        [...this.host.zonedChunks()].map(([cx, cz]) => this.zoneData(cx, cz)),
+      );
+      summary = [...this.zoneTotals];
+    } else if (layer.source === "traffic") {
+      summary = congestion ? trafficSummary(congestion) : [];
+    } else summary = [count ? Math.round(total / count) : 0];
+    // The debug numbers follow the chunks, so only real ones resend on their own.
+    const numbers = layer.source === "debug" ? "" : summary.join();
+    if (
+      subscription.version > 0 &&
+      !chunks.length &&
+      !removed.length &&
+      subscription.summary === numbers
+    )
+      return;
+    subscription.summary = numbers;
+    subscription.postedAt = this.now();
     this.host.post(
       {
         t: "layer.data",
@@ -186,7 +268,7 @@ export class LayerStream {
         version: ++subscription.version,
         chunks,
         removed,
-        summary: [count ? Math.round(total / count) : 0],
+        summary,
       },
       transfer,
     );

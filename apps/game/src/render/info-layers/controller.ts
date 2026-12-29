@@ -8,6 +8,7 @@ import {
   GAME_CONSTANTS,
   type LayerCommand,
   type LayerDataMessage,
+  type TileCoordinate,
 } from "@vgdev/shared";
 import type { InfoWhiteController } from "../info-white";
 import { InfoColumns, type ColumnSource } from "./columns";
@@ -28,6 +29,9 @@ let nextRequestId = 0;
 
 export class InfoLayerController {
   private layer: InfoLayerDefinition | undefined;
+  private readonly changeListeners: (() => void)[] = [];
+  private readonly dataListeners: ((message: LayerDataMessage) => void)[] = [];
+  private source: TileCoordinate | undefined;
   private requestId = 0;
   private version = 0;
   private readonly chunkOrigins = new Map<string, readonly string[]>();
@@ -47,25 +51,43 @@ export class InfoLayerController {
     return this.layer?.id;
   }
 
+  get definition(): InfoLayerDefinition | undefined {
+    return this.layer;
+  }
+
   /** `requestId` of the running subscription. */
   get subscription(): number {
     return this.requestId;
   }
 
-  /** `undefined` leaves the layers and the white world. */
-  setLayer(id: string | undefined): void {
+  /** Runs after the active layer changes. */
+  onChange(listener: () => void): void {
+    this.changeListeners.push(listener);
+  }
+
+  /** Runs for every accepted message of the active layer. */
+  onData(listener: (message: LayerDataMessage) => void): void {
+    this.dataListeners.push(listener);
+  }
+
+  /**
+   * `undefined` leaves the layers and the white world. `source` is the origin of
+   * the building whose service the layer shows.
+   */
+  setLayer(id: string | undefined, source?: TileCoordinate): void {
     const next = id === undefined ? undefined : infoLayer(id);
     if (id !== undefined && !next)
       throw new Error(`Unknown information layer: ${id}.`);
-    if (next === this.layer) return;
+    if (next === this.layer && String(source) === String(this.source)) return;
     const { store, infoWhite, send } = this.options;
     this.layer = next;
+    this.source = source;
     this.requestId = ++nextRequestId;
     this.version = 0;
     this.summary = [];
     this.chunkOrigins.clear();
     store.clearData();
-    store.setPalette(next?.palette);
+    store.setLayer(next);
     store.colorBuildings = next?.methods.includes("buildings") ?? false;
     this.columns.setLayer(
       next?.methods.includes("columns") ? next.palette : undefined,
@@ -80,8 +102,10 @@ export class InfoLayerController {
         t: "layer.subscribe",
         layerId: next.id,
         requestId: this.requestId,
+        ...(source ? { source } : {}),
       });
     else send?.({ t: "layer.unsubscribe" });
+    for (const listener of this.changeListeners) listener();
   }
 
   /** Data of an older subscription or an older version is dropped. */
@@ -118,6 +142,7 @@ export class InfoLayerController {
       }
     }
     if (buildingsChanged) this.columns.invalidate();
+    for (const listener of this.dataListeners) listener(message);
   }
 
   setOrigin(x: number, z: number): void {

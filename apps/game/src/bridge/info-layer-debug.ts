@@ -37,7 +37,9 @@ export function debugBuildingValue(
 }
 
 export interface LayerLaneGraph {
-  lanes: { points: { x: number; y: number; z: number }[] }[];
+  lanes: { id?: string; points: { x: number; y: number; z: number }[] }[];
+  /** Road sections of the traffic data. */
+  segments?: { id: string; laneIds: string[] }[];
 }
 
 /**

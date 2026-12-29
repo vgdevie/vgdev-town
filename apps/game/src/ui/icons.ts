@@ -42,6 +42,7 @@ export type IconName =
   | "building"
   | "graph"
   | "zones"
+  | "layers"
   | "dice";
 
 const paths: Record<IconName, string> = {
@@ -95,6 +96,7 @@ const paths: Record<IconName, string> = {
     "M3 20h18M5 20V10h14v10M3 10l9-6 9 6M10 20v-5h4v5M7 13h1m8 0h1M12 4V2h3",
   graph: "M5 5h14v14H5V5Zm0 7h14M12 5v14M5 5l7 7 7-7m-14 14 7-7 7 7",
   zones: "M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z",
+  layers: "m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
   dice: "M4 4h16v16H4V4Zm4 3.5h.01M16 7.5h.01M12 12h.01M8 16.5h.01M16 16.5h.01",
 };
 

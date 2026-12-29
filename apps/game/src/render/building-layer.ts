@@ -569,6 +569,8 @@ export class BuildingLayer {
       if (!material) {
         const source = mesh.material;
         material = new StandardMaterial(`${name}-${source.name}`, this.scene);
+        // The ghost keeps its colours in the white world.
+        setInfoRole(material, "overlay");
         this.attachFog?.(material);
         material.diffuseTexture = source.diffuseTexture;
         material.diffuseColor.copyFrom(source.diffuseColor);

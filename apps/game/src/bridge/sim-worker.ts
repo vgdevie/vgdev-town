@@ -4,6 +4,7 @@ import init, {
   FlatWorld,
   GeneratedWorld,
   echoBuffer,
+  decodeZones,
 } from "../../../../packages/sim-core/pkg/sim_core.js";
 import type {
   CommandRejection,
@@ -40,6 +41,7 @@ import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
 import { activeTrafficRegions } from "./traffic-view";
 import { decodeChunkBuildings } from "../streaming/chunk-buildings";
 import type { LayerLaneGraph } from "./info-layer-debug";
+import { zoneField, type SegmentSpeed } from "./info-layer-data";
 import { LayerStream } from "./layer-stream";
 
 type WorkerScope = typeof globalThis & {
@@ -81,6 +83,49 @@ const layerStream = new LayerStream({
         ),
       ),
     ) as LayerLaneGraph;
+  },
+  zones: (cx, cz) => {
+    const currentWorld = world;
+    if (!currentWorld) throw new Error("World is not initialized.");
+    const bytes = new Uint8Array(getChunk(currentWorld, cx, cz)).slice();
+    let codes: Uint8Array;
+    let occupancy: Uint8Array | undefined;
+    try {
+      codes = decodeZones(bytes);
+    } catch (error) {
+      // An unknown section version is shown as "no data".
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      codes = new Uint8Array(0);
+    }
+    try {
+      occupancy = changeWorld(() => currentWorld.buildingOccupancyMask(cx, cz));
+    } catch (error) {
+      if (rejectionReason(error)?.code !== "unsupported_buildings_version")
+        throw error;
+    }
+    if (!residentChunks.has(`${cx},${cz}`)) currentWorld.releaseChunk(cx, cz);
+    return zoneField(codes, occupancy);
+  },
+  zonedChunks: () => {
+    if (!(world instanceof GeneratedWorld))
+      return [...residentChunks].map(
+        (key) => key.split(",").map(Number) as [number, number],
+      );
+    const coordinates = world.modifiedChunks();
+    const chunks: [number, number][] = [];
+    for (let index = 0; index < coordinates.length; index += 2)
+      chunks.push([coordinates[index]!, coordinates[index + 1]!]);
+    return chunks;
+  },
+  congestion: () => {
+    if (!(world instanceof GeneratedWorld)) return undefined;
+    try {
+      return JSON.parse(world.transitCongestionData()) as SegmentSpeed[];
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      // The traffic network is built after the first frames of a world.
+      return undefined;
+    }
   },
   post: (message, transfer) => workerScope.postMessage(message, transfer),
   onError: (error) => reportCommandFailure(error),
@@ -434,8 +479,6 @@ function postChunkData(
   kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[],
 ): void {
   if (activeWorldId === undefined) throw new Error("World is not initialized.");
-  if (kinds.includes("buildings") || kinds.includes("roads"))
-    layerStream.invalidate(cx, cz);
   const buffer = new Uint8Array(getChunk(currentWorld, cx, cz));
   let mask: Uint8Array<ArrayBuffer>;
   try {
@@ -540,9 +583,13 @@ function postChunkDeltas(
   tripDemandDirty ||= chunks.some(([, , kinds]) => kinds.includes("buildings"));
   postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {
-    if (kinds.length === 0 || !residentChunks.has(`${cx},${cz}`)) continue;
+    if (kinds.length === 0) continue;
+    // City totals of a layer also count chunks the client does not hold.
+    layerStream.invalidate(cx, cz);
+    if (!residentChunks.has(`${cx},${cz}`)) continue;
     postChunkData(world, cx, cz, kinds);
   }
+  if (chunks.length > 0) layerStream.poke();
   if (chunks.length > 0) {
     workerScope.postMessage({
       t: "worker.event",
@@ -1263,6 +1310,7 @@ async function handleMessage(input: unknown): Promise<void> {
         postChunkData(world, cx, cz, ["terrain"]);
         residentChunks.add(key);
       }
+      layerStream.poke();
       if (initial) {
         initial.chunksMs += performance.now() - started;
         scheduleBenchTransitPrebuild();
