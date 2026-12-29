@@ -32,6 +32,8 @@ export interface SavedWorldMetadata {
     };
     planet?: PlanetLocation;
     regional_locked?: boolean;
+    /** Growth catalog of the last session; absent in saves made before C-62. */
+    building_catalog_hash?: string;
     debug?: {
       trip_markers: readonly TripMarker[];
     };
@@ -110,6 +112,8 @@ function validateLegacySlot(record: unknown): record is LegacySlotRecord {
     typeof world.source.preset !== "string" ||
     (world.regional_locked !== undefined &&
       typeof world.regional_locked !== "boolean") ||
+    (world.building_catalog_hash !== undefined &&
+      typeof world.building_catalog_hash !== "string") ||
     (world.planet !== undefined &&
       (!Number.isFinite(world.planet.lat) ||
         Math.abs(world.planet.lat) > 90 ||

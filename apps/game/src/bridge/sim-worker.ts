@@ -34,6 +34,7 @@ import {
   isRoadResponseMessage,
   isSimulationControlCommand,
 } from "@vgdev/shared/worker-runtime";
+import { GROWTH_CATALOG_JSON } from "./growth-catalog";
 import { expandRoadTemplate, getBuiltInRoadTemplate } from "./road-templates";
 import { activeTrafficRegions } from "./traffic-view";
 
@@ -64,6 +65,7 @@ let trafficTimeScale: number = GAME_CONSTANTS.traffic.timeScales[0];
 let tripIntensity: number =
   GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
 let trafficLostSeconds = 0;
+let growthEnabled = false;
 
 type CommandPhase = Extract<LoadPhaseEvent["phase"], `command:${string}`>;
 let benchLoad:
@@ -465,7 +467,11 @@ function postHistoryIfChanged(
 
 /** Sends data for changed chunks the client holds and a delta for all of them. */
 function postChunkDeltas(
-  chunks: [number, number, ("terrain" | "roads" | "buildings" | "props" | "zones")[]][],
+  chunks: [
+    number,
+    number,
+    ("terrain" | "roads" | "buildings" | "props" | "zones")[],
+  ][],
 ): void {
   if (!world || activeWorldId === undefined)
     throw new Error("World is not initialized.");
@@ -482,6 +488,17 @@ function postChunkDeltas(
       ? [...kinds, "zones"]
       : kinds,
   ]);
+  // Growth places and removes buildings and fillers as a side effect of edits.
+  if (growthEnabled && world instanceof GeneratedWorld) {
+    const built = world.takeBuildingChanges();
+    for (let index = 0; index < built.length; index += 2) {
+      const [cx, cz] = [built[index], built[index + 1]];
+      const at = chunks.findIndex(([x, z]) => x === cx && z === cz);
+      if (at < 0) chunks.push([cx, cz, ["buildings"]]);
+      else if (!chunks[at][2].includes("buildings"))
+        chunks[at] = [cx, cz, [...chunks[at][2], "buildings"]];
+    }
+  }
   trafficNetworkDirty ||= chunks.some(([, , kinds]) => kinds.includes("roads"));
   postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {
@@ -504,9 +521,22 @@ function postChunkDeltas(
   }
 }
 
+/** Runs zone growth for the elapsed game time within its per-frame budget. */
+function runGrowth(currentWorld: GeneratedWorld, gameSeconds: number): void {
+  currentWorld.advanceGrowth(gameSeconds);
+  const deadline = performance.now() + GAME_CONSTANTS.zoneGrowth.budgetMs;
+  while (
+    changeWorld(() => currentWorld.growthWork()) &&
+    performance.now() < deadline
+  );
+  postChunkDeltas([]);
+}
+
 function postChangedChunks(
   changed: Int32Array,
-  kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[] = ["terrain"],
+  kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[] = [
+    "terrain",
+  ],
 ): void {
   if (changed.length % 2 !== 0) throw new Error("Invalid chunk change list.");
   const chunks: [
@@ -771,7 +801,11 @@ async function handleMessage(input: unknown): Promise<void> {
           source.trafficState.byteLength <=
             GAME_CONSTANTS.autosave.trafficSaveMaxBytes)) &&
       (source.regionalLocked === undefined ||
-        typeof source.regionalLocked === "boolean");
+        typeof source.regionalLocked === "boolean") &&
+      (source.growth === undefined ||
+        (isRecord(source.growth) &&
+          (source.growth.savedCatalogHash === undefined ||
+            typeof source.growth.savedCatalogHash === "string")));
     const validFlatSource = isRecord(source) && source.kind === "flat";
     if (
       typeof input.worldId !== "number" ||
@@ -850,6 +884,13 @@ async function handleMessage(input: unknown): Promise<void> {
       if (source?.kind === "generated" && source.tripMarkers !== undefined) {
         nextWorld.restoreTripMarkers(JSON.stringify(source.tripMarkers));
       }
+      // Set after the saved chunks and markers: growth compares them to the catalog.
+      if (source?.kind === "generated" && source.growth) {
+        (nextWorld as GeneratedWorld).setGrowthCatalog(
+          GROWTH_CATALOG_JSON,
+          source.growth.savedCatalogHash,
+        );
+      }
       pendingTrafficState =
         source?.kind === "generated" ? source.trafficState : undefined;
     } catch (error) {
@@ -868,6 +909,7 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     world?.free();
     world = nextWorld;
+    growthEnabled = source?.kind === "generated" && Boolean(source.growth);
     const ring =
       source?.kind === "generated"
         ? GAME_CONSTANTS.mapGenerator.fogRingChunks *
@@ -977,6 +1019,9 @@ async function handleMessage(input: unknown): Promise<void> {
         chunks,
         tripMarkers: JSON.parse(world.tripMarkers()),
         trafficState,
+        ...(growthEnabled
+          ? { growthCatalogHash: world.growthCatalogHash() }
+          : {}),
       },
       [
         ...chunks.map((chunk) => chunk.buffer),
@@ -1444,6 +1489,7 @@ async function handleMessage(input: unknown): Promise<void> {
       [buffer, vehicleIds.buffer],
     );
     if (firstBenchFrame) lastTrafficFrame = performance.now();
+    if (growthEnabled) runGrowth(currentWorld, elapsed * trafficTimeScale);
     return;
   }
 

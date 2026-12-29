@@ -68,6 +68,9 @@ const source = vi.hoisted(() => ({
     originZ: number;
   }[],
   restoredPresets: [] as string[],
+  growthHashes: [] as (string | undefined)[],
+  growthSeconds: [] as number[],
+  builtChunks: [] as number[],
   transitRebuilds: 0,
   transitControls: [] as { scale: number; intensity: number }[],
   transitFrames: [] as {
@@ -412,6 +415,21 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return new Int32Array();
     }
     setRegionalLocked() {}
+    setGrowthCatalog(_catalogJson: string, savedHash?: string) {
+      source.growthHashes.push(savedHash);
+    }
+    growthCatalogHash() {
+      return "catalog-hash";
+    }
+    advanceGrowth(seconds: number) {
+      source.growthSeconds.push(seconds);
+    }
+    growthWork() {
+      return false;
+    }
+    takeBuildingChanges() {
+      return Int32Array.from(source.builtChunks.splice(0));
+    }
     setTransitActiveRegions(regionsJson: string) {
       void regionsJson;
     }
@@ -636,6 +654,9 @@ afterEach(() => {
   source.roadRulerCalls.length = 0;
   source.templateCalls.length = 0;
   source.restoredPresets.length = 0;
+  source.growthHashes.length = 0;
+  source.growthSeconds.length = 0;
+  source.builtChunks.length = 0;
   source.transitRebuilds = 0;
   source.transitFrames.length = 0;
   vi.unstubAllGlobals();
@@ -1495,6 +1516,71 @@ it("restores an existing islands save without creating new highways", async () =
     expect(messages.some((message) => message.t === "world.ready")).toBe(true),
   );
   expect(source.restoredPresets).toEqual(["islands"]);
+});
+
+it("opens an old save with growth and reports grown chunks as building deltas", async () => {
+  const messages: WorkerToMainMessage[] = [];
+  let listener: ((event: MessageEvent<unknown>) => void) | undefined;
+  vi.stubGlobal(
+    "addEventListener",
+    (_type: string, handler: typeof listener) => {
+      listener = handler;
+    },
+  );
+  vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
+    messages.push(message);
+  });
+  await import("./sim-worker");
+  const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
+  send({
+    t: "world.init",
+    worldId: 0,
+    bounds: { minX: -64, minZ: -64, maxX: 63, maxZ: 63 },
+    source: {
+      kind: "generated",
+      seed: "42",
+      preset: "plain",
+      seaLevelSteps: 0,
+      savedChunks: [],
+      growth: {},
+    },
+  });
+  await vi.waitFor(() =>
+    expect(messages.some(({ t }) => t === "world.ready")).toBe(true),
+  );
+  expect(source.growthHashes).toEqual([undefined]);
+
+  const command = (value: unknown) =>
+    send({ t: "world.command", worldId: 0, command: value });
+  const frustum = new Float32Array(24);
+  frustum.set([1, 0, 0, 10, -1, 0, 0, 10, 0, 0, 1, 10, 0, 0, -1, 10], 8);
+  command({ t: "origin.set", chunk: [0, 0] });
+  command({
+    t: "view.update",
+    frustum,
+    cameraChunk: [0, 0],
+    cameraLocal: [0, 0, 0],
+  });
+  source.builtChunks.push(1, 2);
+  command({ t: "vehicles.request" });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual({
+      t: "world.delta",
+      worldId: 0,
+      chunks: [[1, 2, ["buildings"]]],
+    }),
+  );
+  expect(source.growthSeconds).toEqual([0]);
+
+  command({ t: "world.export", requestId: 0 });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        t: "world.export-result",
+        growthCatalogHash: "catalog-hash",
+      }),
+    ),
+  );
 });
 
 it("forwards the selected road level and rejects invalid flags", async () => {

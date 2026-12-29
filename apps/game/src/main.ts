@@ -161,6 +161,7 @@ type WorldStartOptions = Omit<NewWorldOptions, "preset"> & {
   preset: string;
   camera?: { x: number; z: number; alpha: number; viewHeight: number };
   planet?: PlanetLocation;
+  growthCatalogHash?: string;
 };
 
 interface BackgroundCityLoad {
@@ -617,6 +618,7 @@ function savedCityStartOptions(city: SavedCitySlot): WorldStartOptions {
     tripMarkers: world.debug?.trip_markers,
     seaLevelSteps: world.sea_level,
     regionalLocked: world.regional_locked ?? false,
+    growthCatalogHash: world.building_catalog_hash,
     cityName: city.name,
     ...(city.camera
       ? {
@@ -842,7 +844,8 @@ function flushAutosave(): Promise<void> {
     thumbnail: activeMiniMap?.createSnapshot(),
   };
   return queueAutosave(async () => {
-    const { chunks, tripMarkers, trafficState } = await client.exportWorld();
+    const { chunks, tripMarkers, trafficState, growthCatalogHash } =
+      await client.exportWorld();
     const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
     const halfMap = mapTiles / 2;
     const currentCity = savedCities.find((entry) => entry.id === city.id);
@@ -873,6 +876,9 @@ function flushAutosave(): Promise<void> {
         sea_level: seaLevelSteps,
         planet,
         regional_locked: regionalLocked,
+        ...(growthCatalogHash
+          ? { building_catalog_hash: growthCatalogHash }
+          : {}),
         source: { kind: "generated", seed, preset },
         debug: { trip_markers: tripMarkers },
       },
@@ -1084,6 +1090,11 @@ async function startGame(
       savedChunks: options?.savedChunks,
       tripMarkers: options?.tripMarkers,
       trafficState: options?.trafficState,
+      // Test and benchmark scenes stay static so their goldens and timings hold.
+      growth:
+        testScene === null && !benchTrafficScene
+          ? { savedCatalogHash: options?.growthCatalogHash }
+          : undefined,
     },
   });
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
@@ -2061,8 +2072,9 @@ async function startGame(
           onToolChange: (tool) => {
             tools?.cancel();
             demolitionTool?.setActive(tool === "demolish");
-            const zoneSelection =
-              tool?.match(/^zone-(residential|commercial|office|industrial)-(low|medium|high)$/);
+            const zoneSelection = tool?.match(
+              /^zone-(residential|commercial|office|industrial)-(low|medium|high)$/,
+            );
             if (tool === "zone-logistics") {
               zoneTool?.setSelection({ zone: "logistics", density: "one" });
             } else if (tool === "zone-mixed") {
@@ -2076,10 +2088,7 @@ async function startGame(
                     : "low";
               zoneTool?.setSelection({
                 zone: zoneSelection[1] as
-                  | "residential"
-                  | "commercial"
-                  | "office"
-                  | "industrial",
+                  "residential" | "commercial" | "office" | "industrial",
                 density,
               });
             } else if (tool === "zone-clear") {
@@ -2934,11 +2943,13 @@ async function startGame(
           "The simulation was lost and no matching autosave is available.",
         );
       }
-      const { chunks, tripMarkers } =
+      const { chunks, tripMarkers, growthCatalogHash } =
         restoreFromSave && savedSlot
           ? {
               chunks: savedSlot.metadata.chunks,
               tripMarkers: savedSlot.metadata.worldJson.debug?.trip_markers,
+              growthCatalogHash:
+                savedSlot.metadata.worldJson.building_catalog_hash,
             }
           : await client.exportWorld();
       if (restoreFromSave)
@@ -2963,6 +2974,7 @@ async function startGame(
           ...worldParameters,
           savedChunks: chunks,
           tripMarkers,
+          growthCatalogHash,
           camera: {
             x: target.x + savedOrigin[0],
             z: target.z + savedOrigin[1],

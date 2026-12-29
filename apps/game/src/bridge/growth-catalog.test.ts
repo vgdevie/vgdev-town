@@ -1,0 +1,41 @@
+import { expect, it } from "vitest";
+import { GROWTH_CATALOG_JSON, growthAssets } from "./growth-catalog";
+
+it("maps catalog gameplay fields for the simulation", () => {
+  expect(
+    growthAssets([
+      {
+        id: "core:building/x",
+        category: "office/low",
+        footprint: [2, 2],
+        status: "draft",
+        trip_profile: { jobs: 4 },
+      },
+    ]),
+  ).toEqual([
+    {
+      id: "core:building/x",
+      category: "office/low",
+      footprint: [2, 2],
+      growable: true,
+      approved: false,
+      income: [],
+      residents: 0,
+      jobs: 4,
+    },
+  ]);
+});
+
+it("offers approved homes from the real catalog", () => {
+  const assets = JSON.parse(GROWTH_CATALOG_JSON) as ReturnType<
+    typeof growthAssets
+  >;
+  expect(
+    assets.some(
+      (asset) =>
+        asset.approved &&
+        asset.category === "residential/low" &&
+        asset.residents > 0,
+    ),
+  ).toBe(true);
+});

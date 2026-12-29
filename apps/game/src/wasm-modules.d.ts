@@ -21,6 +21,11 @@ declare module "*sim_core.js" {
       maxZ: number,
     ): Int32Array;
     takeZoneChanges(): Int32Array;
+    setGrowthCatalog(catalogJson: string, savedHash?: string): void;
+    growthCatalogHash(): string;
+    advanceGrowth(seconds: number): void;
+    growthWork(): boolean;
+    takeBuildingChanges(): Int32Array;
     setTransitActiveRegions(regionsJson: string): void;
     transitVehicleIds(): BigUint64Array;
     transitCongestionData(): string;

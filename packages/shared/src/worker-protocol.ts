@@ -212,7 +212,13 @@ export type SimWorkerCommand =
   | {
       t: "zone.set";
       rect: { min: TileCoordinate; max: TileCoordinate };
-      zone: "residential" | "commercial" | "office" | "industrial" | "logistics" | "mixed";
+      zone:
+        | "residential"
+        | "commercial"
+        | "office"
+        | "industrial"
+        | "logistics"
+        | "mixed";
       density: "low" | "medium" | "high" | "one";
     }
   | {
@@ -364,6 +370,8 @@ export interface WorldInitMessage {
         savedChunks?: readonly SavedChunk[];
         tripMarkers?: readonly TripMarker[];
         trafficState?: ArrayBuffer;
+        /** Enables zone growth; the hash is the one stored in the save. */
+        growth?: { savedCatalogHash?: string };
       };
 }
 
@@ -403,6 +411,7 @@ export interface WorldExportMessage {
   chunks: readonly SavedChunk[];
   tripMarkers: readonly TripMarker[];
   trafficState?: ArrayBuffer;
+  growthCatalogHash?: string;
 }
 
 export interface DebugMarkersDataMessage {

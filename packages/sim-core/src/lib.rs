@@ -79,6 +79,48 @@ fn wasm_world_error(error: WorldError) -> JsValue {
     result
 }
 
+/// Zone growth and fillers: generated cities only.
+#[wasm_bindgen]
+impl GeneratedWorld {
+    /// Enables zone growth; `saved_hash` is the catalog hash stored in the save.
+    #[wasm_bindgen(js_name = setGrowthCatalog)]
+    pub fn set_growth_catalog(
+        &mut self,
+        catalog_json: &str,
+        saved_hash: Option<String>,
+    ) -> Result<(), JsValue> {
+        let assets: Vec<growth::GrowthAsset> = serde_json::from_str(catalog_json)
+            .map_err(|error| JsValue::from_str(&format!("invalid growth catalog: {error}")))?;
+        self.world.set_growth_seed(self.seed);
+        self.world.set_growth_catalog(assets);
+        self.world
+            .restore_growth_catalog_hash(saved_hash.as_deref());
+        Ok(())
+    }
+
+    /// Catalog hash to store in the save.
+    #[wasm_bindgen(js_name = growthCatalogHash)]
+    pub fn growth_catalog_hash(&self) -> String {
+        self.world.saved_growth_catalog_hash()
+    }
+
+    #[wasm_bindgen(js_name = advanceGrowth)]
+    pub fn advance_growth(&mut self, seconds: f64) {
+        self.world.advance_growth(seconds);
+    }
+
+    /// One bounded unit of zone growth; `true` while more work is pending.
+    #[wasm_bindgen(js_name = growthWork)]
+    pub fn growth_work(&mut self) -> Result<bool, JsValue> {
+        self.world.growth_work().map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = takeBuildingChanges)]
+    pub fn take_building_changes(&mut self) -> Vec<i32> {
+        flatten_chunks(self.world.take_building_changes())
+    }
+}
+
 fn trip_marker_kind(kind: &str) -> Result<TripMarkerKind, JsValue> {
     match kind {
         "home" => Ok(TripMarkerKind::Home),
