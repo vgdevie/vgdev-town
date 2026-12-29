@@ -322,6 +322,7 @@ export const GAME_CONSTANTS = {
     },
     cityTrips: {
       accessRadiusTiles: 2,
+      demandRefreshIntervalMs: 1000,
       unitsPerMarkerSize: [40, 40, 24, 16],
       passengerVehicleMix: [0.6, 0.35, 0.0, 0.05],
       commuteBeta: 0.006,

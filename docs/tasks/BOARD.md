@@ -216,7 +216,7 @@
 | [C-60](C-buildings/C-60.md) | Категории по плотности, `growable` и `income` у зданий | C | agent | — | standard | review |
 | [C-61](C-buildings/C-61.md) | Инструменты зон: панель, разметка, слой зон | C | agent | C-59, C-60 | standard | review |
 | [C-62](C-buildings/C-62.md) | Автозастройка зон и украшения остатков | C | agent | C-59, C-60 | heavy | review |
-| [C-63](C-buildings/C-63.md) | Здания как источники поездок | C | agent | C-60 | standard | todo |
+| [C-63](C-buildings/C-63.md) | Здания как источники поездок | C | agent | C-60 | standard | review |
 | [C-69](C-buildings/C-69.md) | Население: заселение, отъезд и хранение | C | agent | C-62, C-63 | heavy | todo |
 | [C-70](C-buildings/C-70.md) | Работа и время в пути | C | agent | C-69 | heavy | todo |
 | [C-71](C-buildings/C-71.md) | Спрос по зонам: расчёт, плашка и окно | C | agent | C-70 | standard | todo |

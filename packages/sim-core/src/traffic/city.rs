@@ -1,10 +1,8 @@
-//! City trip demand: commute, shopping and freight journeys between trip markers.
-use world_format::TripMarkerKind::{self, Depot, Home, Shop, Work};
-
+//! City trip demand: commute, shopping and freight journeys between markers and buildings.
 use super::routing::TreeRouteLookup;
 use super::*;
 use crate::constants::{grid, traffic::city_trips as config};
-use crate::roads::{allows_trip_access, TripSite};
+use crate::roads::{allows_trip_access, TripCapacity, TripSite, TripSourceId};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Purpose {
@@ -24,12 +22,13 @@ impl Purpose {
         Self::FreightBack,
     ];
 
-    fn has_origin(self, kind: TripMarkerKind) -> bool {
+    /// Capacity that generates departures of this purpose at a source.
+    fn origin_units(self, capacity: &TripCapacity) -> u32 {
         match self {
-            Self::CommuteOut | Self::Shopping => kind == Home,
-            Self::CommuteBack => kind == Work,
-            Self::FreightOut => kind == Depot,
-            Self::FreightBack => matches!(kind, Work | Shop),
+            Self::CommuteOut | Self::Shopping => capacity.residents,
+            Self::CommuteBack => capacity.jobs,
+            Self::FreightOut => capacity.depot,
+            Self::FreightBack => capacity.freight,
         }
     }
 
@@ -51,28 +50,30 @@ impl Purpose {
     }
 
     fn target_capacity(self, zone: &Zone) -> u32 {
-        match (self, zone.kind) {
-            (Self::CommuteOut, Work) => zone.units - zone.at_work - zone.reserved_jobs,
-            (Self::CommuteBack, Home) => zone.away - zone.reserved_returns,
-            (Self::Shopping, Shop)
-            | (Self::FreightOut, Shop | Work)
-            | (Self::FreightBack, Depot) => zone.units - zone.reserved_visits,
-            _ => 0,
+        let capacity = &zone.capacity;
+        match self {
+            Self::CommuteOut => capacity
+                .jobs
+                .saturating_sub(zone.at_work + zone.reserved_jobs),
+            Self::CommuteBack => zone.away.saturating_sub(zone.reserved_returns),
+            Self::Shopping => capacity.visitors.saturating_sub(zone.reserved_visits),
+            Self::FreightOut => capacity.freight.saturating_sub(zone.freight_reserved()),
+            Self::FreightBack => capacity.depot.saturating_sub(zone.freight_reserved()),
         }
     }
 
     fn can_depart(self, zone: &Zone) -> bool {
         match self {
-            Self::CommuteOut | Self::Shopping => zone.away < zone.units,
+            Self::CommuteOut | Self::Shopping => zone.away < zone.capacity.residents,
             Self::CommuteBack => zone.at_work > 0,
             Self::FreightOut | Self::FreightBack => true,
         }
     }
 
-    fn vehicle(self, sample: f64) -> VehicleType {
+    fn vehicle(self, mix: Option<[f64; 4]>, sample: f64) -> VehicleType {
         match self {
             Self::FreightOut | Self::FreightBack => VehicleType::Truck,
-            _ => vehicle_from_mix(&config::PASSENGER_VEHICLE_MIX, sample),
+            _ => vehicle_from_mix(&mix.unwrap_or(config::PASSENGER_VEHICLE_MIX), sample),
         }
     }
 }
@@ -181,20 +182,47 @@ impl CityTargets {
 }
 
 struct Zone {
-    marker: world_format::TripMarker,
-    kind: TripMarkerKind,
+    id: TripSourceId,
+    anchor: (f64, f64),
+    capacity: TripCapacity,
+    vehicle_mix: Option<[f64; 4]>,
     access: Option<Access>,
-    units: u32,
+    /// A demolished building kept only for journeys that still refer to it.
+    retired: bool,
     away: u32,
     at_work: u32,
     reserved_jobs: u32,
     reserved_returns: u32,
     reserved_visits: u32,
+    reserved_freight: u32,
     departed: u64,
     arrived: u64,
     offscreen: u64,
     lost: u64,
     no_target: u64,
+}
+
+impl Zone {
+    fn is_building(&self) -> bool {
+        matches!(self.id, TripSourceId::Building { .. })
+    }
+
+    /// A marker shares one reservation pool between shoppers and freight.
+    fn freight_reserved(&self) -> u32 {
+        if self.is_building() {
+            self.reserved_freight
+        } else {
+            self.reserved_visits
+        }
+    }
+
+    fn freight_reservation(&mut self) -> &mut u32 {
+        if self.is_building() {
+            &mut self.reserved_freight
+        } else {
+            &mut self.reserved_visits
+        }
+    }
 }
 
 struct Departure {
@@ -260,9 +288,12 @@ impl CityDemand {
         self.pending_routes
     }
 
+    /// Lanes that split road graph edges. Buildings never add stops, so their
+    /// changes leave the road graph untouched.
     pub(super) fn route_stops(&self) -> Vec<usize> {
         self.zones
             .iter()
+            .filter(|zone| !zone.is_building())
             .filter_map(|zone| zone.access.map(|access| access.lane))
             .collect()
     }
@@ -273,7 +304,14 @@ impl CityDemand {
             let Some(access) = zone.access else {
                 continue;
             };
-            *capacities.entry(access.lane).or_default() += u64::from(zone.units);
+            let capacity = &zone.capacity;
+            let units = capacity
+                .residents
+                .max(capacity.jobs)
+                .max(capacity.visitors)
+                .max(capacity.depot)
+                .max(capacity.freight);
+            *capacities.entry(access.lane).or_default() += u64::from(units);
         }
         capacities.into_iter().collect()
     }
@@ -289,7 +327,10 @@ impl CityDemand {
                 self.zones[trip.from].at_work -= 1;
                 self.zones[trip.to].reserved_returns += 1;
             }
-            _ => self.zones[trip.to].reserved_visits += 1,
+            Purpose::Shopping => self.zones[trip.to].reserved_visits += 1,
+            Purpose::FreightOut | Purpose::FreightBack => {
+                *self.zones[trip.to].freight_reservation() += 1;
+            }
         }
         self.targets.update(trip.from, &self.zones[trip.from]);
         self.targets.update(trip.to, &self.zones[trip.to]);
@@ -297,6 +338,8 @@ impl CityDemand {
 
     fn finish(&mut self, trip: Journey, outcome: Arrival) {
         let reached = !matches!(outcome, Arrival::Lost);
+        // A demolished workplace or home sends the commuter straight back.
+        let demolished = self.zones[trip.from].retired || self.zones[trip.to].retired;
         let destination = &mut self.zones[trip.to];
         match outcome {
             Arrival::Reached => destination.arrived += 1,
@@ -306,7 +349,7 @@ impl CityDemand {
         match trip.purpose {
             Purpose::CommuteOut => {
                 destination.reserved_jobs -= 1;
-                if reached {
+                if reached && !demolished {
                     destination.at_work += 1;
                 } else {
                     self.zones[trip.from].away -= 1;
@@ -316,14 +359,66 @@ impl CityDemand {
                 destination.reserved_returns -= 1;
                 destination.away -= 1;
             }
-            _ => destination.reserved_visits -= 1,
+            Purpose::Shopping => destination.reserved_visits -= 1,
+            Purpose::FreightOut | Purpose::FreightBack => *destination.freight_reservation() -= 1,
         }
         self.targets.update(trip.from, &self.zones[trip.from]);
         self.targets.update(trip.to, &self.zones[trip.to]);
     }
 }
 
+/// Removes the commuters that a demolished building employed or housed, so
+/// they neither stay away forever nor keep a workplace occupied.
+fn release_commuters(zones: &mut [Zone], removed: &[usize], in_flight: &[Option<Journey>]) {
+    if removed.is_empty() {
+        return;
+    }
+    let mut outbound = vec![0_u32; zones.len()];
+    for trip in in_flight.iter().flatten() {
+        if trip.purpose == Purpose::CommuteOut {
+            outbound[trip.from] += 1;
+        }
+    }
+    let working = |zones: &[Zone], home: usize| {
+        zones[home]
+            .away
+            .saturating_sub(zones[home].reserved_returns + outbound[home])
+    };
+    // Which commuter fills which job is not stored: release them in zone order.
+    let (mut next_home, mut next_work) = (0, 0);
+    for &index in removed {
+        let mut jobs = std::mem::take(&mut zones[index].at_work);
+        while jobs > 0 && next_home < zones.len() {
+            let released = working(zones, next_home).min(jobs);
+            zones[next_home].away -= released;
+            jobs -= released;
+            if jobs > 0 {
+                next_home += 1;
+            }
+        }
+        let mut residents = working(zones, index);
+        zones[index].away -= residents;
+        while residents > 0 && next_work < zones.len() {
+            let released = zones[next_work].at_work.min(residents);
+            zones[next_work].at_work -= released;
+            residents -= released;
+            if residents > 0 {
+                next_work += 1;
+            }
+        }
+    }
+}
+
 impl TrafficSimulation {
+    /// Buildings without a road that trips can use: the «нет связи» flag.
+    pub(crate) fn unlinked_buildings(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        self.city
+            .zones
+            .iter()
+            .filter(|zone| zone.is_building() && !zone.retired && zone.access.is_none())
+            .map(|zone| zone.anchor)
+    }
+
     pub(crate) fn configure_city_trips(&mut self, sites: Vec<TripSite>) {
         self.route_planner.cancel_search();
         let old_stops = self.city.route_stops();
@@ -341,15 +436,14 @@ impl TrafficSimulation {
         let mut zones: Vec<_> = sites
             .into_iter()
             .map(|site| {
-                let kind = site.marker.kind;
                 let access = site.road.and_then(|((x, z), prefix)| {
                     let center = GraphPoint {
                         x: (f64::from(x) + 0.5) * tile_size,
                         y: 0.0,
                         z: (f64::from(z) + 0.5) * tile_size,
                     };
-                    let marker_x = (f64::from(site.marker.x) + 0.5) * tile_size;
-                    let marker_z = (f64::from(site.marker.z) + 0.5) * tile_size;
+                    let anchor_x = site.anchor.0 * tile_size;
+                    let anchor_z = site.anchor.1 * tile_size;
                     let mut best: Option<(f64, Access)> = None;
                     for (_, &lane) in lane_ids
                         .range(prefix.as_str()..)
@@ -357,30 +451,26 @@ impl TrafficSimulation {
                     {
                         let position = closest_distance_along_lane(&self.lanes[lane], center);
                         let (point, _, _, _) = sample_lane(&self.lanes[lane], position);
-                        let distance = (point.x - marker_x).hypot(point.z - marker_z);
+                        let distance = (point.x - anchor_x).hypot(point.z - anchor_z);
                         if best.is_none_or(|(previous, _)| distance < previous) {
                             best = Some((distance, Access { lane, position }));
                         }
                     }
                     best.map(|(_, access)| access)
                 });
-                let unit_index = match kind {
-                    Home => 0,
-                    Work => 1,
-                    Shop => 2,
-                    Depot => 3,
-                };
                 Zone {
-                    kind,
+                    id: site.id,
+                    anchor: site.anchor,
+                    capacity: site.capacity,
+                    vehicle_mix: site.vehicle_mix,
                     access,
-                    units: config::UNITS_PER_MARKER_SIZE[unit_index] as u32
-                        * u32::from(site.marker.size),
-                    marker: site.marker,
+                    retired: false,
                     away: 0,
                     at_work: 0,
                     reserved_jobs: 0,
                     reserved_returns: 0,
                     reserved_visits: 0,
+                    reserved_freight: 0,
                     departed: 0,
                     arrived: 0,
                     offscreen: 0,
@@ -391,14 +481,30 @@ impl TrafficSimulation {
             .collect();
         let mut previous = std::mem::take(&mut self.city);
         let mut remap = vec![None; previous.zones.len()];
+        let mut old_ids: BTreeMap<_, _> = previous
+            .zones
+            .iter()
+            .enumerate()
+            .filter(|(_, zone)| !zone.retired)
+            .map(|(index, zone)| (zone.id.clone(), index))
+            .collect();
+        let matched: Vec<_> = zones.iter().map(|zone| old_ids.remove(&zone.id)).collect();
+        let removed: Vec<_> = {
+            let mut removed: Vec<_> = old_ids
+                .into_values()
+                .filter(|&index| previous.zones[index].is_building())
+                .collect();
+            removed.sort_unstable();
+            removed
+        };
+        release_commuters(&mut previous.zones, &removed, &previous.in_flight);
         let mut old_zones: Vec<_> = previous.zones.into_iter().map(Some).collect();
-        for (index, zone) in zones.iter_mut().enumerate() {
-            if let Some(old_index) = old_zones
-                .iter()
-                .position(|old| old.as_ref().is_some_and(|old| old.marker == zone.marker))
-            {
+        for (index, (zone, old_index)) in zones.iter_mut().zip(matched).enumerate() {
+            if let Some(old_index) = old_index {
                 let mut old = old_zones[old_index].take().expect("matched zone");
                 old.access = zone.access;
+                old.capacity = zone.capacity;
+                old.vehicle_mix = zone.vehicle_mix;
                 *zone = old;
                 remap[old_index] = Some(index);
             }
@@ -409,6 +515,7 @@ impl TrafficSimulation {
                 if remap[endpoint].is_none() {
                     let mut zone = old_zones[endpoint].take().expect("journey endpoint");
                     zone.access = None;
+                    zone.retired = zone.is_building();
                     remap[endpoint] = Some(zones.len());
                     zones.push(zone);
                 }
@@ -418,24 +525,23 @@ impl TrafficSimulation {
             trip.from = remap[trip.from].expect("retained origin");
             trip.to = remap[trip.to].expect("retained destination");
         }
+        let mut credits: BTreeMap<_, _> = previous
+            .departures
+            .iter()
+            .filter_map(|old| Some(((remap[old.from]?, old.purpose as usize), old.credit)))
+            .collect();
         let mut departures = Vec::new();
         for purpose in Purpose::ALL {
             let curve = purpose.curve();
             let tick_rate = curve.len() as f64 * traffic_constants::SIMULATION_STEP_SECONDS
                 / (curve.iter().sum::<f64>() * f64::from(traffic_constants::GAME_DAY_SECONDS));
             departures.extend(zones.iter().enumerate().filter_map(|(from, zone)| {
-                (zone.access.is_some() && purpose.has_origin(zone.kind)).then_some(Departure {
+                let units = purpose.origin_units(&zone.capacity);
+                (zone.access.is_some() && units > 0).then(|| Departure {
                     from,
                     purpose,
-                    credit: previous
-                        .departures
-                        .iter()
-                        .find_map(|old| {
-                            (remap[old.from] == Some(from) && old.purpose == purpose)
-                                .then_some(old.credit)
-                        })
-                        .unwrap_or(0.0),
-                    tick_rate: f64::from(zone.units) * tick_rate,
+                    credit: credits.remove(&(from, purpose as usize)).unwrap_or(0.0),
+                    tick_rate: f64::from(units) * tick_rate,
                     pending: false,
                 })
             }));
@@ -444,13 +550,21 @@ impl TrafficSimulation {
         if !departures.is_empty() {
             in_flight.resize(self.capacity, None);
         }
+        // Building changes keep arriving while loaded regions still warm up.
+        let mut warm_regions = previous.warm_regions;
+        for (_, index) in &mut warm_regions {
+            *index = (*index).min(departures.len());
+        }
+        if departures.is_empty() {
+            warm_regions.clear();
+        }
         self.city = CityDemand {
             targets: CityTargets::new(&zones),
             zones,
+            next_departure: previous.next_departure % departures.len().max(1),
             departures,
-            next_departure: 0,
             in_flight,
-            warm_regions: VecDeque::new(),
+            warm_regions,
             pending_routes: 0,
         };
         if old_stops != self.city.route_stops() {
@@ -523,7 +637,8 @@ impl TrafficSimulation {
             let Some(mut target) = self.city_target(from, purpose, sample) else {
                 continue;
             };
-            let vehicle = purpose.vehicle(self.random_unit());
+            let mix = self.city.zones[from].vehicle_mix;
+            let vehicle = purpose.vehicle(mix, self.random_unit());
             for _ in 0..traffic_constants::WARM_START_ROUTE_SEARCHES_PER_FRAME {
                 if self.route_planner.has_ready_tree(target.1.lane, vehicle) || now_ms() >= deadline
                 {
@@ -676,7 +791,7 @@ impl TrafficSimulation {
                 source.credit = 0.0;
             } else {
                 source.credit = (source.credit + factor * source.tick_rate * self.trip_intensity)
-                    .min(f64::from(zone.units));
+                    .min(f64::from(source.purpose.origin_units(&zone.capacity)));
             }
         }
         for _ in 0..count {
@@ -708,7 +823,8 @@ impl TrafficSimulation {
                 self.city.departures[index].credit -= 1.0;
                 continue;
             };
-            let vehicle = purpose.vehicle(self.random_unit());
+            let mix = self.city.zones[from].vehicle_mix;
+            let vehicle = purpose.vehicle(mix, self.random_unit());
             let bias =
                 (self.random_unit() * 2.0 - 1.0) * traffic_constants::ROUTE_DRIVER_BIAS_SIGMA;
             let acceptance_sample = self.random_unit();
@@ -866,9 +982,21 @@ impl TrafficSimulation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::growth::GrowthAsset;
     use crate::roads::{RoadHeightMode, TrafficNetwork};
     use crate::world::{ChunkWorld, FlatSource, WorldBounds};
     use world_format::TripMarker;
+    use world_format::TripMarkerKind::{self, Depot, Home, Shop, Work};
+
+    fn kind(zone: &Zone) -> TripMarkerKind {
+        match zone.id {
+            TripSourceId::Marker { kind, .. } => [Home, Work, Shop, Depot]
+                .into_iter()
+                .find(|&candidate| candidate as u8 == kind)
+                .expect("marker kind"),
+            TripSourceId::Building { .. } => panic!("not a marker"),
+        }
+    }
 
     fn marked_world(markers: &[(i32, i32, TripMarkerKind, u8)]) -> ChunkWorld<FlatSource> {
         let mut world = ChunkWorld::new(
@@ -932,7 +1060,7 @@ mod tests {
                 panic!("expected two zones");
             };
             assert_eq!(work.reserved_jobs, 0);
-            assert!(work.at_work > 0 && work.at_work <= work.units);
+            assert!(work.at_work > 0 && work.at_work <= work.capacity.jobs);
             assert_eq!(home.departed, u64::from(work.at_work));
             assert_eq!(work.arrived, home.departed);
             assert_eq!(home.away, work.at_work);
@@ -959,10 +1087,10 @@ mod tests {
             .unwrap();
         let mut sim = simulation(&world, 42);
         let purpose = Purpose::CommuteOut;
-        assert_eq!(sim.city.zones[0].kind, Home);
+        assert_eq!(kind(&sim.city.zones[0]), Home);
         assert!(sim.city.targets.select(0, purpose, 0.0).is_some());
         sim.city.zones[1].access = sim.city.zones[0].access;
-        sim.city.zones[2].units = 1;
+        sim.city.zones[2].capacity.jobs = 1;
         sim.city.targets = CityTargets::new(&sim.city.zones);
         let (to, finish) = sim.city_target(0, purpose, 0.0).unwrap();
         assert_eq!(to, 2);
@@ -1055,7 +1183,7 @@ mod tests {
             .city
             .zones
             .iter()
-            .any(|zone| zone.kind == Shop && zone.access.is_some()));
+            .any(|zone| kind(zone) == Shop && zone.access.is_some()));
         assert_eq!(sim.state_hash(), hash);
         assert_eq!(sim.interpolated_frame().unwrap(), frame);
         world.remove_trip_marker(0, 1).unwrap();
@@ -1067,14 +1195,14 @@ mod tests {
             .city
             .zones
             .iter()
-            .position(|zone| zone.kind == Work)
+            .position(|zone| kind(zone) == Work)
             .unwrap();
         assert_eq!(sim.city.zones[work].reserved_jobs, warmed);
         assert!(sim
             .city
             .departures
             .iter()
-            .all(|departure| { sim.city.zones[departure.from].kind != Home }));
+            .all(|departure| { kind(&sim.city.zones[departure.from]) != Home }));
 
         let graph = world.traffic_network(42, true).unwrap().graph;
         world.remove_trip_marker(25, 1).unwrap();
@@ -1090,7 +1218,7 @@ mod tests {
             .city
             .zones
             .iter()
-            .position(|zone| zone.kind == Work)
+            .position(|zone| kind(zone) == Work)
             .unwrap();
         let trips = sim.next_vehicle_id;
         sim.set_trip_intensity(0.0).unwrap();
@@ -1148,5 +1276,231 @@ mod tests {
         assert_eq!(sim.city.zones[2].departed, 0);
         assert!(sim.city.zones[1].offscreen > 0);
         assert_eq!(sim.city.zones[1].offscreen, sim.city.zones[0].departed);
+    }
+
+    fn town_assets() -> Vec<GrowthAsset> {
+        serde_json::from_str(
+            r#"[
+                {"id":"test:b/house","category":"residential/low","footprint":[2,2],
+                 "tripProfile":{"residents":8}},
+                {"id":"test:b/factory","category":"industrial/light","footprint":[2,2],
+                 "tripProfile":{"jobs":6,"freight":1,
+                                "vehicle_mix":{"car_a":0,"car_b":3,"truck":1}}},
+                {"id":"test:b/mixed","category":"mixed/medium","footprint":[2,2],
+                 "tripProfile":{"residents":4,"jobs":1,"visitors":5}},
+                {"id":"test:b/hut","category":"residential/low","footprint":[1,1],
+                 "tripProfile":{"residents":1}}
+            ]"#,
+        )
+        .unwrap()
+    }
+
+    /// A street along `z = 0` and a catalog of a house, a factory and a mixed block.
+    fn town() -> ChunkWorld<FlatSource> {
+        let mut world = marked_world(&[]);
+        let assets = town_assets();
+        assert_eq!(
+            assets[1].trip_profile.vehicle_mix(),
+            Some([0.0, 0.75, 0.25, 0.0])
+        );
+        world.set_growth_catalog(assets);
+        world
+            .build_road_path(&[(-12, 0), (12, 0)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        world
+    }
+
+    fn place(world: &mut ChunkWorld<FlatSource>, name: &str, x: i32, z: i32) {
+        let size = if name == "hut" { (1, 1) } else { (2, 2) };
+        for (dx, dz) in [(-1, -1), (-1, 2), (2, -1), (2, 2)] {
+            world
+                .get((x + dx).div_euclid(16), (z + dz).div_euclid(16))
+                .unwrap();
+        }
+        world
+            .place_building(&format!("test:b/{name}"), size, (x, z), 0)
+            .unwrap();
+    }
+
+    fn zone_of<'a>(sim: &'a TrafficSimulation, name: &str) -> &'a Zone {
+        let id = format!("test:b/{name}");
+        sim.city
+            .zones
+            .iter()
+            .find(|zone| {
+                !zone.retired
+                    && matches!(&zone.id, TripSourceId::Building { asset_id, .. } if *asset_id == id)
+            })
+            .expect("building zone")
+    }
+
+    #[test]
+    fn buildings_alone_drive_commuters_to_work_and_back() {
+        let mut world = town();
+        place(&mut world, "house", -8, 1);
+        place(&mut world, "factory", 6, -2);
+        let run = || {
+            let mut sim = simulation(&world, 7);
+            sim.game_time_seconds = hour(5.0);
+            sim.advance(hour(9.0), [0.0; 3]).unwrap();
+            let employed = zone_of(&sim, "factory").at_work;
+            assert!(employed > 0 && employed <= 6);
+            assert_eq!(zone_of(&sim, "house").away, employed);
+            sim.advance(hour(10.0), [0.0; 3]).unwrap();
+            assert!(zone_of(&sim, "house").arrived > 0);
+            assert!(zone_of(&sim, "factory").departed > 0);
+            sim.state_hash()
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn a_mixed_building_is_a_home_and_a_shop_at_once() {
+        let mut world = town();
+        place(&mut world, "mixed", -2, 1);
+        let sim = simulation(&world, 7);
+        let zone = zone_of(&sim, "mixed");
+        assert_eq!(zone.capacity.residents, 4);
+        assert_eq!(zone.capacity.visitors, 5);
+        assert!(sim
+            .city
+            .departures
+            .iter()
+            .any(|departure| departure.purpose == Purpose::Shopping));
+    }
+
+    #[test]
+    fn buildings_without_a_road_are_reported_unlinked() {
+        let mut world = town();
+        place(&mut world, "house", -8, 1);
+        place(&mut world, "factory", 6, 10);
+        let sim = simulation(&world, 7);
+        assert_eq!(sim.unlinked_buildings().collect::<Vec<_>>(), [(7.0, 11.0)]);
+    }
+
+    #[test]
+    fn demolishing_the_workplace_during_a_trip_loses_no_vehicle_or_commuter() {
+        let mut world = town();
+        place(&mut world, "house", -8, 1);
+        place(&mut world, "factory", 6, -2);
+        let graph = world.traffic_network(7, false).unwrap().graph;
+        let mut sim = simulation(&world, 7);
+        sim.game_time_seconds = hour(7.0);
+        for _ in 0..600 {
+            if sim.active_count() > 0 {
+                break;
+            }
+            sim.advance(0.1, [0.0; 3]).unwrap();
+        }
+        let vehicles = sim.active_count();
+        assert!(vehicles > 0);
+        let hash = sim.state_hash();
+        world.remove_building(6, -2).unwrap();
+        sim.configure_city_trips(world.current_trip_sites().unwrap());
+        assert_eq!(sim.state_hash(), hash, "vehicles survive the demolition");
+        assert_eq!(sim.active_count(), vehicles);
+        assert_eq!(world.traffic_network(7, true).unwrap().graph, graph);
+        sim.advance(hour(3.0), [0.0; 3]).unwrap();
+        assert_eq!(zone_of(&sim, "house").away, 0);
+    }
+
+    #[test]
+    fn a_thousand_building_changes_keep_the_road_graph() {
+        let mut world = town();
+        place(&mut world, "house", -8, 1);
+        place(&mut world, "factory", 6, -2);
+        let network = world.traffic_network(7, false).unwrap();
+        let mut sim = simulation(&world, 7);
+        let stops = sim.city.route_stops();
+        assert!(stops.is_empty());
+        for change in 0..1000 {
+            let x = -5 + change / 2 % 8;
+            if change % 2 == 0 {
+                place(&mut world, "hut", x, 1);
+            } else {
+                world.remove_building(x, 1).unwrap();
+            }
+            sim.configure_city_trips(world.current_trip_sites().unwrap());
+        }
+        assert_eq!(world.traffic_network(7, true).unwrap().graph, network.graph);
+        assert_eq!(sim.city.route_stops(), stops);
+        assert_eq!(sim.city.zones.len(), 2);
+    }
+
+    /// `cargo test --release -p sim-core trip_demand_on_five_thousand -- --ignored --nocapture`
+    #[test]
+    #[ignore = "timing report, run by hand in release"]
+    fn trip_demand_on_five_thousand_buildings() {
+        let mut world = ChunkWorld::new(
+            WorldBounds {
+                min_x: -256,
+                min_z: -256,
+                max_x: 255,
+                max_z: 255,
+            },
+            FlatSource::new().unwrap(),
+        )
+        .unwrap();
+        world.set_growth_catalog(town_assets());
+        let mut buildings = 0;
+        for row in 0..50 {
+            let z = -150 + row * 6;
+            world
+                .build_road_path(
+                    &[(-101, z), (101, z)],
+                    "street",
+                    RoadHeightMode::Follow,
+                    0.0,
+                )
+                .unwrap();
+            for column in 0..100 {
+                let id = if column % 4 == 0 { "factory" } else { "house" };
+                place(&mut world, id, -100 + column * 2, z + 1);
+                buildings += 1;
+            }
+        }
+        for x in [-101, 101] {
+            world
+                .build_road_path(
+                    &[(x, -150), (x, 144)],
+                    "street",
+                    RoadHeightMode::Follow,
+                    0.0,
+                )
+                .unwrap();
+        }
+        let started = diagnostic_now_ms();
+        let network = world.traffic_network(7, false).unwrap();
+        println!("network: {:.0} ms", diagnostic_now_ms() - started);
+        let mut sim = TrafficSimulation::new(network.graph, 7, 2000).unwrap();
+        let started = diagnostic_now_ms();
+        sim.configure_city_trips(network.sites);
+        println!(
+            "{buildings} buildings, first configure: {:.0} ms",
+            diagnostic_now_ms() - started
+        );
+        let started = diagnostic_now_ms();
+        let sites = world.current_trip_sites().unwrap();
+        println!("sites refresh: {:.1} ms", diagnostic_now_ms() - started);
+        let started = diagnostic_now_ms();
+        sim.configure_city_trips(sites);
+        println!("configure refresh: {:.1} ms", diagnostic_now_ms() - started);
+        sim.game_time_seconds = hour(8.0);
+        let ticks = 600;
+        let mut generation = 0.0;
+        let trips = sim.next_vehicle_id;
+        for _ in 0..ticks {
+            let mut budget = traffic_constants::TRIPS_PER_TICK;
+            let started = diagnostic_now_ms();
+            sim.spawn_city_trips(&mut budget);
+            generation += diagnostic_now_ms() - started;
+            sim.advance(0.1, [0.0; 3]).unwrap();
+        }
+        println!(
+            "generation: {:.3} ms per tick, {} trips, {} vehicles",
+            generation / f64::from(ticks),
+            sim.next_vehicle_id - trips,
+            sim.active_count()
+        );
     }
 }

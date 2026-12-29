@@ -1160,6 +1160,31 @@ impl GeneratedWorld {
         Ok(disconnected)
     }
 
+    /// Applies building changes to trip demand without rebuilding the lane graph.
+    /// Returns `false` when there is no graph yet and `rebuildTransit` is needed.
+    #[wasm_bindgen(js_name = refreshTripDemand)]
+    pub fn refresh_trip_demand(&mut self) -> Result<bool, JsValue> {
+        let Some(transit) = &mut self.transit else {
+            return Ok(false);
+        };
+        if self.transit_graph.as_ref() == Some(&roads::LaneGraph::default()) {
+            return Ok(false);
+        }
+        let sites = self.world.current_trip_sites().map_err(wasm_world_error)?;
+        transit.configure_city_trips(sites);
+        Ok(true)
+    }
+
+    /// Tile centres `[x, z, …]` of buildings that no trip can reach.
+    #[wasm_bindgen(js_name = unlinkedBuildings)]
+    pub fn unlinked_buildings(&self) -> Vec<f64> {
+        self.transit
+            .iter()
+            .flat_map(traffic::TrafficSimulation::unlinked_buildings)
+            .flat_map(|(x, z)| [x, z])
+            .collect()
+    }
+
     #[wasm_bindgen(js_name = transitGraphBuildMs)]
     pub fn transit_graph_build_ms(&self) -> Vec<f64> {
         self.transit_graph_build_ms.to_vec()

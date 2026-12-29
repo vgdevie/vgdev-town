@@ -72,6 +72,8 @@ const source = vi.hoisted(() => ({
   growthSeconds: [] as number[],
   builtChunks: [] as number[],
   transitRebuilds: 0,
+  demandRefreshes: 0,
+  demandRefreshFails: false,
   transitControls: [] as { scale: number; intensity: number }[],
   transitFrames: [] as {
     elapsed: number;
@@ -430,6 +432,13 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     takeBuildingChanges() {
       return Int32Array.from(source.builtChunks.splice(0));
     }
+    refreshTripDemand() {
+      source.demandRefreshes++;
+      return !source.demandRefreshFails;
+    }
+    unlinkedBuildings() {
+      return Float64Array.of(1.5, 2.5);
+    }
     setTransitActiveRegions(regionsJson: string) {
       void regionsJson;
     }
@@ -658,6 +667,8 @@ afterEach(() => {
   source.growthSeconds.length = 0;
   source.builtChunks.length = 0;
   source.transitRebuilds = 0;
+  source.demandRefreshes = 0;
+  source.demandRefreshFails = false;
   source.transitFrames.length = 0;
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -1530,6 +1541,7 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
   vi.stubGlobal("postMessage", (message: WorkerToMainMessage) => {
     messages.push(message);
   });
+  const clock = vi.spyOn(performance, "now").mockReturnValue(100);
   await import("./sim-worker");
   const send = (data: unknown) => listener?.({ data } as MessageEvent<unknown>);
   send({
@@ -1572,6 +1584,31 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
   );
   expect(source.growthSeconds).toEqual([0]);
 
+  // Building changes refresh trip demand, at most once per interval, and never
+  // rebuild the road network.
+  const frames = async (count: number) => {
+    command({ t: "vehicles.request" });
+    await vi.waitFor(() => expect(source.transitFrames).toHaveLength(count));
+  };
+  await vi.waitFor(() => expect(source.transitFrames).toHaveLength(1));
+  await frames(2);
+  expect([source.demandRefreshes, source.transitRebuilds]).toEqual([1, 1]);
+  source.builtChunks.push(1, 2);
+  await frames(3);
+  await frames(4);
+  expect(source.demandRefreshes).toBe(1);
+  clock.mockReturnValue(5000);
+  source.demandRefreshFails = true;
+  await frames(5);
+  expect([source.demandRefreshes, source.transitRebuilds]).toEqual([2, 2]);
+  command({ t: "debug.traffic", layers: [] });
+  await vi.waitFor(() =>
+    expect(
+      messages.find((message) => message.t === "debug.traffic.data")?.data
+        .unlinkedBuildings,
+    ).toEqual([[1.5, 2.5]]),
+  );
+  clock.mockRestore();
   command({ t: "world.export", requestId: 0 });
   await vi.waitFor(() =>
     expect(messages).toContainEqual(

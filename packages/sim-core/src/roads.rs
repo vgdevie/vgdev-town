@@ -4,10 +4,11 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use world_format::{
     decode_chunk, decode_roads_section, encode_chunk, encode_roads_section, ChunkData,
-    RoadPieceInstance, RoadSection, TripMarker, CHUNK_SIDE,
+    RoadPieceInstance, RoadSection, TripMarkerKind, CHUNK_SIDE,
 };
 
-use crate::constants::traffic::city_trips::ACCESS_RADIUS_TILES;
+use crate::buildings::PlacedBuilding;
+use crate::constants::traffic::city_trips::{self as trip_config, ACCESS_RADIUS_TILES};
 use crate::layers::TileLayer;
 #[cfg(test)]
 use crate::road_catalog::RoadCatalog;
@@ -70,9 +71,43 @@ pub struct PlacedRoad {
     pub overrides_index: u16,
 }
 
+/// Identity of a trip source across reconfigurations.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum TripSourceId {
+    Marker { x: i32, z: i32, kind: u8, size: u8 },
+    Building { x: i32, z: i32, asset_id: String },
+}
+
+/// Trip capacities of one source; a building may have several roles at once.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct TripCapacity {
+    /// Homes: origins of morning and shopping trips.
+    pub residents: u32,
+    /// Workplaces: morning targets and evening origins.
+    pub jobs: u32,
+    /// Shopping targets.
+    pub visitors: u32,
+    /// Freight depot side of `depot ↔ shop/work`.
+    pub depot: u32,
+    /// Shop or workplace side of `depot ↔ shop/work`.
+    pub freight: u32,
+}
+
 pub(crate) struct TripSite {
-    pub marker: TripMarker,
+    pub id: TripSourceId,
+    /// Point in tiles that picks the closest lane of the access road.
+    pub anchor: (f64, f64),
+    pub capacity: TripCapacity,
+    pub vehicle_mix: Option<[f64; 4]>,
     pub road: Option<((i32, i32), String)>,
+}
+
+#[derive(Default)]
+struct TrafficScan {
+    roads: Vec<PlacedRoad>,
+    controls: BTreeMap<PlacedRoad, String>,
+    gate_candidates: Vec<PlacedRoad>,
+    buildings: Vec<PlacedBuilding>,
 }
 
 pub(crate) struct TrafficNetwork {
@@ -88,13 +123,21 @@ pub(crate) fn allows_trip_access(profile: &str) -> bool {
     )
 }
 
-fn trip_access_tiles(x: i32, z: i32) -> impl Iterator<Item = (i32, i32, u32)> {
+/// Tiles around a footprint within the access radius, with their grid distance.
+fn trip_access_tiles(
+    (x, z): (i32, i32),
+    (width, depth): (i32, i32),
+) -> impl Iterator<Item = (i32, i32, u32)> {
     let radius = ACCESS_RADIUS_TILES;
-    (-radius..=radius).flat_map(move |dx| {
-        let remaining = radius - dx.abs();
-        (-remaining..=remaining).filter_map(move |dz| {
-            let distance = dx.unsigned_abs() + dz.unsigned_abs();
-            (distance != 0).then_some((x.checked_add(dx)?, z.checked_add(dz)?, distance))
+    let outside = |offset: i32, side: i32| (-offset).max(offset - side + 1).max(0);
+    (-radius..width + radius).flat_map(move |dx| {
+        (-radius..depth + radius).filter_map(move |dz| {
+            let distance = outside(dx, width) + outside(dz, depth);
+            (distance != 0 && distance <= radius).then_some((
+                x.checked_add(dx)?,
+                z.checked_add(dz)?,
+                distance.unsigned_abs(),
+            ))
         })
     })
 }
@@ -972,8 +1015,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 roads.push(road);
             }
         }
+        let TrafficScan {
+            roads,
+            controls,
+            gate_candidates,
+            buildings,
+        } = self.traffic_scan()?;
         let gates = self.group_regional_gates(seed, gate_candidates)?;
-        let sites = self.trip_sites(&roads)?;
+        let sites = self.trip_sites(&roads, &buildings)?;
         let graph = if !has_active_trips
             && gates.is_empty()
             && sites.iter().all(|site| site.road.is_none())
@@ -989,15 +1038,120 @@ impl<S: ChunkSource> ChunkWorld<S> {
         })
     }
 
-    fn trip_sites(&self, roads: &[PlacedRoad]) -> Result<Vec<TripSite>, WorldError> {
-        if self.markers.is_empty() {
+    /// Trip sources alone, for building changes that leave the road graph untouched.
+    pub(crate) fn current_trip_sites(&self) -> Result<Vec<TripSite>, WorldError> {
+        let scan = self.traffic_scan()?;
+        self.trip_sites(&scan.roads, &scan.buildings)
+    }
+
+    fn traffic_scan(&self) -> Result<TrafficScan, WorldError> {
+        let mut scan = TrafficScan::default();
+        // The procedural chunk source has no roads; generation and edits record
+        // them as modified chunks, including the highway in the fog ring.
+        let mut coordinates: Vec<_> = self.modified.keys().copied().collect();
+        coordinates.sort_unstable();
+        for (cx, cz) in coordinates {
+            let encoded = &self.modified[&(cx, cz)];
+            let chunk = decode_chunk(encoded)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            scan.buildings
+                .extend(crate::growth::instances(cx, cz, &chunk)?);
+            let section = decode_roads_section(&chunk.roads)
+                .map_err(|error| WorldError::InvalidChunk(error.to_string()))?;
+            for piece in &section.pieces {
+                let road = global_road_piece(cx, cz, &section, piece.clone())?.placed();
+                if let Some(control) = intersection_control(&section, &road)? {
+                    scan.controls.insert(road.clone(), control);
+                }
+                if road.regional_id != 0
+                    && road.flags & crate::constants::world_format::ROAD_REGIONAL_FLAG as u8 != 0
+                {
+                    scan.gate_candidates.push(road.clone());
+                }
+                scan.roads.push(road);
+            }
+        }
+        Ok(scan)
+    }
+
+    /// Markers and buildings with a trip profile, in a deterministic order.
+    fn trip_sites(
+        &self,
+        roads: &[PlacedRoad],
+        buildings: &[PlacedBuilding],
+    ) -> Result<Vec<TripSite>, WorldError> {
+        struct Source {
+            id: TripSourceId,
+            origin: (i32, i32),
+            size: (i32, i32),
+            capacity: TripCapacity,
+            vehicle_mix: Option<[f64; 4]>,
+        }
+        let marker_sources = self.markers.iter().map(|marker| {
+            let units = |role: usize| {
+                trip_config::UNITS_PER_MARKER_SIZE[role] as u32 * u32::from(marker.size)
+            };
+            let mut capacity = TripCapacity::default();
+            match marker.kind {
+                TripMarkerKind::Home => capacity.residents = units(0),
+                TripMarkerKind::Work => {
+                    capacity.jobs = units(1);
+                    capacity.freight = units(1);
+                }
+                TripMarkerKind::Shop => {
+                    capacity.visitors = units(2);
+                    capacity.freight = units(2);
+                }
+                TripMarkerKind::Depot => capacity.depot = units(3),
+            }
+            Source {
+                id: TripSourceId::Marker {
+                    x: marker.x,
+                    z: marker.z,
+                    kind: marker.kind as u8,
+                    size: marker.size,
+                },
+                origin: (marker.x, marker.z),
+                size: (1, 1),
+                capacity,
+                vehicle_mix: None,
+            }
+        });
+        let mut building_sources: Vec<_> = buildings
+            .iter()
+            .filter_map(|placed| {
+                let asset = self.growth_asset(&placed.asset_id)?;
+                let profile = &asset.trip_profile;
+                let logistics = asset.category == "logistics";
+                let capacity = TripCapacity {
+                    residents: profile.residents,
+                    jobs: profile.jobs,
+                    visitors: profile.visitors,
+                    depot: if logistics { profile.freight } else { 0 },
+                    freight: if logistics { 0 } else { profile.freight },
+                };
+                (capacity != TripCapacity::default()).then(|| Source {
+                    id: TripSourceId::Building {
+                        x: placed.origin.0,
+                        z: placed.origin.1,
+                        asset_id: placed.asset_id.clone(),
+                    },
+                    origin: placed.origin,
+                    size: placed.dimensions(),
+                    capacity,
+                    vehicle_mix: profile.vehicle_mix(),
+                })
+            })
+            .collect();
+        building_sources.sort_by(|a, b| a.id.cmp(&b.id));
+        let sources: Vec<_> = marker_sources.chain(building_sources).collect();
+        if sources.is_empty() {
             return Ok(Vec::new());
         }
         let index = catalog()?;
-        let mut nearby: BTreeMap<_, Option<&PlacedRoad>> = self
-            .markers
+        let mut nearby: BTreeMap<_, Option<&PlacedRoad>> = sources
             .iter()
-            .flat_map(|marker| trip_access_tiles(marker.x, marker.z))
+            .flat_map(|source| trip_access_tiles(source.origin, source.size))
             .map(|(x, z, _)| ((x, z), None))
             .collect();
         for road in roads {
@@ -1014,16 +1168,21 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 }
             }
         }
-        Ok(self
-            .markers
-            .iter()
-            .map(|marker| {
-                let road = trip_access_tiles(marker.x, marker.z)
+        Ok(sources
+            .into_iter()
+            .map(|source| {
+                let road = trip_access_tiles(source.origin, source.size)
                     .filter_map(|(x, z, distance)| Some((distance, (x, z), nearby[&(x, z)]?)))
                     .min()
                     .map(|(_, tile, road)| (tile, lane_id_prefix(road)));
                 TripSite {
-                    marker: marker.clone(),
+                    anchor: (
+                        f64::from(source.origin.0) + f64::from(source.size.0) / 2.0,
+                        f64::from(source.origin.1) + f64::from(source.size.1) / 2.0,
+                    ),
+                    id: source.id,
+                    capacity: source.capacity,
+                    vehicle_mix: source.vehicle_mix,
                     road,
                 }
             })

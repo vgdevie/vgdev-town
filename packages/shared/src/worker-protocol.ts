@@ -167,6 +167,8 @@ export interface TrafficDebugData {
   sources: readonly TripMarker[];
   targets: readonly TripMarker[];
   gates: readonly TrafficDebugGate[];
+  /** Tile centres of buildings without a road into the main road component. */
+  unlinkedBuildings?: readonly (readonly [number, number])[];
   selectedVehicle: TrafficDebugSelectedVehicle | null;
 }
 export type TripMarkerKind = "home" | "work" | "shop" | "depot";
@@ -1009,6 +1011,18 @@ function isTrafficDebugData(value: unknown): value is TrafficDebugData {
     !Array.isArray(value.sources) ||
     !Array.isArray(value.targets) ||
     !Array.isArray(value.gates)
+  ) {
+    return false;
+  }
+  if (
+    value.unlinkedBuildings !== undefined &&
+    (!Array.isArray(value.unlinkedBuildings) ||
+      !value.unlinkedBuildings.every(
+        (point: unknown) =>
+          Array.isArray(point) &&
+          point.length === 2 &&
+          point.every((part) => Number.isFinite(part)),
+      ))
   ) {
     return false;
   }

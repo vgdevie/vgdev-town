@@ -322,6 +322,7 @@ pub mod traffic {
     }
     pub mod city_trips {
         pub const ACCESS_RADIUS_TILES: i32 = 2;
+        pub const DEMAND_REFRESH_INTERVAL_MS: i32 = 1000;
         pub const UNITS_PER_MARKER_SIZE: [i32; 4] = [40, 40, 24, 16];
         pub const PASSENGER_VEHICLE_MIX: [f64; 4] = [0.6, 0.35, 0.0, 0.05];
         pub const COMMUTE_BETA: f64 = 0.006;

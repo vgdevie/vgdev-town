@@ -30,6 +30,7 @@ fn asset(id: &str, category: &str, width: u8, depth: u8) -> GrowthAsset {
             0
         },
         jobs: 0,
+        ..Default::default()
     }
 }
 

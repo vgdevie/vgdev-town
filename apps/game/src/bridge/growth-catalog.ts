@@ -10,7 +10,13 @@ interface CatalogBuilding {
   income?: string[];
   residents?: { medium?: number };
   workers?: { medium?: number };
-  trip_profile?: { jobs?: number };
+  trip_profile?: {
+    residents?: number;
+    jobs?: number;
+    visitors?: number;
+    freight?: number;
+    vehicle_mix?: Record<string, number>;
+  };
 }
 
 export function growthAssets(buildings: readonly CatalogBuilding[]) {
@@ -23,6 +29,7 @@ export function growthAssets(buildings: readonly CatalogBuilding[]) {
     income: building.income ?? [],
     residents: building.residents?.medium ?? 0,
     jobs: building.workers?.medium ?? building.trip_profile?.jobs ?? 0,
+    tripProfile: building.trip_profile,
   }));
 }
 

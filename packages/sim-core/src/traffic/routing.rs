@@ -1497,7 +1497,12 @@ impl RoutePlanner {
             bias,
             cell: None,
         };
-        if self.search_request != Some(direct) {
+        // A tree ends at a whole destination edge, so it cannot serve a loop back
+        // to the same edge or a goal inside a long edge that leaves its cell.
+        // Building access lanes, which do not split edges, hit both cases.
+        let tree_unusable = (from == to && (behind || wrap))
+            || (from != to && self.graph.cell_root(to) != to && !self.graph.edges[to].inside_cell);
+        if !tree_unusable && self.search_request != Some(direct) {
             match self.lookup_tree_route(
                 start,
                 goal,

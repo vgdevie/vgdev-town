@@ -48,11 +48,13 @@ interface MarkerBatch {
 
 function createBatch(
   scene: Scene,
-  kind: TripMarkerKind,
-  size: number,
+  name: string,
+  color: string,
+  glyph: string,
+  label: string,
 ): MarkerBatch {
   const texture = new DynamicTexture(
-    `trip-marker-${kind}-${size}`,
+    `trip-marker-${name}`,
     { width: 64, height: 64 },
     scene,
     false,
@@ -65,20 +67,17 @@ function createBatch(
   context.beginPath();
   context.roundRect(2, 2, 60, 60, 12);
   context.fill();
-  context.fillStyle = markerColors[kind];
+  context.fillStyle = color;
   context.font = "bold 38px ui-monospace, monospace";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText(markerGlyphs[kind], 25, 30);
+  context.fillText(glyph, label ? 25 : 32, label ? 30 : 34);
   context.font = "bold 22px ui-monospace, monospace";
   context.fillStyle = "#ffffff";
-  context.fillText(String(size), 49, 49);
+  context.fillText(label, 49, 49);
   texture.update();
 
-  const material = new StandardMaterial(
-    `trip-marker-material-${kind}-${size}`,
-    scene,
-  );
+  const material = new StandardMaterial(`trip-marker-material-${name}`, scene);
   material.diffuseTexture = texture;
   material.emissiveColor = Color3.White();
   material.specularColor = Color3.Black();
@@ -86,7 +85,7 @@ function createBatch(
   material.backFaceCulling = false;
   setInfoRole(material, "overlay");
   const mesh = MeshBuilder.CreatePlane(
-    `trip-marker-${kind}-${size}`,
+    `trip-marker-${name}`,
     { size: GAME_CONSTANTS.debug.tripMarkerIconSizeMeters },
     scene,
   );
@@ -100,6 +99,7 @@ function createBatch(
 export class TripMarkerOverlay {
   private readonly batches = new Map<string, MarkerBatch>();
   private markers: readonly TripMarker[] = [];
+  private unlinked: readonly (readonly [number, number])[] = [];
   private visible = true;
   private originX = 0;
   private originZ = 0;
@@ -117,9 +117,22 @@ export class TripMarkerOverlay {
         size <= GAME_CONSTANTS.worldFormat.maxTripMarkerSize;
         size++
       ) {
-        this.batches.set(`${kind}:${size}`, createBatch(scene, kind, size));
+        this.batches.set(
+          `${kind}:${size}`,
+          createBatch(
+            scene,
+            `${kind}-${size}`,
+            markerColors[kind],
+            markerGlyphs[kind],
+            String(size),
+          ),
+        );
       }
     }
+    const unlinked = createBatch(scene, "unlinked", "#ff5a5a", "!", "");
+    // Buildings are taller than the icon, so it is drawn over them.
+    unlinked.mesh.renderingGroupId = 1;
+    this.batches.set("unlinked", unlinked);
     this.beforeRender = scene.onBeforeRenderObservable.add(() => {
       const camera = scene.activeCamera;
       if (!camera) return;
@@ -132,6 +145,12 @@ export class TripMarkerOverlay {
 
   setMarkers(markers: readonly TripMarker[]): void {
     this.markers = markers;
+    this.refresh();
+  }
+
+  /** Buildings without a connection to the road network, as tile positions. */
+  setUnlinked(points: readonly (readonly [number, number])[]): void {
+    this.unlinked = points;
     this.refresh();
   }
 
@@ -150,8 +169,11 @@ export class TripMarkerOverlay {
   refreshChunk(cx: number, cz: number): void {
     const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
     if (
-      this.markers.some(
-        ({ x, z }) =>
+      [
+        ...this.markers.map(({ x, z }) => [x, z] as const),
+        ...this.unlinked,
+      ].some(
+        ([x, z]) =>
           Math.floor(x / side) === cx && Math.floor(z / side) === cz,
       )
     ) {
@@ -162,10 +184,17 @@ export class TripMarkerOverlay {
   private refresh(): void {
     const instances = new Map<string, number[]>();
     const meters = GAME_CONSTANTS.grid.metersPerTile;
-    for (const marker of this.visible ? this.markers : []) {
-      const outline = this.meshes.tileOutline(marker.x, marker.z);
+    const icons = [
+      ...this.markers.map((marker) => ({
+        key: `${marker.kind}:${marker.size}`,
+        x: marker.x + 0.5,
+        z: marker.z + 0.5,
+      })),
+      ...this.unlinked.map(([x, z]) => ({ key: "unlinked", x, z })),
+    ];
+    for (const { key, x, z } of this.visible ? icons : []) {
+      const outline = this.meshes.tileOutline(Math.floor(x), Math.floor(z));
       if (!outline) continue;
-      const key = `${marker.kind}:${marker.size}`;
       const transforms = instances.get(key) ?? [];
       const y =
         Math.max(...outline.map((point) => point.y)) +
@@ -174,11 +203,7 @@ export class TripMarkerOverlay {
       const matrix = Matrix.Compose(
         Vector3.One(),
         this.rotation,
-        new Vector3(
-          (marker.x + 0.5) * meters - this.originX,
-          y,
-          (marker.z + 0.5) * meters - this.originZ,
-        ),
+        new Vector3(x * meters - this.originX, y, z * meters - this.originZ),
       ).asArray();
       transforms.push(...matrix);
       instances.set(key, transforms);

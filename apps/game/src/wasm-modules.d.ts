@@ -26,6 +26,8 @@ declare module "*sim_core.js" {
     advanceGrowth(seconds: number): void;
     growthWork(): boolean;
     takeBuildingChanges(): Int32Array;
+    refreshTripDemand(): boolean;
+    unlinkedBuildings(): Float64Array;
     setTransitActiveRegions(regionsJson: string): void;
     transitVehicleIds(): BigUint64Array;
     transitCongestionData(): string;

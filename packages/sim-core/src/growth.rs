@@ -46,6 +46,30 @@ pub struct GrowthAsset {
     pub income: Vec<String>,
     pub residents: u32,
     pub jobs: u32,
+    /// Resolved catalog profile that makes the building a source of trips.
+    pub trip_profile: TripProfile,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TripProfile {
+    pub residents: u32,
+    pub jobs: u32,
+    pub visitors: u32,
+    pub freight: u32,
+    /// Shares of `car_a`, `car_b`, `truck` and `bus`.
+    pub vehicle_mix: Option<BTreeMap<String, f64>>,
+}
+
+impl TripProfile {
+    /// The catalog mix in vehicle type order; `None` keeps the passenger default.
+    pub(crate) fn vehicle_mix(&self) -> Option<[f64; 4]> {
+        let mix = self.vehicle_mix.as_ref()?;
+        let shares = ["car_a", "car_b", "truck", "bus"]
+            .map(|name| mix.get(name).copied().unwrap_or(0.0).max(0.0));
+        let total: f64 = shares.iter().sum();
+        (total > 0.0 && total.is_finite()).then(|| shares.map(|share| share / total))
+    }
 }
 
 impl GrowthAsset {
@@ -158,7 +182,11 @@ fn tile_bit((x, z): Key) -> (usize, u8) {
     (index / 8, 1 << (index % 8))
 }
 
-fn instances(cx: i32, cz: i32, data: &ChunkData) -> Result<Vec<PlacedBuilding>, WorldError> {
+pub(crate) fn instances(
+    cx: i32,
+    cz: i32,
+    data: &ChunkData,
+) -> Result<Vec<PlacedBuilding>, WorldError> {
     let BuildingSection::V1 { ids, instances } =
         decode_buildings_section(&data.buildings).map_err(invalid)?
     else {
@@ -284,6 +312,12 @@ impl<S: ChunkSource> ChunkWorld<S> {
         assets.dedup_by(|a, b| a.id == b.id);
         self.growth.assets = assets;
         self.growth.task = None;
+    }
+
+    pub(crate) fn growth_asset(&self, id: &str) -> Option<&GrowthAsset> {
+        let assets = &self.growth.assets;
+        let index = assets.binary_search_by(|asset| asset.id.as_str().cmp(id));
+        Some(&assets[index.ok()?])
     }
 
     pub fn set_growth_seed(&mut self, seed: u64) {

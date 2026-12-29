@@ -24,7 +24,7 @@ pub struct PlacedBuilding {
 }
 
 impl PlacedBuilding {
-    fn dimensions(&self) -> (i32, i32) {
+    pub(crate) fn dimensions(&self) -> (i32, i32) {
         let (width, depth) = self.size;
         if self.rotation % 2 == 0 {
             (i32::from(width), i32::from(depth))

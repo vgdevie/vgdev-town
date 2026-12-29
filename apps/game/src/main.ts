@@ -1697,6 +1697,7 @@ async function startGame(
       trafficDebugData = data;
       trafficDebugPanel?.update(data);
       markerOverlay?.setMarkers([...data.sources, ...data.targets]);
+      markerOverlay?.setUnlinked(data.unlinkedBuildings ?? []);
       gateOverlay?.setGates(data.gates);
       try {
         updateTrafficLaneOverlay();

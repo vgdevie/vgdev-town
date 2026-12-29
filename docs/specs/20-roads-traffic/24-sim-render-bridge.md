@@ -159,7 +159,8 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
 - `{ t: "blueprint.saved", id }`.
 - `{ t: "debug.lanes.data", buffers }`, `{ t: "debug.traffic.data", data }` — отладочные данные.
   `debug.traffic.data.data` типизирован: загрузка полос, счётчики ядра,
-  источники/цели/ворота и данные выбранной машины. Запрос
+  источники/цели/ворота, `unlinkedBuildings` (центры зданий без связи с сетью,
+  в тайлах) и данные выбранной машины. Запрос
   `{ t: "debug.traffic", layers, vehicleId? }` принимает десятичную строку
   стабильного ID для выбора маршрута; устаревший или неизвестный ID даёт
   `selectedVehicle: null` или `route: null`.

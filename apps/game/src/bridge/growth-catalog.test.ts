@@ -22,6 +22,7 @@ it("maps catalog gameplay fields for the simulation", () => {
       income: [],
       residents: 0,
       jobs: 4,
+      tripProfile: { jobs: 4 },
     },
   ]);
 });

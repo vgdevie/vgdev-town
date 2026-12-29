@@ -57,6 +57,9 @@ let lastHistory: HistoryState | undefined;
 const residentChunks = new Set<string>();
 let trafficOrigin: [number, number] = [0, 0];
 let trafficNetworkDirty = true;
+/** Buildings changed: trip sites are refreshed without rebuilding the roads. */
+let tripDemandDirty = false;
+let tripDemandRefreshedAt = -Infinity;
 let lastTrafficFrame: number | undefined;
 let trafficRegions: Int32Array | undefined;
 let pendingTrafficState: ArrayBuffer | undefined;
@@ -175,6 +178,7 @@ function rebuildTransitNetwork(
     );
   }
   disconnectedHighways = disconnected;
+  tripDemandDirty = false;
   const activeAfter = changeWorld(() => currentWorld.transitActiveCount());
   workerScope.postMessage({
     t: "worker.event",
@@ -500,6 +504,7 @@ function postChunkDeltas(
     }
   }
   trafficNetworkDirty ||= chunks.some(([, , kinds]) => kinds.includes("roads"));
+  tripDemandDirty ||= chunks.some(([, , kinds]) => kinds.includes("buildings"));
   postHistoryIfChanged(world, activeWorldId);
   for (const [cx, cz, kinds] of chunks) {
     if (kinds.length === 0 || !residentChunks.has(`${cx},${cz}`)) continue;
@@ -934,6 +939,8 @@ async function handleMessage(input: unknown): Promise<void> {
         : undefined;
     trafficOrigin = [0, 0];
     trafficNetworkDirty = true;
+    tripDemandDirty = false;
+    tripDemandRefreshedAt = -Infinity;
     lastTrafficFrame = undefined;
     trafficLostSeconds = 0;
     trafficRegions = undefined;
@@ -1321,6 +1328,16 @@ async function handleMessage(input: unknown): Promise<void> {
     const now = performance.now();
     if (trafficNetworkDirty)
       rebuildTransitNetwork(currentWorld, benchLoad !== undefined);
+    else if (
+      tripDemandDirty &&
+      now - tripDemandRefreshedAt >=
+        GAME_CONSTANTS.traffic.cityTrips.demandRefreshIntervalMs
+    ) {
+      tripDemandDirty = false;
+      tripDemandRefreshedAt = now;
+      if (!changeWorld(() => currentWorld.refreshTripDemand()))
+        rebuildTransitNetwork(currentWorld, false);
+    }
     const frameStarted = performance.now();
     const elapsedRaw =
       firstBenchFrame || lastTrafficFrame === undefined
@@ -2265,6 +2282,11 @@ async function handleMessage(input: unknown): Promise<void> {
       const gates = JSON.parse(
         currentWorld.transitGates(),
       ) as TrafficDebugData["gates"];
+      const unlinked = currentWorld.unlinkedBuildings();
+      const unlinkedBuildings: [number, number][] = [];
+      for (let index = 0; index < unlinked.length; index += 2) {
+        unlinkedBuildings.push([unlinked[index], unlinked[index + 1]]);
+      }
       let selectedVehicle: TrafficDebugData["selectedVehicle"] = null;
       if (
         input.layers.includes("selected_vehicle_route") &&
@@ -2411,6 +2433,7 @@ async function handleMessage(input: unknown): Promise<void> {
         sources,
         targets,
         gates,
+        unlinkedBuildings,
         selectedVehicle,
       };
       workerScope.postMessage({ t: "debug.traffic.data", data });
