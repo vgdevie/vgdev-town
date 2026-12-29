@@ -334,6 +334,8 @@ pub struct ChunkWorld<S: ChunkSource> {
     pub(crate) resident: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) modified: HashMap<(i32, i32), Vec<u8>>,
     pub(crate) lane_graph_cache: crate::roads::LaneGraphCache,
+    /// Roads, buildings and trip sites per chunk, revalidated against `modified`.
+    pub(crate) trip_cache: std::cell::RefCell<crate::roads::TripScanCache>,
     pub(crate) markers: Vec<world_format::TripMarker>,
     pub(crate) zone_changes: BTreeSet<(i32, i32)>,
     pub(crate) growth: crate::growth::Growth,
@@ -395,6 +397,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             resident: HashMap::new(),
             modified: HashMap::new(),
             lane_graph_cache: crate::roads::LaneGraphCache::default(),
+            trip_cache: Default::default(),
             markers: Vec::new(),
             zone_changes: BTreeSet::new(),
             growth: crate::growth::Growth::default(),

@@ -543,8 +543,15 @@ impl RoadGraph {
         })
     }
 
+    /// Goal edge of the tree that serves `edge`: the root of its destination cell,
+    /// or the edge itself when it leaves the cell, because the cell suffix cannot
+    /// end there. Building access lanes do not split edges, so such goals are common.
     fn cell_root(&self, edge: usize) -> usize {
-        self.cell_roots[&self.edges[edge].cell]
+        if self.edges[edge].inside_cell {
+            self.cell_roots[&self.edges[edge].cell]
+        } else {
+            edge
+        }
     }
 
     fn pair(&self, start: usize, goal: usize) -> Option<Pair> {
@@ -1349,7 +1356,11 @@ impl RoutePlanner {
         }
         self.touch_tree(key);
         let cell = self.graph.edges[to].cell;
-        let edges = if wrap || (root != to && !self.graph.edges[to].inside_cell) {
+        // A tree of its own ends exactly on a goal that leaves its cell.
+        let exact = !self.graph.edges[to].inside_cell;
+        let edges = if exact {
+            route_edges(&self.trees[&key].steps, &self.graph, from, root, bias, wrap)
+        } else if wrap {
             None
         } else if self.graph.edges[from].cell == cell {
             Some(vec![from])
@@ -1498,10 +1509,8 @@ impl RoutePlanner {
             cell: None,
         };
         // A tree ends at a whole destination edge, so it cannot serve a loop back
-        // to the same edge or a goal inside a long edge that leaves its cell.
-        // Building access lanes, which do not split edges, hit both cases.
-        let tree_unusable = (from == to && (behind || wrap))
-            || (from != to && self.graph.cell_root(to) != to && !self.graph.edges[to].inside_cell);
+        // to the same edge.
+        let tree_unusable = from == to && (behind || wrap);
         if !tree_unusable && self.search_request != Some(direct) {
             match self.lookup_tree_route(
                 start,
@@ -1680,6 +1689,14 @@ impl RoutePlanner {
         })?;
         let _ = path;
         Some(self.costs[to])
+    }
+
+    /// Whether the goal lane lies on an edge that leaves its destination cell.
+    #[cfg(test)]
+    pub(super) fn is_long_goal(&self, start: usize, goal: usize) -> bool {
+        self.graph
+            .pair(start, goal)
+            .is_some_and(|(_, to, _)| !self.graph.edges[to].inside_cell)
     }
 
     #[cfg(test)]

@@ -312,6 +312,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         assets.dedup_by(|a, b| a.id == b.id);
         self.growth.assets = assets;
         self.growth.task = None;
+        self.trip_cache.get_mut().forget_sites();
     }
 
     pub(crate) fn growth_asset(&self, id: &str) -> Option<&GrowthAsset> {

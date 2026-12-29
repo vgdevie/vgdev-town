@@ -84,6 +84,12 @@ struct Access {
     position: f64,
 }
 
+impl Access {
+    fn same(self, other: Self) -> bool {
+        self.lane == other.lane && self.position.to_bits() == other.position.to_bits()
+    }
+}
+
 type Capacity = [u64; Purpose::ALL.len()];
 
 #[derive(Default)]
@@ -186,6 +192,8 @@ struct Zone {
     anchor: (f64, f64),
     capacity: TripCapacity,
     vehicle_mix: Option<[f64; 4]>,
+    /// Road tile and lanes that `access` was found on.
+    road: Option<((i32, i32), String)>,
     access: Option<Access>,
     /// A demolished building kept only for journeys that still refer to it.
     retired: bool,
@@ -281,11 +289,20 @@ pub(super) struct CityDemand {
     in_flight: Vec<Option<Journey>>,
     warm_regions: VecDeque<([i32; 2], usize)>,
     pending_routes: usize,
+    lane_ids: Option<BTreeMap<String, usize>>,
+    /// Access points looked up by the last configuration.
+    #[cfg(test)]
+    located: usize,
 }
 
 impl CityDemand {
     pub(super) fn pending_routes(&self) -> usize {
         self.pending_routes
+    }
+
+    /// Lane availability changed, so access points have to be looked up again.
+    pub(super) fn forget_lanes(&mut self) {
+        self.lane_ids = None;
     }
 
     /// Lanes that split road graph edges. Buildings never add stops, so their
@@ -419,50 +436,50 @@ impl TrafficSimulation {
             .map(|zone| zone.anchor)
     }
 
+    /// Replaces the demand in one step. The road graph is the same, so queued route
+    /// requests, lane lookups and access points of untouched sources stay.
     pub(crate) fn configure_city_trips(&mut self, sites: Vec<TripSite>) {
-        self.route_planner.cancel_search();
         let old_stops = self.city.route_stops();
-        self.route_requests
-            .retain(|request| matches!(request.work, RouteWork::Reroute { .. }));
-        let main_component = self.main_city_component();
-        let lane_ids: BTreeMap<_, _> = self
-            .lanes
+        let mut previous = std::mem::take(&mut self.city);
+        // Cached until a lane closes; a new graph is a new simulation.
+        let cached_lanes = previous.lane_ids.take();
+        let reuse_access = cached_lanes.is_some();
+        let lane_ids = cached_lanes.unwrap_or_else(|| self.city_lane_ids());
+        let mut old_ids: BTreeMap<_, _> = previous
+            .zones
             .iter()
             .enumerate()
-            .filter(|(index, lane)| main_component[*index] && allows_trip_access(&lane.profile))
-            .map(|(index, lane)| (lane.id.as_str(), index))
+            .filter(|(_, zone)| !zone.retired)
+            .map(|(index, zone)| (&zone.id, index))
             .collect();
-        let tile_size = f64::from(grid::METERS_PER_TILE);
+        #[cfg(test)]
+        let mut located = 0;
+        let mut matched = Vec::with_capacity(sites.len());
         let mut zones: Vec<_> = sites
             .into_iter()
             .map(|site| {
-                let access = site.road.and_then(|((x, z), prefix)| {
-                    let center = GraphPoint {
-                        x: (f64::from(x) + 0.5) * tile_size,
-                        y: 0.0,
-                        z: (f64::from(z) + 0.5) * tile_size,
-                    };
-                    let anchor_x = site.anchor.0 * tile_size;
-                    let anchor_z = site.anchor.1 * tile_size;
-                    let mut best: Option<(f64, Access)> = None;
-                    for (_, &lane) in lane_ids
-                        .range(prefix.as_str()..)
-                        .take_while(|(id, _)| id.starts_with(&prefix))
-                    {
-                        let position = closest_distance_along_lane(&self.lanes[lane], center);
-                        let (point, _, _, _) = sample_lane(&self.lanes[lane], position);
-                        let distance = (point.x - anchor_x).hypot(point.z - anchor_z);
-                        if best.is_none_or(|(previous, _)| distance < previous) {
-                            best = Some((distance, Access { lane, position }));
+                let old = old_ids.remove(&site.id);
+                matched.push(old);
+                let kept = old
+                    .filter(|_| reuse_access)
+                    .map(|index| &previous.zones[index])
+                    .filter(|zone| zone.road == site.road);
+                let access = match kept {
+                    Some(zone) => zone.access,
+                    None => {
+                        #[cfg(test)]
+                        {
+                            located += 1;
                         }
+                        self.site_access(&lane_ids, &site)
                     }
-                    best.map(|(_, access)| access)
-                });
+                };
                 Zone {
                     id: site.id,
                     anchor: site.anchor,
                     capacity: site.capacity,
                     vehicle_mix: site.vehicle_mix,
+                    road: site.road,
                     access,
                     retired: false,
                     away: 0,
@@ -479,16 +496,7 @@ impl TrafficSimulation {
                 }
             })
             .collect();
-        let mut previous = std::mem::take(&mut self.city);
         let mut remap = vec![None; previous.zones.len()];
-        let mut old_ids: BTreeMap<_, _> = previous
-            .zones
-            .iter()
-            .enumerate()
-            .filter(|(_, zone)| !zone.retired)
-            .map(|(index, zone)| (zone.id.clone(), index))
-            .collect();
-        let matched: Vec<_> = zones.iter().map(|zone| old_ids.remove(&zone.id)).collect();
         let removed: Vec<_> = {
             let mut removed: Vec<_> = old_ids
                 .into_values()
@@ -503,6 +511,7 @@ impl TrafficSimulation {
             if let Some(old_index) = old_index {
                 let mut old = old_zones[old_index].take().expect("matched zone");
                 old.access = zone.access;
+                old.road = zone.road.take();
                 old.capacity = zone.capacity;
                 old.vehicle_mix = zone.vehicle_mix;
                 *zone = old;
@@ -558,6 +567,8 @@ impl TrafficSimulation {
         if departures.is_empty() {
             warm_regions.clear();
         }
+        let pending_routes =
+            self.remap_city_requests(&previous.departures, &remap, &zones, &mut departures);
         self.city = CityDemand {
             targets: CityTargets::new(&zones),
             zones,
@@ -565,7 +576,10 @@ impl TrafficSimulation {
             departures,
             in_flight,
             warm_regions,
-            pending_routes: 0,
+            pending_routes,
+            lane_ids: Some(lane_ids),
+            #[cfg(test)]
+            located,
         };
         if old_stops != self.city.route_stops() {
             self.rebuild_road_routing();
@@ -573,6 +587,102 @@ impl TrafficSimulation {
             let destinations = self.city.route_destinations();
             self.route_planner.queue_warm_destinations(&destinations);
         }
+    }
+
+    /// Drivable lanes of the main road component that trips may start on.
+    fn city_lane_ids(&self) -> BTreeMap<String, usize> {
+        let main_component = self.main_city_component();
+        self.lanes
+            .iter()
+            .enumerate()
+            .filter(|(index, lane)| main_component[*index] && allows_trip_access(&lane.profile))
+            .map(|(index, lane)| (lane.id.clone(), index))
+            .collect()
+    }
+
+    fn site_access(&self, lane_ids: &BTreeMap<String, usize>, site: &TripSite) -> Option<Access> {
+        let ((x, z), prefix) = site.road.as_ref()?;
+        let tile_size = f64::from(grid::METERS_PER_TILE);
+        let center = GraphPoint {
+            x: (f64::from(*x) + 0.5) * tile_size,
+            y: 0.0,
+            z: (f64::from(*z) + 0.5) * tile_size,
+        };
+        let anchor_x = site.anchor.0 * tile_size;
+        let anchor_z = site.anchor.1 * tile_size;
+        let mut best: Option<(f64, Access)> = None;
+        let from_prefix = (
+            std::ops::Bound::Included(prefix.as_str()),
+            std::ops::Bound::Unbounded,
+        );
+        for (_, &lane) in lane_ids
+            .range::<str, _>(from_prefix)
+            .take_while(|(id, _)| id.starts_with(prefix.as_str()))
+        {
+            let position = closest_distance_along_lane(&self.lanes[lane], center);
+            let (point, _, _, _) = sample_lane(&self.lanes[lane], position);
+            let distance = (point.x - anchor_x).hypot(point.z - anchor_z);
+            if best.is_none_or(|(previous, _)| distance < previous) {
+                best = Some((distance, Access { lane, position }));
+            }
+        }
+        best.map(|(_, access)| access)
+    }
+
+    /// Moves queued city requests to the new indices, keeping their place and waiting
+    /// time. Requests whose endpoint or purpose disappeared are dropped.
+    fn remap_city_requests(
+        &mut self,
+        old_departures: &[Departure],
+        remap: &[Option<usize>],
+        zones: &[Zone],
+        departures: &mut [Departure],
+    ) -> usize {
+        if self.route_requests.is_empty() {
+            return 0;
+        }
+        let indices: BTreeMap<_, _> = departures
+            .iter()
+            .enumerate()
+            .map(|(index, departure)| ((departure.from, departure.purpose as usize), index))
+            .collect();
+        let mut pending = 0;
+        let mut head = true;
+        let mut restart_search = false;
+        self.route_requests.retain_mut(|request| {
+            let is_head = std::mem::take(&mut head);
+            let RouteWork::City(trip) = &mut request.work else {
+                return true;
+            };
+            let moved = (|| {
+                let old = &old_departures[trip.departure];
+                let from = remap[old.from]?;
+                let to = remap[trip.journey.to]?;
+                let departure = *indices.get(&(from, old.purpose as usize))?;
+                let start = zones[from].access?;
+                let finish = zones[to].access?;
+                Some((departure, from, to, start, finish))
+            })();
+            let Some((departure, from, to, start, finish)) = moved else {
+                restart_search |= is_head;
+                return false;
+            };
+            // A moved access point changes the search itself.
+            restart_search |=
+                is_head && (!start.same(trip.start) || !finish.same(trip.journey.finish));
+            trip.departure = departure;
+            trip.start = start;
+            trip.journey.from = from;
+            trip.journey.to = to;
+            trip.journey.finish = finish;
+            departures[departure].pending = true;
+            pending += 1;
+            true
+        });
+        if restart_search {
+            self.route_planner.cancel_search();
+        }
+        pending
     }
 
     pub(super) fn queue_city_warm_start(&mut self, regions: &BTreeSet<[i32; 2]>) {
@@ -1427,10 +1537,165 @@ mod tests {
         assert_eq!(sim.city.zones.len(), 2);
     }
 
+    #[test]
+    fn queued_routes_keep_their_place_and_age_across_demand_refreshes() {
+        let mut world = town();
+        place(&mut world, "house", -8, 1);
+        place(&mut world, "factory", 6, -2);
+        let mut sim = simulation(&world, 7);
+        sim.game_time_seconds = hour(7.0);
+        let queue_one = |sim: &mut TrafficSimulation| {
+            for _ in 0..10_000 {
+                let mut budget = traffic_constants::TRIPS_PER_TICK;
+                sim.spawn_city_trips(&mut budget);
+                if !sim.route_requests.is_empty() {
+                    return;
+                }
+            }
+            panic!("no route was requested");
+        };
+        queue_one(&mut sim);
+        let queued = sim.route_requests[0].queued_tick;
+        sim.tick += 30;
+        // Sorts before the house, so every zone and departure index moves.
+        place(&mut world, "hut", -11, 1);
+        sim.configure_city_trips(world.current_trip_sites().unwrap());
+        assert_eq!(sim.route_requests.len(), 1);
+        assert_eq!(sim.route_requests[0].queued_tick, queued);
+        let RouteWork::City(trip) = sim.route_requests[0].work else {
+            panic!("city request");
+        };
+        let departure = &sim.city.departures[trip.departure];
+        assert!(departure.pending);
+        assert_eq!(departure.from, trip.journey.from);
+        assert_eq!(sim.city.pending_routes, 1);
+        assert_eq!(
+            sim.city.zones[trip.journey.from].id,
+            zone_of(&sim, "house").id
+        );
+        assert_eq!(
+            sim.city.zones[trip.journey.to].id,
+            zone_of(&sim, "factory").id
+        );
+        for _ in 0..600 {
+            sim.advance(0.1, [0.0; 3]).unwrap();
+        }
+        assert!(zone_of(&sim, "house").departed > 0);
+
+        let mut sim = simulation(&world, 7);
+        sim.game_time_seconds = hour(7.0);
+        queue_one(&mut sim);
+        world.remove_building(6, -2).unwrap();
+        sim.configure_city_trips(world.current_trip_sites().unwrap());
+        assert!(sim.route_requests.is_empty());
+        assert_eq!(sim.city.pending_routes, 0);
+        assert!(sim
+            .city
+            .departures
+            .iter()
+            .all(|departure| !departure.pending));
+    }
+
+    #[test]
+    fn a_demand_refresh_only_reads_what_changed() {
+        let mut world = town();
+        place(&mut world, "house", -8, 1);
+        place(&mut world, "factory", 6, -2);
+        let mut sim = simulation(&world, 7);
+        assert_eq!(sim.city.located, 2);
+        let decoded = world.decoded_trip_chunks();
+
+        place(&mut world, "hut", -3, 1);
+        sim.configure_city_trips(world.current_trip_sites().unwrap());
+        assert_eq!(world.decoded_trip_chunks(), decoded + 1);
+        assert_eq!(sim.city.located, 1);
+
+        let matches_cold_scan = |world: &ChunkWorld<FlatSource>| {
+            let cached = world.current_trip_sites().unwrap();
+            *world.trip_cache.borrow_mut() = Default::default();
+            assert_eq!(cached, world.current_trip_sites().unwrap());
+        };
+        matches_cold_scan(&world);
+        world
+            .build_road_path(&[(-5, 0), (-5, 8)], "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+        matches_cold_scan(&world);
+        world.undo().unwrap();
+        matches_cold_scan(&world);
+
+        // A closed lane can move access points, so all of them are looked up again.
+        let lane = zone_of(&sim, "house").access.unwrap().lane;
+        let id = sim.lanes[lane].id.clone();
+        sim.set_lane_closed(&id, true);
+        sim.configure_city_trips(world.current_trip_sites().unwrap());
+        assert_eq!(sim.city.located, 3);
+    }
+
+    #[test]
+    fn a_building_on_a_long_road_is_routed_through_a_tree() {
+        let mut world = marked_world(&[]);
+        world.set_growth_catalog(town_assets());
+        for path in [
+            [(-30, 0), (30, 0)],
+            [(30, 0), (30, 20)],
+            [(30, 20), (-30, 20)],
+            [(-30, 20), (-30, 0)],
+            [(0, 0), (0, 20)],
+        ] {
+            world
+                .build_road_path(&path, "street", RoadHeightMode::Follow, 0.0)
+                .unwrap();
+        }
+        place(&mut world, "house", 1, 10);
+        for x in [-22, -10, 8, 20] {
+            place(&mut world, "factory", x, 21);
+            place(&mut world, "factory", x, -2);
+        }
+        let mut sim = simulation(&world, 7);
+        let start = zone_of(&sim, "house").access.unwrap().lane;
+        let goals: Vec<_> = sim
+            .city
+            .zones
+            .iter()
+            .filter(|zone| zone.capacity.jobs > 0)
+            .map(|zone| zone.access.unwrap().lane)
+            .collect();
+        let (mut long_goals, car) = (0, VehicleType::CarA);
+        for goal in goals {
+            if !sim.route_planner.is_long_goal(start, goal) {
+                continue;
+            }
+            long_goals += 1;
+            sim.route_planner
+                .request_tree_for_trip(start, goal, car, false);
+            sim.route_planner.advance_trees(f64::INFINITY, || 0.0);
+            let routing::TreeRouteLookup::Ready(Some(route)) = sim
+                .route_planner
+                .route_from_tree(start, goal, car, 0.0, false, true, false)
+            else {
+                panic!("the tree does not reach {}", sim.lanes[goal].id);
+            };
+            // Asked afterwards, so the route above cannot come from this search.
+            let oracle = sim.route_planner.a_star_cost(start, goal, car, 0.0);
+            assert!(!route.is_empty());
+            assert_eq!(sim.route_planner.tree_cost(start, goal, car), oracle);
+        }
+        assert!(long_goals > 0, "no destination on an edge leaving its cell");
+    }
+
     /// `cargo test --release -p sim-core trip_demand_on_five_thousand -- --ignored --nocapture`
     #[test]
     #[ignore = "timing report, run by hand in release"]
     fn trip_demand_on_five_thousand_buildings() {
+        // Two long avenues leave trips across hundreds of lanes; streets every
+        // forty tiles give the ordinary block length.
+        for cross in [&[-101, 101][..], &[-101, -61, -21, 19, 59, 101]] {
+            println!("cross streets at {cross:?}");
+            report_trip_demand(cross);
+        }
+    }
+
+    fn report_trip_demand(cross: &[i32]) {
         let mut world = ChunkWorld::new(
             WorldBounds {
                 min_x: -256,
@@ -1443,8 +1708,8 @@ mod tests {
         .unwrap();
         world.set_growth_catalog(town_assets());
         let mut buildings = 0;
-        for row in 0..50 {
-            let z = -150 + row * 6;
+        for row in 0..52 {
+            let z = -156 + row * 6;
             world
                 .build_road_path(
                     &[(-101, z), (101, z)],
@@ -1455,14 +1720,22 @@ mod tests {
                 .unwrap();
             for column in 0..100 {
                 let id = if column % 4 == 0 { "factory" } else { "house" };
-                place(&mut world, id, -100 + column * 2, z + 1);
+                let x = -100 + column * 2;
+                // The same lots stay empty in both layouts.
+                if [-61, -21, 19, 59]
+                    .iter()
+                    .any(|&street| street == x || street == x + 1)
+                {
+                    continue;
+                }
+                place(&mut world, id, x, z + 1);
                 buildings += 1;
             }
         }
-        for x in [-101, 101] {
+        for &x in cross {
             world
                 .build_road_path(
-                    &[(x, -150), (x, 144)],
+                    &[(x, -156), (x, 150)],
                     "street",
                     RoadHeightMode::Follow,
                     0.0,
@@ -1485,22 +1758,62 @@ mod tests {
         let started = diagnostic_now_ms();
         sim.configure_city_trips(sites);
         println!("configure refresh: {:.1} ms", diagnostic_now_ms() - started);
-        sim.game_time_seconds = hour(8.0);
-        let ticks = 600;
-        let mut generation = 0.0;
-        let trips = sim.next_vehicle_id;
-        for _ in 0..ticks {
-            let mut budget = traffic_constants::TRIPS_PER_TICK;
-            let started = diagnostic_now_ms();
-            sim.spawn_city_trips(&mut budget);
-            generation += diagnostic_now_ms() - started;
-            sim.advance(0.1, [0.0; 3]).unwrap();
-        }
+        place(&mut world, "hut", 0, -151);
+        let started = diagnostic_now_ms();
+        let sites = world.current_trip_sites().unwrap();
         println!(
-            "generation: {:.3} ms per tick, {} trips, {} vehicles",
-            generation / f64::from(ticks),
-            sim.next_vehicle_id - trips,
-            sim.active_count()
+            "one building, sites: {:.1} ms",
+            diagnostic_now_ms() - started
         );
+        let started = diagnostic_now_ms();
+        sim.configure_city_trips(sites);
+        println!(
+            "one building, configure: {:.1} ms",
+            diagnostic_now_ms() - started
+        );
+        sim.game_time_seconds = hour(8.0);
+        let mut elapsed = 0.0;
+        let trips = sim.next_vehicle_id;
+        let mut queued = BTreeMap::<(u64, usize), u64>::new();
+        let mut waits = Vec::new();
+        // The first game minute holds the morning burst and the tree warm-up.
+        for (minute, label) in ["first minute", "second minute"].into_iter().enumerate() {
+            for _ in 0..600 {
+                let started = diagnostic_now_ms();
+                sim.advance(0.1, [0.0; 3]).unwrap();
+                elapsed += diagnostic_now_ms() - started;
+                let mut waiting = BTreeMap::new();
+                for request in &sim.route_requests {
+                    if let RouteWork::City(trip) = request.work {
+                        waiting.insert((request.queued_tick, trip.departure), request.queued_tick);
+                    }
+                }
+                for (key, since) in std::mem::replace(&mut queued, waiting) {
+                    if !queued.contains_key(&key) {
+                        waits.push(sim.tick - since);
+                    }
+                }
+            }
+            waits.sort_unstable();
+            let p95 = waits
+                .get(waits.len().saturating_sub(1) * 95 / 100)
+                .map_or(0.0, |&ticks| {
+                    ticks as f64 * traffic_constants::SIMULATION_STEP_SECONDS
+                });
+            let metrics = sim.route_search_metrics();
+            println!(
+                "{label}: {} requests waited, p95 {p95:.1} s, {} left; since the start {} searches, {} tree builds, {} hits, {} misses, {:.0} ms of search, {:.2} ms per tick, {} trips",
+                waits.len(),
+                sim.route_requests.len(),
+                metrics.searches,
+                metrics.route_tree_builds,
+                metrics.cache_hits,
+                metrics.cache_misses,
+                metrics.search_ms,
+                elapsed / f64::from(600 * (minute as i32 + 1)),
+                sim.next_vehicle_id - trips
+            );
+            waits.clear();
+        }
     }
 }

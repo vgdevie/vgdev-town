@@ -1765,6 +1765,7 @@ impl TrafficSimulation {
             return false;
         }
         self.lanes[lane].closed = closed;
+        self.city.forget_lanes();
         self.rebuild_road_routing();
         if closed {
             let affected = (0..self.capacity)
