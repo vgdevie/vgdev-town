@@ -8,6 +8,7 @@ import {
   SAVE_DATABASE_NAME,
   saveAutosave,
   saveCityLocation,
+  savedCityState,
   selectCurrentCity,
   type SavedWorldMetadata,
 } from "./autosave";
@@ -87,6 +88,28 @@ describe("city save slots", () => {
     });
     database.close();
     expect(original).toMatchObject({ version: 1, metadata: legacy });
+  });
+
+  it("opens a save made before the population file and keeps the file after", async () => {
+    await seedLegacyAutosave(makeMetadata());
+    const [old] = await loadCitySlots();
+    expect(old.metadata.city).toBeUndefined();
+    expect(savedCityState(old.metadata.city)).toBeUndefined();
+
+    const city = new Uint8Array([4, 5, 6]).buffer;
+    await saveAutosave({ ...old.metadata, city }, old);
+    const [saved] = await loadCitySlots();
+    expect(savedCityState(saved.metadata.city)).toEqual(city);
+  });
+
+  it("opens a city with an unusable population file instead of dropping it", async () => {
+    await seedLegacyAutosave({
+      ...makeMetadata(),
+      city: "broken" as unknown as ArrayBuffer,
+    });
+    const slots = await loadCitySlots();
+    expect(slots).toHaveLength(1);
+    expect(savedCityState(slots[0].metadata.city)?.byteLength).toBe(0);
   });
 
   it("keeps autosaves isolated by city and restores the selected slot", async () => {

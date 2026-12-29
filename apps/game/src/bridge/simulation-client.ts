@@ -12,6 +12,7 @@ import type {
   BufferTransferResultMessage,
   ChunkDataMessage,
   CommandRejection,
+  CitySummaryMessage,
   DemolishResultMessage,
   DebugLanesDataMessage,
   DebugTrafficDataMessage,
@@ -132,6 +133,9 @@ export class SimulationClient {
   private readonly worldDeltaListeners = new Set<
     (message: WorldDeltaMessage) => void
   >();
+  private readonly citySummaryListeners = new Set<
+    (message: CitySummaryMessage) => void
+  >();
   private readonly demolishResultListeners = new Set<
     (message: DemolishResultMessage) => void
   >();
@@ -167,6 +171,8 @@ export class SimulationClient {
   private currentWorldId: number | undefined;
   private nextWorldId = 0;
   private worldReady = false;
+  /** `city.bin` of the last opened world was unknown or damaged. */
+  cityFileRejected = false;
   private history: HistoryState | undefined;
   private tripMarkers: readonly TripMarker[] | undefined;
   private pendingWorld:
@@ -235,6 +241,11 @@ export class SimulationClient {
   onWorldDelta(listener: (message: WorldDeltaMessage) => void): () => void {
     this.worldDeltaListeners.add(listener);
     return () => this.worldDeltaListeners.delete(listener);
+  }
+
+  onCitySummary(listener: (message: CitySummaryMessage) => void): () => void {
+    this.citySummaryListeners.add(listener);
+    return () => this.citySummaryListeners.delete(listener);
   }
 
   onDemolishResult(
@@ -513,6 +524,7 @@ export class SimulationClient {
           return;
         }
         this.worldReady = true;
+        this.cityFileRejected = message.cityFileRejected === true;
         this.tripMarkers = undefined;
         this.setHistoryState(message.history);
         this.pendingWorld.resolve();
@@ -609,6 +621,14 @@ export class SimulationClient {
     if (message.t === "world.delta") {
       if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       for (const listener of this.worldDeltaListeners) {
+        listener(message);
+      }
+      return;
+    }
+
+    if (message.t === "city.summary") {
+      if (!this.worldReady || message.worldId !== this.currentWorldId) return;
+      for (const listener of this.citySummaryListeners) {
         listener(message);
       }
       return;

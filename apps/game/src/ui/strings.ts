@@ -8,6 +8,8 @@ export const UI_STRINGS = {
     errorNotice: "Error",
     dismissError: "Dismiss",
     autosaveFailed: "Autosave failed",
+    cityFileRejected:
+      "Residents of the city could not be read; houses were filled anew.",
     rendererLabel: "Renderer",
     fpsLabel: "FPS",
     vehicleDrawCallsLabel: "Traffic draws",
@@ -385,6 +387,8 @@ export const UI_STRINGS = {
     errorNotice: "Ошибка",
     dismissError: "Закрыть",
     autosaveFailed: "Не удалось сохранить игру",
+    cityFileRejected:
+      "Не удалось прочитать жителей города: дома заселены заново.",
     rendererLabel: "Рендерер",
     fpsLabel: "Кадры в секунду",
     vehicleDrawCallsLabel: "Вызовы транспорта",

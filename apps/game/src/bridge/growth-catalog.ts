@@ -8,8 +8,8 @@ interface CatalogBuilding {
   status?: string;
   growable?: boolean;
   income?: string[];
-  residents?: { medium?: number };
-  workers?: { medium?: number };
+  residents?: { low?: number; medium?: number; high?: number };
+  workers?: { low?: number; medium?: number; high?: number };
   trip_profile?: {
     residents?: number;
     jobs?: number;
@@ -17,6 +17,10 @@ interface CatalogBuilding {
     freight?: number;
     vehicle_mix?: Record<string, number>;
   };
+}
+
+function byIncome(people?: { low?: number; medium?: number; high?: number }) {
+  return [people?.low ?? 0, people?.medium ?? 0, people?.high ?? 0];
 }
 
 export function growthAssets(buildings: readonly CatalogBuilding[]) {
@@ -29,6 +33,8 @@ export function growthAssets(buildings: readonly CatalogBuilding[]) {
     income: building.income ?? [],
     residents: building.residents?.medium ?? 0,
     jobs: building.workers?.medium ?? building.trip_profile?.jobs ?? 0,
+    homesByIncome: byIncome(building.residents),
+    jobsByIncome: byIncome(building.workers),
     tripProfile: building.trip_profile,
   }));
 }

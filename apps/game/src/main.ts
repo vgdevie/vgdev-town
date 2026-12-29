@@ -82,6 +82,7 @@ import {
   createCityId,
   isAutosaveGeneratorCompatible,
   loadCitySlots,
+  savedCityState,
   loadCurrentCityId,
   saveCityLocation,
   saveAutosave,
@@ -167,6 +168,7 @@ type WorldStartOptions = Omit<NewWorldOptions, "preset"> & {
   camera?: { x: number; z: number; alpha: number; viewHeight: number };
   planet?: PlanetLocation;
   growthCatalogHash?: string;
+  cityState?: ArrayBuffer;
 };
 
 interface BackgroundCityLoad {
@@ -624,6 +626,7 @@ function savedCityStartOptions(city: SavedCitySlot): WorldStartOptions {
     seaLevelSteps: world.sea_level,
     regionalLocked: world.regional_locked ?? false,
     growthCatalogHash: world.building_catalog_hash,
+    cityState: savedCityState(city.metadata.city),
     cityName: city.name,
     ...(city.camera
       ? {
@@ -849,8 +852,13 @@ function flushAutosave(): Promise<void> {
     thumbnail: activeMiniMap?.createSnapshot(),
   };
   return queueAutosave(async () => {
-    const { chunks, tripMarkers, trafficState, growthCatalogHash } =
-      await client.exportWorld();
+    const {
+      chunks,
+      tripMarkers,
+      trafficState,
+      growthCatalogHash,
+      city: cityFile,
+    } = await client.exportWorld();
     const { seed, preset, mapTiles, seaLevelSteps, regionalLocked } = world;
     const halfMap = mapTiles / 2;
     const currentCity = savedCities.find((entry) => entry.id === city.id);
@@ -889,6 +897,7 @@ function flushAutosave(): Promise<void> {
       },
       chunks,
       traffic: trafficState,
+      city: cityFile,
     };
     const enteringNewCity =
       client === simulationClient &&
@@ -1098,12 +1107,18 @@ async function startGame(
       // Test and benchmark scenes stay static so their goldens and timings hold.
       growth:
         testScene === null && !benchTrafficScene
-          ? { savedCatalogHash: options?.growthCatalogHash }
+          ? {
+              savedCatalogHash: options?.growthCatalogHash,
+              cityState: options?.cityState,
+            }
           : undefined,
     },
   });
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
     return;
+  if (client.cityFileRejected) {
+    overlay.showNotice(uiStrings.cityFileRejected);
+  }
   const worldReadyAt = performance.now();
   if (!background) {
     applicationRoot.dataset.worldStatus = "ready";
@@ -1222,6 +1237,17 @@ async function startGame(
       }, GAME_CONSTANTS.autosave.debounceMs);
     };
     trackClientSubscription(client.onWorldDelta(scheduleAutosave));
+    // Residents change without chunk edits, so they are saved at a slower pace.
+    let populationSaveTimer: number | undefined;
+    trackClientSubscription(
+      client.onCitySummary(({ population }) => {
+        applicationRoot.dataset.cityPopulation = String(population);
+        populationSaveTimer ??= window.setTimeout(() => {
+          populationSaveTimer = undefined;
+          scheduleAutosave();
+        }, GAME_CONSTANTS.population.autosaveIntervalMs);
+      }),
+    );
   }
 
   const terrainArt = await sharedTerrainArt();
@@ -3005,13 +3031,14 @@ async function startGame(
           "The simulation was lost and no matching autosave is available.",
         );
       }
-      const { chunks, tripMarkers, growthCatalogHash } =
+      const { chunks, tripMarkers, growthCatalogHash, city } =
         restoreFromSave && savedSlot
           ? {
               chunks: savedSlot.metadata.chunks,
               tripMarkers: savedSlot.metadata.worldJson.debug?.trip_markers,
               growthCatalogHash:
                 savedSlot.metadata.worldJson.building_catalog_hash,
+              city: savedCityState(savedSlot.metadata.city),
             }
           : await client.exportWorld();
       if (restoreFromSave)
@@ -3037,6 +3064,7 @@ async function startGame(
           savedChunks: chunks,
           tripMarkers,
           growthCatalogHash,
+          cityState: city,
           camera: {
             x: target.x + savedOrigin[0],
             z: target.z + savedOrigin[1],

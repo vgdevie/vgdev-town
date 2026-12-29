@@ -22,6 +22,11 @@ declare module "*sim_core.js" {
     ): Int32Array;
     takeZoneChanges(): Int32Array;
     setGrowthCatalog(catalogJson: string, savedHash?: string): void;
+    enablePopulation(saved?: Uint8Array): boolean;
+    exportPopulation(): Uint8Array | undefined;
+    advancePopulation(seconds: number): void;
+    populationWork(): boolean;
+    citySummary(): Float64Array;
     growthCatalogHash(): string;
     advanceGrowth(seconds: number): void;
     growthWork(): boolean;

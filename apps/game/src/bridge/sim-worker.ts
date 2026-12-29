@@ -99,6 +99,7 @@ let tripIntensity: number =
   GAME_CONSTANTS.traffic.tripIntensity.defaultMultiplier;
 let trafficLostSeconds = 0;
 let growthEnabled = false;
+let postedCitySummary = "";
 
 type CommandPhase = Extract<LoadPhaseEvent["phase"], `command:${string}`>;
 let benchLoad:
@@ -569,6 +570,26 @@ function runGrowth(currentWorld: GeneratedWorld, gameSeconds: number): void {
   postChunkDeltas([]);
 }
 
+/** Moves residents in and out for the elapsed game time within its per-frame budget. */
+function runPopulation(
+  currentWorld: GeneratedWorld,
+  gameSeconds: number,
+): void {
+  currentWorld.advancePopulation(gameSeconds);
+  const deadline = performance.now() + GAME_CONSTANTS.population.budgetMs;
+  while (currentWorld.populationWork() && performance.now() < deadline);
+  const [population, low, medium, high] = currentWorld.citySummary();
+  const summary = [population, low, medium, high].join();
+  if (population === undefined || summary === postedCitySummary) return;
+  postedCitySummary = summary;
+  workerScope.postMessage({
+    t: "city.summary",
+    worldId: activeWorldId,
+    population,
+    freeHousing: [low, medium, high],
+  });
+}
+
 function postChangedChunks(
   changed: Int32Array,
   kinds: ("terrain" | "roads" | "buildings" | "props" | "zones")[] = [
@@ -842,7 +863,11 @@ async function handleMessage(input: unknown): Promise<void> {
       (source.growth === undefined ||
         (isRecord(source.growth) &&
           (source.growth.savedCatalogHash === undefined ||
-            typeof source.growth.savedCatalogHash === "string")));
+            typeof source.growth.savedCatalogHash === "string") &&
+          (source.growth.cityState === undefined ||
+            (source.growth.cityState instanceof ArrayBuffer &&
+              source.growth.cityState.byteLength <=
+                GAME_CONSTANTS.population.saveMaxBytes))));
     const validFlatSource = isRecord(source) && source.kind === "flat";
     if (
       typeof input.worldId !== "number" ||
@@ -877,6 +902,7 @@ async function handleMessage(input: unknown): Promise<void> {
       return;
     }
     let nextWorld: FlatWorld | GeneratedWorld;
+    let cityFileRejected = false;
     try {
       nextWorld =
         source?.kind === "generated"
@@ -926,6 +952,10 @@ async function handleMessage(input: unknown): Promise<void> {
         (nextWorld as GeneratedWorld).setGrowthCatalog(
           GROWTH_CATALOG_JSON,
           source.growth.savedCatalogHash,
+        );
+        const { cityState } = source.growth;
+        cityFileRejected = !(nextWorld as GeneratedWorld).enablePopulation(
+          cityState && new Uint8Array(cityState),
         );
       }
       pendingTrafficState =
@@ -982,10 +1012,12 @@ async function handleMessage(input: unknown): Promise<void> {
     residentChunks.clear();
     layerStream.reset();
     lastHistory = historyState(world);
+    postedCitySummary = "";
     workerScope.postMessage({
       t: "world.ready",
       worldId: activeWorldId,
       history: lastHistory,
+      ...(cityFileRejected ? { cityFileRejected } : {}),
     });
     if (benchLoad) postLoadPhase("world_create", performance.now() - started);
     postDebugMarkers();
@@ -1051,6 +1083,9 @@ async function handleMessage(input: unknown): Promise<void> {
         trafficState = undefined;
       }
     }
+    const city = growthEnabled
+      ? world.exportPopulation()?.slice().buffer
+      : undefined;
     workerScope.postMessage(
       {
         t: "world.export-result",
@@ -1062,10 +1097,12 @@ async function handleMessage(input: unknown): Promise<void> {
         ...(growthEnabled
           ? { growthCatalogHash: world.growthCatalogHash() }
           : {}),
+        ...(city ? { city } : {}),
       },
       [
         ...chunks.map((chunk) => chunk.buffer),
         ...(trafficState ? [trafficState] : []),
+        ...(city ? [city] : []),
       ],
     );
     return;
@@ -1557,7 +1594,10 @@ async function handleMessage(input: unknown): Promise<void> {
       [buffer, vehicleIds.buffer],
     );
     if (firstBenchFrame) lastTrafficFrame = performance.now();
-    if (growthEnabled) runGrowth(currentWorld, elapsed * trafficTimeScale);
+    if (growthEnabled) {
+      runGrowth(currentWorld, elapsed * trafficTimeScale);
+      runPopulation(currentWorld, elapsed * trafficTimeScale);
+    }
     return;
   }
 

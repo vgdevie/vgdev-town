@@ -416,8 +416,11 @@ export interface WorldInitMessage {
         savedChunks?: readonly SavedChunk[];
         tripMarkers?: readonly TripMarker[];
         trafficState?: ArrayBuffer;
-        /** Enables zone growth; the hash is the one stored in the save. */
-        growth?: { savedCatalogHash?: string };
+        /**
+         * Enables zone growth and population; the hash and `city.bin` are the
+         * ones stored in the save.
+         */
+        growth?: { savedCatalogHash?: string; cityState?: ArrayBuffer };
       };
 }
 
@@ -442,6 +445,17 @@ export interface WorldReadyMessage {
   t: "world.ready";
   worldId: number;
   history: HistoryState;
+  /** `city.bin` of the save was unknown or damaged and was not applied. */
+  cityFileRejected?: boolean;
+}
+
+/** Totals of the city, sent when they change. */
+export interface CitySummaryMessage {
+  t: "city.summary";
+  worldId: number;
+  population: number;
+  /** Free resident places by income: low, medium, high. */
+  freeHousing: readonly [low: number, medium: number, high: number];
 }
 
 export interface WorldHistoryMessage {
@@ -458,6 +472,8 @@ export interface WorldExportMessage {
   tripMarkers: readonly TripMarker[];
   trafficState?: ArrayBuffer;
   growthCatalogHash?: string;
+  /** `city.bin`; absent when population is not simulated. */
+  city?: ArrayBuffer;
 }
 
 export interface DebugMarkersDataMessage {
@@ -744,6 +760,7 @@ export type WorkerToMainMessage =
   | DebugLanesDataMessage
   | DebugMarkersDataMessage
   | DemolishResultMessage
+  | CitySummaryMessage
   | DebugTrafficDataMessage
   | VehicleFrameMessage
   | WorkerEventMessage

@@ -40,6 +40,20 @@ export interface SavedWorldMetadata {
   };
   chunks: readonly SavedChunk[];
   traffic?: ArrayBuffer;
+  /** `city.bin` of the population; absent in saves made before C-69. */
+  city?: ArrayBuffer;
+}
+
+/**
+ * Population file to open the city with. An unusable record becomes an empty file,
+ * which the simulation rejects with a warning instead of losing the whole city.
+ */
+export function savedCityState(city: unknown): ArrayBuffer | undefined {
+  if (city === undefined) return undefined;
+  return city instanceof ArrayBuffer &&
+    city.byteLength <= GAME_CONSTANTS.population.saveMaxBytes
+    ? city
+    : new ArrayBuffer(0);
 }
 
 export interface SavedCitySlot {

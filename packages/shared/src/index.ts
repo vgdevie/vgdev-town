@@ -93,6 +93,7 @@ export type {
   WorkerEventMessage,
   LoadPhaseEvent,
   DemolishResultMessage,
+  CitySummaryMessage,
   IntersectionCommand,
   IntersectionInfoMessage,
   LayerChunkData,

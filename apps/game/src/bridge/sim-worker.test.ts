@@ -69,6 +69,7 @@ const source = vi.hoisted(() => ({
   }[],
   restoredPresets: [] as string[],
   growthHashes: [] as (string | undefined)[],
+  cityFiles: [] as (number[] | undefined)[],
   growthSeconds: [] as number[],
   builtChunks: [] as number[],
   transitRebuilds: 0,
@@ -426,6 +427,20 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     advanceGrowth(seconds: number) {
       source.growthSeconds.push(seconds);
     }
+    enablePopulation(saved?: Uint8Array) {
+      source.cityFiles.push(saved && [...saved]);
+      return saved?.length !== 0;
+    }
+    exportPopulation() {
+      return Uint8Array.of(7, 7);
+    }
+    advancePopulation() {}
+    populationWork() {
+      return false;
+    }
+    citySummary() {
+      return Float64Array.of(12, 1, 2, 3);
+    }
     growthWork() {
       return false;
     }
@@ -664,6 +679,7 @@ afterEach(() => {
   source.templateCalls.length = 0;
   source.restoredPresets.length = 0;
   source.growthHashes.length = 0;
+  source.cityFiles.length = 0;
   source.growthSeconds.length = 0;
   source.builtChunks.length = 0;
   source.transitRebuilds = 0;
@@ -1554,13 +1570,17 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
       preset: "plain",
       seaLevelSteps: 0,
       savedChunks: [],
-      growth: {},
+      growth: { cityState: Uint8Array.of(1, 2).buffer },
     },
   });
   await vi.waitFor(() =>
     expect(messages.some(({ t }) => t === "world.ready")).toBe(true),
   );
   expect(source.growthHashes).toEqual([undefined]);
+  expect(source.cityFiles).toEqual([[1, 2]]);
+  expect(messages.find(({ t }) => t === "world.ready")).not.toHaveProperty(
+    "cityFileRejected",
+  );
 
   const command = (value: unknown) =>
     send({ t: "world.command", worldId: 0, command: value });
@@ -1615,9 +1635,19 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
       expect.objectContaining({
         t: "world.export-result",
         growthCatalogHash: "catalog-hash",
+        city: Uint8Array.of(7, 7).buffer,
       }),
     ),
   );
+  // The summary is sent once, not on every frame.
+  expect(messages.filter(({ t }) => t === "city.summary")).toEqual([
+    {
+      t: "city.summary",
+      worldId: 0,
+      population: 12,
+      freeHousing: [1, 2, 3],
+    },
+  ]);
 });
 
 it("forwards the selected road level and rejects invalid flags", async () => {
