@@ -1,3 +1,4 @@
+//! Binary encoding, decoding and validation of manually placed props.
 use crate::constants::{grid, world_format};
 use crate::{valid_building_asset_id, FormatError};
 

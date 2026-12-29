@@ -1,3 +1,4 @@
+/** createDemolitionTool: two-corner area selection with preview that sends demolish.area. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";

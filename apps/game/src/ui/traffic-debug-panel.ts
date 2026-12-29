@@ -1,3 +1,4 @@
+/** createTrafficDebugPanel: traffic layer toggles, statistics and selected vehicle details. */
 import {
   GAME_CONSTANTS,
   type TrafficDebugData,

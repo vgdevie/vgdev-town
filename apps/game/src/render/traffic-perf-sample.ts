@@ -1,3 +1,4 @@
+/** mergeTrafficFrameStats: combines traffic frame statistics across perf sample intervals. */
 import type { TrafficFrameStats } from "@vgdev/shared";
 
 export function mergeTrafficFrameStats(

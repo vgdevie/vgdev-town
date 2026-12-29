@@ -1,3 +1,4 @@
+/** UI-kit helpers: createKitIcon for tinted pixel icons and createPanelHeader for panels. */
 export type KitIcon =
   | "arrow"
   | "dice"

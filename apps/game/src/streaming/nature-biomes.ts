@@ -1,3 +1,4 @@
+/** Nature tables: prop species per biome and layer, densities and placement order. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 const { vegetation } = GAME_CONSTANTS;

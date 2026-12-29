@@ -1,3 +1,4 @@
+/** Game app wiring: renderer, simulation client, chunk streaming, UI tools, city menu and saves. */
 import "./style.css";
 import "./ui/ui-v4.css";
 import "./ui/hud-v4.css";

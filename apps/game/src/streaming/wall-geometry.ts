@@ -1,3 +1,4 @@
+/** buildWallGeometry: vertical wall faces along tile edges where terrain heights differ. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { EdgeOverrideWallType, EdgeSide } from "@vgdev/shared";
 import type { NeighborTile } from "./terrain-geometry";

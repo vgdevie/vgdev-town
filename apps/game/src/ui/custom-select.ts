@@ -1,3 +1,4 @@
+/** enhanceSelect: replaces a native select with a UI-kit styled dropdown kept in sync. */
 import { createKitIcon } from "./town-panel";
 
 interface CustomSelectOptions {

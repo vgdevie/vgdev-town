@@ -1,3 +1,4 @@
+/** Vehicle shape catalog, stable per-id shape and paint choice, mesh and material builders. */
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";

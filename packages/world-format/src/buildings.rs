@@ -1,3 +1,4 @@
+//! Binary encoding, decoding and validation of the chunk buildings section.
 use crate::constants::{building, grid};
 use crate::FormatError;
 

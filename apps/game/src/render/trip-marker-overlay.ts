@@ -1,3 +1,4 @@
+/** TripMarkerOverlay: instanced home, work, shop and depot markers over loaded chunks. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import {
   Matrix,

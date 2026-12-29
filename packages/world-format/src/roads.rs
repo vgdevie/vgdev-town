@@ -1,3 +1,4 @@
+//! Binary encoding, decoding and validation of the chunk roads section.
 use crate::constants::{grid, world_format};
 use crate::FormatError;
 

@@ -1,3 +1,4 @@
+/** createWaterMaterial: palette-based water shader plugin and water palette colors. */
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";

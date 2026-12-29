@@ -1,3 +1,4 @@
+/** planetFraming: menu camera horizon, view height and top for screen size, zoom and centering. */
 import { MENU_PLANET } from "@vgdev/shared";
 
 /** `center` 0 keeps the menu horizon, 1 puts the sphere in the middle. */

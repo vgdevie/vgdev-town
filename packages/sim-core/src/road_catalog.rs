@@ -1,3 +1,4 @@
+//! Serde model of the road piece catalog: footprints, connectors and lanes.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

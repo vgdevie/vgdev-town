@@ -1,3 +1,4 @@
+/** Material plugin and blend factor for dithered cross-fading between building LODs. */
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";

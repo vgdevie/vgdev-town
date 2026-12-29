@@ -1,3 +1,4 @@
+/** activeTrafficRegions: simulation regions covered by the camera view plus a margin ring. */
 import {
   GAME_CONSTANTS,
   type WorldBounds,

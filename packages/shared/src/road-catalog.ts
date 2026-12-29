@@ -1,3 +1,4 @@
+/** Road piece catalog types and connector and lane geometry helpers. */
 import { GAME_CONSTANTS } from "../constants.js";
 import type { RoadProfileId } from "./road-profiles.js";
 

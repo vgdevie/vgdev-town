@@ -1,3 +1,4 @@
+/** createMiniMap: collapsible overview map built from scanned chunks, with navigation and clock. */
 import {
   GAME_CONSTANTS,
   type ChunkCoordinate,

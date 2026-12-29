@@ -1,3 +1,4 @@
+/** runCityFlight: skippable cloud transition that hides the swap between planet and city. */
 import { MENU_PLANET } from "@vgdev/shared";
 import { uiSfx } from "../ui-sfx";
 import "./city-flight.css";

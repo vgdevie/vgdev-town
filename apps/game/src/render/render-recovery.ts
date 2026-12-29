@@ -1,3 +1,4 @@
+/** attachRenderRecovery: refreshes or rebuilds rendering after context loss or app resume. */
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 

@@ -1,3 +1,4 @@
+/** waterFixture: river, lake, slope and quay test terrain scenes. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fixtureChunks, type FixtureTile } from "./chunk-fixture";
 

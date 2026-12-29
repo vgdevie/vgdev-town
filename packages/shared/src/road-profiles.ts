@@ -1,3 +1,4 @@
+/** Road profiles (widths, lanes, speeds) built from shared constants. */
 import { GAME_CONSTANTS } from "../constants.js";
 
 const profiles = GAME_CONSTANTS.roads.profiles;

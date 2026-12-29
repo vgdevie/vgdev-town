@@ -1,3 +1,4 @@
+/** attachFogRing: material plugin that dithers scenery into fog outside the playable bounds. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";

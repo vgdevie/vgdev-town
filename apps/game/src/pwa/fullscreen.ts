@@ -1,3 +1,4 @@
+/** enableInstalledFullscreen: requests fullscreen on pointer release for the installed app. */
 export function enableInstalledFullscreen(): void {
   if (!document.documentElement.requestFullscreen) return;
   let pending = false;

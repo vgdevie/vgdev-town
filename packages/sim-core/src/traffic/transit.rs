@@ -1,3 +1,4 @@
+//! Through traffic between regional highway gates at an hourly demand rate.
 use super::*;
 use crate::constants::grid;
 use crate::regional_highways::RegionalGate;

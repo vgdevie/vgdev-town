@@ -1,3 +1,4 @@
+/** createDebugOverlay: FPS and draw call metrics, renderer status, errors and notices. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import type { Renderer } from "../render/engine";
 import { UI_STRINGS } from "./strings";

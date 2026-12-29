@@ -1,3 +1,4 @@
+/** workerErrorReason: maps Worker command rejection codes to localized messages. */
 import { isCommandRejection, type CommandRejectionCode } from "@vgdev/shared";
 import type { SimulationError } from "../bridge/simulation-client";
 import type { UI_STRINGS } from "./strings";

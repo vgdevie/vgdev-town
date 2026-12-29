@@ -1,3 +1,4 @@
+//! Rust mirror of the shared game constants.
 // Generated from packages/shared/constants.ts. Do not edit by hand.
 
 pub mod grid {

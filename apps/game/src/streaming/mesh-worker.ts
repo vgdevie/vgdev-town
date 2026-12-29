@@ -1,3 +1,4 @@
+/** Web Worker that stores chunk data and builds terrain and water geometry on request. */
 import init, {
   decodeTerrainHeights,
   decodeTerrainWallMetadata,

@@ -1,3 +1,4 @@
+/** Encodes synthetic world chunks from a per-tile function for test scenes and tests. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 export interface FixtureTile {

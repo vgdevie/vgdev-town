@@ -1,3 +1,4 @@
+/** createPropModel: builds vertex-colored template meshes per prop and LOD from the catalog. */
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";

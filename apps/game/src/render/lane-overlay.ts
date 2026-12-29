@@ -1,3 +1,4 @@
+/** LaneOverlay: debug lines for the lane graph, colored by congestion. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";

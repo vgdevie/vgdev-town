@@ -1,3 +1,4 @@
+/** Entry point: lazily loads the menu planet view or the main game by URL parameters. */
 import { failStartupLoading, finishStartupLoading } from "./startup-loading";
 
 const parameters = new URLSearchParams(location.search);

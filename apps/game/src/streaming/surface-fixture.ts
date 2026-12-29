@@ -1,3 +1,4 @@
+/** surfaceFixture: test terrain with all surface types and a snow-line mountain. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fixtureChunks } from "./chunk-fixture";
 

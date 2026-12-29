@@ -1,3 +1,4 @@
+/** createGameScene: base scene with fog clear color and a tile grid ground plane. */
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";

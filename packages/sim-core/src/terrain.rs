@@ -1,3 +1,4 @@
+//! Terrain chunk heights, edge flags, tile shape classification and validation.
 use world_format::{ChunkData, CHUNK_SIDE, HEIGHT_COUNT, TILE_COUNT};
 
 use crate::constants::terrain as terrain_constants;

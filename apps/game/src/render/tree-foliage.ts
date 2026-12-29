@@ -1,3 +1,4 @@
+/** Procedural tree foliage texture and world-density UVs for crown and trunk vertices. */
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { Scene } from "@babylonjs/core/scene.js";

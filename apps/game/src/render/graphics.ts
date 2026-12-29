@@ -1,3 +1,4 @@
+/** GraphicsController: applies runtime graphics settings (scaling, FXAA, color) to the scene. */
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
 import { ColorCurves } from "@babylonjs/core/Materials/colorCurves.js";

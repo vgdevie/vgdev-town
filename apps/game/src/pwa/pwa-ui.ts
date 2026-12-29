@@ -1,3 +1,4 @@
+/** startPwaUi: builds the app update panel and notice, with confirmation before updating. */
 import { confirmDialog } from "../ui/confirm-dialog";
 import { UI_STRINGS } from "../ui/strings";
 import { registerPwa } from "./browser-update";

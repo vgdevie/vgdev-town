@@ -1,3 +1,4 @@
+/** Removes the startup loading screen or shows its failure state. */
 export function finishStartupLoading(): void {
   document.getElementById("startup")?.remove();
 }

@@ -1,3 +1,4 @@
+/** createCityMenu: menu planet with city markers, selection, focusing and load progress. */
 import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { MENU_PLANET } from "@vgdev/shared";
 import type { SavedCitySlot } from "../autosave";

@@ -1,3 +1,4 @@
+/** createPauseMenu: in-game pause dialog with settings and return to the main menu. */
 import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 import { createKitIcon, createPanelHeader, type KitIcon } from "./town-panel";

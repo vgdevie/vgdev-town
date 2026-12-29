@@ -1,3 +1,4 @@
+/** Ambient TypeScript declarations for the sim_core WASM JavaScript module. */
 declare module "*sim_core.js" {
   export default function initialize(): Promise<unknown>;
   export function coreVersion(): string;

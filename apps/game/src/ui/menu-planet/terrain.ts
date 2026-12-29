@@ -1,3 +1,4 @@
+/** Planet noise terrain shared by GLSL and CPU: elevation and cityDirections. */
 import { MENU_PLANET, PLANET_SEED } from "@vgdev/shared";
 
 const hashScale = [0.1031, 0.11369, 0.13787] as const;

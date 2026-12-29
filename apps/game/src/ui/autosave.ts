@@ -1,3 +1,4 @@
+/** IndexedDB city save slots: load, save, select, legacy slot and generator compatibility. */
 import {
   GAME_CONSTANTS,
   type SavedChunk,

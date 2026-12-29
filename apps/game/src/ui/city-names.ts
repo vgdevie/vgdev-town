@@ -1,3 +1,4 @@
+/** generateCityName: procedural city names from per-language dictionaries, avoiding repeats. */
 import { MENU_PLANET } from "@vgdev/shared";
 
 const DICTIONARIES = {

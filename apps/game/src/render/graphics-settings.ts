@@ -1,3 +1,4 @@
+/** GraphicsSettings type, defaults, validation, render pixel ratio and storage load/save. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 export type BackendPreference = "auto" | "webgpu" | "webgl2";

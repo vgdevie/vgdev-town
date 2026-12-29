@@ -1,3 +1,4 @@
+/** NaturePropTemplates: shared catalog meshes, materials and billboard atlas for nature props. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";

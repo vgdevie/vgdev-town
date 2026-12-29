@@ -1,3 +1,4 @@
+/** TEST_SCENES registry of deterministic debug scenes and the road preview viewport. */
 export interface TestScene {
   id: string;
   description: string;

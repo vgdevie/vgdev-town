@@ -1,3 +1,4 @@
+/** Composes road atlas textures and creates road materials, including level muting. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";

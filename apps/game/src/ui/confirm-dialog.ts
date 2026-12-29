@@ -1,3 +1,4 @@
+/** confirmDialog: in-game promise-based replacement for window.confirm. */
 interface ConfirmOptions {
   message: string;
   accept: string;

@@ -1,3 +1,4 @@
+/** GLSL shaders for the menu planet: starfield, surface, clouds and atmosphere. */
 import { MENU_PLANET } from "@vgdev/shared";
 import { fbmShader, hashShader } from "./terrain";
 

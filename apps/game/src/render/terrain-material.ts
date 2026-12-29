@@ -1,3 +1,4 @@
+/** Loads terrain art, composes chunk textures and creates terrain and wall materials. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";

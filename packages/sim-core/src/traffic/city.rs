@@ -1,3 +1,4 @@
+//! City trip demand: commute, shopping and freight journeys between trip markers.
 use world_format::TripMarkerKind::{self, Depot, Home, Shop, Work};
 
 use super::routing::TreeRouteLookup;

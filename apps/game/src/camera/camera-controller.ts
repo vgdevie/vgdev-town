@@ -1,3 +1,4 @@
+/** Creates the orthographic camera and attaches mouse and touch pan, zoom and rotate controls. */
 import "@babylonjs/core/Culling/ray.js";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";

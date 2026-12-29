@@ -1,3 +1,4 @@
+/** createIcon: inline SVG icons for the interface, selected by IconName. */
 export type IconName =
   | "map"
   | "settings"

@@ -1,3 +1,4 @@
+/** Pure camera math: target clamping, zoom, ortho bounds, pan and rotation deltas. */
 import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
 
 export function clampCameraTarget(

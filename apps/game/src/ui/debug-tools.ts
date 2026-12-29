@@ -1,3 +1,4 @@
+/** createDebugTools: pointer debug tools for markers and wall overrides, plus tile helpers. */
 import {
   GAME_CONSTANTS,
   type EdgeOverrideWallType,

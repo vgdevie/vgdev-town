@@ -1,3 +1,4 @@
+/** createCitySelection: ordered saved cities plus the new-city site and the current choice. */
 import { isAutosaveGeneratorCompatible, type SavedCitySlot } from "../autosave";
 
 /** Selection id of the green planet point that creates a new city. */

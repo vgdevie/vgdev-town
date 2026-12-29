@@ -1,3 +1,4 @@
+/** createBuildingTool: pointer placement of catalog buildings with a validity-checked ghost. */
 import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS, type SimWorkerCommand } from "@vgdev/shared";

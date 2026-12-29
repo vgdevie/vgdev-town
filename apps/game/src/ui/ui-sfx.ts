@@ -1,3 +1,4 @@
+/** uiSfx: Web Audio player for interface sounds and the city flight sound, with volume. */
 export type UiSfxName =
   | "tap"
   | "select"

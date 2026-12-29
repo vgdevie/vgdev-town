@@ -1,3 +1,4 @@
+/** Persisted audio settings: getAudioSettings, setAudioSettings and change subscription. */
 import { UI_AUDIO } from "@vgdev/shared";
 
 export interface AudioSettings {

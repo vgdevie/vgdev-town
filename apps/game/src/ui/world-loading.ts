@@ -1,3 +1,4 @@
+/** createWorldLoadingPanel: world loading progress by stage, ready and error states. */
 import { UI_STRINGS } from "./strings";
 
 export type WorldLoadStage = "metadata" | "chunks" | "meshes";

@@ -1,3 +1,4 @@
+//! Area demolition of roads, buildings, manual props and edge overrides.
 use std::collections::BTreeSet;
 
 use serde::Serialize;

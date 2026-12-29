@@ -1,3 +1,4 @@
+/** TrafficGateOverlay: camera-facing debug markers for traffic gates. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import {
   Matrix,

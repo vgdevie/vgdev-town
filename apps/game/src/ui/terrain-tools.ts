@@ -1,3 +1,4 @@
+/** createTerrainTools: brush tools for terrain height edits and water painting with preview. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh.js";

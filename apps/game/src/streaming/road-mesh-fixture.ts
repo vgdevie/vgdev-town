@@ -1,3 +1,4 @@
+/** roadMeshFixture: builds named road and bridge test scenes with the WASM FlatWorld. */
 import init, { FlatWorld } from "../../../../packages/sim-core/pkg/sim_core.js";
 import { GAME_CONSTANTS, ROAD_PROFILES } from "@vgdev/shared";
 

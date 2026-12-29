@@ -1,3 +1,4 @@
+/** Builds bridge decks, rails and columns and finds unconnected bridge ends. */
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import {
   GAME_CONSTANTS,

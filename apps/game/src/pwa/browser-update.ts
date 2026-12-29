@@ -1,3 +1,4 @@
+/** Registers the service worker and provides the browser backend for UpdateManager. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { UpdateManager, type UpdateBackend } from "./update-manager";
 

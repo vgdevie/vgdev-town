@@ -1,3 +1,4 @@
+/** PropEffects: animated cosmetic effects on LOD0 props (fans, plumes) and night state. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Matrix } from "@babylonjs/core/Maths/math.vector.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";

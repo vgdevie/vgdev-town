@@ -1,3 +1,4 @@
+//! Encoding and decoding of the per-chunk zone code section.
 use crate::constants::zones;
 use crate::FormatError;
 

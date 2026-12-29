@@ -1,3 +1,4 @@
+/** Traffic benchmark options, seeded scene plan, URL parameters and report types. */
 import {
   GAME_CONSTANTS,
   type SimWorkerCommand,

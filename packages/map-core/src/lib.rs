@@ -1,3 +1,4 @@
+//! Terrain and hydrology map generation and normalization, with a WASM interface.
 #![forbid(unsafe_code)]
 
 pub mod constants;

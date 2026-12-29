@@ -1,3 +1,4 @@
+/** createIntersectionPanel: modal dialog that toggles crosswalks of an intersection. */
 import { UI_STRINGS } from "./strings";
 
 export interface IntersectionPanel {

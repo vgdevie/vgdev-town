@@ -1,3 +1,4 @@
+/** createBuildToolsPanel: build tool categories, toggles and submenu; emits toolchange events. */
 import { createIcon, type IconName } from "../icons";
 import {
   BUILDING_CATALOG,

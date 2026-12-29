@@ -1,3 +1,4 @@
+//! Warm start: seeds vehicle positions along routes so traffic exists immediately.
 use super::*;
 
 impl TrafficSimulation {

@@ -1,3 +1,4 @@
+/** createTile: build tool button with icon, caption and zone colour and density marks. */
 import { createIcon, type IconName } from "../icons";
 
 export type ZoneKind =

@@ -1,3 +1,4 @@
+/** Seeded biome sampling, nature prop placement per chunk and tree template meshes. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";

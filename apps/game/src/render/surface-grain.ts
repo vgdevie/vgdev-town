@@ -1,3 +1,4 @@
+/** Procedural grain textures and atlases for grass, paving, asphalt and roof surfaces. */
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture.js";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { Scene } from "@babylonjs/core/scene.js";

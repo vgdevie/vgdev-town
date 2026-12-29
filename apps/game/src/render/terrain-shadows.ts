@@ -1,3 +1,4 @@
+/** TerrainShadows: camera-fitted sun shadow map, pixelated shadows and hill shading. */
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js";
 import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";

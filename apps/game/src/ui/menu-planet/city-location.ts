@@ -1,3 +1,4 @@
+/** choosePlanetLocation: seeded planet site for a city by preset, plus distance and direction. */
 import { MENU_PLANET, PLANET_MIN_CITY_DISTANCE_DEG } from "@vgdev/shared";
 import { elevation } from "./terrain";
 

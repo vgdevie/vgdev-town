@@ -1,3 +1,4 @@
+/** Bakes prop silhouette atlases and draws far nature and decoration as merged billboards. */
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo.js";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";

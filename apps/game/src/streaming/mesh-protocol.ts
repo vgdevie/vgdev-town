@@ -1,3 +1,4 @@
+/** MeshRequest and MeshResponse message types of the terrain mesh worker. */
 import type { WorldBounds } from "@vgdev/shared";
 import type { TerrainGeometry } from "./terrain-geometry";
 import type { WaterGeometry } from "./water-geometry";

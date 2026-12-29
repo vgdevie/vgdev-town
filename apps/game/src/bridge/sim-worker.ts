@@ -1,3 +1,4 @@
+/** Web Worker running the WASM world: handles commands, streams chunks and traffic frames. */
 import init, {
   coreVersion,
   FlatWorld,

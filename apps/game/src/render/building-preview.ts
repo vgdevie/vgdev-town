@@ -1,3 +1,4 @@
+/** Preview scenes for generated building assets and their reference GLB models. */
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";

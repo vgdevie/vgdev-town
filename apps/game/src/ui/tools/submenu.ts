@@ -1,3 +1,4 @@
+/** createToolSubmenu: labelled rows of icon buttons with pressed and unavailable states. */
 import { createIcon, type IconName } from "../icons";
 
 export interface ToolSubmenuButton {

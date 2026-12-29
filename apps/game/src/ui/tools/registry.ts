@@ -1,3 +1,4 @@
+/** TOOL_REGISTRY: build tool categories, tools and toggles with ids, including building tools. */
 import type { RoadProfileId } from "@vgdev/shared";
 import type { IconName } from "../icons";
 

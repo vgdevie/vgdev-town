@@ -20,7 +20,7 @@ const buildingValidationOutputPath = resolve(
   "packages/shared/generated/building-validation-constants.json",
 );
 const generatedHeader =
-  "// Generated from packages/shared/constants.ts. Do not edit by hand.\n\n";
+  "//! Rust mirror of the shared game constants.\n// Generated from packages/shared/constants.ts. Do not edit by hand.\n\n";
 
 function assertIdentifier(name) {
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) {

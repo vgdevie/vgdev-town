@@ -1,3 +1,4 @@
+/** Preview scenes showing road catalog pieces and paths with lane lines and labels. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";

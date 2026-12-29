@@ -1,3 +1,4 @@
+/** wallFixture: raised square plateau test terrain for cliff walls. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fixtureChunks } from "./chunk-fixture";
 

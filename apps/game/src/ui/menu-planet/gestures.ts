@@ -1,3 +1,4 @@
+/** planetMotion: planet drag rotation, inertia and zoom; angle delta and focus pose helpers. */
 import { MENU_PLANET } from "@vgdev/shared";
 
 const turn = Math.PI * 2;

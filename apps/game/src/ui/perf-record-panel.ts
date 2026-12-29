@@ -1,3 +1,4 @@
+/** createPerfRecordPanel: record toggle and dialog showing the performance CSV for copying. */
 import { UI_STRINGS } from "./strings";
 
 type Strings = Readonly<

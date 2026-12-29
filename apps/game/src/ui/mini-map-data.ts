@@ -1,3 +1,4 @@
+/** Mini-map data: decodes binary chunks, including roads, and maps map positions to world. */
 import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
 
 export function miniMapPositionToWorld(

@@ -1,3 +1,4 @@
+/** Loads built-in road templates and expands them into rotated, positioned road pieces. */
 import {
   GAME_CONSTANTS,
   type TileCoordinate,

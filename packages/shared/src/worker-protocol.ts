@@ -1,3 +1,4 @@
+/** Simulation Worker protocol: command, event and frame types, codes and validation. */
 import { GAME_CONSTANTS } from "../constants.js";
 import { ROAD_PROFILES, type RoadProfileId } from "./road-profiles.js";
 import type { RoadTriangle } from "./road-catalog.js";

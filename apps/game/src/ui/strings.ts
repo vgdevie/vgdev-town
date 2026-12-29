@@ -1,3 +1,4 @@
+/** UI_STRINGS: English and Russian interface text. */
 export const UI_STRINGS = {
   en: {
     rendererStarting: "Starting renderer",

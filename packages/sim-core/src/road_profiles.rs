@@ -1,3 +1,4 @@
+//! Road profile table (widths, lanes, speeds) built from shared constants.
 use crate::constants::roads::profiles;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

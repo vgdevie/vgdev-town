@@ -1,3 +1,4 @@
+/** createMenuPlanetScene: Babylon scene of the shader planet, clouds, atmosphere and stars. */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { Engine } from "@babylonjs/core/Engines/engine.js";

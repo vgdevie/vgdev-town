@@ -1,3 +1,4 @@
+/** UpdateManager: state machine for checking and activating service worker updates. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 export type UpdateState =

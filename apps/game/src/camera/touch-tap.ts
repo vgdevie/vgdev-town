@@ -1,3 +1,4 @@
+/** TouchTapTracker: detects touch double taps by movement, duration and interval limits. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 interface Tap {

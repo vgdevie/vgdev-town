@@ -1,3 +1,4 @@
+/** TerrainMeshQueue: prioritizes chunk mesh builds in the worker and applies the results. */
 import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
 import type { CameraFootprint } from "./chunk-plan";
 import type { TerrainGeometry } from "./terrain-geometry";

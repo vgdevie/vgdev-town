@@ -1,3 +1,4 @@
+/** createGraphicsPanel: settings controls for graphics, detail, traffic and sound, with reset. */
 import { GAME_CONSTANTS, UI_AUDIO } from "@vgdev/shared";
 import {
   DEFAULT_GRAPHICS_SETTINGS,

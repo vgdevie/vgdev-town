@@ -1,3 +1,4 @@
+/** Categorizes active meshes and counts drawn entries and instances for diagnostics. */
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 

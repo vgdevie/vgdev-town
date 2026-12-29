@@ -1,3 +1,4 @@
+/** createTimeControls: pause and double-speed buttons for the simulation. */
 import { createIcon } from "./icons";
 import { UI_STRINGS } from "./strings";
 

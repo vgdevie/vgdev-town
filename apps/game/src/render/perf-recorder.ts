@@ -1,3 +1,4 @@
+/** PerfRecorder: samples frame metrics at intervals and exports them as CSV. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 export type PerfValue = number | string | boolean | null | undefined;

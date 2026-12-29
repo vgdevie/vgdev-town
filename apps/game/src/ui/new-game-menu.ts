@@ -1,3 +1,4 @@
+/** createNewGameMenu: main menu with city switching, new city form, settings and music. */
 import { GAME_CONSTANTS, MENU_PLANET } from "@vgdev/shared";
 import musicUrl from "./menu-planet/menu-theme.mp3?url";
 import { UI_STRINGS } from "./strings";

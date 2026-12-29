@@ -1,3 +1,4 @@
+/** installUiSounds: plays a fitting sound on interface control clicks; soundForControl picks it. */
 import { UI_AUDIO } from "@vgdev/shared";
 import { uiSfx, type UiSfxName } from "./ui-sfx";
 

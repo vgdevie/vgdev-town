@@ -1,3 +1,4 @@
+/** Constants of the main-menu planet: seed, camera, terrain colors and markers. */
 export const PLANET_SEED = 1703;
 export const PLANET_MIN_CITY_DISTANCE_DEG = 4;
 

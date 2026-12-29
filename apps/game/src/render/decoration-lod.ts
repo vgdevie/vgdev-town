@@ -1,3 +1,4 @@
+/** Decoration LOD selection and size bands for culling small props by zoom. */
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 

@@ -1,3 +1,4 @@
+/** showMenuPlanet: standalone planet preview page with music, errors and debug draw calls. */
 import { Engine } from "@babylonjs/core/Engines/engine.js";
 import { MENU_PLANET } from "@vgdev/shared";
 import musicUrl from "./menu-theme.mp3?url";

@@ -1,3 +1,4 @@
+//! Persistent suppression of generated vegetation on built or edited tiles.
 use std::collections::{BTreeMap, BTreeSet};
 
 use world_format::{decode_chunk, encode_chunk, CHUNK_SIDE};

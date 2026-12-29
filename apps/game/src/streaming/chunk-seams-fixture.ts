@@ -1,3 +1,4 @@
+/** chunkSeamsFixture: hill with surface patches for checking terrain seams between chunks. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fixtureChunks } from "./chunk-fixture";
 

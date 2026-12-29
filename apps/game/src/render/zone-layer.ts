@@ -1,3 +1,4 @@
+/** createZoneLayer: toggleable colored zone overlay built from chunk zone sections. */
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";

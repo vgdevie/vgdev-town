@@ -1,3 +1,4 @@
+/** Public entry point of @vgdev/shared: constants, catalogs and Worker protocol types. */
 export {
   BRIDGE_LEVEL_STEPS,
   DEMOLISH_MAX_TILES,

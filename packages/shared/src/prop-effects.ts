@@ -1,3 +1,4 @@
+/** Tuning of animated prop effects: night lights, smoke plumes, fans and previews. */
 export const PROP_EFFECTS = {
   dawnHour: 6,
   duskHour: 20,

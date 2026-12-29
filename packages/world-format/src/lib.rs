@@ -1,3 +1,4 @@
+//! Chunked world serialization: chunk and manifest formats and FormatError.
 #![forbid(unsafe_code)]
 
 mod buildings;

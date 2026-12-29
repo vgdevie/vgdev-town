@@ -1,3 +1,4 @@
+/** SimulationClient: main-thread API to the sim worker with requests, listeners and restart. */
 import {
   GAME_CONSTANTS,
   isDemolishResultMessage,

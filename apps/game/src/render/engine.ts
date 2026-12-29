@@ -1,3 +1,4 @@
+/** createRenderer: creates a WebGPU engine with WebGL2 fallback per graphics settings. */
 import "@babylonjs/core/Engines/Extensions/engine.dynamicTexture.js";
 import { Engine } from "@babylonjs/core/Engines/engine.js";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";

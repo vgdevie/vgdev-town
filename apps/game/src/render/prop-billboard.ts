@@ -1,3 +1,4 @@
+/** Prop silhouette baking, billboard triangle geometry and the camera-facing billboard material. */
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
 import { Material } from "@babylonjs/core/Materials/material.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";

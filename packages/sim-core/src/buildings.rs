@@ -1,3 +1,4 @@
+//! Building placement, removal and lookup in chunk data, with footprint validation.
 use std::collections::{BTreeMap, BTreeSet};
 
 use world_format::{

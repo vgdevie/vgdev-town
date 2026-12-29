@@ -1,3 +1,4 @@
+/** VehicleRenderer: instanced drawing of traffic frames, with far-zoom rectangles and picking. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import {
   Matrix,

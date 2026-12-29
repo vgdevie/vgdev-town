@@ -1,3 +1,4 @@
+//! Trip marker listing, placement and removal in the chunk world.
 use world_format::TripMarker;
 
 use crate::constants::world_format as limits;

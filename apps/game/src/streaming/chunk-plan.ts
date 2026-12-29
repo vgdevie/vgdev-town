@@ -1,3 +1,4 @@
+/** Chunk zone planning from the camera footprint, preload depth, limits and origin shifting. */
 import { GAME_CONSTANTS } from "@vgdev/shared";
 
 export interface ChunkZone {
