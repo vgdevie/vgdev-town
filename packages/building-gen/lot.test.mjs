@@ -11,7 +11,7 @@ import {
   parkingSeed,
 } from "./index.ts";
 import { GAME_CONSTANTS } from "../shared/constants.ts";
-import { assetLotProps } from "./lot.ts";
+import { assetLotProps, roofPropPlacement } from "./lot.ts";
 import { PROP_CATALOG } from "../../assets/props/catalog.mts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -27,6 +27,51 @@ const base = JSON.parse(
 const mpp = GAME_CONSTANTS.grid.metersPerPixel;
 const buildGeometry = (description) =>
   buildBuildingGeometry(description, undefined, palette);
+
+test("roof mounts fit the actual concave model outline, not just its bounding box", () => {
+  const mass = {
+    id: "main",
+    rect_px: [0, 0, 64, 64],
+    floors: 1,
+    floor_height_px: 10,
+    roof: { type: "flat" },
+  };
+  const outline = [
+    [0, 0],
+    [64, 0],
+    [64, 64],
+    [40, 64],
+    [40, 24],
+    [24, 24],
+    [24, 64],
+    [0, 64],
+  ];
+  const socket = {
+    id: "unit",
+    mass: "main",
+    on: "roof",
+    tags: [],
+    prop: { asset: "core:prop/roof_ac_compact", at_px: [12, 40] },
+  };
+  assert.doesNotThrow(() => roofPropPlacement(socket, mass, 10, outline));
+  socket.prop.at_px = [32, 40];
+  assert.throws(
+    () => roofPropPlacement(socket, mass, 10, outline),
+    /fit entirely/,
+  );
+  socket.prop.at_px = [24, 24];
+  assert.throws(
+    () => roofPropPlacement(socket, mass, 10, outline),
+    /fit entirely/,
+  );
+  socket.prop = { asset: "core:prop/industrial_smoke_low", at_px: [24, 40] };
+  assert.doesNotThrow(() => roofPropPlacement(socket, mass, 10, outline));
+  socket.prop.at_px = [32, 40];
+  assert.throws(
+    () => roofPropPlacement(socket, mass, 10, outline),
+    /fit entirely/,
+  );
+});
 
 test("exports an elevated catalog prop without a lot or additional GLB meshes", async () => {
   const description = JSON.parse(

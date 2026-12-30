@@ -120,6 +120,70 @@ function cellPixels(): number {
   );
 }
 
+/** Area of the intersection of a simple roof polygon and an axis-aligned mount. */
+function roofIntersectionArea(
+  outline: readonly PointXZ[],
+  rect: readonly number[],
+): number {
+  let polygon: readonly PointXZ[] = outline;
+  const [x, z, w, d] = rect;
+  for (const [axis, limit, sign] of [
+    [0, x, 1],
+    [0, x + w, -1],
+    [1, z, 1],
+    [1, z + d, -1],
+  ] as const) {
+    const clipped: PointXZ[] = [];
+    for (let i = 0; i < polygon.length; i++) {
+      const a = polygon[i],
+        b = polygon[(i + 1) % polygon.length];
+      const insideA = sign * (a[axis] - limit) >= 0;
+      const insideB = sign * (b[axis] - limit) >= 0;
+      if (insideA) clipped.push(a);
+      if (insideA !== insideB) {
+        const t = (limit - a[axis]) / (b[axis] - a[axis]);
+        clipped.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+      }
+    }
+    polygon = clipped;
+  }
+  return (
+    Math.abs(
+      polygon.reduce((sum, p, i) => {
+        const next = polygon[(i + 1) % polygon.length];
+        return sum + p[0] * next[1] - next[0] * p[1];
+      }, 0),
+    ) / 2
+  );
+}
+
+function roofContainsPoint(
+  outline: readonly PointXZ[],
+  point: PointXZ,
+): boolean {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const a = outline[j],
+      b = outline[i];
+    const cross =
+      (point[0] - a[0]) * (b[1] - a[1]) - (point[1] - a[1]) * (b[0] - a[0]);
+    if (
+      Math.abs(cross) < 1e-9 &&
+      point[0] >= Math.min(a[0], b[0]) &&
+      point[0] <= Math.max(a[0], b[0]) &&
+      point[1] >= Math.min(a[1], b[1]) &&
+      point[1] <= Math.max(a[1], b[1])
+    )
+      return true;
+    if (
+      a[1] > point[1] !== b[1] > point[1] &&
+      point[0] < ((b[0] - a[0]) * (point[1] - a[1])) / (b[1] - a[1]) + a[0]
+    )
+      inside = !inside;
+  }
+  return inside;
+}
+
 export function roofPropPlacement(
   socket: BuildingSocket,
   mass: BuildingMass,
@@ -140,18 +204,6 @@ export function roofPropPlacement(
     );
   }
   const [x, z, width, depth] = mass.rect_px;
-  if (
-    modelOutline &&
-    (modelOutline.length !== 4 ||
-      modelOutline.some(
-        ([mx, mz]) =>
-          (mx !== x && mx !== x + width) || (mz !== z && mz !== z + depth),
-      ))
-  ) {
-    throw new RangeError(
-      `Socket ${socket.id} requires a rectangular roof outline`,
-    );
-  }
   const inset = mass.setback_px ?? 0;
   const [px, pz] = mount.at_px ?? [x + width / 2, z + depth / 2];
   const heading = mount.heading ?? "n";
@@ -169,7 +221,11 @@ export function roofPropPlacement(
     rect[0] < x + inset ||
     rect[1] < z + inset ||
     px + w / 2 > x + width - inset ||
-    pz + d / 2 > z + depth - inset
+    pz + d / 2 > z + depth - inset ||
+    (modelOutline &&
+      (effectOnly
+        ? !roofContainsPoint(modelOutline, [px, pz])
+        : roofIntersectionArea(modelOutline, rect) < w * d - 1e-7))
   ) {
     throw new RangeError(
       `Prop "${mount.asset}" must fit entirely inside the roof of "${mass.id}"`,
