@@ -1,5 +1,6 @@
 //! Matched commutes against a real road graph.
 use super::*;
+use crate::constants::grid;
 use crate::growth::GrowthAsset;
 use crate::roads::{RoadHeightMode, TrafficNetwork};
 use crate::world::{ChunkWorld, FlatSource, WorldBounds};
@@ -155,4 +156,137 @@ fn close_neighbours_walk_without_a_vehicle() {
         assert_eq!(sim.active_count(), 0);
     }
     assert!(sim.city.walked > 0);
+}
+
+/// A gate at one end of the street: into the city and out of it.
+fn gate_at(sim: &TrafficSimulation, x: f64) -> ExternalGate {
+    let off = |point: &GraphPoint| (point.x - x * f64::from(grid::METERS_PER_TILE)).abs();
+    let closest = |entry: bool| {
+        (0..sim.lanes.len())
+            .filter(|&lane| sim.lanes[lane].drivable)
+            .min_by(|&a, &b| {
+                let distance = |lane: usize| {
+                    let points = &sim.lanes[lane].points;
+                    off(&points[if entry { 0 } else { points.len() - 1 }])
+                };
+                distance(a).total_cmp(&distance(b))
+            })
+            .expect("lane")
+    };
+    ExternalGate {
+        entry: closest(true),
+        exit: closest(false),
+        attractiveness: 1.0,
+    }
+}
+
+/// Runs a day in which outsiders may use both ends of the street; returns the
+/// most of them there ever were in the city.
+fn day_of_outsiders(sim: &mut TrafficSimulation) -> u32 {
+    let mut most = 0;
+    sim.game_time_seconds = 0.0;
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+        most = most.max(sim.city.external_total);
+        for (slot, trip) in sim.city.in_flight.iter().enumerate() {
+            if let Some(trip) = trip.filter(|trip| trip.purpose == Purpose::ExternalBack) {
+                let gate = sim.transit.external[usize::from(trip.gate)];
+                assert_eq!(sim.destination_lane[slot] as usize, gate.exit);
+            }
+        }
+    }
+    most
+}
+
+fn outsiders(taken: u32, gates: bool) -> (TrafficSimulation, u32) {
+    let mut world = town();
+    let mut sim = simulation(&world);
+    match_workers(&mut world, &mut sim);
+    if gates {
+        sim.transit.external = vec![gate_at(&sim, -40.0), gate_at(&sim, 40.0)];
+    }
+    // The factory has 24 jobs: at most 7 of them may go to outsiders.
+    sim.set_work_plan(FACTORY, 0, taken);
+    let sites = world.current_trip_sites().unwrap();
+    sim.configure_city_trips(sites);
+    let most = day_of_outsiders(&mut sim);
+    (sim, most)
+}
+
+#[test]
+fn outsiders_take_the_jobs_that_residents_leave() {
+    let (sim, most) = outsiders(21, true);
+    assert_eq!(most, 3);
+    assert_eq!(sim.city.external_total, 0, "everyone went home");
+    let factory = sim.city.building_zone(FACTORY).unwrap();
+    assert_eq!(sim.city.zones[factory].external_present(), 0);
+}
+
+#[test]
+fn outsiders_stay_below_their_share_of_all_jobs() {
+    assert_eq!(outsiders(0, true).1, 7);
+}
+
+#[test]
+fn outsiders_go_home_after_residents_take_the_jobs_back() {
+    let mut world = town();
+    let mut sim = simulation(&world);
+    match_workers(&mut world, &mut sim);
+    sim.transit.external = vec![gate_at(&sim, -40.0)];
+    sim.set_work_plan(FACTORY, 0, 0);
+    sim.configure_city_trips(world.current_trip_sites().unwrap());
+    sim.game_time_seconds = 0.0;
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS / 2 {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+    }
+    assert!(sim.city.external_total > 0);
+    sim.set_work_plan(FACTORY, 0, 24);
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS / 2 {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+    }
+    assert_eq!(sim.city.external_total, 0);
+}
+
+#[test]
+fn without_a_gate_nobody_comes_from_outside() {
+    let (sim, most) = outsiders(0, false);
+    assert_eq!(most, 0);
+    assert!(sim
+        .city
+        .departures
+        .iter()
+        .all(|departure| !departure.purpose.is_external()));
+}
+
+#[test]
+fn gates_need_streets_in_both_directions() {
+    let world = town();
+    let sim = simulation(&world);
+    let near = gate_at(&sim, -40.0);
+    let found = sim.external_gates(std::iter::once((&[near.entry][..], &[near.exit][..], 1.0)));
+    assert_eq!(found.len(), 1);
+    assert!(sim
+        .external_gates(std::iter::once((&[near.entry][..], &[][..], 1.0)))
+        .is_empty());
+}
+
+#[test]
+fn outsiders_leave_with_their_demolished_workplace() {
+    let mut world = town();
+    let mut sim = simulation(&world);
+    match_workers(&mut world, &mut sim);
+    sim.transit.external = vec![gate_at(&sim, -40.0)];
+    sim.set_work_plan(FACTORY, 0, 0);
+    sim.configure_city_trips(world.current_trip_sites().unwrap());
+    sim.game_time_seconds = 0.0;
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS / 2 {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+    }
+    assert!(sim.city.external_total > 0);
+    world.remove_building(FACTORY.0, FACTORY.1).unwrap();
+    sim.configure_city_trips(world.current_trip_sites().unwrap());
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS / 2 {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+    }
+    assert_eq!(sim.city.external_total, 0);
 }

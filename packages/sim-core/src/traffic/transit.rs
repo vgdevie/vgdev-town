@@ -13,10 +13,24 @@ struct TransitRoute {
     credit: f64,
 }
 
+/// One gate that external workers can arrive through and leave by.
+#[derive(Clone, Copy)]
+pub(super) struct ExternalGate {
+    pub(super) entry: usize,
+    pub(super) exit: usize,
+    pub(super) attractiveness: f64,
+}
+
+/// Regional highways have two ends each, so a map never has more gates.
+pub(super) const MAX_EXTERNAL_GATES: usize =
+    2 * crate::constants::map_generator::REGIONAL_HIGHWAYS_MAX_COUNT as usize;
+
 #[derive(Default)]
 pub(super) struct TransitDemand {
     routes: Vec<TransitRoute>,
     next_route: usize,
+    /// Gates joined with the city streets in both directions.
+    pub(super) external: Vec<ExternalGate>,
 }
 
 impl TransitDemand {
@@ -146,9 +160,13 @@ impl TrafficSimulation {
                 disconnected.insert(gate.regional_id);
             }
         }
+        let external = self.external_gates(gates.iter().zip(&gate_lanes).map(
+            |(gate, (entries, exits))| (entries.as_slice(), exits.as_slice(), gate.attractiveness),
+        ));
         self.transit = TransitDemand {
             routes,
             next_route: 0,
+            external,
         };
         self.transit
             .update_entries(&self.active_regions, &self.lanes);

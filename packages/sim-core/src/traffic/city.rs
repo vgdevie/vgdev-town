@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use super::routing::TreeRouteLookup;
+use super::transit::{ExternalGate, MAX_EXTERNAL_GATES};
 use super::*;
 use crate::constants::{grid, population, traffic::city_trips as config};
 use crate::population::{CityRoads, Distribution};
@@ -14,22 +15,31 @@ enum Purpose {
     Shopping,
     FreightOut,
     FreightBack,
+    /// A worker from outside: from a gate to the job and back to the same gate.
+    ExternalIn,
+    ExternalBack,
 }
 
 impl Purpose {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::CommuteOut,
         Self::CommuteBack,
         Self::Shopping,
         Self::FreightOut,
         Self::FreightBack,
+        Self::ExternalIn,
+        Self::ExternalBack,
     ];
+
+    fn is_external(self) -> bool {
+        matches!(self, Self::ExternalIn | Self::ExternalBack)
+    }
 
     /// Capacity of a source that makes departures of this purpose possible at all.
     fn installed_units(self, capacity: &TripCapacity) -> u32 {
         match self {
             Self::CommuteOut | Self::Shopping => capacity.residents,
-            Self::CommuteBack => capacity.jobs,
+            Self::CommuteBack | Self::ExternalIn | Self::ExternalBack => capacity.jobs,
             Self::FreightOut => capacity.depot,
             Self::FreightBack => capacity.freight,
         }
@@ -40,6 +50,12 @@ impl Purpose {
         match self {
             Self::CommuteOut => zone.employed_residents(),
             Self::CommuteBack => zone.taken_jobs(),
+            // Jobs that residents leave to outsiders.
+            Self::ExternalIn => zone.capacity.jobs - zone.taken_jobs(),
+            // Residents may take a job back while an outsider is still in it.
+            Self::ExternalBack => Self::ExternalIn
+                .origin_units(zone)
+                .max(zone.external_at_work.iter().sum()),
             _ => self.installed_units(&zone.capacity),
         }
     }
@@ -55,8 +71,8 @@ impl Purpose {
 
     fn curve(self) -> &'static [f64] {
         match self {
-            Self::CommuteOut => &config::COMMUTE_OUT,
-            Self::CommuteBack => &config::COMMUTE_BACK,
+            Self::CommuteOut | Self::ExternalIn => &config::COMMUTE_OUT,
+            Self::CommuteBack | Self::ExternalBack => &config::COMMUTE_BACK,
             Self::Shopping => &config::SHOPPING,
             Self::FreightOut | Self::FreightBack => &config::FREIGHT,
         }
@@ -64,7 +80,9 @@ impl Purpose {
 
     fn beta(self) -> f64 {
         match self {
-            Self::CommuteOut | Self::CommuteBack => config::COMMUTE_BETA,
+            Self::CommuteOut | Self::CommuteBack | Self::ExternalIn | Self::ExternalBack => {
+                config::COMMUTE_BETA
+            }
             Self::Shopping => config::SHOPPING_BETA,
             Self::FreightOut | Self::FreightBack => config::FREIGHT_BETA,
         }
@@ -80,6 +98,8 @@ impl Purpose {
             Self::Shopping => capacity.visitors.saturating_sub(zone.reserved_visits),
             Self::FreightOut => capacity.freight.saturating_sub(zone.freight_reserved()),
             Self::FreightBack => capacity.depot.saturating_sub(zone.freight_reserved()),
+            // Outsiders are never picked by the gravity index.
+            Self::ExternalIn | Self::ExternalBack => 0,
         }
     }
 
@@ -89,12 +109,18 @@ impl Purpose {
             Self::Shopping => zone.away < zone.capacity.residents,
             Self::CommuteBack => zone.at_work > 0,
             Self::FreightOut | Self::FreightBack => true,
+            // The city-wide limit is checked by the demand.
+            Self::ExternalIn => zone.external_present() < self.origin_units(zone),
+            Self::ExternalBack => zone.external_at_work.iter().any(|&count| count > 0),
         }
     }
 
     fn vehicle(self, mix: Option<[f64; 4]>, sample: f64) -> VehicleType {
         match self {
             Self::FreightOut | Self::FreightBack => VehicleType::Truck,
+            Self::ExternalIn | Self::ExternalBack => {
+                vehicle_from_mix(&traffic_constants::transit::EXTERNAL_VEHICLE_MIX, sample)
+            }
             _ => vehicle_from_mix(&mix.unwrap_or(config::PASSENGER_VEHICLE_MIX), sample),
         }
     }
@@ -229,6 +255,9 @@ struct Zone {
     reserved_returns: u32,
     reserved_visits: u32,
     reserved_freight: u32,
+    /// Workers from outside on the way here and at work, by their gate.
+    external_incoming: u32,
+    external_at_work: [u32; MAX_EXTERNAL_GATES],
     departed: u64,
     arrived: u64,
     offscreen: u64,
@@ -257,6 +286,10 @@ impl Zone {
     fn taken_jobs(&self) -> u32 {
         let jobs = self.capacity.jobs;
         self.occupied.map_or(jobs, |count| count.min(jobs))
+    }
+
+    fn external_present(&self) -> u32 {
+        self.external_incoming + self.external_at_work.iter().sum::<u32>()
     }
 
     /// Close enough to the other end to walk.
@@ -300,6 +333,8 @@ struct Journey {
     to: usize,
     purpose: Purpose,
     finish: Access,
+    /// The gate of an external worker, whose `from` and `to` are both the job.
+    gate: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -319,6 +354,7 @@ impl PendingCityTrip {
             self.start.lane,
             self.start.position.to_bits(),
             self.journey.to,
+            self.journey.gate,
             self.vehicle,
             self.bias.to_bits(),
             self.acceptance_sample.to_bits(),
@@ -355,6 +391,9 @@ pub(super) struct CityDemand {
     /// Building zones of every cell.
     cells: BTreeMap<Cell, Vec<usize>>,
     walked: u64,
+    /// Workers from outside in the city or on the way, and the most there may be.
+    external_total: u32,
+    external_limit: u32,
     /// Access points looked up by the last configuration.
     #[cfg(test)]
     located: usize,
@@ -398,9 +437,22 @@ impl CityDemand {
         capacities.into_iter().collect()
     }
 
+    fn can_depart(&self, purpose: Purpose, from: usize) -> bool {
+        purpose.can_depart(&self.zones[from])
+            && (purpose != Purpose::ExternalIn || self.external_total < self.external_limit)
+    }
+
     fn depart(&mut self, trip: Journey) {
         self.zones[trip.from].departed += 1;
         match trip.purpose {
+            Purpose::ExternalIn => {
+                self.zones[trip.to].external_incoming += 1;
+                self.external_total += 1;
+            }
+            Purpose::ExternalBack => {
+                self.zones[trip.from].external_at_work[usize::from(trip.gate)] -= 1;
+                self.external_total -= 1;
+            }
             Purpose::CommuteOut => {
                 self.zones[trip.from].away += 1;
                 self.zones[trip.to].reserved_jobs += 1;
@@ -429,6 +481,15 @@ impl CityDemand {
             Arrival::Lost => destination.lost += 1,
         }
         match trip.purpose {
+            Purpose::ExternalIn => {
+                destination.external_incoming -= 1;
+                if reached && !demolished {
+                    destination.external_at_work[usize::from(trip.gate)] += 1;
+                } else {
+                    self.external_total -= 1;
+                }
+            }
+            Purpose::ExternalBack => {}
             Purpose::CommuteOut => {
                 destination.reserved_jobs -= 1;
                 if reached && !demolished {
@@ -559,7 +620,13 @@ impl CityDemand {
 
     /// New numbers of one zone: departure rates and free places follow them.
     fn refresh_zone(&mut self, zone: usize) {
-        for purpose in [Purpose::CommuteOut, Purpose::CommuteBack, Purpose::Shopping] {
+        for purpose in [
+            Purpose::CommuteOut,
+            Purpose::CommuteBack,
+            Purpose::Shopping,
+            Purpose::ExternalIn,
+            Purpose::ExternalBack,
+        ] {
             let units = purpose.origin_units(&self.zones[zone]);
             if let Some(departure) = self.departure(purpose, zone) {
                 departure.tick_rate = f64::from(units) * tick_rate(purpose.curve());
@@ -699,6 +766,8 @@ impl TrafficSimulation {
                     reserved_returns: 0,
                     reserved_visits: 0,
                     reserved_freight: 0,
+                    external_incoming: 0,
+                    external_at_work: [0; MAX_EXTERNAL_GATES],
                     departed: 0,
                     arrived: 0,
                     offscreen: 0,
@@ -751,8 +820,23 @@ impl TrafficSimulation {
             .iter()
             .filter_map(|old| Some(((remap[old.from]?, old.purpose as usize), old.credit)))
             .collect();
+        let (mut external_total, mut jobs) = (0, 0_u64);
+        for zone in &mut zones {
+            // Nobody can collect outsiders from a building without a road.
+            if zone.access.is_none() {
+                zone.external_at_work = [0; MAX_EXTERNAL_GATES];
+            }
+            external_total += zone.external_present();
+            if zone.is_building() && !zone.retired {
+                jobs += u64::from(zone.capacity.jobs);
+            }
+        }
+        let gates = !self.transit.external.is_empty();
         let mut departures = Vec::new();
         for purpose in Purpose::ALL {
+            if purpose.is_external() && !gates {
+                continue;
+            }
             let curve = purpose.curve();
             let tick_rate = tick_rate(curve);
             departures.extend(zones.iter().enumerate().filter_map(|(from, zone)| {
@@ -760,7 +844,12 @@ impl TrafficSimulation {
                 // An empty house keeps its departure, so residents moving in only change a rate.
                 let empty_house = matches!(purpose, Purpose::CommuteOut | Purpose::Shopping)
                     && zone.resident_slots > 0;
-                (zone.access.is_some() && (installed > 0 || empty_house)).then(|| Departure {
+                let wanted = if purpose.is_external() {
+                    zone.is_building() && installed > 0
+                } else {
+                    installed > 0 || empty_house
+                };
+                (zone.access.is_some() && wanted).then(|| Departure {
                     from,
                     purpose,
                     credit: credits.remove(&(from, purpose as usize)).unwrap_or(0.0),
@@ -806,6 +895,8 @@ impl TrafficSimulation {
             commute,
             cells,
             walked: previous.walked,
+            external_total,
+            external_limit: (jobs as f64 * config::EXTERNAL_JOBS_SHARE_MAX) as u32,
             #[cfg(test)]
             located,
         };
@@ -817,6 +908,98 @@ impl TrafficSimulation {
         }
         self.route_planner
             .set_cell_origins(origins.into_iter().collect());
+    }
+
+    /// Gates with a lane into the city streets and a lane out of them.
+    pub(super) fn external_gates<'a>(
+        &self,
+        gates: impl Iterator<Item = (&'a [usize], &'a [usize], f64)>,
+    ) -> Vec<ExternalGate> {
+        let Some(street) = self.city_lane_ids().into_values().next() else {
+            return Vec::new();
+        };
+        let mut reverse = vec![Vec::new(); self.lanes.len()];
+        for lane in 0..self.lanes.len() {
+            for &next in self.next_lanes[lane]
+                .iter()
+                .chain(&self.lateral_lanes[lane])
+            {
+                reverse[next as usize].push(lane as u32);
+            }
+        }
+        let reached = |links: &dyn Fn(usize) -> Vec<u32>| {
+            let mut seen = vec![false; self.lanes.len()];
+            seen[street] = true;
+            let mut stack = vec![street];
+            while let Some(lane) = stack.pop() {
+                for next in links(lane) {
+                    let next = next as usize;
+                    if !seen[next] && !self.lanes[next].closed {
+                        seen[next] = true;
+                        stack.push(next);
+                    }
+                }
+            }
+            seen
+        };
+        // The streets are one strongly connected component, so one lane stands for all.
+        let from_city =
+            reached(&|lane| [&self.next_lanes[lane][..], &self.lateral_lanes[lane][..]].concat());
+        let to_city = reached(&|lane| reverse[lane].clone());
+        gates
+            .filter_map(|(entries, exits, attractiveness)| {
+                Some(ExternalGate {
+                    entry: *entries.iter().find(|&&lane| to_city[lane])?,
+                    exit: *exits.iter().find(|&&lane| from_city[lane])?,
+                    attractiveness,
+                })
+            })
+            .take(MAX_EXTERNAL_GATES)
+            .collect()
+    }
+
+    /// Ends of an external journey of one workplace: the gate is drawn by
+    /// attractiveness on the way in and is the worker's own gate on the way back.
+    fn external_ends(
+        &self,
+        job: usize,
+        purpose: Purpose,
+        sample: f64,
+    ) -> Option<(u8, Access, Access)> {
+        let zone = &self.city.zones[job];
+        let access = zone.access?;
+        let gates = &self.transit.external;
+        let weight = |index: usize| {
+            if purpose == Purpose::ExternalIn {
+                gates[index].attractiveness
+            } else {
+                f64::from(zone.external_at_work[index])
+            }
+        };
+        let total: f64 = (0..gates.len()).map(weight).sum();
+        let mut rank = sample * total;
+        let index = (0..gates.len()).find(|&index| {
+            let inside = rank < weight(index);
+            if !inside {
+                rank -= weight(index);
+            }
+            inside
+        })?;
+        let gate = gates[index];
+        let (start, finish) = if purpose == Purpose::ExternalIn {
+            let start = Access {
+                lane: gate.entry,
+                position: 0.0,
+            };
+            (start, access)
+        } else {
+            let finish = Access {
+                lane: gate.exit,
+                position: self.lanes[gate.exit].length_meters,
+            };
+            (access, finish)
+        };
+        Some((index as u8, start, finish))
     }
 
     /// Drivable lanes of the main road component that trips may start on.
@@ -889,8 +1072,15 @@ impl TrafficSimulation {
                 let from = remap[old.from]?;
                 let to = remap[trip.journey.to]?;
                 let departure = *indices.get(&(from, old.purpose as usize))?;
-                let start = zones[from].access?;
-                let finish = zones[to].access?;
+                // The gate end of an external journey does not move.
+                let start = match old.purpose {
+                    Purpose::ExternalIn => zones[from].access.map(|_| trip.start)?,
+                    _ => zones[from].access?,
+                };
+                let finish = match old.purpose {
+                    Purpose::ExternalBack => zones[to].access.map(|_| trip.journey.finish)?,
+                    _ => zones[to].access?,
+                };
                 Some((departure, from, to, start, finish))
             })();
             let Some((departure, from, to, start, finish)) = moved else {
@@ -969,7 +1159,8 @@ impl TrafficSimulation {
             let rate = source.tick_rate / traffic_constants::SIMULATION_STEP_SECONDS
                 * daily_factor(purpose.curve(), self.game_time_seconds)
                 * self.trip_intensity;
-            if rate == 0.0 || !purpose.can_depart(&self.city.zones[from]) {
+            // Outsiders only arrive by their daily curve, through the gates.
+            if purpose.is_external() || rate == 0.0 || !purpose.can_depart(&self.city.zones[from]) {
                 continue;
             }
             let start = self.city.zones[from].access.expect("connected departure");
@@ -1046,6 +1237,7 @@ impl TrafficSimulation {
                 to,
                 purpose,
                 finish,
+                gate: 0,
             };
             for (step, position) in positions {
                 if !purpose.can_depart(&self.city.zones[from])
@@ -1134,12 +1326,17 @@ impl TrafficSimulation {
         for (factor, purpose) in daily_factors.iter_mut().zip(Purpose::ALL) {
             *factor = daily_factor(purpose.curve(), self.game_time_seconds);
         }
+        let external_open = self.city.external_total < self.city.external_limit;
         for source in &mut self.city.departures {
             let zone = &self.city.zones[source.from];
             let factor = daily_factors[source.purpose as usize];
-            if factor == 0.0 || self.trip_intensity == 0.0 || !source.purpose.can_depart(zone) {
-                // Half a departure of head start rounds a day of matched commutes.
-                source.credit = if source.purpose.matched(zone) {
+            if factor == 0.0
+                || self.trip_intensity == 0.0
+                || !source.purpose.can_depart(zone)
+                || (source.purpose == Purpose::ExternalIn && !external_open)
+            {
+                // Half a departure of head start rounds a day of commutes.
+                source.credit = if source.purpose.matched(zone) || source.purpose.is_external() {
                     0.5
                 } else {
                     0.0
@@ -1161,11 +1358,24 @@ impl TrafficSimulation {
             }
             let from = source.from;
             let purpose = source.purpose;
-            let zone = &self.city.zones[from];
-            if !purpose.can_depart(zone) {
+            if !self.city.can_depart(purpose, from) {
                 continue;
             }
-            let start = zone.access.expect("configured departure has road access");
+            let outside = if purpose.is_external() {
+                let sample = self.random_unit();
+                let Some(ends) = self.external_ends(from, purpose, sample) else {
+                    continue;
+                };
+                Some(ends)
+            } else {
+                None
+            };
+            let start = match outside {
+                Some((_, start, _)) => start,
+                None => self.city.zones[from]
+                    .access
+                    .expect("configured departure has road access"),
+            };
             if self.lane_available(start.lane as u32)
                 && (self.free_slots.is_empty() || !self.has_spawn_gap(start.lane, start.position))
             {
@@ -1173,7 +1383,11 @@ impl TrafficSimulation {
             }
             let sample = self.random_unit();
             *budget -= 1;
-            let Some((to, finish)) = self.city_target(from, purpose, sample) else {
+            let target = match outside {
+                Some((_, _, finish)) => Some((from, finish)),
+                None => self.city_target(from, purpose, sample),
+            };
+            let Some((to, finish)) = target else {
                 self.city.zones[from].no_target += 1;
                 self.city.departures[index].credit -= 1.0;
                 continue;
@@ -1188,9 +1402,11 @@ impl TrafficSimulation {
                 to,
                 purpose,
                 finish,
+                gate: outside.map_or(0, |(gate, _, _)| gate),
             };
-            let walking =
-                self.city.commute.is_some() && self.city.zones[from].walks_to(&self.city.zones[to]);
+            let walking = !purpose.is_external()
+                && self.city.commute.is_some()
+                && self.city.zones[from].walks_to(&self.city.zones[to]);
             if walking {
                 self.city.depart(journey);
                 self.city.finish(journey, Arrival::Reached);
@@ -1269,12 +1485,19 @@ impl TrafficSimulation {
             to,
             purpose,
             finish,
+            gate,
         } = trip.journey;
-        if !expired
-            && (self.trip_intensity == 0.0
-                || !purpose.can_depart(&self.city.zones[from])
-                || purpose.target_capacity(&self.city.zones[to]) == 0)
-        {
+        // An expired request still has to respect who may leave at all.
+        let stale = if purpose.is_external() {
+            !self.city.can_depart(purpose, from)
+                || (purpose == Purpose::ExternalBack
+                    && self.city.zones[from].external_at_work[usize::from(gate)] == 0)
+        } else {
+            !expired
+                && (!purpose.can_depart(&self.city.zones[from])
+                    || purpose.target_capacity(&self.city.zones[to]) == 0)
+        };
+        if stale || (!expired && self.trip_intensity == 0.0) {
             return;
         }
         let Some(path) = route else {
@@ -1295,7 +1518,9 @@ impl TrafficSimulation {
             0.0,
         );
         // Capacity chooses the proposal; travel time controls its probability of departure.
+        // For outsiders this weighs the drawn gate; they always drive home.
         if !purpose.matched(&self.city.zones[from])
+            && purpose != Purpose::ExternalBack
             && trip.acceptance_sample >= (-purpose.beta() * seconds).exp()
         {
             return;
@@ -1473,6 +1698,7 @@ mod tests {
             to,
             purpose,
             finish,
+            gate: 0,
         };
         sim.city.depart(trip);
         assert_eq!(sim.city_target(0, purpose, 0.5).map(|(to, _)| to), None);

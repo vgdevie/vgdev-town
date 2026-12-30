@@ -326,6 +326,7 @@ pub mod traffic {
         pub const UNITS_PER_MARKER_SIZE: [i32; 4] = [40, 40, 24, 16];
         pub const PASSENGER_VEHICLE_MIX: [f64; 4] = [0.6, 0.35, 0.0, 0.05];
         pub const COMMUTE_BETA: f64 = 0.006;
+        pub const EXTERNAL_JOBS_SHARE_MAX: f64 = 0.3;
         pub const SHOPPING_BETA: f64 = 0.016;
         pub const FREIGHT_BETA: f64 = 0.004;
         #[rustfmt::skip]
