@@ -97,6 +97,9 @@ const zoneClass = (
   colors: ZONE_COLORS.slice(from, to),
 });
 
+/** Internal field-only subscription for the normal city, not a menu item. */
+export const VACANT_ZONES = "vacant-zones";
+
 /** A new layer is an entry here and a data provider in the worker. */
 export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
   {
@@ -104,7 +107,7 @@ export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
     group: "city",
     icon: "▦",
     title: { en: "Zones", ru: "Зоны" },
-    methods: ["field"],
+    methods: ["field", "buildings"],
     palette: QUANTITY_PALETTE,
     aggregate: "mean",
     source: "zones",

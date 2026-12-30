@@ -1604,13 +1604,12 @@ async function startGame(
     createLayerChoice({
       current: () => infoLayers.active,
       apply: (id, source) => infoLayers.setLayer(id, source),
-      storage: window.localStorage,
     });
   if (testScene !== null && parameters.get("info") === "white") {
     infoWhite?.setEnabled(true);
   }
   const testLayer = testScene === null ? null : parameters.get("layer");
-  if (testLayer) infoLayers?.setLayer(testLayer);
+  if (testLayer || isStreaming) infoLayers?.setLayer(testLayer ?? undefined);
   let streamedBuildings: StreamedBuildings | undefined;
   const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
   const meshQueue = meshes

@@ -21,8 +21,15 @@ export function layerTileColors(
     [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)),
   );
   const pixels = new Uint8ClampedArray(side * side * 4);
+  // A free lane must not hide congestion in the same mini-map pixel.
+  const worst =
+    layer.source === "traffic" ? new Uint8Array(side * side) : undefined;
   const paint = (tile: number, value: number) => {
     if (value === 0) return;
+    if (worst) {
+      if (value <= worst[tile]!) return;
+      worst[tile] = value;
+    }
     const index = layer.categories
       ? (value % ZONE_OCCUPIED_BIT) - 1
       : Math.min(steps - 1, Math.floor(((value - 1) * steps) / 255));

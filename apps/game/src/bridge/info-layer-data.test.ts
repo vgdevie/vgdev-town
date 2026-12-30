@@ -48,7 +48,7 @@ it("weighs the traffic speed by vehicles and counts jammed sections", () => {
   expect(trafficValue(0)).toBe(255);
 });
 
-it("draws the lanes with data and paints them on the mini-map", () => {
+it("draws busy and idle lanes and paints them on the mini-map", () => {
   const lines = trafficLines(
     {
       lanes: [
@@ -73,7 +73,7 @@ it("draws the lanes with data and paints them on the mini-map", () => {
     0,
     new Map([["road", 0]]),
   );
-  expect([...lines]).toEqual([1, 3, 1, 9, 3, 1, 255]);
+  expect([...lines]).toEqual([1, 3, 1, 9, 3, 1, 255, 1, 3, 9, 9, 3, 9, 1]);
   const traffic = infoLayer("traffic")!;
   const colors = layerTileColors(traffic, {
     cx: 0,

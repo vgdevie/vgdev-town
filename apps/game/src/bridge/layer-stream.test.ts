@@ -75,7 +75,8 @@ it("sends zone fields and totals of the city, and again after a change", async (
   const { stream, messages, zones, zoneFields, zoned, clock, tick } = setup();
   const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
   const field = new Uint8Array(side ** 2);
-  field.set([1, 1 | ZONE_OCCUPIED_BIT]);
+  field[0] = 1;
+  field[2 * side + 1] = 4 | ZONE_OCCUPIED_BIT;
   // A zoned chunk far from the view counts in the city totals.
   zoneFields.set("0,0", field);
   zoneFields.set("5,5", field);
@@ -84,6 +85,9 @@ it("sends zone fields and totals of the city, and again after a change", async (
   stream.subscribe("zones", 2);
   await tick(0);
   expect(messages[0]!.summary).toEqual([4, 50]);
+  expect([...new Int32Array(messages[0]!.chunks[0]!.buildings!)]).toEqual([
+    1, 2, 4,
+  ]);
   expect([...new Uint8Array(messages[0]!.chunks[0]!.field!)]).toEqual([
     ...field,
   ]);
@@ -189,4 +193,15 @@ it("validates layer commands", () => {
     isLayerCommand({ t: "layer.subscribe", layerId: "a", requestId: 1 }),
   ).toBe(true);
   expect(isLayerCommand({ t: "layer.subscribe", layerId: "a" })).toBe(false);
+});
+
+it("streams only local fields for the normal city", async () => {
+  const { stream, messages, buildings, zoned, zones, tick } = setup();
+  zoned.push([5, 5]);
+  stream.subscribe("vacant-zones", 5);
+  await tick(0);
+  expect(zones).toHaveBeenCalledTimes(1);
+  expect(buildings).not.toHaveBeenCalled();
+  expect(messages[0]!.chunks[0]!.field).toBeDefined();
+  expect(messages[0]!.summary).toEqual([]);
 });

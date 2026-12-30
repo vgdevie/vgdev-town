@@ -2,13 +2,13 @@
   "id": "core:filler/industrial_barrels",
   "schema": "building-description/1",
   "class": { "type": "industrial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
-  "colors": { "asphalt": { "palette": 100 } },
+  "colors": { "gravel": { "palette": 74 } },
   "footprint_tiles": [1, 1],
   "sockets": [],
   "confidence": {},
   "source": { "type": "own_drawing", "rights": "owned" },
   "lot": {
-    "ground": "asphalt",
+    "ground": "gravel",
     "surfaces": [],
     "props": [
       { "id": "barrels", "kind": "prop", "asset": "core:prop/fuel_barrel_pallet", "cell": [0, 0] },

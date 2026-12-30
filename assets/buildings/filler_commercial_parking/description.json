@@ -2,14 +2,14 @@
   "id": "core:filler/commercial_parking",
   "schema": "building-description/1",
   "class": { "type": "commercial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
-  "colors": { "asphalt": { "palette": 100 }, "paving": { "palette": 47 } },
+  "colors": { "paving": { "palette": 47 } },
   "footprint_tiles": [1, 2],
   "sockets": [],
   "confidence": {},
   "source": { "type": "own_drawing", "rights": "owned" },
   "lot": {
-    "ground": "asphalt",
-    "surfaces": [{ "material": "paving", "rect_px": [0, 56, 32, 8] }],
+    "ground": "paving",
+    "surfaces": [],
     "props": [
       { "id": "planter_left", "kind": "prop", "asset": "core:prop/planter_square_flowers", "cell": [0, 7] },
       { "id": "planter_right", "kind": "prop", "asset": "core:prop/planter_square_flowers", "cell": [3, 7] },

@@ -390,3 +390,18 @@ fn zone_clear_keeps_services_and_unzoned_buildings() {
     assert!(world.building_at(5, 2).unwrap().is_some());
     assert!(world.building_at(6, 2).unwrap().is_some());
 }
+
+#[test]
+fn only_front_row_faces_the_street() {
+    let mut world = grown_lot(&[house(1, 1)]);
+    let buildings = standing(&mut world, LOT.0, LOT.1);
+    assert_eq!(covered(&buildings), 12);
+    let houses: Vec<_> = buildings
+        .iter()
+        .filter(|(b, _)| b.asset_id.starts_with("b:"))
+        .collect();
+    assert!(!houses.is_empty());
+    assert!(houses
+        .iter()
+        .all(|(b, _)| b.origin.1 == 2 && b.rotation == 0));
+}

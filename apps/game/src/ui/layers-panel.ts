@@ -204,13 +204,6 @@ export function createLayersPanel(
     card.replaceChildren(header, ...renderLegend(layer), stats);
     if (layer.id === "zones") {
       card.append(element("p", "layers__note", strings.layerOccupied));
-      const label = element("label", "layers__auto");
-      const box = element("input", "");
-      box.type = "checkbox";
-      box.checked = choice.autoZones();
-      box.addEventListener("change", () => choice.setAutoZones(box.checked));
-      label.append(box, strings.layerAutoZones);
-      card.append(label);
     }
     card.hidden = !list.hidden;
     refreshSummary();

@@ -94,7 +94,11 @@ it("subscribes, turns the white world on and drops stale data", () => {
 
   controller.setLayer(undefined);
   expect(infoWhite.enabled).toBe(false);
-  expect(send).toHaveBeenLastCalledWith({ t: "layer.unsubscribe" });
+  expect(send).toHaveBeenLastCalledWith({
+    t: "layer.subscribe",
+    layerId: "vacant-zones",
+    requestId: controller.subscription,
+  });
   expect(() => controller.setLayer("core:missing")).toThrow();
 });
 
@@ -200,6 +204,14 @@ it("builds ribbons over the lane height, wider for higher steps", () => {
   const width = (segment: number) =>
     Math.abs(positions[segment * 12 + 2]! - positions[segment * 12 + 5]!);
   expect(width(1)).toBeGreaterThan(width(0));
+  const traffic = lineRibbons(
+    Float32Array.of(0, 4, 0, 8, 6, 0, 1),
+    palette,
+    true,
+  );
+  expect(Math.abs(traffic.positions[2]! - traffic.positions[5]!)).toBeCloseTo(
+    GAME_CONSTANTS.roads.laneWidthPixels * GAME_CONSTANTS.grid.metersPerPixel,
+  );
 });
 
 it("gives drawn buildings a value slot and frees it on demolition", () => {

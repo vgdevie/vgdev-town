@@ -4,7 +4,8 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { lotSurfaceKind } from "@vgdev/building-gen/lot-surface";
 
-export type SurfaceGrainKind = "grass" | "paving" | "asphalt" | "roof";
+export type SurfaceGrainKind =
+  "grass" | "paving" | "asphalt" | "roof" | "gravel";
 
 /** Texture side in world pixels; matches `treeFoliageUvs`, which projects 16 px per repeat. */
 const size = 16;
@@ -51,6 +52,10 @@ function tone(kind: SurfaceGrainKind, x: number, y: number): number {
       const slab = hash(shifted >> 2, row, 0x2f);
       return slab > 0.66 ? 232 : slab < 0.33 ? 210 : neutral;
     }
+    case "gravel":
+      if (fine > 0.8) return 255;
+      if (fine < 0.2) return 175;
+      return clump > 0.5 ? 236 : 207;
     case "asphalt":
       if (fine > 0.9) return 248;
       if (fine < 0.12) return 196;
@@ -178,5 +183,5 @@ export function createSurfaceGrainAtlas(
 
 /** Picks the grain pattern from a lot material id such as `grass` or `paving_stone`. */
 export function lotGrainKind(material: string): SurfaceGrainKind {
-  return lotSurfaceKind(material);
+  return material === "gravel" ? "gravel" : lotSurfaceKind(material);
 }

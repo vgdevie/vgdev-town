@@ -66,10 +66,9 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
     await expect(card).toBeHidden();
   });
 
-  test(`the zone tool opens the zone layer and restores, ${orientation} @ui`, async ({
+  test(`the zone tool keeps the normal city visible, ${orientation} @ui`, async ({
     page,
   }) => {
-    // Two loads of a real city.
     test.slow();
     await page.setViewportSize(viewport);
     await openCity(page);
@@ -88,24 +87,12 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
     const cancel = page.getByRole("button", { name: "Cancel tool" });
 
     await pickZone();
-    await expect(card).toHaveAttribute("data-layer-id", "zones");
-    await expectCentreFree(page);
-    await cancel.click();
-    await expect(card).toBeHidden();
-
-    await pickZone();
-    await card
-      .getByRole("checkbox", { name: "Open with the zone tool" })
-      .click();
-    await cancel.click();
-    await expect(card).toBeHidden();
-    // The choice is remembered.
-    await openCity(page);
-    await pickZone();
     await expect(page.locator(".build-tools")).toHaveAttribute(
       "data-current-tool",
       "zone-residential-low",
     );
+    await expect(card).toBeHidden();
+    await cancel.click();
     await expect(card).toBeHidden();
   });
 }

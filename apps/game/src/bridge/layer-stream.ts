@@ -5,7 +5,11 @@ import {
   type LayerChunkData,
   type LayerDataMessage,
 } from "@vgdev/shared/worker-runtime";
-import { infoLayer } from "../render/info-layers/registry";
+import {
+  infoLayer,
+  VACANT_ZONES,
+  ZONE_OCCUPIED_BIT,
+} from "../render/info-layers/registry";
 import {
   debugBuildingValue,
   debugField,
@@ -77,7 +81,7 @@ export class LayerStream {
 
   /** Replaces the subscription; `false` for an unknown layer. */
   subscribe(layerId: string, requestId: number): boolean {
-    if (!infoLayer(layerId)) return false;
+    if (layerId !== VACANT_ZONES && !infoLayer(layerId)) return false;
     this.unsubscribe();
     const subscription: Subscription = {
       layerId,
@@ -153,15 +157,18 @@ export class LayerStream {
   }
 
   private async send(subscription: Subscription): Promise<void> {
-    const layer = infoLayer(subscription.layerId)!;
+    const vacant = subscription.layerId === VACANT_ZONES;
+    const layer = infoLayer(vacant ? "zones" : subscription.layerId)!;
     const worldId = this.host.worldId();
     if (worldId === undefined) return;
     const phase = Math.floor(
       this.now() / GAME_CONSTANTS.infoLayers.debugPhaseMs,
     );
-    const wantsBuildings = layer.methods.some(
-      (method) => method === "buildings" || method === "columns",
-    );
+    const wantsBuildings =
+      !vacant &&
+      layer.methods.some(
+        (method) => method === "buildings" || method === "columns",
+      );
     const keys = [...this.host.residentChunks()];
     const chunks: LayerChunkData[] = [];
     const transfer: Transferable[] = [];
@@ -196,7 +203,13 @@ export class LayerStream {
         }
         const values = new Int32Array(buildings.length * 3);
         buildings.forEach(({ originX, originZ }, index) => {
-          const value = debugBuildingValue(originX, originZ, phase);
+          const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
+          const value =
+            layer.source === "zones"
+              ? data.field![
+                  (originZ - cz * side) * side + originX - cx * side
+                ]! & ~ZONE_OCCUPIED_BIT
+              : debugBuildingValue(originX, originZ, phase);
           values.set([originX, originZ, value], index * 3);
           if (value === 0) return;
           total += value;
@@ -240,7 +253,8 @@ export class LayerStream {
       removed.push(key.split(",").map(Number) as [number, number]);
     }
     let summary: number[];
-    if (layer.source === "zones") {
+    if (vacant) summary = [];
+    else if (layer.source === "zones") {
       this.zoneTotals ??= zoneSummary(
         [...this.host.zonedChunks()].map(([cx, cz]) => this.zoneData(cx, cz)),
       );

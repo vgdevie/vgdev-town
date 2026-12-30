@@ -421,11 +421,7 @@ impl Plan {
                 2 => (x + offset, z + depth - 1),
                 _ => (x + width - 1, z + offset),
             };
-            (1..=ACCESS_RADIUS_TILES).any(|step| {
-                self.grid
-                    .roads
-                    .contains(&(edge.0 + dx * step, edge.1 + dz * step))
-            })
+            self.grid.roads.contains(&(edge.0 + dx, edge.1 + dz))
         })
     }
 

@@ -14,7 +14,7 @@ import type { InfoWhiteController } from "../info-white";
 import { InfoColumns, type ColumnSource } from "./columns";
 import type { InfoDataStore } from "./data-store";
 import { InfoLines } from "./lines";
-import { infoLayer, type InfoLayerDefinition } from "./registry";
+import { VACANT_ZONES, infoLayer, type InfoLayerDefinition } from "./registry";
 
 export interface InfoLayerControllerOptions {
   scene: Scene;
@@ -78,7 +78,12 @@ export class InfoLayerController {
     const next = id === undefined ? undefined : infoLayer(id);
     if (id !== undefined && !next)
       throw new Error(`Unknown information layer: ${id}.`);
-    if (next === this.layer && String(source) === String(this.source)) return;
+    if (
+      this.requestId &&
+      next === this.layer &&
+      String(source) === String(this.source)
+    )
+      return;
     const { store, infoWhite, send } = this.options;
     this.layer = next;
     this.source = source;
@@ -87,7 +92,7 @@ export class InfoLayerController {
     this.summary = [];
     this.chunkOrigins.clear();
     store.clearData();
-    store.setLayer(next);
+    store.setLayer(next ?? infoLayer("zones"));
     store.colorBuildings = next?.methods.includes("buildings") ?? false;
     this.columns.setLayer(
       next?.methods.includes("columns") ? next.palette : undefined,
@@ -95,24 +100,23 @@ export class InfoLayerController {
     );
     this.lines.setLayer(
       next?.methods.includes("lines") ? next.palette : undefined,
+      next?.source === "traffic",
     );
     infoWhite.setEnabled(next !== undefined);
-    if (next)
-      send?.({
-        t: "layer.subscribe",
-        layerId: next.id,
-        requestId: this.requestId,
-        ...(source ? { source } : {}),
-      });
-    else send?.({ t: "layer.unsubscribe" });
+    send?.({
+      t: "layer.subscribe",
+      layerId: next?.id ?? VACANT_ZONES,
+      requestId: this.requestId,
+      ...(source ? { source } : {}),
+    });
+
     for (const listener of this.changeListeners) listener();
   }
 
   /** Data of an older subscription or an older version is dropped. */
   receive(message: LayerDataMessage): void {
     if (
-      !this.layer ||
-      message.layerId !== this.layer.id ||
+      message.layerId !== (this.layer?.id ?? VACANT_ZONES) ||
       message.requestId !== this.requestId ||
       message.version <= this.version
     )
@@ -126,7 +130,7 @@ export class InfoLayerController {
       if (chunk.field) store.setField(key, new Uint8Array(chunk.field));
       if (chunk.lines)
         this.lines.set(chunk.cx, chunk.cz, new Float32Array(chunk.lines));
-      if (chunk.buildings) {
+      if (this.layer && chunk.buildings) {
         this.setBuildings(key, new Int32Array(chunk.buildings));
         buildingsChanged = true;
       }

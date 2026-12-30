@@ -19,8 +19,6 @@ import { ZONE_COLORS, ZONE_OCCUPIED_BIT, type InfoPalette } from "./registry";
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 /** Side of the building value texture; slot 0 means "no building". */
 const BUILDING_SIDE = 256;
-/** Width of the outline of an occupied zone tile, in tiles. */
-const ZONE_OUTLINE_TILES = 0.14;
 
 interface FieldTexture {
   texture: RawTexture;
@@ -232,18 +230,13 @@ infoValue = floor(${sample(`clamp(infoLocal, ${vec2Type}(0.001), ${vec2Type}(0.9
       .slice(1, count)
       .map((name, at) => `if (${index} > ${at}.5) { infoPaint = ${u}${name}; }`)
       .join("\n");
-  const tile = GAME_CONSTANTS.grid.metersPerTile;
-  // A zone tile under a building keeps only its outline.
-  const categories = buildings
-    ? ""
-    : `if (${u}infoDataParams.y > 0.5) {
+  const categories = `if (${u}infoDataParams.y > 0.5) {
 ${float} infoOccupied = step(${ZONE_OCCUPIED_BIT - 0.5}, infoValue);
 ${float} infoClass = infoValue - infoOccupied * ${ZONE_OCCUPIED_BIT}. - 1.;
-${vec2} infoCell = abs(fract((${position}.xz - ${u}infoDataParams.zw) / ${tile.toFixed(1)}) - 0.5);
 infoPaint = ${u}${paletteNames[0]};
 ${picks("infoClass", paletteNames.length)}
 infoAmount = ${u}infoDataParams.x;
-if (infoOccupied > 0.5 && max(infoCell.x, infoCell.y) < ${(0.5 - ZONE_OUTLINE_TILES).toFixed(3)}) { infoAmount = 0.; }
+if (infoOccupied > 0.5) { infoAmount = 0.; }
 }\n`;
   return `if (${u}infoDataParams.x > 0.) {
 ${floatVar} infoValue = 0.;
@@ -313,7 +306,11 @@ ${paletteNames.map((name) => `uniform vec3 ${name};`).join("\n")}`,
           ? store.buildings
           : undefined;
     const mix =
-      palette && texture ? infoWhiteMix(this._material.getScene()) : 0;
+      palette && texture
+        ? store.categorical && target.kind === "field"
+          ? 1
+          : infoWhiteMix(this._material.getScene())
+        : 0;
     const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
     const [cx, cz] = target.kind === "field" ? [target.cx, target.cz] : [0, 0];
     buffer.updateFloat4(

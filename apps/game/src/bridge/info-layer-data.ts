@@ -65,7 +65,7 @@ export function trafficSummary(
 
 /**
  * Lane pieces of the road sections whose midpoint lies in the chunk, in the
- * layout of `LayerChunkData.lines`; lanes without traffic data are left out.
+ * layout of `LayerChunkData.lines`; idle lanes show free flow.
  */
 export function trafficLines(
   graph: LayerLaneGraph,
@@ -84,8 +84,9 @@ export function trafficLines(
   }
   const out: number[] = [];
   for (const lane of graph.lanes) {
-    const value = lane.id === undefined ? undefined : values.get(lane.id);
-    if (value === undefined) continue;
+    const value =
+      (lane.id === undefined ? undefined : values.get(lane.id)) ??
+      trafficValue(1);
     for (let index = 1; index < lane.points.length; index++) {
       const from = lane.points[index - 1]!;
       const to = lane.points[index]!;

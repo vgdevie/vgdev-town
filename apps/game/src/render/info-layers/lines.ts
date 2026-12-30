@@ -24,6 +24,7 @@ interface LineBatch {
 export function lineRibbons(
   segments: Float32Array,
   palette: readonly Color3[],
+  fullLane = false,
 ): { positions: Float32Array; colors: Float32Array; indices: Uint32Array } {
   const {
     paletteSteps,
@@ -49,9 +50,12 @@ export function lineRibbons(
     const width =
       value === 0
         ? 0
-        : lineMinWidthMeters +
-          ((lineMaxWidthMeters - lineMinWidthMeters) * step) /
-            (paletteSteps - 1);
+        : fullLane
+          ? GAME_CONSTANTS.roads.laneWidthPixels *
+            GAME_CONSTANTS.grid.metersPerPixel
+          : lineMinWidthMeters +
+            ((lineMaxWidthMeters - lineMinWidthMeters) * step) /
+              (paletteSteps - 1);
     const length = Math.hypot(x1! - x0!, z1! - z0!) || 1;
     const sideX = (-(z1! - z0!) / length) * (width / 2);
     const sideZ = ((x1! - x0!) / length) * (width / 2);
@@ -101,7 +105,9 @@ export class InfoLines {
     setInfoRole(this.material, "overlay");
   }
 
-  setLayer(palette: InfoPalette | undefined): void {
+  private fullLane = false;
+  setLayer(palette: InfoPalette | undefined, fullLane = false): void {
+    this.fullLane = fullLane;
     this.clear();
     this.palette = (palette ?? []).map((color) => Color3.FromHexString(color));
   }
@@ -113,7 +119,7 @@ export class InfoLines {
       this.remove(key);
       return;
     }
-    const ribbons = lineRibbons(segments, this.palette);
+    const ribbons = lineRibbons(segments, this.palette, this.fullLane);
     let batch = this.batches.get(key);
     if (batch && batch.segments === count) {
       batch.mesh.updateVerticesData(
