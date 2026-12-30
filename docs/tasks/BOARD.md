@@ -170,7 +170,6 @@
 | [C-23](C-buildings/C-23.md) | Ракурс референса по пресетам камеры | C | agent | C-20, C-04 | standard | review |
 | [C-24](C-buildings/C-24.md) | Галерея утверждения, accept/reject и примеры для скила | C | agent+human | C-20, C-22, C-25 | standard | review |
 | [C-26](C-buildings/C-26.md) | Три уровня детализации в генераторе и метаданные `asset.json` | C | agent | C-02, C-03 | heavy | review |
-| [C-27](C-buildings/C-27.md) | Бюджеты LOD в валидаторе и оркестраторе | C | agent | C-26, C-25, C-20 | standard | done |
 | [C-28](C-buildings/C-28.md) | Рендер уровней и раздел «Уровни детализации» в галерее | C | agent | C-26, C-27, C-24 | standard | review |
 | [C-29](C-buildings/C-29.md) | Утопленный первый этаж и отдельные пилоны фасада | C | agent | — | standard | review |
 | [C-30](C-buildings/C-30.md) | Разновысотные фасадные ярусы и межъярусные пояса | C | agent | — | standard | cancelled |
@@ -180,7 +179,6 @@
 | [C-34](C-buildings/C-34.md) | Модули кровельного оборудования и материалов | C | agent | — | standard | cancelled |
 | [C-35](C-buildings/C-35.md) | Нейтральная мелкозернистая фактура плоской кровли | C | agent | — | standard | cancelled |
 | [C-36](C-buildings/C-36.md) | Трава участка здания как трава рельефа | C | agent | — | standard | review |
-| [C-37](C-buildings/C-37.md) | Подъезд к парковке участка от края footprint | C | agent | — | standard | done |
 | [C-38](C-buildings/C-38.md) | Набросок формы здания OBJ во флоу реконструкции | C | agent | — | heavy | review |
 | [C-39](C-buildings/C-39.md) | Режим по форме: массы и крыши из OBJ, строгая проверка, пробелы формы | C | agent | C-38 | heavy | review |
 | [C-40](C-buildings/C-40.md) | Решения по пробелам схемы, критик по режиму, учёт моделей | C | agent | C-39 | standard | review |
@@ -218,7 +216,7 @@
 | [C-62](C-buildings/C-62.md) | Автозастройка зон и украшения остатков | C | agent | C-59, C-60 | heavy | review |
 | [C-63](C-buildings/C-63.md) | Здания как источники поездок | C | agent | C-60 | standard | review |
 | [C-69](C-buildings/C-69.md) | Население: заселение, отъезд и хранение | C | agent | C-62, C-63 | heavy | review |
-| [C-70](C-buildings/C-70.md) | Работа и время в пути | C | agent | C-69 | heavy | in-progress |
+| [C-70](C-buildings/C-70.md) | Работа и время в пути | C | agent | C-69 | heavy | review |
 | [C-71](C-buildings/C-71.md) | Спрос по зонам: расчёт, плашка и окно | C | agent | C-70 | standard | todo |
 | [C-72](C-buildings/C-72.md) | Довольство жителей | C | agent | C-70 | standard | todo |
 | [C-73](C-buildings/C-73.md) | Рост плотности и доход места | C | agent | C-71, C-72 | heavy | todo |

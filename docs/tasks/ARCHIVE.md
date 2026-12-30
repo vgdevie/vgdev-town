@@ -21,6 +21,8 @@
 | [B-20](B-maps/B-20.md) | Генерация кольца тумана | B | agent | B-06, B-19 | heavy | done |
 | [C-01](C-buildings/C-01.md) | Схема описания здания и валидатор | C | agent | M0-01, M0-02 | heavy | done |
 | [C-25](C-buildings/C-25.md) | Минимальный валидатор ассета и регистрация в каталоге | C | agent | C-02, C-03 | standard | done |
+| [C-27](C-buildings/C-27.md) | Бюджеты LOD в валидаторе и оркестраторе | C | agent | C-26, C-25, C-20 | standard | done |
+| [C-37](C-buildings/C-37.md) | Подъезд к парковке участка от края footprint | C | agent | — | standard | done |
 | [M0-01](A-engine/M0-01.md) | Монорепозиторий и инструменты | A | agent | — | standard | done |
 | [M0-02](A-engine/M0-02.md) | Константы и codegen | A | agent | M0-01 | standard | done |
 | [M0-03](A-engine/M0-03.md) | Сцена Babylon и камера | A | agent | M0-01, M0-02 | standard | done |
