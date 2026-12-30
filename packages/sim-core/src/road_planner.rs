@@ -1659,6 +1659,52 @@ fn straight_through_dead_end(
     Ok(None)
 }
 
+// For unlike profiles the old terminal tile carries the transition. Same-profile
+// dead ends are extended directly by the normal neighbor recalculation.
+fn extend_side_approach(
+    index: &CatalogIndex,
+    pieces: &mut [GlobalRoadPiece],
+    tile: (i32, i32),
+    neighbor: (i32, i32),
+    outward: Direction,
+) -> Result<(), WorldError> {
+    for (owner, piece) in pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, piece)| piece.position() == neighbor)
+    {
+        let end = piece.placed();
+        let shape = definition(index, &end)?;
+        if shape.shape != "dead_end" || shape.connectors[0].side != outward.side() {
+            continue;
+        }
+        for center in pieces.iter().filter(|piece| piece.position() == tile) {
+            let road = center.placed();
+            let main = definition(index, &road)?;
+            if main.profile == shape.profile
+                || main.shape != "straight"
+                || road.base_height != end.base_height
+            {
+                continue;
+            }
+            let junction = connector_candidate(index, &main.profile, &road, outward.side());
+            for back in pieces
+                .iter()
+                .filter(|piece| Direction::between(neighbor, piece.position()) == Some(outward))
+            {
+                let back = back.placed();
+                if roads_connected(&end, &back)? {
+                    if let Some(transition) = end_join_between(index, &end, &junction, &back)? {
+                        pieces[owner] = GlobalRoadPiece::from_placed(&transition);
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn end_join_between(
     index: &CatalogIndex,
     road: &PlacedRoad,
@@ -2305,7 +2351,7 @@ fn join_overlapped_roads(
             }
             let old_shape = definition(index, &old)?;
             if old_shape.footprint.mask.len() != 1
-                || old_shape.profile == profile
+                || (old_shape.profile == profile && old_shape.shape != "dead_end")
                 || special(&old_shape.profile)
                 || !matches!(
                     old_shape.shape.as_str(),
@@ -4547,8 +4593,7 @@ fn prepare_path<S: ChunkSource>(
             }
             Ok(false)
         };
-        // Joining is limited to the outward sides of the first and last tile; side
-        // neighbours along the segment are never attached (automatic merges aside).
+        // Interior tiles may extend a perpendicular approach, not a parallel road.
         let last_index = path.tiles.len().saturating_sub(1);
         for (position, &tile) in path.tiles.iter().enumerate() {
             let backward = position
@@ -4565,11 +4610,11 @@ fn prepare_path<S: ChunkSource>(
             }
             let backward = backward.flatten();
             let forward = forward.flatten();
-            for outward in [
-                Direction::North,
-                Direction::East,
-                Direction::South,
-                Direction::West,
+            for (outward, (dx, dz)) in [
+                (Direction::North, (0, 1)),
+                (Direction::East, (1, 0)),
+                (Direction::South, (0, -1)),
+                (Direction::West, (-1, 0)),
             ] {
                 if backward == Some(outward) || forward == Some(outward) {
                     continue;
@@ -4580,6 +4625,25 @@ fn prepare_path<S: ChunkSource>(
                         && backward.is_some_and(|direction| direction.opposite() == outward));
                 if join && (endpoint_side || path.tiles.len() == 1) {
                     continue;
+                }
+                if join && position > 0 && position < last_index {
+                    if let (Some(x), Some(z)) = (tile.0.checked_add(dx), tile.1.checked_add(dz)) {
+                        let neighbor = (x, z);
+                        let ends_here = original_by_anchor
+                            .get(&neighbor)
+                            .into_iter()
+                            .flatten()
+                            .any(|road| {
+                                definition(index, road).is_ok_and(|shape| {
+                                    shape.shape == "dead_end"
+                                        && shape.connectors[0].side == outward.side()
+                                })
+                            });
+                        if ends_here && originally_connected(neighbor, outward)? {
+                            extend_side_approach(index, &mut pieces, tile, neighbor, outward)?;
+                            continue;
+                        }
+                    }
                 }
                 if !originally_connected(tile, outward)? {
                     excluded_joins.insert((tile, side_index(outward.side())));
@@ -5545,7 +5609,63 @@ mod tests {
     }
 
     #[test]
-    fn joined_segments_do_not_attach_to_bridge_ramps_or_intermediate_neighbors() {
+    fn crossing_transit_end_preserves_both_axes() {
+        for profile in ["transit", "transit_oneway"] {
+            for join in [false, true] {
+                for z in [-3, 3] {
+                    for x in [-3, 3] {
+                        let mut world = make_world();
+                        let options = RoadLevelOptions {
+                            start_level: 0,
+                            end_level: 0,
+                            constant_height: false,
+                            join,
+                        };
+                        world
+                            .build_road_path_levels(&[(0, 0), (0, z)], profile, options)
+                            .unwrap();
+                        world
+                            .build_road_path_levels(&[(x, 0), (-x, 0)], profile, options)
+                            .unwrap();
+                        let roads = stored_roads(&world);
+                        let at = |x, z| roads.iter().find(|r| r.x == x && r.z == z).unwrap();
+                        for (dx, dz) in [(0, z.signum()), (-1, 0), (1, 0)] {
+                            assert!(
+                                roads_connected(at(0, 0), at(dx, dz)).unwrap(),
+                                "{profile} {join} {x} {z} {roads:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn perpendicular_neighbor_joins_only_when_enabled() {
+        for existing in ["transit", "street"] {
+            for join in [true, false] {
+                let mut world = make_world();
+                let options = RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: false,
+                    join,
+                };
+                world
+                    .build_road_path_levels(&[(0, -3), (0, -1)], existing, options)
+                    .unwrap();
+                world
+                    .build_road_path_levels(&[(-3, 0), (3, 0)], "transit", options)
+                    .unwrap();
+                let roads = stored_roads(&world);
+                let at = |z| roads.iter().find(|r| r.x == 0 && r.z == z).unwrap();
+                assert_eq!(roads_connected(at(-1), at(0)).unwrap(), join);
+            }
+        }
+    }
+    #[test]
+    fn joined_segments_do_not_attach_to_bridge_ramps() {
         let mut world = make_world();
         let options = RoadLevelOptions {
             start_level: 0,
@@ -5556,22 +5676,13 @@ mod tests {
         world
             .build_road_path_levels(&[(2, 1), (2, 6)], "street", options)
             .unwrap();
-        world
-            .build_road_path_levels(
-                &[(8, 0), (8, 2)],
-                "street",
-                RoadLevelOptions {
-                    end_level: 0,
-                    ..options
-                },
-            )
-            .unwrap();
         let original = stored_roads(&world);
         let ground = RoadLevelOptions {
             end_level: 0,
             ..options
         };
-        for path in [[(-2, 2), (1, 2)], [(5, 3), (11, 3)]] {
+        {
+            let path = [(-2, 2), (1, 2)];
             world
                 .build_road_path_levels(&path, "street", ground)
                 .unwrap();
@@ -9824,6 +9935,7 @@ mod tests {
     #[test]
     fn segments_over_a_turn_t_or_dead_end_join_it_in_both_join_modes() {
         let networks = [
+            ("dead end reverse", vec![vec![(0, 0), (0, -3)]]),
             ("turn", vec![vec![(0, -3), (0, 0), (3, 0)]]),
             ("t", vec![vec![(0, -3), (0, 3)], vec![(0, 0), (3, 0)]]),
             ("dead end", vec![vec![(0, -3), (0, 0)]]),
@@ -9860,7 +9972,11 @@ mod tests {
         };
         for (name, network) in &networks {
             for path in &paths {
-                for (existing, profile) in [("street", "dirt"), ("dirt", "street")] {
+                for (existing, profile) in [
+                    ("street", "dirt"),
+                    ("dirt", "street"),
+                    ("transit", "transit"),
+                ] {
                     for join in [true, false] {
                         let case = format!("{name} {existing} + {profile} {path:?} join={join}");
                         let mut world = make_world();

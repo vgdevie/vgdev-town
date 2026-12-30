@@ -1255,6 +1255,45 @@ mod tests {
                     road("core:highway/t_ramp_minor_through_00", 0, 1, 4),
                 ],
             ),
+            ("transit-crosses-terminal-join-off", {
+                let mut world = crate::world::ChunkWorld::new(
+                    crate::world::WorldBounds {
+                        min_x: -16,
+                        min_z: -16,
+                        max_x: 15,
+                        max_z: 15,
+                    },
+                    crate::world::FlatSource::new().unwrap(),
+                )
+                .unwrap();
+                let options = crate::roads::RoadLevelOptions {
+                    start_level: 0,
+                    end_level: 0,
+                    constant_height: false,
+                    join: false,
+                };
+                world
+                    .build_road_path_levels(&[(0, 3), (0, 0)], "transit", options)
+                    .unwrap();
+                world
+                    .build_road_path_levels(&[(-3, 0), (3, 0)], "transit", options)
+                    .unwrap();
+                [
+                    (-3, 0),
+                    (-2, 0),
+                    (-1, 0),
+                    (0, 0),
+                    (0, 1),
+                    (0, 2),
+                    (0, 3),
+                    (1, 0),
+                    (2, 0),
+                    (3, 0),
+                ]
+                .into_iter()
+                .flat_map(|(x, z)| world.road_pieces_at(x, z).unwrap())
+                .collect()
+            }),
             ("M5-19-bridge-corner-ramp-branch", {
                 let mut world = crate::world::ChunkWorld::new(
                     crate::world::WorldBounds {

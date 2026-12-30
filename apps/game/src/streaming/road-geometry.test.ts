@@ -896,6 +896,36 @@ describe("chunk road geometry", () => {
     }
   });
 
+  it("skips only the approach with a bend or a second junction one tile away", () => {
+    for (const bend of [true, false]) {
+      const render = (enabled: boolean) => {
+        const placements = intersectionWithApproaches("core:street/x", enabled);
+        if (bend) {
+          const turn = ROAD_CATALOG.find(
+            (piece) => piece.id === "core:street/turn_90",
+          )!;
+          const rotation = [0, 1, 2, 3].find((r) =>
+            rotateRoadPiece(turn, r).connectors.some((c) => c.side === "south"),
+          )!;
+          placements[placements.findIndex((p) => p.z === 5)] = road(turn.id, {
+            x: 4,
+            z: 5,
+            rotMirror: rotation,
+          });
+        } else {
+          placements.push(
+            road("core:street/x", { x: 4, z: 6, crosswalks: enabled }),
+          );
+        }
+        return buildRoadGeometry(placements, 0, 0).textureIndices;
+      };
+      const on = render(true);
+      const off = render(false);
+      expect(crosswalkChangesInTile(on, off, 4, 5)).toHaveLength(0);
+      expect(crosswalkChangesInTile(on, off, 4, 3).length).toBeGreaterThan(0);
+    }
+  });
+
   it("omits crosswalks from regional intersections", () => {
     const marking = GAME_CONSTANTS.roads.meshMarkingPaletteIndex;
     const regional = buildRoadGeometry(

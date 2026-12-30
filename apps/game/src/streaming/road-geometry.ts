@@ -952,6 +952,28 @@ function crosswalkApproachLines(
   });
   const isIntersection = (shape: RoadPiece["shape"]) =>
     ["t", "x", "diag_t", "diag_x", "side_join"].includes(shape);
+  const edgeKey = (
+    road: RoadRenderPlacement,
+    piece: RoadPiece,
+    port: RoadPiece["connectors"][number],
+  ) => {
+    const point = toWorld(road, connectorPoint(port, piece));
+    return [
+      point.x,
+      point.z,
+      road.baseHeight + port.heightSteps,
+      port.signature.profile,
+    ].join(":");
+  };
+  const junctionEdges = new Set<string>();
+  for (const road of placements) {
+    if (!isSameLayer(road)) continue;
+    const piece = templateFor(road).piece;
+    if (isIntersection(piece.shape)) {
+      for (const port of piece.connectors)
+        junctionEdges.add(edgeKey(road, piece, port));
+    }
+  }
   const stripeWidth = GAME_CONSTANTS.roads.meshCrosswalkStripeWidthPixels;
   const stripeGap = GAME_CONSTANTS.roads.meshCrosswalkStripeGapPixels;
   const stripeInset = GAME_CONSTANTS.roads.meshCrosswalkInsetPixels;
@@ -984,6 +1006,7 @@ function crosswalkApproachLines(
         const approachPiece = templateFor(approach).piece;
         if (
           isIntersection(approachPiece.shape) ||
+          approachPiece.shape === "turn_90" ||
           approachPiece.shape === "diag" ||
           approachPiece.shape === "diag_in" ||
           isHighwaySideJoin(approachPiece) ||
@@ -1010,6 +1033,13 @@ function crosswalkApproachLines(
           Math.abs(edge.x - approachEdge.x) > 0.001 ||
           Math.abs(edge.z - approachEdge.z) > 0.001
         )
+          continue;
+
+        // Skip both zebras on a single tile between junctions.
+        const exit = approachPiece.connectors.find(
+          (port) => port.side === connector.side,
+        );
+        if (exit && junctionEdges.has(edgeKey(approach, approachPiece, exit)))
           continue;
 
         const halfWidth =
