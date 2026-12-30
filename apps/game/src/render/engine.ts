@@ -22,6 +22,33 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// Babylon applies the precision option to both shader stages. Half-precision
+// world coordinates can round the road/water surface onto the ground below it.
+export function needsFullPrecision(gl: {
+  VERTEX_SHADER: number;
+  FRAGMENT_SHADER: number;
+  MEDIUM_FLOAT: number;
+  HIGH_FLOAT: number;
+  getShaderPrecisionFormat(
+    stage: number,
+    format: number,
+  ): { precision: number } | null;
+}): boolean {
+  return [gl.VERTEX_SHADER, gl.FRAGMENT_SHADER].some((stage) => {
+    const medium = gl.getShaderPrecisionFormat(stage, gl.MEDIUM_FLOAT);
+    const high = gl.getShaderPrecisionFormat(stage, gl.HIGH_FLOAT);
+    return !medium || !high || medium.precision < high.precision;
+  });
+}
+
+class CityEngine extends Engine {
+  protected override _initGLContext(): void {
+    // Decide before Babylon caches shader capabilities, including on restore.
+    this._highPrecisionShadersAllowed ||= needsFullPrecision(this._gl);
+    super._initGLContext();
+  }
+}
+
 export async function createRenderer(
   canvas: HTMLCanvasElement,
   options: RendererOptions,
@@ -60,7 +87,7 @@ export async function createRenderer(
     );
   }
 
-  const engine = new Engine(canvas, options.msaa, {
+  const engine = new CityEngine(canvas, options.msaa, {
     useHighPrecisionFloats: options.shaderPrecision === "high",
   });
   if (engine.webGLVersion !== 2) {

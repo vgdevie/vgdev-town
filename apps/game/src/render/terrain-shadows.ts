@@ -32,7 +32,9 @@ function softShadowCode(language: ShaderLanguage): string {
   const float = wgsl ? "var" : "float";
   const vec3 = wgsl ? "let" : "vec3";
   const vec4 = wgsl ? "let" : "vec4";
-  const vec3Type = wgsl ? "vec3f" : "vec3";
+  const referenceAxis = wgsl
+    ? "select(vec3f(1., 0., 0.), vec3f(0., 1., 0.), abs(normalW.y) < 0.9)"
+    : "(abs(normalW.y) < 0.9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))";
   const u = wgsl ? "uniforms." : "";
   const position = wgsl ? "fragmentInputs.vPositionW" : "vPositionW";
   const softness = `${u}shadowSoftness`;
@@ -66,7 +68,7 @@ function softShadowCode(language: ShaderLanguage): string {
 if (${softness} > 0.) {
 softShadow = 0.;
 ${vec3} softCenter = ${position} + normalW * (${u}shadowReceiverOffset + ${softness} * 0.25);
-${vec3} softTangent = normalize(cross(normalW, abs(normalW.y) < 0.9 ? ${vec3Type}(0., 1., 0.) : ${vec3Type}(1., 0., 0.)));
+${vec3} softTangent = normalize(cross(normalW, ${referenceAxis}));
 ${vec3} softBitangent = cross(normalW, softTangent);
 ${code.join("")}softShadow /= 9.;
 }

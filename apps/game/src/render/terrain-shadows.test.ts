@@ -1,13 +1,32 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Camera } from "@babylonjs/core/Cameras/camera.js";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
+import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { expect, it } from "vitest";
-import { TerrainShadows } from "./terrain-shadows";
+import { receiveTerrainShadows, TerrainShadows } from "./terrain-shadows";
+
+it("generates WGSL without GLSL ternaries for shadow receivers", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const material = new StandardMaterial("receiver", scene);
+  receiveTerrainShadows(material);
+  const code = material.pluginManager
+    ?.getPlugin("baked-terrain-shadows")
+    ?.getCustomCode(
+      "fragment",
+      ShaderLanguage.WGSL,
+    )?.CUSTOM_FRAGMENT_BEFORE_LIGHTS;
+  expect(code).toContain("softTangent");
+  expect(code).not.toContain("?");
+  scene.dispose();
+  engine.dispose();
+});
 
 it("fits the shadow map to the camera view instead of every caster", () => {
   const engine = new NullEngine();
