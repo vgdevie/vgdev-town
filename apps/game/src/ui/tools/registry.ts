@@ -37,7 +37,6 @@ export type ToolLabelKey =
   | "zonesTitle"
   | "zoneLogistics"
   | "zoneMixed"
-  | "zoneClear"
   | "zoneResidentialLow"
   | "zoneResidentialMedium"
   | "zoneResidentialHigh"
@@ -263,15 +262,8 @@ export const TOOL_REGISTRY = [
     kind: "tool",
   },
   {
-    id: "zone-clear",
-    parent: "zones",
-    icon: "demolish",
-    labelKey: "zoneClear",
-    kind: "tool",
-  },
-  {
     id: "manual-services",
-    parent: "zones",
+    parent: null,
     icon: "building",
     labelKey: "zoneServices",
     kind: "category",

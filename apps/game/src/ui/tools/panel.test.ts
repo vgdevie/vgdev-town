@@ -22,10 +22,24 @@ describe("build tool selection", () => {
     );
     toggle?.click();
     expect(panel.root.querySelector('[data-tool-id="zones"]')).not.toBeNull();
+    expect(
+      panel.root
+        .querySelector('[data-tool-id="manual-services"] img')
+        ?.getAttribute("src"),
+    ).toBe("/assets/tool-icons/services.png");
+    expect(
+      panel.root
+        .querySelector('[data-tool-id="roads"] img')
+        ?.getAttribute("src"),
+    ).toBe("/assets/tool-icons/roads.png");
     expect(panel.root.querySelector('[data-tool-id="buildings"]')).toBeNull();
     panel.root
       .querySelector<HTMLButtonElement>('[data-tool-id="zones"]')
       ?.click();
+    expect(panel.root.querySelectorAll(".build-tools__item img")).toHaveLength(
+      11,
+    );
+    expect(panel.root.querySelector('[data-tool-id="zone-clear"]')).toBeNull();
     expect(
       panel.root.querySelector('[data-tool-id="zone-residential"]'),
     ).toBeNull();
@@ -62,8 +76,6 @@ describe("build tool selection", () => {
       "zone-industrial-high",
       "zone-logistics",
       "zone-mixed",
-      "zone-clear",
-      "manual-services",
     ]);
     panel.root
       .querySelector<HTMLButtonElement>('[data-tool-id="zone-residential-low"]')
@@ -112,6 +124,10 @@ describe("build tool selection", () => {
 
     panel.root.querySelector<HTMLButtonElement>(".build-tools__back")?.click();
     expect(zoneModeSwitch.checked).toBe(false);
+    expect(
+      panel.root.querySelector('[data-tool-id="manual-services"]'),
+    ).toBeNull();
+    panel.root.querySelector<HTMLButtonElement>(".build-tools__back")?.click();
     panel.root
       .querySelector<HTMLButtonElement>('[data-tool-id="manual-services"]')
       ?.click();

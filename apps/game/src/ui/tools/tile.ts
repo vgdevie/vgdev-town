@@ -29,6 +29,22 @@ export const ZONE_TILE_LOOKS: Readonly<Record<string, TileLook>> = {
   "zone-mixed": { zone: "mixed" },
 };
 
+const artwork: Readonly<Record<string, string>> = {
+  roads: "roads",
+  "manual-services": "services",
+  "zone-residential-low": "housing-low",
+  "zone-residential-medium": "housing-medium",
+  "zone-residential-high": "housing-high",
+  "zone-commercial-low": "retail-low",
+  "zone-commercial-high": "retail-high",
+  "zone-office-low": "offices-low",
+  "zone-office-high": "offices-high",
+  "zone-industrial-low": "industry-low",
+  "zone-industrial-high": "industry-high",
+  "zone-logistics": "logistics",
+  "zone-mixed": "mixed",
+};
+
 export function createTile(
   id: string,
   icon: IconName,
@@ -40,7 +56,12 @@ export function createTile(
   button.dataset.toolId = id;
   const badge = document.createElement("span");
   badge.className = "build-tools__badge";
-  badge.append(createIcon(icon));
+  if (artwork[id]) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = "/assets/tool-icons/" + artwork[id] + ".png";
+    badge.append(image);
+  } else badge.append(createIcon(icon));
   const label = document.createElement("span");
   label.className = "build-tools__caption";
   label.textContent = caption;

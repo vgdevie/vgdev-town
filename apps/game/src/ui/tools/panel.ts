@@ -88,7 +88,6 @@ export function createBuildToolsPanel(
     zonesTitle: strings.zonesTitle,
     zoneLogistics: strings.zoneLogistics,
     zoneMixed: strings.zoneMixed,
-    zoneClear: strings.zoneClear,
     zoneResidentialLow: strings.zoneResidentialLow,
     zoneResidentialMedium: strings.zoneResidentialMedium,
     zoneResidentialHigh: strings.zoneResidentialHigh,
@@ -236,7 +235,9 @@ export function createBuildToolsPanel(
       return {
         icon: "building",
         label: building ? buildingLabel(building) : buildingId,
-        parent: "zones",
+        parent: building?.category?.startsWith("civic/")
+          ? "manual-services"
+          : "zones",
       };
     }
     const entry = TOOL_REGISTRY.find(
@@ -400,6 +401,9 @@ export function createBuildToolsPanel(
       currentCategory !== "zones" || manualZoneSelection !== undefined;
     zoneModeSwitch.checked = !manualPlacement;
     toggleButtons.clear();
+    grid.dataset.category = manualZoneSelection
+      ? "buildings"
+      : (currentCategory ?? "root");
     grid.replaceChildren();
     for (const entry of TOOL_REGISTRY) {
       if (
@@ -418,6 +422,13 @@ export function createBuildToolsPanel(
       button.setAttribute("aria-label", labels[entry.labelKey]);
       button.title = labels[entry.labelKey];
       if (entry.kind === "category") {
+        button.setAttribute(
+          "aria-pressed",
+          String(
+            currentTool !== null &&
+              toolDetails(currentTool).parent === entry.id,
+          ),
+        );
         button.addEventListener("click", () => {
           currentCategory = entry.id;
           lastCategory = currentCategory;
@@ -438,7 +449,21 @@ export function createBuildToolsPanel(
           }
         });
       } else {
-        button.setAttribute("aria-pressed", String(currentTool === entry.id));
+        const selectedBuilding = buildingAssetId(currentTool);
+        const matchesCategory =
+          manualPlacement &&
+          selectedBuilding !== undefined &&
+          zoneCategoryPrefix(entry.id) !== undefined &&
+          buildingCatalogEntry(selectedBuilding)?.category ===
+            zoneCategoryPrefix(entry.id);
+        button.setAttribute(
+          "aria-pressed",
+          String(
+            matchesCategory ||
+              (currentTool === entry.id &&
+                !(currentCategory === "zones" && manualPlacement)),
+          ),
+        );
         button.addEventListener("click", () => {
           if (
             currentCategory === "zones" &&

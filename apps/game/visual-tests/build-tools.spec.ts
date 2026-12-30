@@ -147,8 +147,8 @@ test("tree navigation selects a street and the graph is an independent toggle @u
 }) => {
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     {
       timeout: 60000,
     },
@@ -174,7 +174,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
   await hammer.click();
   const box = await panel.boundingBox();
   if (!box) throw new Error("Tools panel is unavailable.");
-  expect(Math.abs(box.width - 800 / 3)).toBeLessThan(1);
+  expect(box.width).toBe(240);
   expect(box.height).toBe(600);
   expect(
     await panel.evaluate(
@@ -192,6 +192,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "Zones",
     "Terrain",
     "Debug",
+    "Services",
   ]);
   const firstItem = panel.locator(".build-tools__item").first();
   const firstItemBox = await firstItem.boundingBox();
@@ -201,7 +202,7 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     await firstItem.evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     ),
-  ).toBe("rgb(255, 255, 255)");
+  ).toBe("rgb(237, 242, 245)");
   expect(
     await panel
       .locator(".build-tools__grid")
@@ -223,7 +224,9 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "street",
   );
   await expect(page.locator(".build-tools__quick-tools")).toBeVisible();
-  const quickBox = await page.locator(".build-tools__quick-tools").boundingBox();
+  const quickBox = await page
+    .locator(".build-tools__quick-tools")
+    .boundingBox();
   const submenuBox = await page.locator(".tool-submenu").boundingBox();
   if (!quickBox || !submenuBox) throw new Error("Missing tool submenu.");
   expect(submenuBox.x + submenuBox.width).toBeLessThanOrEqual(quickBox.x);
@@ -294,8 +297,8 @@ test("zone menu switches between flat zone tools and manual building lists @ui",
 }) => {
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     {
       timeout: 60000,
     },
@@ -309,9 +312,9 @@ test("zone menu switches between flat zone tools and manual building lists @ui",
   });
   await expect(modeSwitch).toBeChecked();
   for (const label of [
-    "Residential · Low",
-    "Residential · Medium",
-    "Residential · High",
+    "Housing · Low · Detached houses",
+    "Housing · Medium · Small apartment buildings",
+    "Housing · High · Large apartment buildings",
     "Commercial · Low",
     "Commercial · High",
     "Office · Low",
@@ -325,7 +328,10 @@ test("zone menu switches between flat zone tools and manual building lists @ui",
     0,
   );
   await panel
-    .getByRole("button", { name: "Residential · Low", exact: true })
+    .getByRole("button", {
+      name: "Housing · Low · Detached houses",
+      exact: true,
+    })
     .click();
   await expect(panel).toBeHidden();
   await expect(page.locator(".build-tools")).toHaveAttribute(
@@ -342,12 +348,23 @@ test("zone menu switches between flat zone tools and manual building lists @ui",
   });
   await manualModeSwitch.uncheck();
   await panel
-    .getByRole("button", { name: "Residential · Low", exact: true })
+    .getByRole("button", {
+      name: "Housing · Low · Detached houses",
+      exact: true,
+    })
     .click();
   const manualBuildings = panel.locator(".build-tools__item--building");
   await expect(manualBuildings.first()).toBeVisible();
+  const tiles = await manualBuildings.evaluateAll((elements) =>
+    elements
+      .slice(0, 4)
+      .map((element) => element.getBoundingClientRect().toJSON()),
+  );
+  expect(tiles[0].width).toBe(tiles[0].height);
+  expect(tiles[0].top).toBe(tiles[2].top);
+  expect(tiles[3].top).toBeGreaterThan(tiles[0].top);
   await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
-    "Tools › Zones › Residential · Low",
+    "Tools › Zones › Housing · Low · Detached houses",
   );
   await manualBuildings.first().click();
   await expect(panel).toBeHidden();
@@ -355,6 +372,51 @@ test("zone menu switches between flat zone tools and manual building lists @ui",
     "data-current-tool",
     /^building:/,
   );
+});
+
+test("demolition switches targets without carrying a corner across modes @ui", async ({
+  page,
+}) => {
+  await page.goto("/?test=chunk_streaming");
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-test-ready",
+    "true",
+    { timeout: 60000 },
+  );
+  await page.locator('[data-tool-id="demolish"]').click();
+  const modes = page.getByRole("radiogroup");
+  await expect(modes.getByRole("radio")).toHaveCount(4);
+  await expect(modes.getByRole("radio", { name: "Surface" })).toBeChecked();
+  await page.mouse.click(300, 300);
+  await modes.getByRole("radio", { name: "Zones" }).check();
+  await expect(page.locator('[data-row="demolish-under-bridge"]')).toHaveCount(
+    0,
+  );
+  await page.mouse.click(300, 300);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.buildToolTestState.commands.filter(
+            (c) => c.t === "zone.clear" || c.t === "demolish.area",
+          ).length,
+      ),
+    )
+    .toBe(0);
+  await page.mouse.click(310, 310);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.buildToolTestState.commands.filter((c) => c.t === "zone.clear")
+            .length,
+      ),
+    )
+    .toBe(1);
+  await modes.getByRole("radio", { name: "Surface" }).check();
+  await expect(
+    page.locator('[data-row="demolish-under-bridge"]'),
+  ).toBeVisible();
 });
 
 test("a failed graph toggle retains its real state and reports the error @ui", async ({
@@ -380,8 +442,8 @@ test("a failed graph toggle retains its real state and reports the error @ui", a
   });
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     {
       timeout: 60000,
     },
@@ -404,15 +466,15 @@ test("a failed graph toggle retains its real state and reports the error @ui", a
   );
 });
 
-test("portrait panel takes half the screen and closing gestures never reach the world @ui", async ({
+test("portrait panel fits three columns and closing gestures never reach the world @ui", async ({
   page,
   context,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     {
       timeout: 60000,
     },
@@ -422,12 +484,12 @@ test("portrait panel takes half the screen and closing gestures never reach the 
   await hammer.click();
   const box = await panel.boundingBox();
   if (!box) throw new Error("Tools panel is unavailable.");
-  expect(box.width).toBe(195);
+  expect(box.width).toBe(240);
   expect(box.height).toBe(844);
   await page.setViewportSize({ width: 320, height: 640 });
   const narrowBox = await panel.boundingBox();
   if (!narrowBox) throw new Error("Tools panel is unavailable.");
-  expect(narrowBox.width).toBe(160);
+  expect(narrowBox.width).toBe(212);
   const buttonSizes = await panel
     .locator(".build-tools__item")
     .evaluateAll((buttons) =>
@@ -502,8 +564,8 @@ test("reset cancels an unfinished road and unavailable history explains why @ui"
 }) => {
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     { timeout: 60000 },
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -572,8 +634,8 @@ test("history follows the core across tools and rejects without changing the wor
   await page.addInitScript(observeHistoryWorker);
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     { timeout: 60000 },
   );
   const before = await page.evaluate(() =>
@@ -810,8 +872,8 @@ test.describe("Russian rejection notices", () => {
     await page.addInitScript(observeHistoryWorker);
     await page.goto("/?test=chunk_streaming");
     await expect(page.locator("#app")).toHaveAttribute(
-      "data-world-status",
-      "ready",
+      "data-test-ready",
+      "true",
       { timeout: 60000 },
     );
     await page.evaluate(() => {
@@ -848,8 +910,8 @@ test("build tools switch between terrain and road inputs without stale selection
 }) => {
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     {
       timeout: 60000,
     },
@@ -909,8 +971,8 @@ test("debug tools place, size and remove trip markers and toggle road graph @ui"
   await page.addInitScript(observeHistoryWorker);
   await page.goto("/?test=chunk_streaming");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     { timeout: 60000 },
   );
   const toolPanel = page.getByRole("dialog", { name: "Tools" });
@@ -1009,8 +1071,8 @@ test.describe("Russian locale", () => {
   test("the tool tree uses localized labels @ui", async ({ page }) => {
     await page.goto("/?test=chunk_streaming");
     await expect(page.locator("#app")).toHaveAttribute(
-      "data-world-status",
-      "ready",
+      "data-test-ready",
+      "true",
       { timeout: 60000 },
     );
     await page
@@ -1041,8 +1103,8 @@ test("building tool previews and places buildings with LODs @ui", async ({
   await page.addInitScript(observeHistoryWorker);
   await page.goto("/?test=chunk_streaming&shadows=on&colorCorrection=on");
   await expect(page.locator("#app")).toHaveAttribute(
-    "data-world-status",
-    "ready",
+    "data-test-ready",
+    "true",
     { timeout: 60000 },
   );
   await page.evaluate(async () => {
@@ -1080,7 +1142,6 @@ test("building tool previews and places buildings with LODs @ui", async ({
   });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const toolPanel = page.getByRole("dialog", { name: "Tools" });
-  await toolPanel.getByRole("button", { name: "Zones", exact: true }).click();
   await toolPanel
     .getByRole("button", { name: "Services", exact: true })
     .click();
@@ -1520,7 +1581,6 @@ test("building tool previews and places buildings with LODs @ui", async ({
     { animations: "disabled", timeout: 20000 },
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await toolPanel.getByRole("button", { name: "Zones", exact: true }).click();
   await toolPanel
     .getByRole("button", { name: "Services", exact: true })
     .click();
@@ -1592,7 +1652,6 @@ test("building tool previews and places buildings with LODs @ui", async ({
     "",
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await toolPanel.getByRole("button", { name: "Zones", exact: true }).click();
   await toolPanel
     .getByRole("button", { name: "Services", exact: true })
     .click();

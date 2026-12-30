@@ -357,3 +357,36 @@ fn growth_budget_on_a_64_by_64_zone() {
         units.last().unwrap()
     );
 }
+
+#[test]
+fn clearing_a_zone_removes_its_development_in_one_undo_step() {
+    let mut world = grown_lot(&[house(3, 3)]);
+    let before = standing(&mut world, LOT.0, LOT.1);
+    assert!(!before.is_empty());
+    world.clear_zone(LOT.0, LOT.1).unwrap();
+    assert!(standing(&mut world, LOT.0, LOT.1).is_empty());
+    assert!(!zoned(&mut world, 4, 2));
+    world.undo().unwrap();
+    assert_eq!(standing(&mut world, LOT.0, LOT.1), before);
+    assert!(zoned(&mut world, 4, 2));
+}
+
+#[test]
+fn zone_clear_keeps_services_and_unzoned_buildings() {
+    let mut home = asset("core:building/manual", "residential/low", 1, 1);
+    home.growable = false;
+    let mut world = world(&[home, asset("core:building/school", "civic/school", 1, 1)]);
+    world.get(0, 0).unwrap();
+    zone(&mut world, (4, 2), (5, 2));
+    for (x, id) in [
+        (4, "core:building/manual"),
+        (5, "core:building/school"),
+        (6, "core:building/manual"),
+    ] {
+        world.place_building(id, (1, 1), (x, 2), 0).unwrap();
+    }
+    world.clear_zone((4, 2), (6, 2)).unwrap();
+    assert!(world.building_at(4, 2).unwrap().is_none());
+    assert!(world.building_at(5, 2).unwrap().is_some());
+    assert!(world.building_at(6, 2).unwrap().is_some());
+}

@@ -68,7 +68,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         rect_min: (i32, i32),
         rect_max: (i32, i32),
     ) -> Result<Vec<(i32, i32)>, WorldError> {
-        self.paint_zone(rect_min, rect_max, 0)
+        self.apply_atomic_edit(|world| world.paint_zone(rect_min, rect_max, 0))
     }
 
     /// Chunks whose zones changed by editing roads, water or zones since the last call.
@@ -119,10 +119,34 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::EditRejected(EditRejection::ZoneNothingToPaint));
         }
 
+        let mut origins = BTreeSet::new();
         let mut edits = Vec::new();
         for ((cx, cz), (before, mut data, values)) in chunks {
             if values.is_empty() {
                 continue;
+            }
+            if code == 0 {
+                let ZoneSection::V1(previous) =
+                    decode_zones_section(&data.zones).map_err(invalid)?
+                else {
+                    return Err(WorldError::EditRejected(
+                        EditRejection::UnsupportedZonesVersion,
+                    ));
+                };
+                for &(index, _) in &values {
+                    if previous[index] == 0 {
+                        continue;
+                    }
+                    let x = cx * SIDE + index as i32 % SIDE;
+                    let z = cz * SIDE + index as i32 / SIDE;
+                    if let Some(building) = self.building_at(x, z)? {
+                        if self.growth_asset(&building.asset_id).is_some_and(|asset| {
+                            asset.category_zone().is_some() || asset.category.starts_with("filler/")
+                        }) {
+                            origins.insert(building.origin);
+                        }
+                    }
+                }
             }
             write_zones(&mut data, &values)?.ok_or(WorldError::EditRejected(
                 EditRejection::UnsupportedZonesVersion,
@@ -148,10 +172,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 self.release(edit.cx, edit.cz);
             }
         }
-        let changed: Vec<_> = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
+        let mut changed: BTreeSet<_> = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
         self.zone_changes.extend(&changed);
         self.push_history(edits);
-        Ok(changed)
+        for (x, z) in origins {
+            changed.extend(self.remove_building(x, z)?);
+        }
+        Ok(changed.into_iter().collect())
     }
 
     fn load_chunk(&mut self, (cx, cz): (i32, i32)) -> Result<(Vec<u8>, ChunkData), WorldError> {

@@ -1,0 +1,414 @@
+:root {
+  --vg-surface: #edf2f5;
+  --vg-panel: #e4ebef;
+  --vg-ink: #203753;
+  --vg-accent: #ffd166;
+  --vg-edge: #db9b27;
+  --vg-pressed: #f5b942;
+  --vg-muted: #a5afb9;
+  --vg-field: #ffffff;
+  --vg-line: #8295a6;
+  --vg-gap: 6px;
+  --vg-radius: 6px;
+  --vg-target: 44px;
+  --vg-tile: 68px;
+  --vg-icon: 44px;
+  --vg-label: 12px;
+  --vg-body: 16px;
+  --vg-title: 22px;
+}
+:root {
+  --town-ink: var(--vg-ink);
+  --town-enamel: var(--vg-surface);
+  --town-enamel-dark: var(--vg-panel);
+  --town-enamel-edge: var(--vg-line);
+  --town-enamel-light: var(--vg-surface);
+  --town-paper: var(--vg-panel);
+  --town-cream: var(--vg-field);
+  --town-text-light: var(--vg-ink);
+  --town-amber: var(--vg-accent);
+  --town-amber-edge: var(--vg-edge);
+  --town-focus: var(--vg-ink);
+}
+body
+  :is(
+    .town-panel,
+    .town-panel__header,
+    .graphics-panel__group,
+    .graphics-panel__rows,
+    .graphics-panel__group summary,
+    .vg-ui-select__list,
+    .build-tools__path,
+    .tool-submenu__label,
+    .tool-submenu__value,
+    .building-card,
+    .building-card-undo,
+    .layers__window,
+    .layers__card,
+    .intersection-window__dialog,
+    .perf-log,
+    .pwa-notice,
+    .traffic-debug__panel,
+    .mini-map__panel,
+    .city-planet-menu__name
+  ) {
+  background: var(--vg-panel);
+  border: 0;
+  border-radius: var(--vg-radius);
+  color: var(--vg-ink);
+  box-shadow: none;
+  text-shadow: none;
+}
+body .town-panel,
+body .new-game-menu--planet .new-game-menu__panel.town-panel {
+  max-width: min(480px, calc(100vw - 24px));
+  background: var(--vg-surface);
+  box-shadow: none;
+  border: 0;
+  color: var(--vg-ink);
+  font-size: 16px;
+}
+body .town-panel .town-panel__header,
+body .town-panel .town-panel__close,
+body .town-panel .town-button,
+body .town-panel .graphics-panel__group summary {
+  border: 0;
+  box-shadow: none;
+  background: var(--vg-panel);
+  color: var(--vg-ink);
+}
+body .town-panel .town-panel__header h2 {
+  font-size: 22px;
+}
+body .town-panel .town-panel__body {
+  padding: 12px;
+}
+body .new-game-menu__brand {
+  color: var(--vg-surface);
+  text-shadow: none;
+}
+body .city-planet-menu__marker::before {
+  animation: none;
+  box-shadow: none;
+  border-color: var(--vg-surface);
+  background: var(--vg-accent);
+}
+body .city-planet-menu__name {
+  padding: 6px 10px;
+}
+body
+  :is(
+    .new-game-menu__city-sign,
+    .new-game-menu__city-arrow,
+    .new-game-menu__icon-button
+  )::before,
+body :is(.new-game-menu__city-sign, .new-game-menu__icon-button)::after {
+  content: none;
+}
+body :is(.new-game-menu__city-action, .new-game-menu__icon-button svg) {
+  color: var(--vg-ink);
+  text-shadow: none;
+  filter: none;
+}
+body
+  :is(
+    .town-panel button,
+    .new-game-menu__icon-button,
+    .new-game-menu__city-controls button,
+    .main-menu-button,
+    .time-controls button,
+    .build-tools button,
+    .build-tools__zone-mode,
+    .layers button,
+    .mini-map__toggle,
+    .traffic-debug button,
+    .perf-record-button,
+    .building-card button,
+    .building-card-undo button,
+    .intersection-window button,
+    .tool-submenu__row label
+  ) {
+  background: var(--vg-surface);
+  color: var(--vg-ink);
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+  text-shadow: none;
+  clip-path: none;
+  filter: none;
+  translate: none;
+  min-height: 44px;
+  min-width: 44px;
+}
+body
+  .town-panel
+  :is(input[type="text"], .vg-ui-select__button, .vg-ui-select__option) {
+  background: white;
+  border: 1px solid var(--vg-line);
+  box-shadow: none;
+  color: var(--vg-ink);
+  min-height: 44px;
+}
+body .town-panel .vg-ui-select__option {
+  border: none;
+}
+body .new-game-menu--planet .new-game-menu__presets {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+body .new-game-menu--planet .new-game-menu__presets label {
+  grid-template-columns: 88px 1fr;
+  align-items: center;
+  min-height: 56px;
+  gap: 12px;
+  padding: 4px 42px 4px 4px;
+  border: 0;
+  background: white;
+  color: var(--vg-ink);
+  box-shadow: none;
+  text-align: start;
+}
+body .new-game-menu--planet .new-game-menu__presets label::before {
+  height: 52px;
+  border-radius: 4px;
+  background-size: 100% 305%;
+}
+body
+  .new-game-menu--planet
+  .new-game-menu__presets
+  label:has(input:checked)::after {
+  border: none;
+  top: 50%;
+  translate: 0 -50%;
+}
+body
+  .town-panel
+  :is(.graphics-panel__row, .new-game-menu__bench)
+  input[type="checkbox"],
+body :is(.town-panel, .build-tools__zone-mode) input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  min-height: 24px;
+  background: var(--vg-muted);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: none;
+  flex: none;
+}
+body :is(.town-panel, .build-tools__zone-mode) input[type="checkbox"]::before {
+  content: "";
+  display: block;
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow: none;
+  transform: none;
+  translate: none;
+}
+body
+  :is(.town-panel, .build-tools__zone-mode)
+  input[type="checkbox"]:checked::before {
+  translate: 18px;
+}
+body
+  .town-panel
+  :is(.graphics-panel__row, .new-game-menu__bench)
+  input[type="checkbox"]:checked,
+body :is(.town-panel, .build-tools__zone-mode) input[type="checkbox"]:checked,
+body .new-game-menu--planet .new-game-menu__presets label:has(input:checked),
+body
+  :is(
+    .new-game-menu__city-sign,
+    .town-panel .town-button--accent,
+    .town-panel .new-game-menu__actions button,
+    .town-panel .vg-ui-select__option[aria-selected="true"],
+    .build-tools button[aria-expanded="true"],
+    .build-tools button[aria-pressed="true"],
+    .time-controls button[aria-pressed="true"],
+    .layers button[aria-pressed="true"],
+    .mini-map__toggle[aria-expanded="true"],
+    .tool-submenu__row label:has(:checked)
+  ) {
+  background: var(--vg-accent);
+  box-shadow: inset 0 0 0 2px var(--vg-edge);
+  color: var(--vg-ink);
+  border: 0;
+}
+body
+  :is(.town-panel, .build-tools, .new-game-menu, .time-controls, .layers)
+  button:enabled:active {
+  background: var(--vg-pressed);
+  translate: none;
+}
+body
+  :is(.town-panel, .build-tools, .new-game-menu, .time-controls)
+  :is(button, input[type="text"], input[type="checkbox"]):disabled:not(
+    .city-planet-menu__marker
+  ),
+body .tool-submenu__row label:has(:disabled) {
+  background: #d6dee5;
+  color: #516072;
+  box-shadow: inset 0 0 0 1px var(--vg-muted);
+  opacity: 1;
+  cursor: default;
+}
+body :is(button, input, summary):focus-visible {
+  outline: 3px solid var(--vg-ink);
+  outline-offset: 2px;
+}
+.build-tools .build-tools__panel {
+  --tile: var(--vg-tile);
+  padding-inline: 12px;
+}
+.build-tools .build-tools__grid {
+  grid-template-columns: repeat(3, var(--tile));
+  gap: var(--vg-gap);
+}
+.build-tools__grid[data-category="zones"]
+  :is([data-tool-id="zone-office-low"], [data-tool-id="zone-mixed"]) {
+  grid-column-start: 1;
+}
+.build-tools .build-tools__item {
+  width: var(--tile);
+  height: var(--tile);
+  padding: 2px;
+  gap: 2px;
+  font-size: 12px;
+  letter-spacing: -0.4px;
+  line-height: 1.05;
+}
+.build-tools .build-tools__item .build-tools__badge,
+.build-tools__badge img {
+  width: var(--vg-icon);
+  height: var(--vg-icon);
+  background: none;
+  color: var(--vg-ink);
+  image-rendering: auto;
+  object-fit: contain;
+}
+.build-tools .build-tools__badge svg {
+  width: 30px;
+  height: 30px;
+}
+.build-tools .build-tools__thumbnail {
+  width: 100%;
+  height: 56%;
+  object-fit: contain;
+}
+.build-tools__item--building .build-tools__caption {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 10px;
+}
+.build-tools .build-tools__size {
+  font-size: 10px;
+  inset: 2px 2px auto auto;
+}
+.build-tools__panel:has(.build-tools__item--building) {
+  --tile: clamp(82px, 24vw, 106px);
+}
+.build-tools .build-tools__path,
+.build-tools .build-tools__zone-mode {
+  font-size: 12px;
+}
+.tool-submenu {
+  max-height: calc(100dvh - 6rem);
+  overflow: auto;
+}
+.tool-submenu__row[role="radiogroup"] {
+  display: grid;
+  gap: 6px;
+  justify-items: stretch;
+}
+.tool-submenu__row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.tool-submenu__row small {
+  font-size: 10px;
+  max-width: 9em;
+}
+.tool-submenu__row input {
+  accent-color: var(--vg-ink);
+  margin: 0;
+}
+.tool-submenu__label,
+.tool-submenu__value {
+  padding: 6px;
+}
+@media (max-width: 360px) {
+  :root {
+    --vg-tile: 60px;
+    --vg-gap: 4px;
+    --vg-icon: 38px;
+  }
+  .build-tools .build-tools__item:not(.build-tools__item--building) {
+    height: 64px;
+    font-size: 11px;
+  }
+}
+
+/* Keep the bottom of the scrollable palette free of developer controls. */
+#app:has(.build-tools--open) .traffic-debug {
+  visibility: hidden;
+}
+.build-tools .build-tools__panel {
+  padding-inline-end: max(12px, env(safe-area-inset-right));
+  width: calc(
+    3 * var(--tile) + 2 * var(--vg-gap) + 12px +
+      max(12px, env(safe-area-inset-right))
+  );
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.build-tools__grid[data-category="root"] .build-tools__item,
+.build-tools__grid[data-category="debug"] .build-tools__item,
+.build-tools__grid[data-category="roads"] .build-tools__item,
+.build-tools__grid[data-category="terrain"] .build-tools__item {
+  height: auto;
+  min-height: var(--tile);
+}
+.build-tools__grid:not([data-category="zones"])
+  .build-tools__badge:not(:has(img)) {
+  height: 32px;
+}
+body .tool-submenu__row label input[type="radio"] {
+  box-shadow: none;
+}
+
+body .game-error {
+  background: var(--vg-panel);
+  border: 0;
+  color: var(--vg-ink);
+  box-shadow: inset 4px 0 var(--vg-edge);
+}
+body .game-error button {
+  min-width: 44px;
+  min-height: 44px;
+  background: var(--vg-surface);
+  color: var(--vg-ink);
+  border: 0;
+  border-radius: 6px;
+}
+body .town-panel .graphics-panel__row,
+body .town-panel .new-game-menu__bench {
+  min-height: 44px;
+}
+body .build-tools__grid[data-category="zones"] .build-tools__caption {
+  font-size: clamp(10px, 3vw, 12px);
+}
+body .tool-submenu__row label:has(input:enabled):active,
+body .new-game-menu__presets label:active {
+  background: var(--vg-pressed);
+}

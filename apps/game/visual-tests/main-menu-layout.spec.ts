@@ -100,7 +100,7 @@ test("the menu presents fixed controls and preserves the empty-city flow @ui", a
   await expect(page.locator("#selected-city")).toHaveAccessibleName("New city");
   await expect(page.locator("#selected-city")).toHaveCSS(
     "background-color",
-    "rgb(32, 52, 42)",
+    "rgb(255, 209, 102)",
   );
   await page.locator("#selected-city").click();
   await expect(page.locator(".new-game-menu__form")).toBeVisible();
@@ -284,7 +284,7 @@ test("city switching remains usable during explicit loading and a rotation with 
   await expect(page.locator("#menu-options")).toBeFocused();
   await expect(page.locator("#menu-options")).toHaveCSS(
     "background-color",
-    "rgb(255, 243, 166)",
+    "rgb(237, 242, 245)",
   );
   for (let index = 0; index < 20; index++) {
     await page.keyboard.press("ArrowRight");
@@ -318,7 +318,7 @@ test("city switching remains usable during explicit loading and a rotation with 
 
   await page.locator("#menu-options").click();
   const panel = page.locator("#menu-options-panel");
-  await expect(panel).toHaveCSS("color", "rgb(25, 46, 44)");
+  await expect(panel).toHaveCSS("color", "rgb(32, 55, 83)");
   const panelRect = await panel.evaluate((element) => {
     const { left, right } = element.getBoundingClientRect();
     return { left, right };

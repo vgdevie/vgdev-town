@@ -108,6 +108,11 @@ impl GrowthAsset {
         if !self.growable || !self.approved {
             return None;
         }
+        self.category_zone()
+    }
+
+    /// Zone classification also applies to manually placed, non-growable assets.
+    pub(crate) fn category_zone(&self) -> Option<(ZoneKind, u8)> {
         Some(match self.category.as_str() {
             "residential/low" => (ZoneKind::Residential, 0),
             "residential/medium" => (ZoneKind::Residential, 1),

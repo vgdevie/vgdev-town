@@ -1906,7 +1906,10 @@ async function handleMessage(input: unknown): Promise<void> {
             rect.max[1],
           ),
     );
-    postChangedChunks(changed, ["zones"]);
+    postChangedChunks(
+      changed,
+      input.t === "zone.clear" ? ["zones", "buildings"] : ["zones"],
+    );
     return;
   }
 

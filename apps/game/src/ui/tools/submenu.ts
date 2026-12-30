@@ -14,6 +14,13 @@ export interface ToolSubmenuRow {
   id: string;
   label: string;
   value?: string | number;
+  choices?: readonly {
+    id: string;
+    label: string;
+    checked: boolean;
+    disabledReason?: string;
+    select(): void;
+  }[];
   buttons: readonly ToolSubmenuButton[];
 }
 
@@ -47,6 +54,35 @@ export function createToolSubmenu(onUnavailable: (reason: string) => void): {
           element.append(value);
         }
 
+        if (row.choices) {
+          element.setAttribute("role", "radiogroup");
+          label.classList.add("visually-hidden");
+          for (const choice of row.choices) {
+            const option = document.createElement("label");
+            const input = document.createElement("input");
+            input.type = "radio";
+            input.name = row.id;
+            input.value = choice.id;
+            input.checked = choice.checked;
+            input.disabled = !!choice.disabledReason;
+            input.addEventListener("change", () => {
+              if (!input.checked) return;
+              choice.select();
+              root
+                .querySelector<HTMLInputElement>(
+                  `input[name="${row.id}"]:checked`,
+                )
+                ?.focus({ preventScroll: true });
+            });
+            option.append(input, choice.label);
+            if (choice.disabledReason) {
+              const note = document.createElement("small");
+              note.textContent = choice.disabledReason;
+              option.append(note);
+            }
+            element.append(option);
+          }
+        }
         for (const action of row.buttons) {
           const button = document.createElement("button");
           button.type = "button";

@@ -2,6 +2,7 @@
 import "./style.css";
 import "./ui/ui-v4.css";
 import "./ui/hud-v4.css";
+import "./ui/flat-theme.css";
 import { createPauseMenu, type PauseMenu } from "./ui/pause-menu";
 import { installUiSounds } from "./ui/ui-sounds";
 import { failStartupLoading, finishStartupLoading } from "./startup-loading";
@@ -2224,8 +2225,6 @@ async function startGame(
                   "residential" | "commercial" | "office" | "industrial",
                 density,
               });
-            } else if (tool === "zone-clear") {
-              zoneTool?.setClear(true);
             }
             const zoning = typeof tool === "string" && tool.startsWith("zone-");
             zoneTool?.setActive(zoning);
@@ -2471,27 +2470,59 @@ async function startGame(
               return;
             }
             if (tool === "demolish") {
+              let mode: "surface" | "zones" = "surface";
               const updateDemolishSubmenu = () => {
                 const underBridge = demolitionTool?.isUnderBridge() ?? false;
                 buildTools?.setSubmenuRows([
                   {
-                    id: "demolish-under-bridge",
-                    label: uiStrings.demolishUnderBridge,
-                    buttons: [
-                      {
-                        id: "demolish-under-bridge-toggle",
-                        label: underBridge
-                          ? uiStrings.demolishUnderBridgeDisable
-                          : uiStrings.demolishUnderBridgeEnable,
-                        icon: underBridge ? "close" : "plus",
-                        active: underBridge,
-                        onPress: () => {
-                          demolitionTool?.setUnderBridge(!underBridge);
-                          updateDemolishSubmenu();
-                        },
+                    id: "demolish-mode",
+                    label: uiStrings.demolishTitle,
+                    buttons: [],
+                    choices: (
+                      ["surface", "zones", "pipes", "fences"] as const
+                    ).map((id) => ({
+                      id,
+                      label: uiStrings.demolitionModes[id],
+                      checked: mode === id,
+                      disabledReason:
+                        id === "pipes" || id === "fences"
+                          ? uiStrings.demolitionUnavailable
+                          : undefined,
+                      select: () => {
+                        if (id !== "surface" && id !== "zones") return;
+                        mode = id;
+                        demolitionTool?.setActive(id === "surface");
+                        zoneTool?.setClear(id === "zones");
+                        zoneTool?.setActive(id === "zones");
+                        layerChoice?.setZoneTool(id === "zones");
+                        updateDemolishSubmenu();
                       },
-                    ],
+                    })),
                   },
+                  ...(mode === "surface"
+                    ? [
+                        {
+                          id: "demolish-under-bridge",
+                          label: uiStrings.demolishUnderBridge,
+                          buttons: [
+                            {
+                              id: "demolish-under-bridge-toggle",
+                              label: underBridge
+                                ? uiStrings.demolishUnderBridgeDisable
+                                : uiStrings.demolishUnderBridgeEnable,
+                              icon: underBridge
+                                ? ("close" as const)
+                                : ("plus" as const),
+                              active: underBridge,
+                              onPress: () => {
+                                demolitionTool?.setUnderBridge(!underBridge);
+                                updateDemolishSubmenu();
+                              },
+                            },
+                          ],
+                        },
+                      ]
+                    : []),
                 ]);
               };
               updateDemolishSubmenu();

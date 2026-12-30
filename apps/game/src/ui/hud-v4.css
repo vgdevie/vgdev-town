@@ -292,10 +292,6 @@
     min-height: 44px;
     margin-inline-end: 3.5rem;
   }
-
-  .build-tools__item[data-tool-id="zone-clear"] {
-    grid-column-start: 1;
-  }
 }
 
 .build-tools__badge {
@@ -340,10 +336,6 @@
   --badge: #142325;
 }
 
-.build-tools__item[data-tool-id="zone-clear"] .build-tools__badge {
-  --badge: #b4452f;
-}
-
 .build-tools__density {
   position: absolute;
   inset-block-start: 3px;
@@ -361,23 +353,6 @@
 
 .build-tools__density i[data-on] {
   background: var(--town-ink);
-}
-
-/* Buildings need room for the picture, so a card spans two key columns. */
-.build-tools__item--building {
-  width: auto;
-  height: auto;
-  grid-column: span 2;
-  justify-content: flex-start;
-  padding: 4px 4px 7px;
-}
-
-.build-tools__thumbnail {
-  width: 100%;
-  height: 4rem;
-  aspect-ratio: auto;
-  border-radius: 4px;
-  background: #dfe6da;
 }
 
 .build-tools__size {
@@ -401,10 +376,6 @@
 
   .build-tools__header {
     flex-wrap: wrap;
-  }
-
-  .build-tools__item--building {
-    grid-column: 1 / -1;
   }
 }
 

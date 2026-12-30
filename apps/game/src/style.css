@@ -1148,7 +1148,8 @@ body {
 
 .new-game-menu__icon-button:focus-visible,
 .new-game-menu__city-controls button:focus-visible {
-  background: #fff3a6;
+  outline: 3px solid var(--town-focus);
+  outline-offset: 2px;
 }
 
 .world-loading {

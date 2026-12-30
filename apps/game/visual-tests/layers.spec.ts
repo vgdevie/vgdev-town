@@ -79,7 +79,10 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
       await page.getByRole("button", { name: "Tools", exact: true }).click();
       await tools.getByRole("button", { name: "Zones", exact: true }).click();
       await tools
-        .getByRole("button", { name: "Residential · Low", exact: true })
+        .getByRole("button", {
+          name: "Housing · Low · Detached houses",
+          exact: true,
+        })
         .click();
     };
     const cancel = page.getByRole("button", { name: "Cancel tool" });
@@ -91,7 +94,9 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
     await expect(card).toBeHidden();
 
     await pickZone();
-    await card.getByRole("checkbox", { name: "Open with the zone tool" }).click();
+    await card
+      .getByRole("checkbox", { name: "Open with the zone tool" })
+      .click();
     await cancel.click();
     await expect(card).toBeHidden();
     // The choice is remembered.

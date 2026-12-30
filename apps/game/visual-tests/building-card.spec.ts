@@ -157,7 +157,10 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
     const tools = page.getByRole("dialog", { name: "Tools" });
     await tools.getByRole("button", { name: "Zones", exact: true }).click();
     await tools
-      .getByRole("button", { name: "Residential · Low", exact: true })
+      .getByRole("button", {
+        name: "Housing · Low · Detached houses",
+        exact: true,
+      })
       .click();
     await expect(card).toBeHidden();
     await page.getByRole("button", { name: "Cancel tool" }).click();
