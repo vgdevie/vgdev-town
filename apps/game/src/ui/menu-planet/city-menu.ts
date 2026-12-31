@@ -150,7 +150,11 @@ export function createCityMenu(
       const state = load?.id !== id ? "idle" : load.ready ? "ready" : "loading";
       marker.pin.dataset.state = state;
       const percent =
-        state === "ready" ? 100 : state === "loading" ? (load?.percent ?? 0) : 0;
+        state === "ready"
+          ? 100
+          : state === "loading"
+            ? (load?.percent ?? 0)
+            : 0;
       marker.pin.style.setProperty("--load-percent", String(percent));
       const name = state === "idle" ? marker.name : (load?.name ?? marker.name);
       marker.label.textContent = name;
@@ -221,8 +225,7 @@ export function createCityMenu(
     const targetX = width / 2;
     const targetY = height * MENU_PLANET.cityMarkerTargetHeight;
     let best: string | undefined;
-    let bestDistance =
-      MENU_PLANET.restSelectRadius * Math.min(width, height);
+    let bestDistance = MENU_PLANET.restSelectRadius * Math.min(width, height);
     for (const [id, { screen }] of markerElements) {
       if (!screen) continue;
       const distance = Math.hypot(screen.x - targetX, screen.y - targetY);
@@ -297,6 +300,20 @@ export function createCityMenu(
       }
     },
     setLoad(next) {
+      if (
+        next &&
+        load &&
+        next.id === load.id &&
+        next.ready === load.ready &&
+        next.name === load.name
+      ) {
+        // Only the active ring changes while interpolating progress.
+        markerElements
+          .get(next.id)
+          ?.pin.style.setProperty("--load-percent", String(next.percent));
+        load = next;
+        return;
+      }
       load = next;
       renderLoad();
     },

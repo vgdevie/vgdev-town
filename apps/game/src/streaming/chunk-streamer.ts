@@ -257,14 +257,17 @@ export class ChunkStreamer {
     return { completed, total };
   }
 
-  getStageProgress(): {
+  getStageProgress(visibleOnly = false): {
     chunks: { completed: number; total: number };
     meshes: { completed: number; total: number };
   } {
     let chunksCompleted = 0;
+    let chunksTotal = 0;
     let meshesCompleted = 0;
     let meshesTotal = 0;
     for (const { state, render, zone } of this.entries.values()) {
+      if (visibleOnly && !zone.visible) continue;
+      chunksTotal++;
       if (state === "resident") chunksCompleted++;
       if (render) {
         meshesTotal++;
@@ -272,7 +275,7 @@ export class ChunkStreamer {
       }
     }
     return {
-      chunks: { completed: chunksCompleted, total: this.entries.size },
+      chunks: { completed: chunksCompleted, total: chunksTotal },
       meshes: { completed: meshesCompleted, total: meshesTotal },
     };
   }

@@ -350,6 +350,14 @@ describe("chunk streaming", () => {
     streamer.update(camera);
 
     expect(streamer.isVisibleReady()).toBe(true);
+    const ready = { completed: visibleIds.size, total: visibleIds.size };
+    expect(streamer.getStageProgress(true)).toEqual({
+      chunks: ready,
+      meshes: ready,
+    });
+    expect(streamer.getStageProgress().meshes.total).toBeGreaterThan(
+      visibleIds.size,
+    );
     expect(streamer.isReady()).toBe(false);
     streamer.dispose();
   });

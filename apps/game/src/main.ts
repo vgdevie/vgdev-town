@@ -105,6 +105,7 @@ import {
   type PlanetLocation,
 } from "./ui/menu-planet/city-location";
 import { createCityMenu, type CityMenu } from "./ui/menu-planet/city-menu";
+import { createCityLoadProgress } from "./ui/menu-planet/city-load-progress";
 import { runCityFlight } from "./ui/menu-planet/city-flight";
 import {
   createCitySelection,
@@ -185,6 +186,7 @@ interface BackgroundCityLoad {
   status: "loading" | "ready";
   /** Monotonic 0–100 preparation progress shown on the planet point. */
   percent: number;
+  progress: ReturnType<typeof createCityLoadProgress>;
   /** Set when the load prepares a city created at the new-city site. */
   newCity?: { id: string; name: string; planet: PlanetLocation };
   prepared?: {
@@ -577,10 +579,17 @@ function renderCityLoad(): void {
 }
 
 function setBackgroundProgress(load: BackgroundCityLoad, value: number): void {
-  const percent = Math.min(99, Math.floor(value));
-  if (percent <= load.percent) return;
-  load.percent = percent;
-  renderCityLoad();
+  load.progress.update(value);
+}
+
+function startBackgroundProgress(generation: number) {
+  return createCityLoadProgress((percent) => {
+    const load = backgroundCityLoad;
+    if (!load || load.generation !== generation || load.status !== "loading")
+      return;
+    load.percent = percent;
+    renderCityLoad();
+  });
 }
 
 function setBackgroundMetadataProgress(
@@ -592,10 +601,7 @@ function setBackgroundMetadataProgress(
   if (!load || load.generation !== generation || load.status !== "loading")
     return;
   const clampedShare = Math.max(0, Math.min(1, share));
-  setBackgroundProgress(
-    load,
-    MENU_PLANET.loadProgress.metadata * clampedShare,
-  );
+  setBackgroundProgress(load, MENU_PLANET.loadProgress.metadata * clampedShare);
 }
 
 /**
@@ -665,6 +671,7 @@ function savedCityStartOptions(city: SavedCitySlot): WorldStartOptions {
 
 function stopCurrentGame(options: { preserveMenu?: boolean } = {}): void {
   backgroundLoadGeneration++;
+  backgroundCityLoad?.progress.stop();
   backgroundCityLoad = undefined;
   activeWorldParameters = undefined;
   if (autosaveTimer !== undefined) {
@@ -715,6 +722,7 @@ function beginBackgroundCityLoad(city: SavedCitySlot): void {
     generation,
     status: "loading",
     percent: 0,
+    progress: startBackgroundProgress(generation),
   };
   renderCityLoad();
   canvas.inert = true;
@@ -741,6 +749,7 @@ function beginNewCityLoad(options: NewWorldOptions): void {
     generation,
     status: "loading",
     percent: 0,
+    progress: startBackgroundProgress(generation),
     newCity: { id: createCityId(), name, planet },
   };
   newGameMenu?.show();
@@ -1110,13 +1119,25 @@ async function startGame(
     applicationRoot.dataset.worldStatus = "generating";
     overlay.setStatus(`Generating ${preset} map: seed ${seed}`);
   }
-  // The mesh worker loads its module and WASM while the benchmark city is built.
-  const earlyMeshWorker = benchTrafficScene
-    ? new Worker(new URL("./streaming/mesh-worker.ts", import.meta.url), {
-        type: "module",
-        name: "mesh-worker",
-      })
-    : undefined;
+  // Overlap the mesh module and WASM with world creation, including menu loads.
+  let earlyMeshWorker =
+    benchTrafficScene || background
+      ? new Worker(new URL("./streaming/mesh-worker.ts", import.meta.url), {
+          type: "module",
+          name: "mesh-worker",
+        })
+      : undefined;
+  const disposeBeforeWarmup = disposeStreaming;
+  disposeStreaming = () => {
+    earlyMeshWorker?.terminate();
+    disposeBeforeWarmup();
+  };
+  // If module loading fails before the queue attaches, let it retry normally.
+  const abandonWarmup = () => {
+    earlyMeshWorker?.terminate();
+    earlyMeshWorker = undefined;
+  };
+  earlyMeshWorker?.addEventListener("error", abandonWarmup);
   const worldStartedAt = performance.now();
   setBackgroundMetadataProgress(backgroundGeneration, 0.5);
   await client.initializeWorld({
@@ -1635,11 +1656,12 @@ async function startGame(
   if (testLayer || isStreaming) infoLayers?.setLayer(testLayer ?? undefined);
   let streamedBuildings: StreamedBuildings | undefined;
   const gateOverlay = meshes ? new TrafficGateOverlay(scene) : undefined;
+  earlyMeshWorker?.removeEventListener("error", abandonWarmup);
   const meshQueue = meshes
     ? new TerrainMeshQueue(
         {
-          set: (cx, cz, geometry, water) => {
-            meshes.set(cx, cz, geometry, water);
+          set: (cx, cz, geometry, water, texture) => {
+            meshes.set(cx, cz, geometry, water, texture);
             markerOverlay?.refreshChunk(cx, cz);
             streamedBuildings?.rendered(cx, cz);
           },
@@ -1666,9 +1688,11 @@ async function startGame(
         isFixture && testScene !== "surface_smoothing"
           ? undefined
           : seaLevelSteps,
+        { art: terrainArt, seed: BigInt(seed) },
       )
     : undefined;
   if (!meshQueue) earlyMeshWorker?.terminate();
+  earlyMeshWorker = undefined; // Ownership passed to the queue.
   const laneOverlay = meshes ? new LaneOverlay(scene) : undefined;
   let laneBuffers: readonly ArrayBuffer[] = [];
   let trafficDebugData: TrafficDebugData | undefined;
@@ -1895,7 +1919,7 @@ async function startGame(
       miniMap?.setLayerChunk(cx, cz, undefined);
   });
   showMiniMapLayer();
-  if (!benchTrafficScene) miniMap?.startScan();
+  if (!benchTrafficScene && !background) miniMap?.startScan();
   const disposeBeforeScene = disposeStreaming;
   disposeStreaming = () => {
     unsubscribeClientError();
@@ -2043,7 +2067,11 @@ async function startGame(
           if (miniMap && encoded instanceof ArrayBuffer) {
             miniMap.receiveChunk(message, encoded.slice(0));
           }
-          if (streamedBuildings && encoded instanceof ArrayBuffer) {
+          if (
+            streamedBuildings &&
+            encoded instanceof ArrayBuffer &&
+            streamer.hasChunk(message.cx, message.cz)
+          ) {
             const { cx, cz } = message;
             streamedBuildings.receive(
               cx,
@@ -3251,8 +3279,8 @@ async function startGame(
           traffic_bench_expected_vehicles: benchReport.expectedVehicles,
           traffic_bench_estimated_trip_duration_seconds:
             benchReport.estimatedTripDurationSeconds,
-          load_phases: loadSummary,
         }),
+      ...(loadSummary && { load_phases: loadSummary }),
       sample_interval_ms: GAME_CONSTANTS.debug.perfSampleIntervalMs,
       slow_frame_ms: GAME_CONSTANTS.debug.perfSlowFrameMs,
       graphics: JSON.stringify(graphicsSettings),
@@ -3305,6 +3333,8 @@ async function startGame(
       mesh_worker_ms_max: meshWork?.workerMaxMs,
       mesh_apply_ms_sum: meshWork?.applyMs,
       mesh_apply_ms_max: meshWork?.applyMaxMs,
+      mesh_texture_ms_sum: meshWork?.textureMs,
+      mesh_texture_ms_max: meshWork?.textureMaxMs,
       deco_lod: decorations?.decorationLod,
       deco_cull_band: decorations?.cullBand,
       ground_cover_hidden: decorations?.groundCoverHidden,
@@ -3503,10 +3533,11 @@ async function startGame(
         throw new Error("Orthographic camera bounds are unavailable.");
       }
       const streamStart = perfRecorder.recording ? performance.now() : 0;
-      if (benchTrafficScene) initialChunksStartedAt ??= performance.now();
+      initialChunksStartedAt ??= performance.now();
       // Behind the loading screen chunks mesh back to back, not one per frame.
       meshQueue?.setEager(
-        (!background && !loadingScreen.hidden) ||
+        (background && loadSummary === undefined) ||
+          (!background && !loadingScreen.hidden) ||
           (benchTrafficScene && initialChunksReadyAt === undefined),
       );
       streamer.update(
@@ -3517,7 +3548,7 @@ async function startGame(
           width: camera.orthoRight - camera.orthoLeft,
           height: camera.orthoTop - camera.orthoBottom,
         },
-        !benchTrafficScene || loadSummary !== undefined,
+        (!background && !benchTrafficScene) || loadSummary !== undefined,
       );
       if (perfRecorder.recording) streamMs = performance.now() - streamStart;
       const now = performance.now();
@@ -3593,7 +3624,7 @@ async function startGame(
             backgroundCityLoad?.generation === backgroundGeneration &&
             backgroundCityLoad.status === "loading"
           ) {
-            const stages = streamer.getStageProgress();
+            const stages = streamer.getStageProgress(true);
             const share = ({ completed, total }: typeof stages.chunks) =>
               total > 0 ? completed / total : 0;
             const weights = MENU_PLANET.loadProgress;
@@ -3699,9 +3730,29 @@ async function startGame(
         backgroundCityLoad.status !== "ready" &&
         scene.isReady()
       ) {
+        const readyAt = performance.now();
+        const chunksAt = initialChunksStartedAt ?? readyAt;
+        const work = meshQueue?.takeLoadTotals();
+        loadSummary = JSON.stringify({
+          totalMs: readyAt - loadStartedAt,
+          stagesMs: {
+            startup: worldStartedAt - loadStartedAt,
+            world: worldReadyAt - worldStartedAt,
+            commands: commandsReadyAt - worldReadyAt,
+            renderer: chunksAt - commandsReadyAt,
+            initialChunks: readyAt - chunksAt,
+          },
+          workMs: {
+            initial_chunk_mesh_apply: work?.applyMs,
+            initial_chunk_texture: work?.textureMs,
+            initial_chunk_worker_roundtrip: work?.workerMs,
+          },
+        });
+        backgroundCityLoad.progress.stop();
         backgroundCityLoad.status = "ready";
         backgroundCityLoad.percent = 100;
         renderCityLoad();
+        miniMap?.startScan();
       }
     }
     if (isTestMode || waterPreview) {

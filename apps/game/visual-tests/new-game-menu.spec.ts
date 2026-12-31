@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { LoadPhaseEvent, WorkerToMainMessage } from "@vgdev/shared";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
+import { MENU_PLANET } from "../../../packages/shared/src/menu-planet";
 import { enterPreparedCity } from "./render-helpers";
 
 async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
@@ -91,8 +92,9 @@ test("new game menu renders and validates seed @ui", async ({ page }) => {
   await expect(page.locator(".graphics-panel")).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   await openNewMap(page);
-  await expect(page.locator("#seed-input")).toHaveValue("0");
+  await expect(page.locator("#seed-input")).toHaveValue(/^\d+$/);
   await expect(page.locator("#map-size")).toBeVisible();
+  await page.locator(".new-game-menu__developer-tools summary").click();
   await expect(page.locator("#traffic-bench")).toBeVisible();
   await expect(page.locator("#traffic-bench-vehicles")).toBeDisabled();
   await expect(page.locator("#traffic-bench-vehicles option")).toHaveCount(4);
@@ -208,6 +210,7 @@ for (const [size, seed, target] of [
     await openNewMap(page);
     await page.locator("#map-size").selectOption(size);
     await page.locator("#seed-input").fill(seed);
+    await page.locator(".new-game-menu__developer-tools summary").click();
     await page.locator("#traffic-bench").check();
     await page.locator("#traffic-bench-vehicles").selectOption(target);
     await page.locator("#create-world").click();
@@ -658,18 +661,22 @@ test("world loading progress advances before the first ready frame @ui", async (
   );
   await expect(page.locator(".world-loading")).toBeHidden();
   await expect(sign).toHaveAttribute("data-state", "loading");
-  await expect(sign).toHaveText("Loading 0%");
+  await expect(sign).toHaveText(/^Loading \d+%$/);
   await expect(sign).toBeDisabled();
   await expect(point).toHaveAttribute("data-state", "loading");
   await expect(point.locator(".city-planet-menu__ring")).toBeVisible();
-  await expect(point).toHaveAttribute("style", /--load-percent:\s*0\b/);
+  const percent = async () =>
+    Number((await sign.textContent())?.match(/(\d+)%/)?.[1] ?? -1);
+  // Even a blocked world.init must show movement without claiming completion.
+  const { metadata, estimatedHeadroom } = MENU_PLANET.loadProgress;
+  await expect.poll(percent, { timeout: 30_000 }).toBeGreaterThan(metadata / 2);
+  expect(await percent()).toBeLessThanOrEqual(metadata / 2 + estimatedHeadroom);
+  await expect(point).toHaveAttribute("style", /--load-percent:\s*[1-9]\d?\b/);
 
   await page.evaluate(() =>
     window.dispatchEvent(new Event("release:world.init")),
   );
-  const percent = async () =>
-    Number((await sign.textContent())?.match(/(\d+)%/)?.[1] ?? -1);
-  await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(0);
+  await expect.poll(percent, { timeout: 60_000 }).toBeGreaterThan(metadata);
   expect(await percent()).toBeLessThan(100);
   await expect(sign).toHaveAttribute("data-state", "loading");
 
@@ -684,6 +691,27 @@ test("world loading progress advances before the first ready frame @ui", async (
   for (const hud of [".debug-overlay", ".mini-map", "#main-menu"]) {
     await expect(page.locator(hud)).toBeHidden();
   }
+  await sign.click();
+  await expect(page.locator("#app")).toHaveAttribute(
+    "data-world-status",
+    "ready",
+    {
+      timeout: 30_000,
+    },
+  );
+  await page
+    .getByRole("button", { name: "Start performance recording" })
+    .click();
+  await page
+    .getByRole("button", { name: "Stop performance recording" })
+    .click();
+  const csv = await page.locator(".perf-log__text").inputValue();
+  const summary = csv.match(/^# load_phases=(.+)$/m)?.[1];
+  if (!summary) throw new Error("Missing menu load phases in Rec.");
+  const phases = JSON.parse(summary);
+  expect(phases.stagesMs.world).toEqual(expect.any(Number));
+  expect(phases.workMs.initial_chunk_texture).toEqual(expect.any(Number));
+  expect(phases.workMs.initial_chunk_mesh_apply).toEqual(expect.any(Number));
 });
 
 test("startup WASM failure returns to the menu with an error @ui", async ({

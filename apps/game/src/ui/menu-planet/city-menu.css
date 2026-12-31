@@ -83,7 +83,25 @@
   height: 16px;
 }
 
-.city-planet-menu__pin[data-state="loading"] .city-planet-menu__marker::before,
+@media (prefers-reduced-motion: no-preference) {
+  .city-planet-menu__pin[data-state="loading"]
+    .city-planet-menu__marker::before {
+    animation: city-load-activity 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes city-load-activity {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .city-planet-menu__marker::before {
+    animation: none;
+  }
+}
+
 .city-planet-menu__pin[data-state="ready"] .city-planet-menu__marker::before {
   animation: none;
 }

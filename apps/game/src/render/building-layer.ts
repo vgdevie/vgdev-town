@@ -115,7 +115,7 @@ interface ChunkLotVehicleBatch {
 
 interface ChunkPropBatch {
   root: TransformNode;
-  groups: { mesh: Mesh; sizeBands: number[] }[];
+  groups: { mesh: Mesh; sizeBands: number[]; lod: 0 | 1 }[];
   x: number;
   z: number;
 }
@@ -265,9 +265,7 @@ function modelBounds(
     min = min ? Vector3.Minimize(min, box.minimumWorld) : box.minimumWorld;
     max = max ? Vector3.Maximize(max, box.maximumWorld) : box.maximumWorld;
   }
-  return min && max
-    ? { min: min.clone(), max: max.clone() }
-    : undefined;
+  return min && max ? { min: min.clone(), max: max.clone() } : undefined;
 }
 
 /** Base frame, corner posts and top frame around a footprint, as one mesh. */
@@ -529,7 +527,6 @@ export class BuildingLayer {
           nodes.flatMap((node) => node.lotVehicles),
         );
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-        this.buildPropBatch(key, cx * size, cz * size, nodes, loaded);
         this.buildLod2Batch(key, cx * size, cz * size, nodes, loaded);
         this.setLotBillboards(
           key,
@@ -570,6 +567,8 @@ export class BuildingLayer {
             );
           }),
         );
+        // Read billboard transforms before replacing repeated props with batches.
+        this.buildPropBatch(key, cx * size, cz * size, nodes, loaded);
         void this.whenDrawn(nodes).then(() => {
           if (this.chunks.get(key) === nodes) this.reportCount();
         });
@@ -1237,7 +1236,10 @@ export class BuildingLayer {
     nodes: readonly PlacedNode[],
     loaded: readonly LoadedBuilding[],
   ): void {
-    const groups = new Map<string, { matrix: Matrix; sizeBand: number }[]>();
+    const groups = new Map<
+      string,
+      { matrix: Matrix; sizeBand: number; source: Mesh }[]
+    >();
     for (const [index, node] of nodes.entries()) {
       const { trees, props } = loaded[index].metadata;
       const anchor = buildingAnchor(node.instance, x, z);
@@ -1251,7 +1253,11 @@ export class BuildingLayer {
         const matrix = Matrix.RotationY(mesh.rotation.y)
           .setTranslation(mesh.position)
           .multiply(transform);
-        const placement = { matrix, sizeBand: node.propSizeBands[meshIndex] };
+        const placement = {
+          matrix,
+          source: mesh,
+          sizeBand: node.propSizeBands[meshIndex],
+        };
         const group = groups.get(asset);
         if (group) group.push(placement);
         else groups.set(asset, [placement]);
@@ -1262,32 +1268,55 @@ export class BuildingLayer {
     root.position.set(x - this.originX, 0, z - this.originZ);
     const batch: ChunkPropBatch = { root, groups: [], x, z };
     for (const [asset, placements] of groups) {
-      const mesh = this.simpleTemplates.createProp(
-        `${root.name}-${asset}`,
-        asset,
-        root,
-      );
-      mesh.layerMask |= buildingLightMask;
-      mesh.receiveShadows = true;
-      mesh.makeGeometryUnique();
       const matrices = new Float32Array(placements.length * 16);
       placements
         .sort((a, b) => b.sizeBand - a.sizeBand)
         .forEach(({ matrix }, i) => matrix.copyToArray(matrices, i * 16));
-      mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
-      batch.groups.push({
-        mesh,
-        sizeBands: placements.map(({ sizeBand }) => sizeBand),
-      });
+
+      const sizeBands = placements.map(({ sizeBand }) => sizeBand);
+      // Animated props need their individual effect parents at close range.
+      const batchNear =
+        placements.length > 1 && !propCatalogEntry(asset)?.effect;
+      for (const lod of [1, 0] as const) {
+        if (lod === 0 && !batchNear) continue;
+        const templates = lod === 0 ? this.templates : this.simpleTemplates;
+        const mesh = templates.createProp(
+          `building-chunk-${key}-props-${lod}-${asset}`,
+          asset,
+          root,
+        );
+        mesh.layerMask |= buildingLightMask;
+        mesh.receiveShadows = true;
+        mesh.makeGeometryUnique();
+        mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
+        batch.groups.push({ mesh, sizeBands, lod });
+      }
+      if (batchNear) {
+        for (const { source } of placements) source.dispose(false, false);
+      }
+    }
+    for (const node of nodes) {
+      const near = node.propMeshes[0];
+      node.propSizeBands = node.propSizeBands.filter(
+        (_, i) => !near[i].isDisposed(),
+      );
+      node.propMeshes = [
+        near.filter((mesh) => !mesh.isDisposed()),
+        node.propMeshes[1],
+      ];
     }
     this.propBatches.set(key, batch);
     this.updatePropBatch(batch);
   }
 
   private updatePropBatch(batch: ChunkPropBatch): void {
-    batch.root.setEnabled(this.propLod === 1 && this.shownLod !== 2);
-    if (this.propLod !== 1) return;
-    for (const { mesh, sizeBands } of batch.groups) {
+    batch.root.setEnabled(this.propLod !== 2 && this.shownLod !== 2);
+    if (!batch.root.isEnabled()) return;
+    for (const { mesh, sizeBands, lod } of batch.groups) {
+      if (this.propLod !== lod) {
+        mesh.setEnabled(false);
+        continue;
+      }
       const hidden = sizeBands.findIndex((band) => band <= this.propCullBand);
       const count = hidden < 0 ? sizeBands.length : hidden;
       mesh.setEnabled(count > 0);

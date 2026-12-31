@@ -295,10 +295,7 @@ it("shows only LOD2 in the white world and restores LOD, decor and shadows after
     shadows,
   );
   const parts = {
-    levels: [
-      new TransformNode("near", scene),
-      new TransformNode("far", scene),
-    ],
+    levels: [new TransformNode("near", scene), new TransformNode("far", scene)],
     props: [
       new TransformNode("props0", scene),
       new TransformNode("props1", scene),
@@ -586,8 +583,20 @@ it("batches Blender decoration by asset and keeps roof height after a world-orig
       `building-chunk-1,0-props-1-${metadata.props[0].asset}`,
     );
     if (!(mesh instanceof Mesh)) throw new Error("Missing roof prop batch.");
+    const detail = scene.getMeshByName(
+      `building-chunk-1,0-props-0-${metadata.props[0].asset}`,
+    );
+    if (!(detail instanceof Mesh)) throw new Error("Missing detailed batch.");
+    expect(near.isDisposed()).toBe(true);
+    expect(detail.isEnabled()).toBe(true);
+    expect(detail.receiveShadows).toBe(true);
+    expect(detail.thinInstanceCount).toBe(2);
+    expect(
+      detail.thinInstanceGetWorldMatrices()[0].getTranslation().asArray(),
+    ).toEqual([7, 8, 4]);
     expect(mesh.isEnabled()).toBe(false);
     layer.setViewHeight(100, 1000, 100, 80);
+    expect(detail.isEnabled()).toBe(false);
     expect(mesh.isEnabled()).toBe(true);
     expect(mesh.thinInstanceCount).toBe(2);
     expect(

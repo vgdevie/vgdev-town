@@ -28,6 +28,8 @@ export const MENU_PLANET = {
   },
   renderScale: 0.5,
   maxFps: 30,
+  /** Soft main-thread budget between menu frames; a single upload is atomic. */
+  meshApplyBudgetMs: 5,
   maxDrawCalls: 8,
   maxZoom: 1.6,
   landscapeHorizon: 0.3,
@@ -51,11 +53,18 @@ export const MENU_PLANET = {
   restSpeed: 0.05,
   /** Share of the shorter screen side around the focus point that selects a point after a drag. */
   restSelectRadius: 0.16,
-  /** Share of the 0–100 city preparation percentage per stage. */
+  /** Stage weights (percentage points) and display smoothing during preparation. */
   loadProgress: {
-    metadata: 5,
-    chunks: 55,
-    meshes: 39,
+    metadata: 40,
+    chunks: 15,
+    meshes: 44,
+    /** Estimated headroom between measured milestones, in percentage points. */
+    estimatedHeadroom: 16,
+    estimateHalfLifeMs: 2000,
+    catchUpPercentPerSecond: 30,
+    maxFrameStepMs: 100,
+    /** Leave the final point to actual readiness. */
+    loadingLimit: 99,
   },
   /** Attempts to avoid an existing city name when generating a new one. */
   cityNameAttempts: 12,

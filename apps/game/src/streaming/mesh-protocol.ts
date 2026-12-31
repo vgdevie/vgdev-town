@@ -3,8 +3,23 @@ import type { WorldBounds } from "@vgdev/shared";
 import type { TerrainGeometry } from "./terrain-geometry";
 import type { WaterGeometry } from "./water-geometry";
 
+import type {
+  TerrainArt,
+  ChunkTerrainTexture,
+} from "../render/terrain-texture";
+
+export interface TerrainTextureConfig {
+  art: TerrainArt;
+  seed: bigint;
+}
+
 export type MeshRequest =
-  | { t: "configure"; bounds: WorldBounds; seaLevelSteps?: number }
+  | {
+      t: "configure";
+      bounds: WorldBounds;
+      seaLevelSteps?: number;
+      terrainTexture?: TerrainTextureConfig;
+    }
   | {
       t: "store";
       cx: number;
@@ -21,5 +36,7 @@ export type MeshResponse =
       requestId: number;
       geometry: TerrainGeometry;
       water: WaterGeometry;
+      texture?: ChunkTerrainTexture;
+      textureMs?: number;
     }
   | { t: "error"; message: string };

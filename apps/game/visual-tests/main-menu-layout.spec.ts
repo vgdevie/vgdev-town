@@ -427,8 +427,11 @@ test("only the latest prepared city enters and owns its autosave @ui @chunks", a
   expect(await readSaves()).toEqual(original);
 
   await sign.click();
-  await expect(page.locator(".world-loading")).toBeHidden({ timeout: 30_000 });
-  await expect(app).toHaveAttribute("data-world-status", "ready");
+  // The blocking screen stays hidden throughout the flight; wait for the swap.
+  await expect(page.locator(".world-loading")).toBeHidden();
+  await expect(app).toHaveAttribute("data-world-status", "ready", {
+    timeout: 30_000,
+  });
   await expect(app).toHaveAttribute("data-prepared-speed", "44:1");
   await expect
     .poll(async () => (await readSaves()).current)

@@ -13,6 +13,7 @@ import init, {
 import { GAME_CONSTANTS, type EdgeSide } from "@vgdev/shared";
 import { buildTerrainGeometry, type NeighborTile } from "./terrain-geometry";
 import { buildWaterGeometry } from "./water-geometry";
+import { composeChunkTerrainTexture } from "../render/terrain-texture";
 import type { WallContext } from "./wall-geometry";
 import type { MeshRequest, MeshResponse } from "./mesh-protocol";
 import {
@@ -51,6 +52,7 @@ const key = (cx: number, cz: number) => `${cx},${cz}`;
 const side = GAME_CONSTANTS.grid.tilesPerChunkEdge;
 let waterWorld: WaterRenderWorld | undefined;
 let bounds: Extract<MeshRequest, { t: "configure" }>["bounds"] | undefined;
+let terrainTexture: Extract<MeshRequest, { t: "configure" }>["terrainTexture"];
 let seaLevelSteps: number | undefined;
 
 function updateRoadTiles(tiles: readonly string[], delta: 1 | -1): void {
@@ -71,6 +73,7 @@ async function handle(message: MeshRequest): Promise<void> {
     if (message.t === "configure") {
       if (waterWorld) throw new Error("Mesh worker was already configured.");
       bounds = message.bounds;
+      terrainTexture = message.terrainTexture;
       seaLevelSteps = message.seaLevelSteps;
       waterWorld = new WaterRenderWorld(
         bounds.minX,
@@ -370,9 +373,29 @@ async function handle(message: MeshRequest): Promise<void> {
         structure.indices.buffer,
       );
     }
+    // Geometry-only consumers (road goldens) do not load terrain art.
+    const textureStart = performance.now();
+    const texture =
+      terrainTexture &&
+      composeChunkTerrainTexture(
+        terrainTexture.art,
+        geometry,
+        message.cx,
+        message.cz,
+        terrainTexture.seed,
+      );
+    const textureMs = texture ? performance.now() - textureStart : 0;
     scope.postMessage(
-      { t: "mesh", requestId: message.requestId, geometry, water },
+      {
+        t: "mesh",
+        requestId: message.requestId,
+        geometry,
+        water,
+        texture,
+        textureMs,
+      },
       [
+        ...(texture ? [texture.pixels.buffer] : []),
         geometry.positions.buffer,
         geometry.normals.buffer,
         geometry.uvs.buffer,

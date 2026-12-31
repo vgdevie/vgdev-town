@@ -1,9 +1,14 @@
 /** TerrainMeshQueue: prioritizes chunk mesh builds in the worker and applies the results. */
-import { GAME_CONSTANTS, type WorldBounds } from "@vgdev/shared";
+import { GAME_CONSTANTS, MENU_PLANET, type WorldBounds } from "@vgdev/shared";
 import type { CameraFootprint } from "./chunk-plan";
 import type { TerrainGeometry } from "./terrain-geometry";
 import type { WaterGeometry } from "./water-geometry";
-import type { MeshRequest, MeshResponse } from "./mesh-protocol";
+import type { ChunkTerrainTexture } from "../render/terrain-texture";
+import type {
+  MeshRequest,
+  MeshResponse,
+  TerrainTextureConfig,
+} from "./mesh-protocol";
 
 interface MeshWorkerPort {
   postMessage(message: MeshRequest, transfer?: Transferable[]): void;
@@ -22,6 +27,7 @@ interface MeshTarget {
     cz: number,
     geometry: TerrainGeometry,
     water: WaterGeometry,
+    texture?: ChunkTerrainTexture,
   ): void;
   remove(cx: number, cz: number): void;
   updateCamera?(camera: CameraFootprint): void;
@@ -49,6 +55,8 @@ interface MeshPerformance {
   discarded: number;
   workerMs: number;
   workerMaxMs: number;
+  textureMs: number;
+  textureMaxMs: number;
   applyMs: number;
   applyMaxMs: number;
 }
@@ -59,6 +67,8 @@ function emptyPerformance(): MeshPerformance {
     discarded: 0,
     workerMs: 0,
     workerMaxMs: 0,
+    textureMs: 0,
+    textureMaxMs: 0,
     applyMs: 0,
     applyMaxMs: 0,
   };
@@ -82,6 +92,11 @@ export class TerrainMeshQueue {
   /** Totals since the last `takeLoadTotals`, kept regardless of recording. */
   private loadTotals = emptyPerformance();
   private eager = false;
+  private appliedMs = 0;
+  private deferred?: {
+    job: Job;
+    message: Extract<MeshResponse, { t: "mesh" }>;
+  };
   private lastCamera: CameraFootprint | undefined;
 
   constructor(
@@ -93,6 +108,7 @@ export class TerrainMeshQueue {
       { type: "module", name: "mesh-worker" },
     ),
     seaLevelSteps?: number,
+    terrainTexture?: TerrainTextureConfig,
   ) {
     worker.addEventListener("message", (event) => this.receive(event.data));
     worker.addEventListener("error", (event) =>
@@ -101,7 +117,12 @@ export class TerrainMeshQueue {
     worker.addEventListener("messageerror", () =>
       this.fail(new Error("Mesh worker sent an unreadable message.")),
     );
-    worker.postMessage({ t: "configure", bounds, seaLevelSteps });
+    worker.postMessage({
+      t: "configure",
+      bounds,
+      seaLevelSteps,
+      terrainTexture,
+    });
   }
 
   setChunk(
@@ -162,6 +183,13 @@ export class TerrainMeshQueue {
     this.assertActive();
     this.lastCamera = camera;
     this.target.updateCamera?.(camera);
+    this.appliedMs = 0;
+    if (this.deferred) {
+      const { job, message } = this.deferred;
+      this.deferred = undefined;
+      this.apply(job, message);
+      if (this.disposed || !this.eager) return;
+    }
     this.dispatch(camera);
   }
 
@@ -220,7 +248,7 @@ export class TerrainMeshQueue {
   takeDiagnostics(): MeshPerformance & { pending: number; active: boolean } {
     const result = {
       ...this.performance,
-      pending: this.pending.size,
+      pending: this.pending.size + Number(Boolean(this.deferred)),
       active: Boolean(this.active),
     };
     this.performance = emptyPerformance();
@@ -231,6 +259,7 @@ export class TerrainMeshQueue {
     return (
       !this.disposed &&
       !this.active &&
+      !this.deferred &&
       this.pending.size === 0 &&
       this.entries.size > 0 &&
       [...this.entries.values()].every(
@@ -249,6 +278,7 @@ export class TerrainMeshQueue {
     this.target.dispose?.();
     this.entries.clear();
     this.pending.clear();
+    this.deferred = undefined;
     this.active = undefined;
   }
 
@@ -302,10 +332,27 @@ export class TerrainMeshQueue {
     if (job.startedAt !== undefined) {
       const elapsed = performance.now() - job.startedAt;
       for (const total of totals) {
+        total.textureMs += message.textureMs ?? 0;
+        total.textureMaxMs = Math.max(
+          total.textureMaxMs,
+          message.textureMs ?? 0,
+        );
         total.workerMs += elapsed;
         total.workerMaxMs = Math.max(total.workerMaxMs, elapsed);
       }
     }
+    // Hold at most one result; stop issuing builds until the next frame.
+    if (this.eager && this.appliedMs >= MENU_PLANET.meshApplyBudgetMs) {
+      this.deferred = { job, message };
+      return;
+    }
+    this.apply(job, message);
+  }
+
+  private apply(job: Job, message: Extract<MeshResponse, { t: "mesh" }>): void {
+    const totals = this.recording
+      ? [this.performance, this.loadTotals]
+      : [this.loadTotals];
     const entry = this.entries.get(key(job.entry.cx, job.entry.cz));
     const current = entry === job.entry && entry.revision === job.revision;
     // The worker builds the next chunk while this one is applied.
@@ -313,8 +360,15 @@ export class TerrainMeshQueue {
     if (current && entry) {
       try {
         const startedAt = performance.now();
-        this.target.set(entry.cx, entry.cz, message.geometry, message.water);
+        this.target.set(
+          entry.cx,
+          entry.cz,
+          message.geometry,
+          message.water,
+          message.texture,
+        );
         const elapsed = performance.now() - startedAt;
+        this.appliedMs += elapsed;
         for (const total of totals) {
           total.completed++;
           total.applyMs += elapsed;

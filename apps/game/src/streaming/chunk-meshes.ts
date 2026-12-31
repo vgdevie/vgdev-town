@@ -23,6 +23,8 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js"
 import { GAME_CONSTANTS, type RoadProfileId } from "@vgdev/shared";
 import {
   createChunkTerrainMaterial,
+  composeChunkTerrainTexture,
+  type ChunkTerrainTexture,
   createWallMaterial,
   type TerrainArt,
 } from "../render/terrain-material";
@@ -164,7 +166,16 @@ export class ChunkMeshSet {
     cz: number,
     geometry: TerrainGeometry,
     water: WaterGeometry,
+    terrainTexture?: ChunkTerrainTexture,
   ): void {
+    // Standalone scenes can supply geometry directly, without a mesh worker.
+    terrainTexture ??= composeChunkTerrainTexture(
+      this.art,
+      geometry,
+      cx,
+      cz,
+      this.seed,
+    );
     const maskBytes = Math.ceil(GAME_CONSTANTS.grid.tilesPerChunkEdge ** 2 / 8);
     if (geometry.vegetationSuppression.length !== maskBytes) {
       throw new Error("Invalid vegetation suppression mask.");
@@ -174,7 +185,7 @@ export class ChunkMeshSet {
     const existing = this.chunks.get(id);
     if (existing) {
       this.applyGeometry(existing.ground, geometry);
-      this.replaceTerrainMaterial(existing, geometry);
+      existing.texture.update(terrainTexture.pixels);
       this.applyWater(existing, water);
       this.applyWalls(existing, geometry.walls);
       this.applyRoads(existing, geometry.roads);
@@ -198,13 +209,11 @@ export class ChunkMeshSet {
     const { material, texture } = createChunkTerrainMaterial(
       this.scene,
       `chunk-${id}`,
-      this.art,
-      geometry,
+      terrainTexture,
       cx,
       cz,
       this.textureFilter,
       this.anisotropy,
-      this.seed,
     );
     ground.material = material;
     const half = GAME_CONSTANTS.grid.metersPerChunkEdge / 2;
@@ -365,11 +374,7 @@ export class ChunkMeshSet {
       const cx = Number(id.slice(0, separator));
       const cz = Number(id.slice(separator + 1));
       const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-      mesh.position.set(
-        (cx + 0.5) * size - x,
-        0.25,
-        (cz + 0.5) * size - z,
-      );
+      mesh.position.set((cx + 0.5) * size - x, 0.25, (cz + 0.5) * size - z);
     }
   }
 
@@ -959,27 +964,5 @@ export class ChunkMeshSet {
     }
     mesh.isPickable = false;
     this.position(chunk);
-  }
-
-  private replaceTerrainMaterial(
-    chunk: RenderedChunk,
-    geometry: TerrainGeometry,
-  ): void {
-    const { material, texture } = createChunkTerrainMaterial(
-      this.scene,
-      `chunk-${chunk.cx},${chunk.cz}`,
-      this.art,
-      geometry,
-      chunk.cx,
-      chunk.cz,
-      this.textureFilter,
-      this.anisotropy,
-      this.seed,
-    );
-    chunk.ground.material = material;
-    chunk.material.dispose();
-    chunk.texture.dispose();
-    chunk.material = material;
-    chunk.texture = texture;
   }
 }
