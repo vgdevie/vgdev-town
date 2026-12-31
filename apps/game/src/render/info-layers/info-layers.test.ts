@@ -243,7 +243,19 @@ it("gives drawn buildings a value slot and frees it on demolition", () => {
     rotation: 0,
     baseHeight: 0,
   };
-  build.call(layer, "0,0", 0, 0, [{ instance }], [{ lod2Mesh: template }]);
+  const prepare = Reflect.get(layer, "prepareLod2") as (
+    ...args: unknown[]
+  ) => Generator<void, unknown[]>;
+  const work = prepare.call(
+    layer,
+    0,
+    0,
+    [{ instance }],
+    [{ lod2Mesh: template }],
+  );
+  let step = work.next();
+  while (!step.done) step = work.next();
+  build.call(layer, "0,0", 0, 0, step.value);
   expect(layer.spots.get("0,0")).toMatchObject([{ origin: "3,4" }]);
   const batch = scene.getMeshByName("building-lod2-0,0") as Mesh;
   const colors = batch.getVerticesData(VertexBuffer.ColorKind)!;

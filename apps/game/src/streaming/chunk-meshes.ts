@@ -134,6 +134,7 @@ export class ChunkMeshSet {
   private infoWhite = false;
   private selectedRoadLevel = 0;
   private treeDensityPercent: number;
+  private readonly pendingNature = new Map<string, Generator<void>>();
 
   constructor(
     private readonly scene: Scene,
@@ -167,6 +168,7 @@ export class ChunkMeshSet {
     geometry: TerrainGeometry,
     water: WaterGeometry,
     terrainTexture?: ChunkTerrainTexture,
+    deferNature = false,
   ): void {
     // Standalone scenes can supply geometry directly, without a mesh worker.
     terrainTexture ??= composeChunkTerrainTexture(
@@ -184,6 +186,7 @@ export class ChunkMeshSet {
     this.removeLoadingCoverage(cx, cz);
     const existing = this.chunks.get(id);
     if (existing) {
+      this.pendingNature.delete(id);
       this.applyGeometry(existing.ground, geometry);
       existing.texture.update(terrainTexture.pixels);
       this.applyWater(existing, water);
@@ -267,8 +270,46 @@ export class ChunkMeshSet {
       "bridgeBarriers",
     );
     this.applyWalls(chunk, geometry.bridges?.structure, "bridgeStructure");
-    this.applyTrees(chunk, geometry, water.waterMask);
     this.position(chunk);
+    if (deferNature) {
+      // Retain only surface inputs, not the complete worker response.
+      this.pendingNature.set(
+        id,
+        this.buildNature(
+          chunk,
+          {
+            positions: geometry.positions,
+            surfaceHalo: geometry.surfaceHalo,
+          },
+          water.waterMask,
+        ),
+      );
+    } else {
+      this.applyTrees(chunk, geometry, water.waterMask);
+    }
+  }
+
+  get naturePending(): number {
+    return this.pendingNature.size;
+  }
+
+  /** Finish at least one step per frame, even on a slow device. */
+  updateNature(budgetMs: number): number {
+    if (!this.pendingNature.size) return 0;
+    const start = performance.now();
+    let elapsed = 0;
+    for (const [id, work] of this.pendingNature) {
+      do {
+        const { done } = work.next();
+        elapsed = performance.now() - start;
+        if (done) {
+          this.pendingNature.delete(id);
+          break;
+        }
+      } while (elapsed < budgetMs);
+      if (elapsed >= budgetMs) break;
+    }
+    return elapsed;
   }
 
   remove(cx: number, cz: number): void {
@@ -277,6 +318,7 @@ export class ChunkMeshSet {
     if (!chunk) {
       throw new Error(`Chunk mesh not found: ${id}`);
     }
+    this.pendingNature.delete(id);
     chunk.border.dispose();
     if (chunk.walls) this.shadows?.remove(chunk.walls);
     if (chunk.roadBarriers) this.shadows?.remove(chunk.roadBarriers);
@@ -385,7 +427,7 @@ export class ChunkMeshSet {
     if (billboards.length) this.lotBillboards.set(key, billboards);
     else if (!this.lotBillboards.delete(key)) return;
     const chunk = this.chunks.get(key);
-    if (chunk) this.rebuildBillboards(chunk);
+    if (chunk && !this.pendingNature.has(key)) this.rebuildBillboards(chunk);
   }
 
   setSelectedRoadLevel(level: number): void {
@@ -545,6 +587,7 @@ export class ChunkMeshSet {
     this.validateTreeDensity(percent);
     if (percent === this.treeDensityPercent) return;
     this.treeDensityPercent = percent;
+    this.pendingNature.clear();
     for (const chunk of this.chunks.values()) {
       const positions = chunk.ground.getVerticesData(VertexBuffer.PositionKind);
       if (!(positions instanceof Float32Array)) {
@@ -688,6 +731,17 @@ export class ChunkMeshSet {
     geometry: Pick<TerrainGeometry, "positions" | "surfaceHalo">,
     waterMask: Uint8Array,
   ): void {
+    const work = this.buildNature(chunk, geometry, waterMask);
+    while (!work.next().done) {
+      // Direct fixtures and edits publish all changes synchronously.
+    }
+  }
+
+  private *buildNature(
+    chunk: RenderedChunk,
+    geometry: Pick<TerrainGeometry, "positions" | "surfaceHalo">,
+    waterMask: Uint8Array,
+  ): Generator<void> {
     this.disposeNature(chunk);
     const placements = generateNaturePlacements(
       this.seed,
@@ -734,6 +788,7 @@ export class ChunkMeshSet {
     }
     const billboards: NatureBillboardInstance[] = [];
     for (const prop of [...groups.keys()].sort()) {
+      yield;
       const group = groups.get(prop) ?? [];
       const matrices = new Float32Array(group.length * 16);
       const colors = new Float32Array(group.length * 4);
@@ -777,9 +832,11 @@ export class ChunkMeshSet {
         mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
         mesh.thinInstanceSetBuffer("color", colors, 4, true);
         mesh.thinInstanceRefreshBoundingInfo(true);
+        mesh.position.copyFrom(chunk.ground.position);
         chunk.nature.push(entry);
       }
     }
+    if (billboards.length) yield;
     chunk.naturePlacements = billboards;
     this.position(chunk);
     this.rebuildBillboards(chunk);

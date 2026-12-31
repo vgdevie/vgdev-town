@@ -12,7 +12,12 @@ import { createRenderer } from "./render/engine";
 import { createGameScene } from "./render/scene";
 import { createDebugOverlay } from "./ui/debug-overlay";
 import { UI_STRINGS } from "./ui/strings";
-import { GAME_CONSTANTS, MENU_PLANET, ROAD_PROFILES } from "@vgdev/shared";
+import {
+  GAME_CONSTANTS,
+  MENU_PLANET,
+  ROAD_PROFILES,
+  STREAMING_FRAME,
+} from "@vgdev/shared";
 import type {
   DemolishResultMessage,
   RoadPreviewResult,
@@ -1065,6 +1070,9 @@ async function startGame(
   let visibleMeshesAt: number | undefined;
   let loadRenderMs = 0;
   let loadFrames = 0;
+  let lastHiddenRender = -Infinity;
+  let natureMs = 0;
+  let natureMaxMs = 0;
   graphicsSettings.decorationDensityPercent = treeDensityPercent;
   graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
@@ -1667,7 +1675,14 @@ async function startGame(
         {
           set: (cx, cz, geometry, water, texture) => {
             firstMeshAt ??= performance.now();
-            meshes.set(cx, cz, geometry, water, texture);
+            meshes.set(
+              cx,
+              cz,
+              geometry,
+              water,
+              texture,
+              testScene === null && !benchTrafficScene,
+            );
             markerOverlay?.refreshChunk(cx, cz);
             streamedBuildings?.rendered(cx, cz);
           },
@@ -3303,6 +3318,9 @@ async function startGame(
     const buildings = buildingLayer?.diagnostics;
     const streaming = streamer?.diagnostics;
     const meshWork = meshQueue?.takeDiagnostics();
+    const buildingWork = buildingLayer?.takeDiagnostics();
+    const natureWork = { nature_ms_sum: natureMs, nature_ms_max: natureMaxMs };
+    natureMs = natureMaxMs = 0;
     const categories = activeMeshStats(scene);
     const trafficStats = perfTrafficFrame?.stats;
     const values: Record<string, PerfValue> = {
@@ -3342,6 +3360,13 @@ async function startGame(
       mesh_apply_ms_max: meshWork?.applyMaxMs,
       mesh_texture_ms_sum: meshWork?.textureMs,
       mesh_texture_ms_max: meshWork?.textureMaxMs,
+      ...natureWork,
+      nature_pending: meshes?.naturePending,
+      building_pending: buildingWork?.pending,
+      building_completed: buildingWork?.completed,
+      building_discarded: buildingWork?.discarded,
+      building_apply_ms_sum: buildingWork?.applyMs,
+      building_apply_ms_max: buildingWork?.applyMaxMs,
       deco_lod: decorations?.decorationLod,
       deco_cull_band: decorations?.cullBand,
       ground_cover_hidden: decorations?.groundCoverHidden,
@@ -3462,6 +3487,8 @@ async function startGame(
       perfChunkHandleMaxMs = 0;
       meshQueue?.setRecording(false);
       meshQueue?.setRecording(true);
+      buildingLayer?.takeDiagnostics();
+      natureMs = natureMaxMs = 0;
     } else if (!perfRecorder.recording) {
       meshQueue?.setRecording(false);
     }
@@ -3558,6 +3585,24 @@ async function startGame(
         (!background && !benchTrafficScene) || loadSummary !== undefined,
       );
       if (perfRecorder.recording) streamMs = performance.now() - streamStart;
+      const preparing = background && loadSummary === undefined;
+      buildingLayer?.update(
+        preparing ? MENU_PLANET.meshApplyBudgetMs : STREAMING_FRAME.buildingMs,
+      );
+      try {
+        const elapsed = meshes.updateNature(
+          preparing ? MENU_PLANET.meshApplyBudgetMs : STREAMING_FRAME.natureMs,
+        );
+        if (preparing || perfRecorder.recording) {
+          natureMs += elapsed;
+          natureMaxMs = Math.max(natureMaxMs, elapsed);
+        }
+      } catch (error) {
+        reportMeshError(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+        return;
+      }
       const now = performance.now();
       // Load the first chunks before sharing their worker with benchmark traffic.
       const canUpdateTraffic =
@@ -3648,6 +3693,14 @@ async function startGame(
         }
         loadingFinished = streamer.isVisibleReady();
         if (loadingFinished) visibleMeshesAt ??= performance.now();
+        if (
+          preparing &&
+          (meshes.naturePending ||
+            buildingLayer?.pending ||
+            streamedBuildings?.decodingVisible)
+        ) {
+          loadingFinished = false;
+        }
       }
       if (
         benchTrafficScene &&
@@ -3669,10 +3722,22 @@ async function startGame(
           benchTrafficScene ||
           (cityTrafficScene && cityTrafficVisible)) &&
         streamer.isReady() &&
+        !buildingLayer?.pending &&
+        !streamedBuildings?.decodingVisible &&
         scene.isReady()
       ) {
         applicationRoot.dataset.testReady = "true";
       }
+    }
+    // The planet covers this canvas. Keep streaming each frame, but only
+    // render occasional warm-up frames until the visible content is complete.
+    if (background && !backgroundEntered && !loadingFinished && !enteredFrame) {
+      if (
+        frameStart - lastHiddenRender <
+        STREAMING_FRAME.hiddenRenderIntervalMs
+      )
+        return;
+      lastHiddenRender = frameStart;
     }
     infoWhite?.update();
     if (camera.orthoTop !== null && camera.orthoBottom !== null)
@@ -3745,6 +3810,7 @@ async function startGame(
         const readyAt = performance.now();
         const chunksAt = initialChunksStartedAt ?? readyAt;
         const work = meshQueue?.takeLoadTotals();
+        const buildingWork = buildingLayer?.takeDiagnostics();
         loadSummary = JSON.stringify({
           totalMs: readyAt - loadStartedAt,
           stagesMs: {
@@ -3766,6 +3832,8 @@ async function startGame(
           workMs: {
             ...loadWorkMs,
             initial_render: loadRenderMs,
+            initial_building_apply: buildingWork?.applyMs,
+            initial_nature_apply: natureMs,
             initial_chunk_mesh_apply: work?.applyMs,
             initial_chunk_texture: work?.textureMs,
             initial_chunk_worker_roundtrip: work?.workerMs,

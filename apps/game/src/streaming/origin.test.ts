@@ -111,7 +111,14 @@ it("keeps cleared vegetation hidden across rebuilds, density changes and reload"
     maxZ: side - 1,
   });
   try {
-    meshes.set(0, 0, terrain, water);
+    meshes.set(0, 0, terrain, water, undefined, true);
+    meshes.updateNature(0);
+    expect(meshes.naturePending).toBe(1);
+    meshes.remove(0, 0);
+    expect(meshes.naturePending).toBe(0);
+    meshes.set(0, 0, terrain, water, undefined, true);
+    meshes.updateNature(Infinity);
+    expect(meshes.naturePending).toBe(0);
     const original = natureMeshes(scene, false)[0];
     if (!original) throw new Error("Missing nature props.");
     expect(original.thinInstanceCount).toBeGreaterThan(0);

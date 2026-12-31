@@ -30,10 +30,8 @@ import {
   BuildingMaterials,
   LotPropTemplates,
   loadBuildingMetadata,
-  placeLotProps,
   sideDirections,
   type BuildingMetadata,
-  type PointPx,
 } from "./building-assets";
 import {
   createVehicleRect,
@@ -46,7 +44,7 @@ import { buildingCatalogEntry } from "./building-catalog";
 import { BuildingLodDither, buildingLodBlend } from "./building-lod-dither";
 import { attachInfoData, infoDataStore } from "./info-layers/data-store";
 import { prewarmForInfoWhite, setInfoRole } from "./info-white";
-import { VertexBuffer } from "@babylonjs/core/Buffers/buffer.js";
+import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import {
   decorationCullBand,
   decorationLod,
@@ -113,11 +111,24 @@ interface ChunkLotVehicleBatch {
   group: LotVehicleInstanceGroup;
 }
 
+interface PropGroup {
+  matrices: Matrix[];
+  sizeBand: number;
+  /** Reuse the first detailed mesh for repeated props without individual effects. */
+  near?: { mesh: Mesh; meshes: Mesh[]; bands: number[] };
+}
+
 interface ChunkPropBatch {
   root: TransformNode;
-  groups: { mesh: Mesh; sizeBands: number[]; lod: 0 | 1 }[];
+  groups: { mesh: Mesh; sizeBand: number; lod: 0 | 1 }[];
   x: number;
   z: number;
+}
+
+interface PreparedLod2 {
+  data: VertexData;
+  baseY: number;
+  spot: BuildingSpot;
 }
 
 interface ChunkLod2Batch {
@@ -202,19 +213,13 @@ export function mergeLod2Template(meshes: Mesh[]): Mesh | null {
  * value texture of information layers, packed in the unused vertex alpha as
  * `slot + fade / 2`.
  */
-function encodeBaseFade(mesh: Mesh, baseY: number, slot: number): void {
-  const positions = mesh.getVerticesData(VertexBuffer.PositionKind);
-  const colors = mesh.getVerticesData(VertexBuffer.ColorKind);
+function encodeBaseFade(data: VertexData, baseY: number, slot: number): void {
+  const { positions, colors } = data;
   if (!positions || !colors) return;
-  const stride = mesh.getVertexBuffer(VertexBuffer.ColorKind)!.getSize();
-  const count = positions.length / 3;
-  const next = new Float32Array(count * 4);
-  for (let vertex = 0; vertex < count; vertex++) {
-    for (let channel = 0; channel < 3; channel++) {
-      next[vertex * 4 + channel] = colors[vertex * stride + channel];
-    }
+  // ExtractFromMesh expands RGB to RGBA. This CPU copy belongs to the batch.
+  for (let vertex = 0; vertex < positions.length / 3; vertex++) {
     const height = positions[vertex * 3 + 1] - baseY;
-    next[vertex * 4 + 3] =
+    colors[vertex * 4 + 3] =
       slot +
       Math.min(
         1,
@@ -222,7 +227,6 @@ function encodeBaseFade(mesh: Mesh, baseY: number, slot: number): void {
       ) /
         2;
   }
-  mesh.setVerticesData(VertexBuffer.ColorKind, next, false, 4);
 }
 
 /** A drawn building: its origin tile key, global centre and roof height in metres. */
@@ -336,7 +340,13 @@ export class BuildingLayer {
   private readonly propBatches = new Map<string, ChunkPropBatch>();
   private readonly lod2Batches = new Map<string, ChunkLod2Batch>();
   private readonly lod2Material: StandardMaterial;
-  private readonly versions = new Map<string, number>();
+  private readonly loading = new Map<string, symbol>();
+  private readonly ready = new Map<string, Generator<void, void>>();
+  private readonly cancelDrawCheck = new Map<string, () => void>();
+  private completed = 0;
+  private discarded = 0;
+  private applyMs = 0;
+  private applyMaxMs = 0;
   private readonly templates: LotPropTemplates;
   private readonly simpleTemplates: LotPropTemplates;
   private readonly fill: HemisphericLight;
@@ -496,6 +506,56 @@ export class BuildingLayer {
     };
   }
 
+  get pending(): number {
+    return this.loading.size + this.ready.size;
+  }
+
+  /** Chunk counts and main-thread work since the previous Rec sample. */
+  takeDiagnostics() {
+    const result = {
+      pending: this.pending,
+      completed: this.completed,
+      discarded: this.discarded,
+      applyMs: this.applyMs,
+      applyMaxMs: this.applyMaxMs,
+    };
+    this.completed = this.discarded = this.applyMs = this.applyMaxMs = 0;
+    return result;
+  }
+
+  /** A Babylon operation cannot be interrupted; check the budget between steps. */
+  update(budgetMs: number): void {
+    if (!this.ready.size || !(budgetMs > 0)) return;
+    const start = performance.now();
+    let elapsed = 0;
+    for (const [key, work] of this.ready) {
+      try {
+        do {
+          const { done } = work.next();
+          elapsed = performance.now() - start;
+          if (done) {
+            this.ready.delete(key);
+            this.completed++;
+            break;
+          }
+        } while (elapsed < budgetMs);
+      } catch (error) {
+        this.ready.delete(key);
+        this.onError(error instanceof Error ? error : new Error(String(error)));
+        elapsed = performance.now() - start;
+      }
+      if (elapsed >= budgetMs) break;
+    }
+    this.applyMs += elapsed;
+    this.applyMaxMs = Math.max(this.applyMaxMs, elapsed);
+  }
+
+  private cancel(key: string): void {
+    const work = this.ready.get(key);
+    if (this.loading.delete(key) || this.ready.delete(key)) this.discarded++;
+    work?.return();
+  }
+
   /** Replaces the buildings whose origin lies in chunk `(cx, cz)`. */
   setChunk(
     cx: number,
@@ -504,8 +564,7 @@ export class BuildingLayer {
   ): void {
     if (this.disposed) return;
     const key = `${cx},${cz}`;
-    const version = (this.versions.get(key) ?? 0) + 1;
-    this.versions.set(key, version);
+    this.cancel(key);
     const known = instances.filter((instance) =>
       buildingCatalogEntry(instance.assetId),
     );
@@ -514,73 +573,109 @@ export class BuildingLayer {
       this.setLotBillboards(key, []);
       return;
     }
+    const token = Symbol();
+    this.loading.set(key, token);
     void Promise.all(known.map((instance) => this.load(instance.assetId)))
       .then((loaded) => {
-        if (this.disposed || this.versions.get(key) !== version) return;
-        this.removeNodes(key);
-        const nodes = known.map((instance, index) =>
-          this.place(instance, loaded[index]),
-        );
-        this.chunks.set(key, nodes);
-        this.rebuildLotVehicleBatch(
-          key,
-          nodes.flatMap((node) => node.lotVehicles),
-        );
+        if (this.loading.get(key) !== token) return;
+        this.loading.delete(key);
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
-        this.buildLod2Batch(key, cx * size, cz * size, nodes, loaded);
-        this.setLotBillboards(
+        this.ready.set(
           key,
-          nodes.flatMap(({ instance, propMeshes, propSizeBands }, index) => {
-            const { x, y, z, rotationY } = buildingAnchor(
-              instance,
-              cx * size,
-              cz * size,
-            );
-            const transform = Matrix.RotationY(rotationY);
-            transform.setTranslationFromFloats(x, y, z);
-            const { trees, props } = loaded[index].metadata;
-            const ids = [
-              ...(trees ?? []).map(() => LEGACY_TREE_BILLBOARD),
-              ...(props ?? []).map(({ asset }) => asset),
-            ];
-            return propMeshes[0].flatMap(
-              (mesh, i): NatureBillboardInstance[] => {
-                if (!mesh.getTotalVertices()) return [];
-                const { x, y, z } = Vector3.TransformCoordinates(
-                  mesh.position,
-                  transform,
-                );
-                return [
-                  {
-                    prop: ids[i],
-                    x,
-                    y,
-                    z,
-                    scale: 1,
-                    tint: [1, 1, 1],
-                    groundCover: false,
-                    sizeBand: propSizeBands[i],
-                    lot: true,
-                  },
-                ];
-              },
-            );
-          }),
+          this.buildChunk(key, cx * size, cz * size, known, loaded),
         );
-        // Read billboard transforms before replacing repeated props with batches.
-        this.buildPropBatch(key, cx * size, cz * size, nodes, loaded);
-        void this.whenDrawn(nodes).then(() => {
-          if (this.chunks.get(key) === nodes) this.reportCount();
-        });
       })
-      .catch((error: unknown) =>
-        this.onError(error instanceof Error ? error : new Error(String(error))),
-      );
+      .catch((error: unknown) => {
+        if (this.loading.get(key) !== token) return;
+        this.loading.delete(key);
+        this.onError(error instanceof Error ? error : new Error(String(error)));
+      });
+  }
+
+  private *buildChunk(
+    key: string,
+    x: number,
+    z: number,
+    instances: readonly PlacedBuildingInstance[],
+    loaded: readonly LoadedBuilding[],
+  ): Generator<void, void> {
+    // The old chunk stays visible (and pickable) until the replacement is complete.
+    // Returning the iterator on eviction disposes every unpublished child.
+    const stage = new TransformNode(`building-stage-${key}`, this.scene);
+    stage.setEnabled(false);
+    const nodes: PlacedNode[] = [];
+    const billboards: NatureBillboardInstance[] = [];
+    const groups = new Map<string, PropGroup>();
+    try {
+      for (const [i, instance] of instances.entries()) {
+        const anchor = buildingAnchor(instance, x, z);
+        const transform = Matrix.RotationY(anchor.rotationY);
+        transform.setTranslationFromFloats(anchor.x, anchor.y, anchor.z);
+        nodes.push(
+          yield* this.place(
+            instance,
+            loaded[i],
+            stage,
+            transform,
+            groups,
+            billboards,
+          ),
+        );
+        yield;
+      }
+      const props = yield* this.buildPropBatch(key, x, z, stage, groups);
+      const placements = nodes.flatMap((node) => node.lotVehicles);
+      const vehicles = this.createLotVehicleBatch(key, placements, stage);
+      const vehicleOriginX = this.originX;
+      const vehicleOriginZ = this.originZ;
+      if (vehicles) yield;
+      const lod2 = yield* this.prepareLod2(x, z, nodes, loaded);
+
+      // Publish atomically, using the current camera state rather than the one
+      // at the time the chunk was requested.
+      this.removeNodes(key);
+      this.chunks.set(key, nodes);
+      try {
+        this.buildLod2Batch(key, x, z, lod2);
+        if (props) {
+          this.propBatches.set(key, props);
+          props.root.parent = null;
+          props.root.position.set(x - this.originX, 0, z - this.originZ);
+          this.updatePropBatch(props);
+        }
+        if (vehicles) {
+          this.lotVehicleBatches.set(key, vehicles);
+          vehicles.root.parent = null;
+          if (
+            vehicleOriginX !== this.originX ||
+            vehicleOriginZ !== this.originZ
+          ) {
+            this.updateLotVehicleMatrices(vehicles.group);
+          }
+          vehicles.root.setEnabled(
+            this.vehicleLod === 1 && this.shownLod !== 2,
+          );
+        }
+        for (const node of nodes) {
+          node.anchor.parent = null;
+          this.position(node);
+          this.updateLod(node);
+        }
+        this.setLotBillboards(key, billboards);
+        this.reportWhenDrawn(key, nodes);
+      } catch (error) {
+        this.removeNodes(key);
+        this.setLotBillboards(key, []);
+        throw error;
+      }
+    } finally {
+      stage.dispose(false, false);
+    }
   }
 
   removeChunk(cx: number, cz: number): void {
     const key = `${cx},${cz}`;
-    this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+    this.cancel(key);
     this.removeNodes(key);
     this.setLotBillboards(key, []);
   }
@@ -764,6 +859,8 @@ export class BuildingLayer {
 
   dispose(): void {
     this.disposed = true;
+    this.loading.clear();
+    for (const key of this.ready.keys()) this.cancel(key);
     for (const key of this.chunks.keys()) {
       this.removeNodes(key);
       this.setLotBillboards(key, []);
@@ -928,12 +1025,17 @@ export class BuildingLayer {
     return asset;
   }
 
-  private place(
+  private *place(
     instance: PlacedBuildingInstance,
     loaded: LoadedBuilding,
-  ): PlacedNode {
+    stage: TransformNode,
+    transform: Matrix,
+    groups: Map<string, PropGroup>,
+    billboards: NatureBillboardInstance[],
+  ): Generator<void, PlacedNode> {
     const name = `building-${instance.originX},${instance.originZ}`;
     const anchor = new TransformNode(name, this.scene);
+    anchor.parent = stage;
     const entries = loaded.container.instantiateModelsToScene(
       (source) => `${name}-${source}`,
       false,
@@ -964,6 +1066,7 @@ export class BuildingLayer {
       anchor.dispose(false, false);
       throw new Error("Building instance is missing an LOD node.");
     }
+    yield;
     const props = [
       new TransformNode(`${name}-props-0`, this.scene),
       new TransformNode(`${name}-props-1`, this.scene),
@@ -996,40 +1099,109 @@ export class BuildingLayer {
         parkingIndex,
       }),
     );
-    const { trees, props: catalogProps } = loaded.metadata;
-    const propMeshes = ([0, 1] as const).map((level) => {
-      const templates = level === 0 ? this.templates : this.simpleTemplates;
-      const meshes = placeLotProps(
-        templates,
-        {
-          trees,
-          props:
-            level === 0
-              ? catalogProps
-              : catalogProps?.filter(({ asset }) => !isBatchedProp(asset)),
-        },
-        localPosition,
-        headingAngle,
-        props[level],
-        `${name}-lod${level}`,
+    const propMeshes: [Mesh[], Mesh[]] = [[], []];
+    const propSizeBands: number[] = [];
+    const simplePropSizeBands: number[] = [];
+    const billboard = (prop: string, position: Vector3, sizeBand: number) => {
+      const { x, y, z } = Vector3.TransformCoordinates(position, transform);
+      billboards.push({
+        prop,
+        x,
+        y,
+        z,
+        scale: 1,
+        tint: [1, 1, 1],
+        groundCover: false,
+        sizeBand,
+        lot: true,
+      });
+    };
+    for (const [i, tree] of (loaded.metadata.trees ?? []).entries()) {
+      const position = localPosition(tree.pos_px);
+      for (const level of [0, 1] as const) {
+        const templates = level === 0 ? this.templates : this.simpleTemplates;
+        const mesh = templates.createTree(
+          `${name}-lod${level}-tree-${i}`,
+          props[level],
+        );
+        mesh.position.copyFrom(position);
+        propMeshes[level].push(mesh);
+      }
+      const band = decorationSizeBand(propMeshes[0][i]);
+      propSizeBands.push(band);
+      simplePropSizeBands.push(band);
+      billboard(LEGACY_TREE_BILLBOARD, position, band);
+      yield;
+    }
+    for (const prop of loaded.metadata.props ?? []) {
+      const { asset } = prop;
+      const position = localPosition(prop.pos_px);
+      const rotation = headingAngle(prop.heading);
+      let group = groups.get(asset);
+      // A static Blender prop needs only one detailed mesh per chunk. Keep
+      // individual meshes for animated effects and for non-batched assets.
+      if (!group?.near) {
+        const mesh = this.templates.createProp(
+          `${name}-lod0-prop-${prop.id}`,
+          asset,
+          props[0],
+        );
+        mesh.position.copyFrom(position);
+        mesh.rotation.y = rotation;
+        const band = mesh.getTotalVertices()
+          ? decorationSizeBand(mesh)
+          : Math.max(
+              0,
+              ...mesh
+                .getChildMeshes()
+                .map((effect) => decorationSizeBand(effect)),
+            );
+        if (isBatchedProp(asset) && mesh.getTotalVertices()) {
+          if (!group) {
+            group = { matrices: [], sizeBand: band };
+            groups.set(asset, group);
+          }
+          if (!propCatalogEntry(asset)?.effect) {
+            group.near = { mesh, meshes: propMeshes[0], bands: propSizeBands };
+          }
+        } else {
+          const simple = this.simpleTemplates.createProp(
+            `${name}-lod1-prop-${prop.id}`,
+            asset,
+            props[1],
+          );
+          simple.position.copyFrom(position);
+          simple.rotation.y = rotation;
+          propMeshes[1].push(simple);
+          simplePropSizeBands.push(band);
+          if (mesh.getTotalVertices()) billboard(asset, position, band);
+        }
+        if (!group?.near) {
+          propMeshes[0].push(mesh);
+          propSizeBands.push(band);
+        }
+      }
+      if (group) {
+        group.matrices.push(
+          Matrix.RotationY(rotation)
+            .setTranslation(position)
+            .multiply(transform),
+        );
+        billboard(asset, position, group.sizeBand);
+      }
+      yield;
+    }
+    for (const vehicle of lotVehicles) {
+      const mesh = this.templates.createVehicle(
+        `${name}-lod0-vehicle-${vehicle.parkingIndex}`,
+        vehicle.model,
+        vehicles,
+        vehicle.paintSeed,
       );
-      return meshes;
-    });
-    placeLotProps(
-      this.templates,
-      {
-        vehicles: parked.map((vehicle) => ({
-          model: vehicle.model,
-          paintSeed: vehicle.paintSeed,
-          pos_px: [...vehicle.pos_px] as PointPx,
-          heading: vehicle.heading,
-        })),
-      },
-      localPosition,
-      headingAngle,
-      vehicles,
-      `${name}-lod0`,
-    );
+      mesh.position.copyFrom(vehicle.position);
+      mesh.rotation.y = vehicle.rotationY;
+      yield;
+    }
     for (const mesh of anchor.getChildMeshes()) {
       mesh.isPickable = false;
       mesh.layerMask |= buildingLightMask;
@@ -1041,16 +1213,6 @@ export class BuildingLayer {
         .filter(
           (mesh) => mesh.getTotalVertices() > 0 && !mesh.name.includes("-lot_"),
         );
-    const propSizeBands = propMeshes[0].map((mesh) =>
-      mesh.getTotalVertices()
-        ? decorationSizeBand(mesh)
-        : Math.max(
-            0,
-            ...mesh
-              .getChildMeshes()
-              .map((effect) => decorationSizeBand(effect)),
-          ),
-    );
     const node: PlacedNode = {
       anchor,
       instance,
@@ -1059,19 +1221,10 @@ export class BuildingLayer {
       props,
       propMeshes,
       propSizeBands,
-      simplePropSizeBands: [
-        ...propSizeBands.slice(0, trees?.length ?? 0),
-        ...(catalogProps ?? []).flatMap(({ asset }, index) =>
-          isBatchedProp(asset)
-            ? []
-            : [propSizeBands[(trees?.length ?? 0) + index]],
-        ),
-      ],
+      simplePropSizeBands,
       vehicles,
       lotVehicles,
     };
-    this.position(node);
-    this.updateLod(node);
     return node;
   }
 
@@ -1124,6 +1277,7 @@ export class BuildingLayer {
   }
 
   private removeNodes(key: string): void {
+    this.cancelDrawCheck.get(key)?.();
     for (const node of this.chunks.get(key) ?? []) {
       this.removeCasters(node);
       node.anchor.dispose(false, false);
@@ -1148,22 +1302,13 @@ export class BuildingLayer {
     this.lod2Batches.delete(key);
   }
 
-  private buildLod2Batch(
-    key: string,
+  private *prepareLod2(
     x: number,
     z: number,
     nodes: readonly PlacedNode[],
     loaded: readonly LoadedBuilding[],
-  ): void {
-    this.removeLod2Batch(key);
-    const templates = loaded
-      .map((building) => building.lod2Mesh)
-      .filter((mesh): mesh is Mesh => mesh !== undefined);
-    if (templates.length === 0) return;
-    const parts: Mesh[] = [];
-    const spots: BuildingSpot[] = [];
-    const claimed: string[] = [];
-    const store = infoDataStore(this.scene);
+  ): Generator<void, PreparedLod2[]> {
+    const parts: PreparedLod2[] = [];
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     for (const [index, node] of nodes.entries()) {
       const template = loaded[index]?.lod2Mesh;
@@ -1175,44 +1320,70 @@ export class BuildingLayer {
         new Vector3(-halfWidth, 0, -halfDepth),
         Matrix.RotationY(anchor.rotationY),
       );
-      const clone = template.clone(
-        `building-lod2-${key}-${node.instance.originX}-${node.instance.originZ}`,
+      // Bake the instance into CPU data, without creating/uploading a
+      // temporary Babylon mesh and geometry for every LOD2 building.
+      const data = VertexData.ExtractFromMesh(template, false, true);
+      data.transform(
+        Matrix.RotationY(anchor.rotationY).setTranslationFromFloats(
+          anchor.x + offset.x,
+          anchor.y + offset.y,
+          anchor.z + offset.z,
+        ),
       );
-      clone.parent = null;
-      clone.position.set(
-        anchor.x + offset.x,
-        anchor.y + offset.y,
-        anchor.z + offset.z,
-      );
-      clone.rotation.y = anchor.rotationY;
-      clone.bakeCurrentTransformIntoVertices(true, true);
       const origin = `${node.instance.originX},${node.instance.originZ}`;
+      const global = buildingAnchor(node.instance, 0, 0);
+      parts.push({
+        data,
+        baseY: anchor.y,
+        spot: {
+          origin,
+          x: global.x,
+          z: global.z,
+          roofY: anchor.y + template.getBoundingInfo().boundingBox.maximum.y,
+        },
+      });
+      yield;
+    }
+    return parts;
+  }
+
+  private buildLod2Batch(
+    key: string,
+    x: number,
+    z: number,
+    parts: readonly PreparedLod2[],
+  ): void {
+    if (!parts.length) return;
+    // Claim slots only at publication: a previous version may own them
+    // throughout the preparation, and an evicted version must never own any.
+    const claimed: string[] = [];
+    this.claimed.set(key, claimed);
+    const store = infoDataStore(this.scene);
+    for (const {
+      data,
+      baseY,
+      spot: { origin },
+    } of parts) {
       const slot = store?.claimBuilding(origin) ?? 0;
       if (slot) claimed.push(origin);
-      const global = buildingAnchor(node.instance, 0, 0);
-      spots.push({
-        origin,
-        x: global.x,
-        z: global.z,
-        roofY: anchor.y + template.getBoundingInfo().boundingBox.maximum.y,
-      });
-      encodeBaseFade(clone, anchor.y, slot);
-      clone.setEnabled(true);
-      clone.useVertexColors = true;
-      parts.push(clone);
+      encodeBaseFade(data, baseY, slot);
     }
-    if (parts.length === 0) return;
-    const merged =
-      parts.length === 1
-        ? parts[0]
-        : Mesh.MergeMeshes(parts, true, true, undefined, false, false);
-    if (!merged) {
-      throw new Error(`Could not build building LOD2 batch ${key}.`);
+    const data = parts[0].data;
+    if (parts.length > 1)
+      data.merge(
+        parts.slice(1).map((part) => part.data),
+        true,
+      );
+    const merged = new Mesh(`building-lod2-${key}`, this.scene);
+    try {
+      data.applyToMesh(merged);
+    } catch (error) {
+      merged.dispose();
+      throw error;
     }
     merged.material = this.lod2Material;
     merged.useVertexColors = true;
     merged.hasVertexAlpha = false;
-    merged.name = `building-lod2-${key}`;
     merged.isPickable = false;
     merged.receiveShadows = false;
     merged.layerMask |= buildingLightMask;
@@ -1222,113 +1393,72 @@ export class BuildingLayer {
     root.setEnabled(this.shownLod === 2);
     const batch = { root, mesh: merged, x, z };
     this.lod2Batches.set(key, batch);
-    this.claimed.set(key, claimed);
-    this.spots.set(key, spots);
+    this.spots.set(
+      key,
+      parts.map(({ spot }) => spot),
+    );
     this.spotsVersion++;
     if (this.infoWhite) this.castLod2(batch);
     prewarmForInfoWhite(this.lod2Material, merged);
   }
 
-  private buildPropBatch(
+  private *buildPropBatch(
     key: string,
     x: number,
     z: number,
-    nodes: readonly PlacedNode[],
-    loaded: readonly LoadedBuilding[],
-  ): void {
-    const groups = new Map<
-      string,
-      { matrix: Matrix; sizeBand: number; source: Mesh }[]
-    >();
-    for (const [index, node] of nodes.entries()) {
-      const { trees, props } = loaded[index].metadata;
-      const anchor = buildingAnchor(node.instance, x, z);
-      const transform = Matrix.RotationY(anchor.rotationY);
-      transform.setTranslationFromFloats(anchor.x, anchor.y, anchor.z);
-      for (const [i, { asset }] of (props ?? []).entries()) {
-        if (!isBatchedProp(asset)) continue;
-        const meshIndex = (trees?.length ?? 0) + i;
-        const mesh = node.propMeshes[0][meshIndex];
-        if (!mesh.getTotalVertices()) continue;
-        const matrix = Matrix.RotationY(mesh.rotation.y)
-          .setTranslation(mesh.position)
-          .multiply(transform);
-        const placement = {
-          matrix,
-          source: mesh,
-          sizeBand: node.propSizeBands[meshIndex],
-        };
-        const group = groups.get(asset);
-        if (group) group.push(placement);
-        else groups.set(asset, [placement]);
-      }
-    }
+    stage: TransformNode,
+    groups: ReadonlyMap<string, PropGroup>,
+  ): Generator<void, ChunkPropBatch | undefined> {
     if (!groups.size) return;
     const root = new TransformNode(`building-chunk-${key}-props-1`, this.scene);
-    root.position.set(x - this.originX, 0, z - this.originZ);
+    root.parent = stage;
     const batch: ChunkPropBatch = { root, groups: [], x, z };
-    for (const [asset, placements] of groups) {
-      const matrices = new Float32Array(placements.length * 16);
-      placements
-        .sort((a, b) => b.sizeBand - a.sizeBand)
-        .forEach(({ matrix }, i) => matrix.copyToArray(matrices, i * 16));
-
-      const sizeBands = placements.map(({ sizeBand }) => sizeBand);
-      // Animated props need their individual effect parents at close range.
-      const batchNear =
-        placements.length > 1 && !propCatalogEntry(asset)?.effect;
+    for (const [asset, { matrices, sizeBand, near }] of groups) {
+      const buffer = new Float32Array(matrices.length * 16);
+      matrices.forEach((matrix, i) => matrix.copyToArray(buffer, i * 16));
       for (const lod of [1, 0] as const) {
-        if (lod === 0 && !batchNear) continue;
-        const templates = lod === 0 ? this.templates : this.simpleTemplates;
-        const mesh = templates.createProp(
-          `building-chunk-${key}-props-${lod}-${asset}`,
-          asset,
-          root,
-        );
+        const name = `building-chunk-${key}-props-${lod}-${asset}`;
+        let mesh: Mesh;
+        if (lod === 1) {
+          mesh = this.simpleTemplates.createProp(name, asset, root);
+        } else {
+          if (!near) continue;
+          if (matrices.length === 1) {
+            near.meshes.push(near.mesh);
+            near.bands.push(sizeBand);
+            continue;
+          }
+          mesh = near.mesh;
+          mesh.name = name;
+          mesh.parent = root;
+          mesh.position.setAll(0);
+          mesh.rotation.setAll(0);
+        }
         mesh.layerMask |= buildingLightMask;
         mesh.receiveShadows = true;
         mesh.makeGeometryUnique();
-        mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
-        batch.groups.push({ mesh, sizeBands, lod });
-      }
-      if (batchNear) {
-        for (const { source } of placements) source.dispose(false, false);
+        mesh.thinInstanceSetBuffer("matrix", buffer, 16, true);
+        batch.groups.push({ mesh, sizeBand, lod });
+        yield;
       }
     }
-    for (const node of nodes) {
-      const near = node.propMeshes[0];
-      node.propSizeBands = node.propSizeBands.filter(
-        (_, i) => !near[i].isDisposed(),
-      );
-      node.propMeshes = [
-        near.filter((mesh) => !mesh.isDisposed()),
-        node.propMeshes[1],
-      ];
-    }
-    this.propBatches.set(key, batch);
-    this.updatePropBatch(batch);
+    return batch;
   }
 
   private updatePropBatch(batch: ChunkPropBatch): void {
     batch.root.setEnabled(this.propLod !== 2 && this.shownLod !== 2);
     if (!batch.root.isEnabled()) return;
-    for (const { mesh, sizeBands, lod } of batch.groups) {
-      if (this.propLod !== lod) {
-        mesh.setEnabled(false);
-        continue;
-      }
-      const hidden = sizeBands.findIndex((band) => band <= this.propCullBand);
-      const count = hidden < 0 ? sizeBands.length : hidden;
-      mesh.setEnabled(count > 0);
-      mesh.thinInstanceCount = count;
+    for (const { mesh, sizeBand, lod } of batch.groups) {
+      // Every placement in a group has the same template and unit scale.
+      mesh.setEnabled(this.propLod === lod && sizeBand > this.propCullBand);
     }
   }
 
-  private rebuildLotVehicleBatch(
+  private createLotVehicleBatch(
     key: string,
     placements: readonly LotVehiclePlacement[],
-  ): void {
-    this.removeLotVehicleBatch(key);
+    stage: TransformNode,
+  ): ChunkLotVehicleBatch | undefined {
     if (placements.length === 0) return;
 
     const sorted = [...placements].sort(
@@ -1342,7 +1472,7 @@ export class BuildingLayer {
       `building-chunk-${key}-vehicles-1`,
       this.scene,
     );
-    root.setEnabled(this.vehicleLod === 1 && this.shownLod !== 2);
+    root.parent = stage;
     // One unit rectangle per chunk; footprint and color are per instance.
     const { mesh, material } = createVehicleRect(
       this.scene,
@@ -1377,7 +1507,7 @@ export class BuildingLayer {
     mesh.thinInstanceSetBuffer("color", colors, 4, true);
     mesh.thinInstanceCount = sorted.length;
     mesh.thinInstanceRefreshBoundingInfo(true);
-    this.lotVehicleBatches.set(key, { root, group });
+    return { root, group };
   }
 
   private updateLotVehicleMatrices(group: LotVehicleInstanceGroup): void {
@@ -1420,25 +1550,27 @@ export class BuildingLayer {
     this.lotVehicleBatches.delete(key);
   }
 
-  /** Resolves after the first frame in which every placed mesh had compiled shaders and loaded textures. */
-  private whenDrawn(nodes: readonly PlacedNode[]): Promise<void> {
+  /** Wait for a frame with compiled shaders and loaded textures, unless evicted first. */
+  private reportWhenDrawn(key: string, nodes: readonly PlacedNode[]): void {
     const meshes = nodes
       .flatMap(({ anchor }) => anchor.getChildMeshes(false))
       .filter((mesh) => mesh.getTotalVertices() > 0);
-    return new Promise((resolve) => {
-      let ready = false;
-      const observer = this.scene.onAfterRenderObservable.add(() => {
-        if (ready || this.disposed) {
-          this.scene.onAfterRenderObservable.remove(observer);
-          resolve();
-          return;
-        }
-        ready = meshes.every(
-          (mesh) =>
-            mesh.isDisposed() || !mesh.isEnabled() || mesh.isReady(true),
-        );
-      });
+    let ready = false;
+    const observer = this.scene.onAfterRenderObservable.add(() => {
+      if (ready) {
+        cancel();
+        this.reportCount();
+        return;
+      }
+      ready = meshes.every(
+        (mesh) => mesh.isDisposed() || !mesh.isEnabled() || mesh.isReady(true),
+      );
     });
+    const cancel = () => {
+      this.scene.onAfterRenderObservable.remove(observer);
+      this.cancelDrawCheck.delete(key);
+    };
+    this.cancelDrawCheck.set(key, cancel);
   }
   private reportCount(): void {
     let count = 0;

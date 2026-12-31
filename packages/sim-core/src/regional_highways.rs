@@ -754,6 +754,13 @@ fn flat_diagonal_gate_route<S: ChunkSource>(
                             sea_level_steps,
                         )?
                         && diagonal_pair_is_flat(world, terrain, &pair.0, &pair.1)?
+                        && cardinal_legs_are_usable(
+                            world,
+                            terrain,
+                            &pair,
+                            sea_level_steps,
+                            occupied,
+                        )?
                     {
                         if let Some(candidate) = assess_route(
                             world,
@@ -774,6 +781,39 @@ fn flat_diagonal_gate_route<S: ChunkSource>(
         }
     }
     Ok(None)
+}
+
+/// Every expansion of the diagonal fallback keeps both straight legs tile for tile.
+/// Reject impossible legs before running two full road previews; the final check
+/// in assess_route still validates the planner's actual diagonal and turn pieces.
+fn cardinal_legs_are_usable<S: ChunkSource>(
+    world: &mut ChunkWorld<S>,
+    terrain: &mut TerrainCache,
+    pair: &HighwayTrackPair,
+    sea_level_steps: i32,
+    occupied: &HashSet<(i32, i32)>,
+) -> Result<bool, WorldError> {
+    let max_height =
+        sea_level_steps + map_generator::REGIONAL_HIGHWAYS_MAX_ELEVATION_ABOVE_SEA_STEPS;
+    for path in [&pair.0, &pair.1] {
+        for segment in path.windows(2) {
+            let ((x0, z0), (x1, z1)) = (segment[0], segment[1]);
+            if x0 != x1 && z0 != z1 {
+                continue;
+            }
+            for z in z0.min(z1)..=z0.max(z1) {
+                for x in x0.min(x1)..=x0.max(x1) {
+                    if too_close_to_starter_zone(world.bounds(), (x, z))
+                        || occupied.contains(&(x, z))
+                        || terrain.tile(world, x, z)?.max_height > max_height
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+    }
+    Ok(true)
 }
 
 fn diagonal_pair_is_flat<S: ChunkSource>(
@@ -1633,6 +1673,49 @@ mod tests {
     use super::*;
     use crate::roads::{compute_road_merges, RoadHeightMode, RoadSeamType};
     use crate::world::{EditRejection, FlatSource, GeneratedSource, WorldBounds, WorldError};
+
+    #[test]
+    fn coast_highway_restore_golden() {
+        let seed = 15_351_104_240_104_762_435;
+        let playable = WorldBounds {
+            min_x: -128,
+            min_z: -128,
+            max_x: 127,
+            max_z: 127,
+        };
+        let bounds = playable.with_fog_ring().unwrap();
+        struct CountingSource<'a>(GeneratedSource, &'a std::cell::Cell<usize>);
+        impl ChunkSource for CountingSource<'_> {
+            fn load(&self, x: i32, z: i32) -> Result<Vec<u8>, WorldError> {
+                self.1.set(self.1.get() + 1);
+                self.0.load(x, z)
+            }
+            fn roads_use_builtin_catalog(&self) -> bool {
+                self.0.roads_use_builtin_catalog()
+            }
+        }
+        let loads = std::cell::Cell::new(0);
+        let source = CountingSource(
+            GeneratedSource::new(seed, bounds, "coast", 0).unwrap(),
+            &loads,
+        );
+        let mut world = ChunkWorld::new(bounds, source).unwrap();
+        generate(&mut world, seed, 1, playable, 0).unwrap();
+        let mut hash = 0xcbf29ce484222325u64;
+        for (x, z, bytes) in world.modified_chunks() {
+            for byte in x
+                .to_le_bytes()
+                .into_iter()
+                .chain(z.to_le_bytes())
+                .chain(bytes)
+            {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+            }
+        }
+        // Baseline before pruning: identical ordered chunk bytes, 65,639 source loads.
+        assert_eq!(hash, 0x5c3b_bfb0_3a7d_69d4);
+        assert!(loads.get() < 3_000, "{} source loads", loads.get());
+    }
 
     #[test]
     fn gate_attractiveness_depends_deterministically_on_all_inputs() {

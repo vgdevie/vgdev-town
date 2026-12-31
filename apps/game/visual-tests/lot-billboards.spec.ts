@@ -131,7 +131,11 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
         return canvas.toDataURL().split(",")[1];
       };
       const meshName = "nature-billboards-0,0";
-      engine.runRenderLoop(() => scene.render());
+      engine.runRenderLoop(() => {
+        buildings.update(Infinity);
+        meshes.updateNature(Infinity);
+        scene.render();
+      });
       try {
         await place();
         const batch = scene.getMeshByName(meshName);

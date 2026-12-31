@@ -247,6 +247,11 @@ impl fmt::Display for WorldError {
 pub trait ChunkSource {
     fn load(&self, cx: i32, cz: i32) -> Result<Vec<u8>, WorldError>;
 
+    /// A negative answer must rule out equality without generating the source chunk.
+    fn may_match_chunk(&self, _chunk: &world_format::ChunkData) -> bool {
+        true
+    }
+
     /// Guarantees that unloaded chunks only reference the built-in road catalog.
     fn roads_use_builtin_catalog(&self) -> bool {
         false
@@ -322,6 +327,19 @@ impl ChunkSource for GeneratedSource {
 
     fn roads_use_builtin_catalog(&self) -> bool {
         true
+    }
+
+    fn may_match_chunk(&self, chunk: &world_format::ChunkData) -> bool {
+        // The source contains only normalized terrain; even the initial regional
+        // roads are edits layered on top of it, not part of Generator::generate_chunk.
+        chunk.roads.is_empty()
+            && chunk.buildings.is_empty()
+            && chunk.zones.is_empty()
+            && chunk.manual_props.is_empty()
+            && chunk.props.is_empty()
+            && chunk.edge_overrides.is_empty()
+            && chunk.bed_overrides.is_empty()
+            && chunk.vegetation_suppression.iter().all(|&byte| byte == 0)
     }
 }
 
@@ -777,9 +795,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
         } else {
             encode_chunk(&data).map_err(|e| WorldError::InvalidChunk(e.to_string()))?
         };
-        TerrainChunk::from_chunk_data(data)
+        let terrain = TerrainChunk::from_chunk_data(data)
             .map_err(|e| WorldError::InvalidChunk(format!("{e:?}")))?;
-        if self.source.load(cx, cz)? == encoded {
+        if self.source.may_match_chunk(terrain.data()) && self.source.load(cx, cz)? == encoded {
             self.modified.remove(&(cx, cz));
         } else {
             self.modified.insert((cx, cz), encoded.clone());
@@ -884,6 +902,37 @@ impl<S: ChunkSource> ChunkWorld<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_chunks_skip_regeneration_only_for_non_terrain_edits() {
+        let bounds = WorldBounds {
+            min_x: 0,
+            min_z: 0,
+            max_x: 15,
+            max_z: 15,
+        };
+        let source = GeneratedSource::new(42, bounds, "coast", 0).unwrap();
+        let original = source.load(0, 0).unwrap();
+        let mut data = decode_chunk(&original).unwrap();
+        assert!(source.may_match_chunk(&data));
+        data.vegetation_suppression[0] = 1;
+        assert!(!source.may_match_chunk(&data));
+        let mut world = ChunkWorld::new(bounds, source).unwrap();
+        let edited = encode_chunk(&data).unwrap();
+        world
+            .put_generated_if_changed(0, 0, edited.clone())
+            .unwrap();
+        assert_eq!(world.modified_chunks(), vec![(0, 0, edited)]);
+        data.vegetation_suppression[0] = 0;
+        data.water_mask[0] ^= 1;
+        let terrain_edit = encode_chunk(&data).unwrap();
+        world
+            .put_generated_if_changed(0, 0, terrain_edit.clone())
+            .unwrap();
+        assert_eq!(world.modified_chunks(), vec![(0, 0, terrain_edit)]);
+        world.put_generated_if_changed(0, 0, original).unwrap();
+        assert!(world.modified_chunks().is_empty());
+    }
 
     #[test]
     fn fog_ring_is_readable_but_all_edits_are_locked_and_atomic() {

@@ -139,22 +139,31 @@ it("keeps parked-vehicle instance bindings independent across chunks and removal
     parkingIndex: 0,
     paintSeed: 0,
   };
-  const rebuild = Reflect.get(layer, "rebuildLotVehicleBatch") as (
+  const stage = new TransformNode("stage", scene);
+  const create = Reflect.get(layer, "createLotVehicleBatch") as (
     key: string,
     placements: readonly (typeof placement)[],
-  ) => void;
+    stage: TransformNode,
+  ) => unknown;
+  const batches = Reflect.get(layer, "lotVehicleBatches") as Map<
+    string,
+    unknown
+  >;
+  const rebuild = (key: string, placements: readonly (typeof placement)[]) => {
+    batches.set(key, create.call(layer, key, placements, stage));
+  };
   const batchMesh = (key: string) => {
     const mesh = scene.getMeshByName(`building-chunk-${key}-vehicle-rects`);
     if (!(mesh instanceof Mesh)) throw new Error("Missing parked-car batch.");
     return mesh;
   };
   try {
-    rebuild.call(layer, "0,0", [placement, { ...placement, parkingIndex: 1 }]);
+    rebuild("0,0", [placement, { ...placement, parkingIndex: 1 }]);
     const first = batchMesh("0,0");
     const firstBuffer = first.getVertexBuffer("world0")?.getBuffer();
     expect(firstBuffer).toBeTruthy();
 
-    rebuild.call(layer, "1,0", [
+    rebuild("1,0", [
       {
         ...placement,
         instance: {
@@ -538,47 +547,241 @@ it("lights spires only at night and keeps plumes out of simplified meshes", () =
   }
 });
 
-it("batches Blender decoration by asset and keeps roof height after a world-origin shift", () => {
+const testBuilding: PlacedBuildingInstance = {
+  assetId: "core:building/01_quince",
+  originX: GAME_CONSTANTS.grid.tilesPerChunkEdge,
+  originZ: 0,
+  width: 1,
+  depth: 1,
+  baseHeight: 0,
+  rotation: 1,
+};
+
+function queuedLayer() {
   const engine = new NullEngine();
   const scene = new Scene(engine);
-  const layer = new BuildingLayer(
-    scene,
-    0,
-    (error) => {
-      throw error;
-    },
-    () => {},
+  const casters = new Set<unknown>();
+  const billboards = vi.fn();
+  const errors = vi.fn();
+  const layer = new BuildingLayer(scene, 0, errors, billboards, undefined, {
+    add: (mesh) => casters.add(mesh),
+    remove: (mesh) => casters.delete(mesh),
+  });
+  const template = MeshBuilder.CreateBox("lod2-template", {}, scene);
+  template.setVerticesData(
+    "color",
+    new Float32Array(template.getTotalVertices() * 4).fill(1),
   );
-  const near = MeshBuilder.CreateBox("near-prop", {}, scene);
-  near.position.set(1, 8, 2);
-  const metadata = { props: [{ asset: "core:prop/roof_ac_compact" }] };
-  const instance: PlacedBuildingInstance = {
-    assetId: "core:building/test",
-    originX: 16,
-    originZ: 0,
-    width: 1,
-    depth: 1,
-    baseHeight: 0,
-    rotation: 1,
+  template.setEnabled(false);
+  const metadata = {
+    props: [
+      {
+        asset: "core:prop/roof_ac_compact",
+        id: "ac",
+        heading: "n",
+        pos_px: [6, 8, 7].map((v) => v / GAME_CONSTANTS.grid.metersPerPixel),
+      },
+    ],
   };
-  const node = { instance, propMeshes: [[near], []], propSizeBands: [10] };
-  const chunkX = GAME_CONSTANTS.grid.metersPerChunkEdge;
-  const build: (
-    key: string,
-    x: number,
-    z: number,
-    nodes: unknown[],
-    loaded: unknown[],
-  ) => void = Reflect.get(layer, "buildPropBatch");
+  const instantiate = vi.fn((name: (source: string) => string) => {
+    const root = new TransformNode(name("root"), scene);
+    for (const level of ["LOD0", "LOD1"]) {
+      const transform = new TransformNode(name(level), scene);
+      transform.parent = root;
+      MeshBuilder.CreateBox(name(`${level}-walls`), {}, scene).parent =
+        transform;
+    }
+    return { rootNodes: [root] };
+  });
+  const loaded = {
+    metadata,
+    container: { instantiateModelsToScene: instantiate },
+    lod2Mesh: template,
+  };
+  const load = vi.fn(() => Promise.resolve(loaded));
+  Reflect.set(layer, "load", load);
+  const queue = async (instances: PlacedBuildingInstance[]) => {
+    layer.setChunk(1, 0, instances);
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  return {
+    scene,
+    engine,
+    layer,
+    billboards,
+    errors,
+    casters,
+    template,
+    metadata,
+    instantiate,
+    load,
+    loaded,
+    queue,
+  };
+}
+
+it("slices the chunk across frames and publishes with the latest origin, LOD and shadows", async () => {
+  const {
+    scene,
+    engine,
+    layer,
+    billboards,
+    errors,
+    casters,
+    instantiate,
+    queue,
+  } = queuedLayer();
+  let time = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => time++);
   try {
-    build.call(
-      layer,
-      "1,0",
-      chunkX,
-      0,
-      [node, { ...node, instance: { ...instance, originZ: 1 } }],
-      [{ metadata }, { metadata }],
+    await queue([testBuilding, { ...testBuilding, originZ: 1 }]);
+    expect(instantiate).not.toHaveBeenCalled();
+    expect(layer.pending).toBe(1);
+    layer.update(0);
+    expect(instantiate).not.toHaveBeenCalled();
+    layer.update(1);
+    expect(instantiate).toHaveBeenCalledTimes(1);
+    expect(layer.diagnostics.buildings).toBe(0);
+    expect(billboards).not.toHaveBeenCalled();
+    expect(casters.size).toBe(0);
+    expect(scene.getMeshByName("building-16,0-LOD0-walls")?.isEnabled()).toBe(
+      false,
     );
+    expect(layer.takeDiagnostics()).toMatchObject({
+      pending: 1,
+      completed: 0,
+      discarded: 0,
+      applyMs: 1,
+      applyMaxMs: 1,
+    });
+    expect(layer.takeDiagnostics()).toMatchObject({
+      pending: 1,
+      applyMs: 0,
+      applyMaxMs: 0,
+    });
+    layer.setOrigin(GAME_CONSTANTS.grid.metersPerChunkEdge, 0);
+    layer.setInfoWhite(true);
+    layer.update(Infinity);
+    expect(errors).not.toHaveBeenCalled();
+    expect(layer.takeDiagnostics()).toMatchObject({
+      pending: 0,
+      completed: 1,
+      discarded: 0,
+    });
+    expect(layer.diagnostics.buildings).toBe(2);
+    expect(scene.getTransformNodeByName("building-16,0")?.position.x).toBe(
+      GAME_CONSTANTS.grid.metersPerTile / 2,
+    );
+    const lod2 = scene.getMeshByName("building-lod2-1,0");
+    expect(lod2?.isEnabled()).toBe(true);
+    expect([...casters]).toEqual([lod2]);
+    expect(billboards).toHaveBeenCalledTimes(1);
+    expect(billboards.mock.calls[0][1]).toHaveLength(2);
+    layer.setInfoWhite(false);
+    expect(casters.size).toBe(2);
+    expect(lod2?.isEnabled()).toBe(false);
+    expect(scene.getMeshByName("building-16,0-LOD0-walls")?.isEnabled()).toBe(
+      true,
+    );
+    layer.removeChunk(1, 0);
+    expect(casters.size).toBe(0);
+  } finally {
+    clock.mockRestore();
+    layer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("cancels stale loads and staged replacements without publishing or leaking meshes", async () => {
+  const {
+    scene,
+    engine,
+    layer,
+    billboards,
+    errors,
+    casters,
+    instantiate,
+    load,
+    loaded,
+    queue,
+  } = queuedLayer();
+  let time = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => time++);
+  try {
+    let finish!: (value: typeof loaded) => void;
+    load.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    layer.setChunk(1, 0, [testBuilding]);
+    layer.removeChunk(1, 0);
+    expect(layer.pending).toBe(0);
+    await queue([{ ...testBuilding, originZ: 1 }]);
+    finish(loaded);
+    await Promise.resolve();
+    await Promise.resolve();
+    layer.update(Infinity);
+    expect(instantiate).toHaveBeenCalledTimes(1);
+    expect(layer.spots.get("1,0")?.[0].origin).toBe("16,1");
+    const active = scene.getMeshByName("building-16,1-LOD0-walls");
+    const publishedCount = scene.meshes.length;
+    await queue([testBuilding]);
+    layer.update(1);
+    const staged = scene.getMeshByName("building-16,0-LOD0-walls");
+    expect(staged?.isEnabled()).toBe(false);
+    expect([...casters]).toEqual([active]);
+    expect(active?.isEnabled()).toBe(true);
+    await queue([{ ...testBuilding, originZ: 2 }]);
+    expect(staged?.isDisposed()).toBe(true);
+    expect(scene.meshes).toHaveLength(publishedCount);
+    layer.update(1);
+    const replacement = scene.getMeshByName("building-16,2-LOD0-walls");
+    layer.removeChunk(1, 0);
+    expect(replacement?.isDisposed()).toBe(true);
+    expect(active?.isDisposed()).toBe(true);
+    expect(casters.size).toBe(0);
+    expect(layer.spots.size).toBe(0);
+    expect(layer.takeDiagnostics()).toMatchObject({
+      pending: 0,
+      completed: 1,
+      discarded: 3,
+    });
+    layer.update(Infinity);
+    expect(billboards).toHaveBeenLastCalledWith("1,0", []);
+    expect(errors).not.toHaveBeenCalled();
+    await queue([testBuilding]);
+    layer.update(1);
+    layer.dispose();
+    expect(layer.pending).toBe(0);
+    expect(scene.getTransformNodeByName("building-stage-1,0")).toBeNull();
+    expect(scene.getMeshByName("building-16,0-LOD0-walls")).toBeNull();
+  } finally {
+    clock.mockRestore();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("batches Blender decoration by asset and keeps roof height after a world-origin shift", async () => {
+  const { scene, engine, layer, metadata, template, errors, queue } =
+    queuedLayer();
+  const chunkX = GAME_CONSTANTS.grid.metersPerChunkEdge;
+  const create = vi.spyOn(LotPropTemplates.prototype, "createProp");
+  const clone = vi.spyOn(template, "clone");
+  const positions = Array.from(template.getVerticesData("position")!);
+  try {
+    await queue([testBuilding, { ...testBuilding, originZ: 1 }]);
+    layer.update(Infinity);
+    expect(errors).not.toHaveBeenCalled();
+    expect(clone).not.toHaveBeenCalled();
+    expect(Array.from(template.getVerticesData("position")!)).toEqual(
+      positions,
+    );
+    expect(create).toHaveBeenCalledTimes(2); // one mesh per LOD, not per placement
     const mesh = scene.getMeshByName(
       `building-chunk-1,0-props-1-${metadata.props[0].asset}`,
     );
@@ -587,7 +790,7 @@ it("batches Blender decoration by asset and keeps roof height after a world-orig
       `building-chunk-1,0-props-0-${metadata.props[0].asset}`,
     );
     if (!(detail instanceof Mesh)) throw new Error("Missing detailed batch.");
-    expect(near.isDisposed()).toBe(true);
+    expect(detail.position.asArray()).toEqual([0, 0, 0]);
     expect(detail.isEnabled()).toBe(true);
     expect(detail.receiveShadows).toBe(true);
     expect(detail.thinInstanceCount).toBe(2);
@@ -609,6 +812,8 @@ it("batches Blender decoration by asset and keeps roof height after a world-orig
     layer.removeChunk(1, 0);
     expect(mesh.isDisposed()).toBe(true);
   } finally {
+    create.mockRestore();
+    clone.mockRestore();
     layer.dispose();
     scene.dispose();
     engine.dispose();

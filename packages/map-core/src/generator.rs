@@ -377,7 +377,14 @@ impl Generator {
     }
 
     fn water_level(&self, x: f64, z: f64) -> Option<f64> {
-        if self.base_is_water(x, z) {
+        // These are the same tile centres the finite hydrology pass sampled.
+        // Partial edge chunks and their halos can extend beyond that grid.
+        let base_water = self
+            .hydrology
+            .as_ref()
+            .and_then(|hydrology| hydrology.base_water_at(x, z))
+            .unwrap_or_else(|| self.base_is_water(x, z));
+        if base_water {
             return Some(0.0);
         }
         if !self.erosion_enabled {
@@ -712,6 +719,40 @@ mod tests {
             min_z: 0,
             max_x: side - 1,
             max_z: side - 1,
+        }
+    }
+
+    #[test]
+    fn hydrology_reuses_exact_coast_samples_and_falls_back_outside_the_grid() {
+        let bounds = MapBounds {
+            min_x: -39,
+            min_z: -31,
+            max_x: 44,
+            max_z: 30,
+        };
+        let mut generator = Generator::new(15_351_104_240_104_762_435, bounds, "coast", 0).unwrap();
+        for eroded in [true, false] {
+            generator.set_erosion_enabled(eroded);
+            let hydrology = generator.hydrology.as_ref().unwrap();
+            for z in bounds.min_z - 1..=bounds.max_z + 1 {
+                for x in bounds.min_x - 1..=bounds.max_x + 1 {
+                    let inside = (bounds.min_x..=bounds.max_x).contains(&x)
+                        && (bounds.min_z..=bounds.max_z).contains(&z);
+                    let (x, z) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
+                    let water = generator.base_is_water(x, z);
+                    assert_eq!(hydrology.base_water_at(x, z), inside.then_some(water));
+                    let expected = if water {
+                        Some(0.0)
+                    } else if eroded {
+                        hydrology
+                            .river_level_at(x, z)
+                            .map(|level| f64::from(level) * terrain::HEIGHT_STEP_METERS)
+                    } else {
+                        None
+                    };
+                    assert_eq!(generator.water_level(x, z), expected);
+                }
+            }
         }
     }
 

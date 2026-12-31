@@ -172,7 +172,12 @@
   `world_create`. В `initial` отсчёт до первых данных, начала применения первого
   меша и готовности видимых мешей ведётся от начала стриминга. `sceneWaitMs`
   — остаток до готовности города; `initial_render` — время вызовов рендера,
-  не время GPU. `chunk_handle_ms_sum/max`
+  не время GPU. `initial_building_apply` и `initial_nature_apply` — работа
+  очередей зданий и растительности при подготовке. В игре `building_apply_ms_sum/max`
+  и `nature_ms_sum/max` — сумма и максимум затрат за кадр в интервале;
+  `building_pending` и `nature_pending` — остаток в чанках, `building_completed`
+  и `building_discarded` — завершённые и отменённые чанки зданий.
+  `chunk_handle_ms_sum/max`
   показывает обработку сообщений чанков в главном потоке. Счётчики и время
   сбрасываются между интервалами; текущие настройки записываются в
   `graphics_current` каждой строки. `_avg/max` усреднены по интервалу, прочие

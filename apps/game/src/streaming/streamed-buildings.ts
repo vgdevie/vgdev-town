@@ -15,9 +15,14 @@ const key = (cx: number, cz: number) => `${cx},${cz}`;
 
 export class StreamedBuildings {
   private readonly data = new Map<string, readonly PlacedBuildingInstance[]>();
-  private readonly versions = new Map<string, number>();
+  private readonly decoding = new Map<string, { cx: number; cz: number }>();
   private readonly shown = new Set<string>();
-  private nextVersion = 0;
+  get decodingVisible(): boolean {
+    for (const { cx, cz } of this.decoding.values()) {
+      if (this.isRendered(cx, cz)) return true;
+    }
+    return false;
+  }
 
   constructor(
     private readonly target: BuildingChunkTarget,
@@ -37,16 +42,20 @@ export class StreamedBuildings {
       void decoded.catch(() => undefined);
       return;
     }
-    const version = ++this.nextVersion;
-    this.versions.set(id, version);
+    const version = { cx, cz };
+    this.decoding.set(id, version);
     decoded.then(
       (instances) => {
-        if (this.versions.get(id) !== version) return;
+        if (this.decoding.get(id) !== version) return;
+        this.decoding.delete(id);
         this.data.set(id, instances);
         if (this.isRendered(cx, cz) || this.shown.has(id)) this.show(cx, cz);
       },
-      (error: unknown) =>
-        this.onError(error instanceof Error ? error : new Error(String(error))),
+      (error: unknown) => {
+        if (this.decoding.get(id) !== version) return;
+        this.decoding.delete(id);
+        this.onError(error instanceof Error ? error : new Error(String(error)));
+      },
     );
   }
 
@@ -65,7 +74,7 @@ export class StreamedBuildings {
     const id = key(cx, cz);
     this.hidden(cx, cz);
     this.data.delete(id);
-    this.versions.delete(id);
+    this.decoding.delete(id);
   }
 
   private show(cx: number, cz: number): void {

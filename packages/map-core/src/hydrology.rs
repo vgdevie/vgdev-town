@@ -23,6 +23,8 @@ pub(crate) struct Hydrology {
     origin_z: i32,
     width: usize,
     height: usize,
+    /// Reuse the flood's tile-centre sea/lake samples when generating chunk halos.
+    base_water: Vec<u8>,
     river_mask: Vec<u8>,
     /// Water level of river tiles and the highest allowed ground of bank tiles, in height steps.
     height_limits: Vec<i16>,
@@ -265,11 +267,17 @@ impl Hydrology {
             origin_z: grid.origin_z,
             width: grid.width,
             height: grid.height,
+            base_water,
             river_mask,
             height_limits,
             #[cfg(test)]
             peak_working_bytes,
         })
+    }
+
+    pub(crate) fn base_water_at(&self, x: f64, z: f64) -> Option<bool> {
+        self.index_at(x, z)
+            .map(|index| bit_is_set(&self.base_water, index))
     }
 
     #[cfg(test)]

@@ -1,4 +1,11 @@
 /** Public entry point of @vgdev/shared: constants, catalogs and Worker protocol types. */
+/** Soft client-only budgets. Do not serialize these into the world. */
+export const STREAMING_FRAME = {
+  buildingMs: 3,
+  natureMs: 2,
+  hiddenRenderIntervalMs: 200,
+} as const;
+
 export {
   BRIDGE_LEVEL_STEPS,
   DEMOLISH_MAX_TILES,
