@@ -127,6 +127,7 @@ interface ChunkPropBatch {
 
 interface PreparedLod2 {
   data: VertexData;
+  sideOrientation: number;
   baseY: number;
   spot: BuildingSpot;
 }
@@ -417,8 +418,8 @@ export class BuildingLayer {
 
   private refresh(): void {
     const lod = this.shownLod;
-    for (const batch of this.lod2Batches.values()) {
-      batch.root.setEnabled(lod === 2);
+    for (const [key, batch] of this.lod2Batches) {
+      batch.root.setEnabled(lod === 2 || !this.chunks.has(key));
     }
     for (const batch of this.lotVehicleBatches.values()) {
       batch.root.setEnabled(this.vehicleLod === 1 && lod !== 2);
@@ -573,13 +574,32 @@ export class BuildingLayer {
       this.setLotBillboards(key, []);
       return;
     }
+    if (!this.chunks.has(key)) this.removeLod2Batch(key);
     const token = Symbol();
     this.loading.set(key, token);
     void Promise.all(known.map((instance) => this.load(instance.assetId)))
       .then((loaded) => {
         if (this.loading.get(key) !== token) return;
-        this.loading.delete(key);
         const size = GAME_CONSTANTS.grid.metersPerChunkEdge;
+        // Cached templates resolve before the next frame. Publish current placements
+        // without waiting for detailed models of other chunks in the work queue.
+        if (!this.chunks.has(key) && loaded.every((asset) => asset.lod2Mesh)) {
+          const started = performance.now();
+          const work = this.prepareLod2(
+            cx * size,
+            cz * size,
+            known.map((instance) => ({ instance })),
+            loaded,
+          );
+          let step = work.next();
+          while (!step.done) step = work.next();
+          this.buildLod2Batch(key, cx * size, cz * size, step.value);
+          this.lod2Batches.get(key)?.root.setEnabled(true);
+          const elapsed = performance.now() - started;
+          this.applyMs += elapsed;
+          this.applyMaxMs = Math.max(this.applyMaxMs, elapsed);
+        }
+        this.loading.delete(key);
         this.ready.set(
           key,
           this.buildChunk(key, cx * size, cz * size, known, loaded),
@@ -588,6 +608,7 @@ export class BuildingLayer {
       .catch((error: unknown) => {
         if (this.loading.get(key) !== token) return;
         this.loading.delete(key);
+        if (!this.chunks.has(key)) this.removeLod2Batch(key);
         this.onError(error instanceof Error ? error : new Error(String(error)));
       });
   }
@@ -629,14 +650,18 @@ export class BuildingLayer {
       const vehicleOriginX = this.originX;
       const vehicleOriginZ = this.originZ;
       if (vehicles) yield;
-      const lod2 = yield* this.prepareLod2(x, z, nodes, loaded);
+      const preview = !this.chunks.has(key) && this.lod2Batches.get(key);
+      const lod2 = preview
+        ? undefined
+        : yield* this.prepareLod2(x, z, nodes, loaded);
 
       // Publish atomically, using the current camera state rather than the one
       // at the time the chunk was requested.
-      this.removeNodes(key);
+      if (!preview) this.removeNodes(key);
       this.chunks.set(key, nodes);
       try {
-        this.buildLod2Batch(key, x, z, lod2);
+        if (lod2) this.buildLod2Batch(key, x, z, lod2);
+        else if (preview) preview.root.setEnabled(this.shownLod === 2);
         if (props) {
           this.propBatches.set(key, props);
           props.root.parent = null;
@@ -868,6 +893,7 @@ export class BuildingLayer {
     for (const key of this.lotVehicleBatches.keys()) {
       this.removeLotVehicleBatch(key);
     }
+    for (const key of this.lod2Batches.keys()) this.removeLod2Batch(key);
     this.lotVehicleMaterial?.dispose();
     this.templates.dispose();
     this.simpleTemplates.dispose();
@@ -1305,7 +1331,7 @@ export class BuildingLayer {
   private *prepareLod2(
     x: number,
     z: number,
-    nodes: readonly PlacedNode[],
+    nodes: readonly Pick<PlacedNode, "instance">[],
     loaded: readonly LoadedBuilding[],
   ): Generator<void, PreparedLod2[]> {
     const parts: PreparedLod2[] = [];
@@ -1334,6 +1360,7 @@ export class BuildingLayer {
       const global = buildingAnchor(node.instance, 0, 0);
       parts.push({
         data,
+        sideOrientation: template.sideOrientation,
         baseY: anchor.y,
         spot: {
           origin,
@@ -1375,6 +1402,8 @@ export class BuildingLayer {
         true,
       );
     const merged = new Mesh(`building-lod2-${key}`, this.scene);
+    // VertexData preserves indices, not the GLB front-face convention.
+    merged.sideOrientation = parts[0].sideOrientation;
     try {
       data.applyToMesh(merged);
     } catch (error) {

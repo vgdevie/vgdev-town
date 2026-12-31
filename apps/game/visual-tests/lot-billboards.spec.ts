@@ -1,3 +1,4 @@
+import { Material } from "@babylonjs/core/Materials/material.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { expect, test } from "@playwright/test";
@@ -397,6 +398,9 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
           replaced,
           withBlender: await draw(),
           lod2Rendered,
+          lod2Orientation:
+            lod2.material?.sideOrientation ?? (lod2 as Mesh).sideOrientation,
+          lod2Culling: lod2.material?.backFaceCulling,
           lod1SurfacesBlend,
           lod2TopTriangles,
           lod2InvertedTopTriangles,
@@ -446,6 +450,10 @@ test("far lot silhouettes keep their pivots and return after replacement @buildi
   expect(result.lod1SurfacesBlend).toBe(false);
   expect(result.lod2TopTriangles).toBeGreaterThan(0);
   expect(result.lod2InvertedTopTriangles).toBe(0);
+  // The imported GLB roofs have positive crossY. A default Babylon mesh
+  // culls those roofs even when all triangle indices are correct.
+  expect(result.lod2Culling).toBe(true);
+  expect(result.lod2Orientation).toBe(Material.ClockWiseSideOrientation);
   expect(result.lod2Rendered).toBe(true);
   expect(result.lod2Bounds).toEqual(
     [6, 5, 9, 8].map((tile) => tile * GAME_CONSTANTS.grid.metersPerTile),

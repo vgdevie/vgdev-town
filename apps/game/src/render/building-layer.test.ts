@@ -621,6 +621,38 @@ function queuedLayer() {
   };
 }
 
+it("shows current LOD2 placements before queued detail work and reuses them at publication", async () => {
+  const { scene, engine, layer, queue, instantiate, errors } = queuedLayer();
+  try {
+    layer.setChunk(0, 0, [{ ...testBuilding, originX: 0 }]);
+    await queue([testBuilding]);
+    const first = scene.getMeshByName("building-lod2-1,0");
+    expect(first?.isEnabled()).toBe(true);
+    expect(scene.getMeshByName("building-lod2-0,0")?.isEnabled()).toBe(true);
+    expect(instantiate).not.toHaveBeenCalled();
+    layer.removeChunk(1, 0);
+    expect(first?.isDisposed()).toBe(true);
+    await queue([{ ...testBuilding, originZ: 3 }]);
+    expect(layer.spots.get("1,0")?.[0].origin).toBe("16,3");
+    const preview = scene.getMeshByName("building-lod2-1,0");
+    layer.setInfoWhite(true);
+    layer.setInfoWhite(false);
+    expect(preview?.isEnabled()).toBe(true);
+    layer.update(Infinity);
+    expect(scene.getMeshByName("building-lod2-1,0")).toBe(preview);
+    expect(preview?.isEnabled()).toBe(false);
+    expect(errors).not.toHaveBeenCalled();
+    layer.removeChunk(1, 0);
+    await queue([testBuilding]);
+    layer.dispose();
+    expect(scene.getMeshByName("building-lod2-1,0")).toBeNull();
+    expect(layer.spots.size).toBe(0);
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
 it("slices the chunk across frames and publishes with the latest origin, LOD and shadows", async () => {
   const {
     scene,
@@ -636,6 +668,13 @@ it("slices the chunk across frames and publishes with the latest origin, LOD and
   const clock = vi.spyOn(performance, "now").mockImplementation(() => time++);
   try {
     await queue([testBuilding, { ...testBuilding, originZ: 1 }]);
+    // The immediate LOD2 pass is recorded separately from the first detail step.
+    expect(layer.takeDiagnostics()).toMatchObject({
+      pending: 1,
+      completed: 0,
+      applyMs: 1,
+      applyMaxMs: 1,
+    });
     expect(instantiate).not.toHaveBeenCalled();
     expect(layer.pending).toBe(1);
     layer.update(0);
