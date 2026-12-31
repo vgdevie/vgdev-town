@@ -159,6 +159,9 @@ export function createNewGameMenu(
     title.textContent = strings.newMap;
     header.setIcon("map");
     cityNameInput.value = randomCityName();
+    seedInput.value = generateRandomSeed();
+    seedError.hidden = true;
+    seedInput.removeAttribute("aria-invalid");
     panel.scrollTop = 0;
     title.focus({ preventScroll: true });
   };
@@ -222,7 +225,7 @@ export function createNewGameMenu(
   seedInput.type = "text";
   seedInput.inputMode = "numeric";
   seedInput.autocomplete = "off";
-  seedInput.value = "0";
+  seedInput.value = generateRandomSeed();
   seedInput.setAttribute("aria-describedby", "seed-error");
   const randomButton = document.createElement("button");
   randomButton.type = "button";
@@ -323,6 +326,15 @@ export function createNewGameMenu(
       new Event("disabledchange", { bubbles: true }),
     );
   });
+  const developerTools = document.createElement("details");
+  developerTools.className = "new-game-menu__developer-tools";
+  const developerToolsSummary = document.createElement("summary");
+  developerToolsSummary.textContent = strings.newGameDeveloperTools;
+  developerTools.append(
+    developerToolsSummary,
+    trafficBenchLabel,
+    trafficBenchVehiclesLabel,
+  );
 
   const regionalLockLabel = document.createElement("label");
   regionalLockLabel.className = "new-game-menu__bench";
@@ -354,8 +366,7 @@ export function createNewGameMenu(
     presetFieldset,
     worldRow,
     seedError,
-    trafficBenchLabel,
-    trafficBenchVehiclesLabel,
+    developerTools,
     regionalLockLabel,
     actions,
   );

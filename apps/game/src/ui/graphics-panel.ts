@@ -16,6 +16,7 @@ export interface GraphicsPanel {
   actions: HTMLElement;
   setRenderPixelRatio(ratio: number): void;
   setDecorationDensityPercent(percent: number): void;
+  setResolvedBackend(backend: "WebGPU" | "WebGL2" | undefined): void;
 }
 
 interface Option {
@@ -96,7 +97,7 @@ export function createGraphicsPanel(
     label: string,
     options: Option[],
     parse: (value: string) => GraphicsSettings[SelectKey],
-  ) => {
+  ): { select: HTMLSelectElement; rerender: () => void } => {
     const select = document.createElement("select");
     select.setAttribute("aria-label", label);
     for (const option of options) {
@@ -114,6 +115,10 @@ export function createGraphicsPanel(
       select.value = String(pending[key]);
       render?.();
     });
+    return {
+      select,
+      rerender: () => render?.(),
+    };
   };
 
   const addCheckbox = (key: CheckboxKey, label: string) => {
@@ -128,7 +133,7 @@ export function createGraphicsPanel(
     addRow(label, input);
   };
 
-  addSelect(
+  const backendSelect = addSelect(
     "backend",
     strings.graphicsBackend,
     [
@@ -138,6 +143,19 @@ export function createGraphicsPanel(
     ],
     (value) => value as GraphicsSettings["backend"],
   );
+  const backendAutoOption =
+    backendSelect.select.querySelector<HTMLOptionElement>(
+      'option[value="auto"]',
+    );
+  let resolvedBackend: "WebGPU" | "WebGL2" | undefined;
+  const refreshBackendAutoLabel = () => {
+    if (!backendAutoOption) return;
+    backendAutoOption.textContent = resolvedBackend
+      ? strings.graphicsBackendAutoActive(resolvedBackend)
+      : strings.graphicsBackendAuto;
+    backendSelect.rerender();
+  };
+  refreshers.push(refreshBackendAutoLabel);
   addCheckbox("msaa", strings.graphicsMsaa);
   addSelect(
     "shaderPrecision",
@@ -334,6 +352,10 @@ export function createGraphicsPanel(
     setDecorationDensityPercent(percent) {
       pending = { ...pending, decorationDensityPercent: percent };
       for (const refresh of refreshers) refresh();
+    },
+    setResolvedBackend(backend) {
+      resolvedBackend = backend;
+      refreshBackendAutoLabel();
     },
   };
 }

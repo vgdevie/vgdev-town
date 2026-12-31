@@ -309,8 +309,10 @@ export function createBuildToolsPanel(
     }
   };
   const updateControls = () => {
-    submenu.root.hidden = currentTool === null || !panel.hidden;
-    quickTools.hidden = !panel.hidden;
+    const submenuVisible = currentTool !== null && panel.hidden;
+    submenu.root.hidden = !submenuVisible;
+    quickTools.hidden = !panel.hidden || currentTool !== null;
+    root.classList.toggle("build-tools--tool-active", submenuVisible);
     for (const button of quickTools.querySelectorAll("button")) {
       button.setAttribute(
         "aria-pressed",

@@ -583,6 +583,21 @@ function setBackgroundProgress(load: BackgroundCityLoad, value: number): void {
   renderCityLoad();
 }
 
+function setBackgroundMetadataProgress(
+  generation: number | undefined,
+  share: number,
+): void {
+  if (generation === undefined) return;
+  const load = backgroundCityLoad;
+  if (!load || load.generation !== generation || load.status !== "loading")
+    return;
+  const clampedShare = Math.max(0, Math.min(1, share));
+  setBackgroundProgress(
+    load,
+    MENU_PLANET.loadProgress.metadata * clampedShare,
+  );
+}
+
 /**
  * Only changes the selection; a saved city loads from an explicit action.
  * Choosing the new-city site opens its form straight away.
@@ -1031,6 +1046,7 @@ async function startGame(
       ? { size: mapTiles, vehicles: options.trafficBench.vehicles, seed }
       : undefined);
   const benchTrafficScene = benchTrafficConfig !== undefined;
+  const terrainArtPromise = sharedTerrainArt();
   const loadWorkMs: Record<string, number> = {};
   let loadSummary: string | undefined;
   let initialChunksStartedAt: number | undefined;
@@ -1061,10 +1077,13 @@ async function startGame(
       }),
     );
   }
+  setBackgroundMetadataProgress(backgroundGeneration, 0.1);
   await client.waitUntilReady();
+  setBackgroundMetadataProgress(backgroundGeneration, 0.25);
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
     return;
   const ping = await client.ping();
+  setBackgroundMetadataProgress(backgroundGeneration, 0.4);
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
     return;
   console.info("Simulation core ready.", {
@@ -1099,6 +1118,7 @@ async function startGame(
       })
     : undefined;
   const worldStartedAt = performance.now();
+  setBackgroundMetadataProgress(backgroundGeneration, 0.5);
   await client.initializeWorld({
     bounds: worldBounds,
     profileTrafficLoad: benchTrafficScene,
@@ -1123,6 +1143,7 @@ async function startGame(
   });
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
     return;
+  setBackgroundMetadataProgress(backgroundGeneration, 0.75);
   if (client.cityFileRejected) {
     overlay.showNotice(uiStrings.cityFileRejected);
   }
@@ -1257,7 +1278,8 @@ async function startGame(
     );
   }
 
-  const terrainArt = await sharedTerrainArt();
+  const terrainArt = await terrainArtPromise;
+  setBackgroundMetadataProgress(backgroundGeneration, 0.9);
   if (background && backgroundCityLoad?.generation !== backgroundGeneration)
     return;
   if (fatalWorkerError) throw fatalWorkerError;
@@ -1302,6 +1324,7 @@ async function startGame(
     return;
   }
   activeRenderer = renderer;
+  graphicsPanel?.setResolvedBackend(renderer.backend);
   const gameMaxFps = renderer.engine.maxFPS;
   if (background) renderer.engine.maxFPS = MENU_PLANET.maxFps;
   if (fatalWorkerError) throw fatalWorkerError;
@@ -3384,6 +3407,7 @@ async function startGame(
     disposePerfInstrumentation();
     disposeBeforePerf?.();
   };
+  setBackgroundMetadataProgress(backgroundGeneration, 1);
   renderer.engine.runRenderLoop(() => {
     const frameStart = performance.now();
     if (
@@ -3846,6 +3870,7 @@ async function startRoadCatalogPreview(
   const examples = paths ? await loadRoadPathExamples(diagonalOnly) : undefined;
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
+  graphicsPanel?.setResolvedBackend(renderer.backend);
   canvas.hidden = false;
   overlay.root.style.display = "none";
   const { scene, ground } = createGameScene(
@@ -3923,6 +3948,7 @@ async function startBuildingPreview(): Promise<void> {
   }
   const renderer = await createRenderer(canvas, graphicsSettings);
   activeRenderer = renderer;
+  graphicsPanel?.setResolvedBackend(renderer.backend);
   canvas.hidden = false;
   overlay.root.style.display = "none";
   const { scene, ground } = createGameScene(renderer.engine);

@@ -180,7 +180,10 @@ body * {
     inset 0 2px var(--town-enamel-light),
     inset 0 -3px var(--town-enamel-edge);
   color: var(--town-text-light);
-  font: 1rem Town, system-ui, sans-serif;
+  font:
+    1rem Town,
+    system-ui,
+    sans-serif;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -224,7 +227,10 @@ body * {
   background: var(--town-cream);
   box-shadow: inset 0 3px #d9d4bd;
   color: var(--town-ink);
-  font: 1.05rem Town, system-ui, sans-serif;
+  font:
+    1.05rem Town,
+    system-ui,
+    sans-serif;
 }
 
 .town-panel input[type="text"][aria-invalid="true"] {
@@ -307,6 +313,33 @@ body * {
 
 .town-panel .new-game-menu__bench-vehicles .vg-ui-select {
   width: 9rem;
+}
+
+.town-panel .new-game-menu__developer-tools {
+  border: 2px solid #a9bbb0;
+  border-radius: 6px;
+  background: #d7e2db;
+}
+
+.town-panel .new-game-menu__developer-tools > summary {
+  min-height: 44px;
+  padding: 0.55rem 0.75rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.town-panel .new-game-menu__developer-tools > summary::-webkit-details-marker {
+  display: none;
+}
+
+.town-panel .new-game-menu__developer-tools[open] > summary {
+  border-bottom: 1px solid #a9bbb0;
+}
+
+.town-panel .new-game-menu__developer-tools > .new-game-menu__bench,
+.town-panel .new-game-menu__developer-tools > .new-game-menu__bench-vehicles {
+  margin: 0;
+  padding: 0.4rem 0.75rem;
 }
 
 .town-panel .new-game-menu__actions {
@@ -397,9 +430,7 @@ body * {
   background-size: 107% 305%;
 }
 
-.new-game-menu--planet
-  .new-game-menu__presets
-  label:has(input:checked)::after {
+.new-game-menu--planet .new-game-menu__presets label:has(input:checked)::after {
   content: "";
   position: absolute;
   inset-block-start: 6px;
@@ -412,9 +443,7 @@ body * {
     var(--town-amber);
 }
 
-.new-game-menu--planet
-  .new-game-menu__presets
-  label:has(input:focus-visible) {
+.new-game-menu--planet .new-game-menu__presets label:has(input:focus-visible) {
   outline: 3px solid var(--town-focus);
   outline-offset: 2px;
 }
@@ -454,7 +483,10 @@ body * {
   background: var(--town-cream);
   box-shadow: 0 2px 0 var(--town-ink);
   color: var(--town-ink);
-  font: 1rem Town, system-ui, sans-serif;
+  font:
+    1rem Town,
+    system-ui,
+    sans-serif;
   cursor: pointer;
 }
 
@@ -510,7 +542,10 @@ body * {
   border-radius: 0;
   background: var(--town-cream);
   color: var(--town-ink);
-  font: 1rem Town, system-ui, sans-serif;
+  font:
+    1rem Town,
+    system-ui,
+    sans-serif;
 }
 
 .town-panel .vg-ui-select__option[aria-selected="true"] {
@@ -524,7 +559,10 @@ body * {
   padding: 0;
   background: transparent;
   color: var(--town-ink);
-  font: 1rem Town, system-ui, sans-serif;
+  font:
+    1rem Town,
+    system-ui,
+    sans-serif;
 }
 
 .town-panel .graphics-panel p {
@@ -650,7 +688,7 @@ body * {
 .town-panel input[type="range"]::-webkit-slider-runnable-track {
   box-sizing: border-box;
   height: 14px;
-  border: 2px solid var(--town-ink);
+  border: 0;
   border-radius: 7px;
   background: linear-gradient(90deg, #206345 var(--pct), #96a6a3 var(--pct));
 }
@@ -661,7 +699,7 @@ body * {
   height: 32px;
   appearance: none;
   margin-block-start: -11px;
-  border: 2px solid var(--town-ink);
+  border: 0;
   border-radius: 6px;
   background: var(--town-amber);
   box-shadow: inset 0 -4px var(--town-amber-edge);
@@ -669,7 +707,7 @@ body * {
 
 .town-panel input[type="range"]::-moz-range-track {
   height: 10px;
-  border: 2px solid var(--town-ink);
+  border: 0;
   border-radius: 7px;
   background: #96a6a3;
 }
@@ -682,7 +720,7 @@ body * {
 .town-panel input[type="range"]::-moz-range-thumb {
   width: 22px;
   height: 28px;
-  border: 2px solid var(--town-ink);
+  border: 0;
   border-radius: 6px;
   background: var(--town-amber);
 }

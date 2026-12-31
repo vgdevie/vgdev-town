@@ -66,12 +66,18 @@ describe("new game seed", () => {
       () => {},
       () => {},
     );
+    const developerTools = menu.root.querySelector<HTMLDetailsElement>(
+      ".new-game-menu__developer-tools",
+    );
     const bench = menu.root.querySelector<HTMLInputElement>("#traffic-bench");
     const vehicles = menu.root.querySelector<HTMLSelectElement>(
       "#traffic-bench-vehicles",
     );
+    const seed = menu.root.querySelector<HTMLInputElement>("#seed-input");
+    expect(developerTools?.open).toBe(false);
     expect(bench).not.toBeNull();
     expect(vehicles).not.toBeNull();
+    expect(validateSeed(seed?.value ?? "")).toBe(true);
     expect(vehicles?.disabled).toBe(true);
     expect(
       Array.from(vehicles?.options ?? []).map((option) => option.value),

@@ -712,6 +712,10 @@ body {
   pointer-events: auto;
 }
 
+.build-tools--tool-active .tool-submenu {
+  inset-inline-end: 1rem;
+}
+
 .tool-submenu__row {
   display: flex;
   align-items: center;

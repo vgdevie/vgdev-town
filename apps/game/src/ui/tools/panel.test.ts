@@ -172,6 +172,28 @@ describe("build tool selection", () => {
     expect(panel.currentTool).toBe("eyedropper");
     panel.dispose();
   });
+  it("hides quick tools and shifts submenu when a tool is active", () => {
+    const panel = createBuildToolsPanel(document.body, {
+      graphVisible: false,
+      onToolChange: vi.fn(),
+      onToggle: vi.fn(),
+      onUnavailable: vi.fn(),
+      onError: vi.fn(),
+    });
+    panel.root
+      .querySelector<HTMLButtonElement>(
+        '.build-tools__quick-tool[data-tool-id="demolish"]',
+      )
+      ?.click();
+    expect(
+      panel.root.querySelector<HTMLElement>(".build-tools__quick-tools")
+        ?.hidden,
+    ).toBe(true);
+    expect(panel.root.classList.contains("build-tools--tool-active")).toBe(
+      true,
+    );
+    panel.dispose();
+  });
   it("returns to the root after selecting and cancelling a tool, including the eyedropper", () => {
     const panel = createBuildToolsPanel(document.body, {
       graphVisible: false,

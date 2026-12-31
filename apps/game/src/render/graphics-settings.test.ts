@@ -30,10 +30,10 @@ describe("parseGraphicsSettings", () => {
       shadows: true,
       shadowMapSize: 1024,
       shadowNormalBias: 0.15625,
-      decorationDensityPercent: 20,
-      decorationLodViewHeight: 90,
-      vehicleLodViewHeight: 380,
-      buildingLodViewHeight: 140,
+      decorationDensityPercent: 30,
+      decorationLodViewHeight: 300,
+      vehicleLodViewHeight: 350,
+      buildingLodViewHeight: 300,
       tripIntensity: 1.5,
     });
     expect(
