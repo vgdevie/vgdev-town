@@ -426,6 +426,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
     free() {}
   },
   GeneratedWorld: class GeneratedWorldMock {
+    worldCreatePhaseMs() {
+      return Float64Array.of(3, 11);
+    }
     takeZoneChanges() {
       return new Int32Array();
     }
@@ -1606,7 +1609,8 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
       seed: "42",
       preset: "plain",
       seaLevelSteps: 0,
-      savedChunks: [],
+      savedChunks: [{ cx: 0, cz: 0, buffer: Uint8Array.of(1).buffer }],
+      tripMarkers: [{ x: 1, z: 2, kind: "home", size: 3 }],
       growth: { cityState: Uint8Array.of(1, 2).buffer },
     },
   });
@@ -1618,6 +1622,22 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
   expect(messages.find(({ t }) => t === "world.ready")).not.toHaveProperty(
     "cityFileRejected",
   );
+  expect(
+    messages
+      .filter(
+        (message) =>
+          message.t === "worker.event" && message.kind === "load_phase",
+      )
+      .map(({ phase, durationMs }) => [phase, durationMs]),
+  ).toEqual([
+    ["world_create", 0],
+    ["world_source", 3],
+    ["world_regional_highways", 11],
+    ["world_saved_chunks", 0],
+    ["world_trip_markers", 0],
+    ["world_growth_catalog", 0],
+    ["world_population", 0],
+  ]);
 
   const command = (value: unknown) =>
     send({ t: "world.command", worldId: 0, command: value });
@@ -1838,6 +1858,39 @@ it("initializes generated worlds and rejects invalid generation parameters", asy
       ),
     ).toHaveLength(3),
   );
+
+  send({
+    t: "world.init",
+    worldId: 4,
+    bounds,
+    source: {
+      kind: "generated",
+      seed: "42",
+      preset: "bench_plateau",
+      seaLevelSteps: 0,
+    },
+    profileTrafficLoad: true,
+  });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual({
+      t: "world.ready",
+      worldId: 4,
+      history: { canUndo: false, canRedo: false },
+    }),
+  );
+  expect(
+    messages
+      .filter(
+        (message) =>
+          message.t === "worker.event" && message.kind === "load_phase",
+      )
+      .map(({ phase }) => phase),
+  ).toEqual([
+    "world_create",
+    "world_source",
+    "world_regional_highways",
+    "world_create",
+  ]);
 });
 
 it("places built-in templates as one road edit and validates their footprint", async () => {

@@ -1062,6 +1062,7 @@ pub struct GeneratedWorld {
     world: ChunkWorld<GeneratedSource>,
     playable_bounds: WorldBounds,
     seed: u64,
+    world_create_phase_ms: [f64; 2],
     transit: Option<traffic::TrafficSimulation>,
     transit_graph: Option<roads::LaneGraph>,
     transit_graph_build_ms: [f64; 2],
@@ -1085,12 +1086,15 @@ impl GeneratedWorld {
         let generation_bounds = bounds
             .with_fog_ring()
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let source_started = traffic::diagnostic_now_ms();
         let source = GeneratedSource::new(seed, generation_bounds, preset, sea_level_steps)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
         let highway_count = source.regional_highway_count(bounds);
         let mut world = ChunkWorld::new(generation_bounds, source)
             .map_err(|error| JsValue::from_str(&error.to_string()))?;
-        if preset != "islands" {
+        let source_ms = traffic::diagnostic_now_ms() - source_started;
+        let highways_ms = if preset != "islands" {
+            let highways_started = traffic::diagnostic_now_ms();
             crate::regional_highways::generate(
                 &mut world,
                 seed,
@@ -1099,12 +1103,16 @@ impl GeneratedWorld {
                 i32::from(sea_level_steps),
             )
             .map_err(wasm_world_error)?;
-        }
+            traffic::diagnostic_now_ms() - highways_started
+        } else {
+            0.0
+        };
         world.set_editable_bounds(bounds);
         Ok(Self {
             world,
             playable_bounds: bounds,
             seed,
+            world_create_phase_ms: [source_ms, highways_ms],
             transit: None,
             transit_graph: None,
             transit_graph_build_ms: [0.0; 2],
@@ -1161,6 +1169,12 @@ impl GeneratedWorld {
             },
             sea_level_steps,
         )
+    }
+
+    /// Construction timings for the procedural source and regional highways, in order.
+    #[wasm_bindgen(js_name = worldCreatePhaseMs)]
+    pub fn world_create_phase_ms(&self) -> Vec<f64> {
+        self.world_create_phase_ms.to_vec()
     }
 
     #[wasm_bindgen(js_name = buildingInfo)]
@@ -2346,11 +2360,15 @@ mod tests {
     #[test]
     fn saved_worlds_rebuild_ring_highways_but_islands_remain_unchanged() {
         let mut world = GeneratedWorld::from_save("42", "plain", -64, -64, 63, 63, 0).unwrap();
+        let timings = world.world_create_phase_ms();
+        assert_eq!(timings.len(), 2);
+        assert!(timings.iter().all(|ms| ms.is_finite() && *ms >= 0.0));
         assert!(!world.persisted_modified_chunks().is_empty());
         assert!(!world.world.modified_chunks().is_empty());
         assert!(!world.world.regional_gate_roads().unwrap().is_empty());
 
         let mut islands = GeneratedWorld::from_save("42", "islands", -64, -64, 63, 63, 0).unwrap();
+        assert_eq!(islands.world_create_phase_ms()[1], 0.0);
         assert!(islands.world.modified_chunks().is_empty());
         let mut chunk = world_format::decode_chunk(&islands.get_chunk(0, 0).unwrap()).unwrap();
         chunk.vegetation_suppression[0] |= 1;

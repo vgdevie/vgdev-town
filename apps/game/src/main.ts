@@ -1060,6 +1060,11 @@ async function startGame(
   let loadSummary: string | undefined;
   let initialChunksStartedAt: number | undefined;
   let initialChunksReadyAt: number | undefined;
+  let firstChunkAt: number | undefined;
+  let firstMeshAt: number | undefined;
+  let visibleMeshesAt: number | undefined;
+  let loadRenderMs = 0;
+  let loadFrames = 0;
   graphicsSettings.decorationDensityPercent = treeDensityPercent;
   graphicsPanel?.setDecorationDensityPercent(treeDensityPercent);
 
@@ -1078,10 +1083,10 @@ async function startGame(
     disposeClientSubscriptions();
     previousDisposeStreaming?.();
   };
-  if (benchTrafficScene) {
+  if (benchTrafficScene || background) {
     trackClientSubscription(
       client.onWorkerEvent((event) => {
-        if (event.kind !== "load_phase") return;
+        if (event.kind !== "load_phase" || loadSummary !== undefined) return;
         loadWorkMs[event.phase] = event.durationMs;
       }),
     );
@@ -1661,6 +1666,7 @@ async function startGame(
     ? new TerrainMeshQueue(
         {
           set: (cx, cz, geometry, water, texture) => {
+            firstMeshAt ??= performance.now();
             meshes.set(cx, cz, geometry, water, texture);
             markerOverlay?.refreshChunk(cx, cz);
             streamedBuildings?.rendered(cx, cz);
@@ -2058,6 +2064,7 @@ async function startGame(
   if (streamer) {
     unsubscribeChunkData = trackClientSubscription(
       client.onChunkData((message) => {
+        firstChunkAt ??= performance.now();
         const startedAt = perfRecorder.recording
           ? performance.now()
           : undefined;
@@ -3640,6 +3647,7 @@ async function startGame(
           worldLoading.setBlockingProgress(progress.completed, progress.total);
         }
         loadingFinished = streamer.isVisibleReady();
+        if (loadingFinished) visibleMeshesAt ??= performance.now();
       }
       if (
         benchTrafficScene &&
@@ -3685,6 +3693,10 @@ async function startGame(
       enteredFrame = undefined;
     }
     const frameEnd = performance.now();
+    if (background && loadSummary === undefined) {
+      loadFrames++;
+      loadRenderMs += frameEnd - renderStart;
+    }
     if (perfRecorder.recording) {
       if (!perfScene) {
         perfScene = new SceneInstrumentation(scene);
@@ -3742,7 +3754,18 @@ async function startGame(
             renderer: chunksAt - commandsReadyAt,
             initialChunks: readyAt - chunksAt,
           },
+          initial: {
+            frames: loadFrames,
+            meshes: work?.completed,
+            discarded: work?.discarded,
+            firstDataMs: (firstChunkAt ?? readyAt) - chunksAt,
+            firstMeshStartMs: (firstMeshAt ?? readyAt) - chunksAt,
+            visibleMeshesMs: (visibleMeshesAt ?? readyAt) - chunksAt,
+            sceneWaitMs: readyAt - (visibleMeshesAt ?? readyAt),
+          },
           workMs: {
+            ...loadWorkMs,
+            initial_render: loadRenderMs,
             initial_chunk_mesh_apply: work?.applyMs,
             initial_chunk_texture: work?.textureMs,
             initial_chunk_worker_roundtrip: work?.workerMs,

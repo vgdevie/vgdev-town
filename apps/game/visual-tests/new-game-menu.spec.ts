@@ -710,6 +710,15 @@ test("world loading progress advances before the first ready frame @ui", async (
   if (!summary) throw new Error("Missing menu load phases in Rec.");
   const phases = JSON.parse(summary);
   expect(phases.stagesMs.world).toEqual(expect.any(Number));
+  expect(phases.workMs.world_source).toEqual(expect.any(Number));
+  expect(phases.workMs.world_regional_highways).toEqual(expect.any(Number));
+  expect(phases.initial.meshes).toBeGreaterThan(0);
+  expect(phases.initial.firstMeshStartMs).toBeGreaterThanOrEqual(
+    phases.initial.firstDataMs,
+  );
+  expect(
+    phases.initial.visibleMeshesMs + phases.initial.sceneWaitMs,
+  ).toBeCloseTo(phases.stagesMs.initialChunks);
   expect(phases.workMs.initial_chunk_texture).toEqual(expect.any(Number));
   expect(phases.workMs.initial_chunk_mesh_apply).toEqual(expect.any(Number));
 });

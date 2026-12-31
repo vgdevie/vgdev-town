@@ -952,6 +952,8 @@ async function handleMessage(input: unknown): Promise<void> {
     }
     let nextWorld: FlatWorld | GeneratedWorld;
     let cityFileRejected = false;
+    const creationPhases: [LoadPhaseEvent["phase"], number][] | undefined =
+      input.profileTrafficLoad ? undefined : [];
     try {
       nextWorld =
         source?.kind === "generated"
@@ -976,9 +978,17 @@ async function handleMessage(input: unknown): Promise<void> {
               )
           : new FlatWorld(bounds.minX, bounds.minZ, bounds.maxX, bounds.maxZ);
       if (source?.kind === "generated") {
+        if (creationPhases && nextWorld instanceof GeneratedWorld) {
+          const [sourceMs, highwaysMs] = nextWorld.worldCreatePhaseMs();
+          creationPhases.push(["world_source", sourceMs]);
+          if (source.preset !== "islands") {
+            creationPhases.push(["world_regional_highways", highwaysMs]);
+          }
+        }
         nextWorld.setRegionalLocked(source.regionalLocked ?? false);
       }
       if (source?.kind === "generated" && Array.isArray(source.savedChunks)) {
+        const importStarted = creationPhases ? performance.now() : 0;
         for (const saved of source.savedChunks) {
           if (
             !isRecord(saved) ||
@@ -992,20 +1002,39 @@ async function handleMessage(input: unknown): Promise<void> {
           }
           nextWorld.putChunk(saved.cx, saved.cz, new Uint8Array(saved.buffer));
         }
+        creationPhases?.push([
+          "world_saved_chunks",
+          performance.now() - importStarted,
+        ]);
       }
       if (source?.kind === "generated" && source.tripMarkers !== undefined) {
+        const markersStarted = creationPhases ? performance.now() : 0;
         nextWorld.restoreTripMarkers(JSON.stringify(source.tripMarkers));
+        creationPhases?.push([
+          "world_trip_markers",
+          performance.now() - markersStarted,
+        ]);
       }
       // Set after the saved chunks and markers: growth compares them to the catalog.
       if (source?.kind === "generated" && source.growth) {
+        const catalogStarted = creationPhases ? performance.now() : 0;
         (nextWorld as GeneratedWorld).setGrowthCatalog(
           GROWTH_CATALOG_JSON,
           source.growth.savedCatalogHash,
         );
+        creationPhases?.push([
+          "world_growth_catalog",
+          performance.now() - catalogStarted,
+        ]);
         const { cityState } = source.growth;
+        const populationStarted = creationPhases ? performance.now() : 0;
         cityFileRejected = !(nextWorld as GeneratedWorld).enablePopulation(
           cityState && new Uint8Array(cityState),
         );
+        creationPhases?.push([
+          "world_population",
+          performance.now() - populationStarted,
+        ]);
       }
       pendingTrafficState =
         source?.kind === "generated" ? source.trafficState : undefined;
@@ -1068,7 +1097,10 @@ async function handleMessage(input: unknown): Promise<void> {
       history: lastHistory,
       ...(cityFileRejected ? { cityFileRejected } : {}),
     });
-    if (benchLoad) postLoadPhase("world_create", performance.now() - started);
+    postLoadPhase("world_create", performance.now() - started);
+    for (const [phase, durationMs] of creationPhases ?? []) {
+      postLoadPhase(phase, durationMs);
+    }
     postDebugMarkers();
     return;
   }

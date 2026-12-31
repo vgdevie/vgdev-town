@@ -672,6 +672,12 @@ export interface LoadPhaseEvent extends WorkerEventBase {
   kind: "load_phase";
   phase:
     | "world_create"
+    | "world_source"
+    | "world_regional_highways"
+    | "world_saved_chunks"
+    | "world_trip_markers"
+    | "world_growth_catalog"
+    | "world_population"
     | `command:${"road.build" | "template.place" | "debug.marker.place" | "terrain.edit" | "sim.speed" | "sim.intensity"}`
     | "lane_graph"
     | "road_graph"
