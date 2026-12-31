@@ -709,6 +709,11 @@ body {
   display: grid;
   max-width: calc(100vw - 5.25rem);
   gap: 0.25rem;
+  pointer-events: none;
+}
+
+.tool-submenu__button,
+.tool-submenu__row label {
   pointer-events: auto;
 }
 

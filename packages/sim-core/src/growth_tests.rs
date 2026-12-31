@@ -372,7 +372,7 @@ fn clearing_a_zone_removes_its_development_in_one_undo_step() {
 }
 
 #[test]
-fn zone_clear_keeps_services_and_unzoned_buildings() {
+fn zone_clear_keeps_services_but_removes_manually_zoned_homes() {
     let mut home = asset("core:building/manual", "residential/low", 1, 1);
     home.growable = false;
     let mut world = world(&[home, asset("core:building/school", "civic/school", 1, 1)]);
@@ -385,10 +385,12 @@ fn zone_clear_keeps_services_and_unzoned_buildings() {
     ] {
         world.place_building(id, (1, 1), (x, 2), 0).unwrap();
     }
+    assert!(zoned(&mut world, 6, 2));
+    assert!(!zoned(&mut world, 5, 2));
     world.clear_zone((4, 2), (6, 2)).unwrap();
     assert!(world.building_at(4, 2).unwrap().is_none());
     assert!(world.building_at(5, 2).unwrap().is_some());
-    assert!(world.building_at(6, 2).unwrap().is_some());
+    assert!(world.building_at(6, 2).unwrap().is_none());
 }
 
 #[test]
@@ -404,4 +406,65 @@ fn only_front_row_faces_the_street() {
     assert!(houses
         .iter()
         .all(|(b, _)| b.origin.1 == 2 && b.rotation == 0));
+}
+
+#[test]
+fn manual_zone_rejects_other_kinds_and_upgrades_only_on_growth() {
+    let mut world = world(&[
+        house(1, 1),
+        asset("b:medium/1x1", "residential/medium", 1, 1),
+    ]);
+    world.get(0, 0).unwrap();
+    let at = (4, 2);
+    world.place_building("b:house/1x1", (1, 1), at, 0).unwrap();
+    assert!(zoned(&mut world, 4, 2));
+    assert!(matches!(
+        world.set_zone((3, 2), at, "office", "low"),
+        Err(WorldError::Building(
+            crate::world::BuildingErrorCode::FootprintOccupied
+        ))
+    ));
+    assert!(!zoned(&mut world, 3, 2));
+    world.set_zone(at, at, "residential", "medium").unwrap();
+    assert_eq!(
+        world.building_at(4, 2).unwrap().unwrap().asset_id,
+        "b:house/1x1"
+    );
+    world.run_growth_steps(1).unwrap();
+    assert_eq!(
+        world.building_at(4, 2).unwrap().unwrap().asset_id,
+        "b:medium/1x1"
+    );
+}
+
+#[test]
+fn changing_kind_removes_only_incompatible_fillers() {
+    let mut world = grown_lot(&[house(3, 3)]);
+    let tile = standing(&mut world, LOT.0, LOT.1)
+        .into_iter()
+        .find(|(b, _)| b.asset_id.starts_with("f:"))
+        .unwrap()
+        .0
+        .origin;
+    world.set_zone(tile, tile, "office", "low").unwrap();
+    assert!(world.building_at(tile.0, tile.1).unwrap().is_none());
+}
+
+#[test]
+fn zero_demand_does_not_turn_an_office_into_decoration() {
+    let mut world = world(&[
+        asset("b:office/low", "office/low", 1, 1),
+        asset("b:office/high", "office/high", 1, 1),
+        asset("f:office/yard", "filler/office", 1, 1),
+    ]);
+    world.get(0, 0).unwrap();
+    world
+        .place_building("b:office/low", (1, 1), (4, 2), 0)
+        .unwrap();
+    world.set_zone((4, 2), (4, 2), "office", "high").unwrap();
+    world.run_growth_steps(3).unwrap();
+    assert_eq!(
+        world.building_at(4, 2).unwrap().unwrap().asset_id,
+        "b:office/low"
+    );
 }

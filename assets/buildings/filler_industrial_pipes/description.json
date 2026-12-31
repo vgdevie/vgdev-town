@@ -2,7 +2,7 @@
   "id": "core:filler/industrial_pipes",
   "schema": "building-description/1",
   "class": { "type": "industrial", "subtype": "filler", "era": "unknown", "region_style": "unknown" },
-  "colors": { "gravel": { "palette": 74 } },
+  "colors": { "gravel": { "palette": 86 } },
   "footprint_tiles": [1, 1],
   "sockets": [],
   "confidence": {},

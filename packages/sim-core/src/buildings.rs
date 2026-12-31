@@ -294,6 +294,12 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let chunks: BTreeSet<_> = tiles.iter().map(|&(x, z)| chunk_of(x, z)).collect();
         // Nature on the footprint is cleared in the same history step as the building.
         let mut edits = prepare_suppression(self, &tiles)?;
+        if let Some(asset) = self.growth_asset(asset_id) {
+            let code = asset
+                .category_zone()
+                .map_or(0, crate::growth_plan::zone_code);
+            self.write_zones_under(&mut edits, &tiles.iter().copied().collect(), code)?;
+        }
         let (cx, cz) = chunk_of(origin.0, origin.1);
         let origin_edit = edits.iter().position(|edit| edit.cx == cx && edit.cz == cz);
         let before = self.get(cx, cz)?.to_vec();

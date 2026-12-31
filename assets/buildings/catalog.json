@@ -1893,6 +1893,35 @@
       }
     },
     {
+      "id": "core:filler/commercial_cars",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "commercial",
+      "name": {
+        "en": "Car parking",
+        "uk": "Автостоянка"
+      },
+      "status": "approved",
+      "category": "filler/commercial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
       "id": "core:filler/commercial_parking",
       "footprint": [
         1,
@@ -2009,6 +2038,35 @@
       }
     },
     {
+      "id": "core:filler/industrial_gravel",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Gravel yard",
+        "uk": "Гравійний майданчик"
+      },
+      "status": "approved",
+      "category": "filler/industrial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
       "id": "core:filler/industrial_pallets",
       "footprint": [
         1,
@@ -2049,6 +2107,35 @@
       "name": {
         "en": "Pipe yard",
         "uk": "Склад труб"
+      },
+      "status": "approved",
+      "category": "filler/industrial",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/industrial_trucks",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "industrial",
+      "name": {
+        "en": "Truck parking",
+        "uk": "Стоянка вантажівок"
       },
       "status": "approved",
       "category": "filler/industrial",
@@ -2136,6 +2223,35 @@
       "name": {
         "en": "Courtyard",
         "uk": "Внутрішній дворик"
+      },
+      "status": "approved",
+      "category": "filler/office",
+      "preview": "preview.png",
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 0,
+        "visitors": 0,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:filler/office_parking",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [],
+      "version": 1,
+      "class": "office",
+      "name": {
+        "en": "Office parking",
+        "uk": "Офісна парковка"
       },
       "status": "approved",
       "category": "filler/office",

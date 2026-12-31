@@ -19,22 +19,33 @@ const FACING: [Tile; 4] = [(0, -1), (-1, 0), (0, 1), (1, 0)];
 /// Cheap tiles processed by one work unit when no lot search is needed.
 const TILES_PER_UNIT: usize = 8;
 
+const ZONE_CODES: &[(i32, (ZoneKind, u8))] = &[
+    (zones::RESIDENTIAL_LOW, (ZoneKind::Residential, 0)),
+    (zones::RESIDENTIAL_MEDIUM, (ZoneKind::Residential, 1)),
+    (zones::RESIDENTIAL_HIGH, (ZoneKind::Residential, 2)),
+    (zones::COMMERCIAL_LOW, (ZoneKind::Commercial, 0)),
+    (zones::COMMERCIAL_HIGH, (ZoneKind::Commercial, 2)),
+    (zones::OFFICE_LOW, (ZoneKind::Office, 0)),
+    (zones::OFFICE_HIGH, (ZoneKind::Office, 2)),
+    (zones::INDUSTRIAL_LOW, (ZoneKind::Industrial, 0)),
+    (zones::INDUSTRIAL_HIGH, (ZoneKind::Industrial, 2)),
+    (zones::LOGISTICS, (ZoneKind::Logistics, 0)),
+    (zones::MIXED, (ZoneKind::Mixed, 0)),
+];
+
+pub(crate) fn zone_code(zone: (ZoneKind, u8)) -> u8 {
+    ZONE_CODES
+        .iter()
+        .find(|(_, pair)| *pair == zone)
+        .expect("known building zone")
+        .0 as u8
+}
+
 pub(crate) fn zone_of(code: u8) -> Option<(ZoneKind, u8)> {
-    let code = i32::from(code);
-    Some(match code {
-        zones::RESIDENTIAL_LOW => (ZoneKind::Residential, 0),
-        zones::RESIDENTIAL_MEDIUM => (ZoneKind::Residential, 1),
-        zones::RESIDENTIAL_HIGH => (ZoneKind::Residential, 2),
-        zones::COMMERCIAL_LOW => (ZoneKind::Commercial, 0),
-        zones::COMMERCIAL_HIGH => (ZoneKind::Commercial, 2),
-        zones::OFFICE_LOW => (ZoneKind::Office, 0),
-        zones::OFFICE_HIGH => (ZoneKind::Office, 2),
-        zones::INDUSTRIAL_LOW => (ZoneKind::Industrial, 0),
-        zones::INDUSTRIAL_HIGH => (ZoneKind::Industrial, 2),
-        zones::LOGISTICS => (ZoneKind::Logistics, 0),
-        zones::MIXED => (ZoneKind::Mixed, 0),
-        _ => return None,
-    })
+    ZONE_CODES
+        .iter()
+        .find(|(id, _)| *id == i32::from(code))
+        .map(|(_, pair)| *pair)
 }
 
 pub(crate) fn footprint(building: &PlacedBuilding) -> impl Iterator<Item = Tile> {
@@ -359,31 +370,31 @@ impl Plan {
             .is_some_and(|&until| planner.step < until)
     }
 
-    /// An automatic building that no longer matches the zone under it.
+    /// Keep the old lot until its entire footprint has a new density and a replacement fits.
     fn mismatched(&self, planner: &Planner, occupant: &Occupant) -> bool {
-        if !occupant.auto {
-            return false;
-        }
         let Some(asset) = planner.asset(&occupant.placed.asset_id) else {
             return false;
         };
-        let zone = footprint(&occupant.placed).map(|tile| {
-            self.grid
-                .cells
-                .get(&tile)
-                .and_then(|cell| zone_of(cell.code))
-        });
-        let mut zoned = false;
-        let mut wrong = false;
-        for tile in zone {
-            let Some((kind, level)) = tile else { continue };
-            zoned = true;
-            wrong |= match asset.building_zone() {
-                Some((own, density)) => own != kind || density > level,
-                None => !asset.fills(kind),
-            };
+        if occupant.filler {
+            return footprint(&occupant.placed).any(|tile| {
+                self.grid
+                    .cells
+                    .get(&tile)
+                    .and_then(|cell| zone_of(cell.code))
+                    .is_some_and(|(kind, _)| !asset.fills(kind))
+            });
         }
-        zoned && wrong
+        let Some((own, density)) = asset.category_zone() else {
+            return false;
+        };
+        self.mode == Mode::Step
+            && footprint(&occupant.placed).all(|tile| {
+                self.grid
+                    .cells
+                    .get(&tile)
+                    .and_then(|cell| zone_of(cell.code))
+                    .is_some_and(|(kind, level)| kind == own && density != level)
+            })
     }
 
     /// Whether a lot may use the tile; `aged` applies the minimum filler age.
@@ -441,8 +452,12 @@ impl Plan {
                 let Some(cell) = self.grid.cells.get(&(tx, tz)) else {
                     return false;
                 };
-                let matches = zone_of(cell.code)
-                    .is_some_and(|(kind, level)| kind == zone.0 && level >= zone.1);
+                let matches = zone_of(cell.code).is_some_and(|(kind, level)| {
+                    kind == zone.0
+                        && (level == zone.1
+                            || (level > zone.1
+                                && self.grid.occupant((tx, tz)).is_none_or(|o| o.filler)))
+                });
                 if !matches || !self.free(planner, (tx, tz), aged) {
                     return false;
                 }
@@ -749,7 +764,7 @@ impl Plan {
         let empty = self
             .grid
             .occupant(tile)
-            .is_none_or(|occupant| self.mismatched(planner, occupant));
+            .is_none_or(|occupant| occupant.filler && self.mismatched(planner, occupant));
         empty && !self.coverable(planner, tile, kind)
     }
 

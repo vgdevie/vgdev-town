@@ -1,0 +1,1 @@
+{"roofColors":{},"detailColor":[214,207,174],"lotColors":{"paving":[214,207,174]},"markingColor":[231,233,239],"trees":[],"parking":[{"id":"stalls","vehicle_class":"car","occupancy":0.85,"stalls":[{"pos_px":[4,1,8],"heading":"n"},{"pos_px":[12,1,8],"heading":"n"},{"pos_px":[20,1,8],"heading":"n"},{"pos_px":[28,1,8],"heading":"n"}]}]}

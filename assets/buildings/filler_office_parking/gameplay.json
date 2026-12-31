@@ -1,0 +1,10 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:filler/office_parking",
+  "name": {
+    "en": "Office parking",
+    "uk": "Офісна парковка"
+  },
+  "status": "approved",
+  "category": "filler/office"
+}

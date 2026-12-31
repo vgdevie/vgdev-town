@@ -1,0 +1,44 @@
+{
+  "id": "core:filler/commercial_cars",
+  "schema": "building-description/1",
+  "class": {
+    "type": "commercial",
+    "subtype": "filler",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": {
+      "palette": 47
+    }
+  },
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "sockets": [],
+  "confidence": {},
+  "source": {
+    "type": "own_drawing",
+    "rights": "owned"
+  },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [],
+    "props": [
+      {
+        "id": "stalls",
+        "kind": "parking",
+        "vehicle_class": "car",
+        "cells": [
+          0,
+          0,
+          4,
+          2
+        ],
+        "aisle": "s",
+        "occupancy": 0.85
+      }
+    ]
+  }
+}

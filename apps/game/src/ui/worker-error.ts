@@ -11,6 +11,7 @@ export function workerErrorReason(
 ): string {
   const reasons: Record<CommandRejectionCode, string> = {
     ...strings.roadReasons,
+    footprint_occupied: strings.demolishBuildingFirst,
     road_on_footprint: strings.workerErrors.roadOnFootprint,
     water_on_footprint: strings.workerErrors.waterOnFootprint,
     terrace_not_supported: strings.workerErrors.terraceNotSupported,

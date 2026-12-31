@@ -338,6 +338,7 @@ export function createBuildingTool(
       repeat = value;
       onChange();
     },
+    isOccupied: () => reason === "footprint_occupied",
     canBuild: () => !!ghost && valid === true && !busy,
     dispose() {
       setTool(undefined);

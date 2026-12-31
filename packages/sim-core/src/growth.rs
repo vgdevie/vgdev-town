@@ -739,7 +739,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 }
             }
         }
-        for placed in &evicted {
+        self.evict_buildings(&evicted)
+    }
+
+    pub(crate) fn evict_buildings(&mut self, evicted: &[PlacedBuilding]) -> Result<(), WorldError> {
+        for placed in evicted {
             self.growth.state.born.remove(&placed.origin);
         }
         self.rewrite_buildings(&evicted.iter().collect::<Vec<_>>(), &[])

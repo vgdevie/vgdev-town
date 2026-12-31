@@ -223,13 +223,23 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "data-current-tool",
     "street",
   );
-  await expect(page.locator(".build-tools__quick-tools")).toBeVisible();
-  const quickBox = await page
-    .locator(".build-tools__quick-tools")
-    .boundingBox();
-  const submenuBox = await page.locator(".tool-submenu").boundingBox();
-  if (!quickBox || !submenuBox) throw new Error("Missing tool submenu.");
-  expect(submenuBox.x + submenuBox.width).toBeLessThanOrEqual(quickBox.x);
+  await expect(page.locator(".build-tools__quick-tools")).toBeHidden();
+  await expect(page.locator(".tool-submenu")).toBeVisible();
+  const hint = page
+    .locator(".tool-submenu__label")
+    .filter({ hasText: "Join roads" });
+  await expect(hint).toBeVisible();
+  expect(
+    await hint.evaluate((label) => {
+      const box = label.getBoundingClientRect();
+      return (
+        document.elementFromPoint(
+          box.x + box.width / 2,
+          box.y + box.height / 2,
+        ) instanceof HTMLCanvasElement
+      );
+    }),
+  ).toBe(true);
   expect(await page.evaluate(() => window.buildToolTestState.changes)).toEqual([
     "street",
   ]);

@@ -2349,7 +2349,9 @@ async function startGame(
                         icon: "hammer",
                         unavailableReason: buildingTool?.canBuild()
                           ? undefined
-                          : uiStrings.buildingBuildUnavailable,
+                          : buildingTool?.isOccupied()
+                            ? uiStrings.demolishBuildingFirst
+                            : uiStrings.buildingBuildUnavailable,
                         onPress: () => buildingTool?.confirm(),
                       },
                     ],

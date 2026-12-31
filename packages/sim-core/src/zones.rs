@@ -60,7 +60,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             ("mixed", "one") => zones::MIXED,
             _ => return Err(WorldError::InvalidEdit("invalid zone pair".into())),
         } as u8;
-        self.paint_zone(rect_min, rect_max, code)
+        self.apply_atomic_edit(|world| world.paint_zone(rect_min, rect_max, code))
     }
 
     pub fn clear_zone(
@@ -119,13 +119,23 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::EditRejected(EditRejection::ZoneNothingToPaint));
         }
 
+        let mut painted = BTreeSet::new();
+        let mut placements = BTreeMap::new();
         let mut origins = BTreeSet::new();
         let mut edits = Vec::new();
         for ((cx, cz), (before, mut data, values)) in chunks {
             if values.is_empty() {
                 continue;
             }
-            if code == 0 {
+            if code != 0 {
+                self.building_occupancy_mask_with_cache(cx, cz, &mut placements, false)?;
+                painted.extend(values.iter().map(|&(index, _)| {
+                    (
+                        cx * SIDE + index as i32 % SIDE,
+                        cz * SIDE + index as i32 / SIDE,
+                    )
+                }));
+            } else {
                 let ZoneSection::V1(previous) =
                     decode_zones_section(&data.zones).map_err(invalid)?
                 else {
@@ -164,6 +174,24 @@ impl<S: ChunkSource> ChunkWorld<S> {
         if edits.is_empty() {
             return Ok(Vec::new());
         }
+        let mut fillers = Vec::new();
+        if let Some((kind, _)) = crate::growth_plan::zone_of(code) {
+            for building in placements.values().flatten() {
+                if !crate::growth_plan::footprint(building).any(|tile| painted.contains(&tile)) {
+                    continue;
+                }
+                let asset = self.growth_asset(&building.asset_id);
+                if self.is_filler(building) {
+                    if !asset.is_some_and(|a| a.fills(kind)) {
+                        fillers.push(building.clone());
+                    }
+                } else if asset.and_then(|a| a.category_zone()).map(|z| z.0) != Some(kind) {
+                    return Err(WorldError::Building(
+                        crate::world::BuildingErrorCode::FootprintOccupied,
+                    ));
+                }
+            }
+        }
         self.validate_edit_chunks(&edits)?;
         for edit in &edits {
             let resident = self.is_resident(edit.cx, edit.cz);
@@ -175,6 +203,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut changed: BTreeSet<_> = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
         self.zone_changes.extend(&changed);
         self.push_history(edits);
+        self.evict_buildings(&fillers)?;
         for (x, z) in origins {
             changed.extend(self.remove_building(x, z)?);
         }
@@ -197,13 +226,22 @@ impl<S: ChunkSource> ChunkWorld<S> {
         edits: &mut Vec<ChunkEdit>,
         tiles: &BTreeSet<(i32, i32)>,
     ) -> Result<(), WorldError> {
+        self.write_zones_under(edits, tiles, 0)
+    }
+
+    pub(crate) fn write_zones_under(
+        &mut self,
+        edits: &mut Vec<ChunkEdit>,
+        tiles: &BTreeSet<(i32, i32)>,
+        code: u8,
+    ) -> Result<(), WorldError> {
         let mut chunks = BTreeMap::<(i32, i32), Vec<(usize, u8)>>::new();
         for &(x, z) in tiles {
             if self.bounds().contains_tile(x, z) {
                 chunks
                     .entry(chunk_of(x, z))
                     .or_default()
-                    .push((zone_index(x, z), 0));
+                    .push((zone_index(x, z), code));
             }
         }
         for ((cx, cz), values) in chunks {
