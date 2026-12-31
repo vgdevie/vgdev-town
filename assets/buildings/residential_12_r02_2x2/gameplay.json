@@ -1,0 +1,26 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r02_2x2",
+  "name": {
+    "en": "Sandstone Terrace",
+    "uk": "Піщана тераса"
+  },
+  "status": "approved",
+  "category": "residential/high",
+  "tags": [
+    "residential",
+    "apartment",
+    "highrise"
+  ],
+  "floors": 11,
+  "growable": true,
+  "income": [
+    "high"
+  ],
+  "residents": {
+    "high": 60
+  },
+  "trip_profile": {
+    "visitors": 6
+  }
+}

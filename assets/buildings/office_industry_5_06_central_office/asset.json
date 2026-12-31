@@ -1,0 +1,190 @@
+{
+  "id": "core:building/office_industry_5_06_central_office",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    9,
+    6
+  ],
+  "size_px": [
+    288,
+    57,
+    192
+  ],
+  "description_hash": "724f1205ba90d971076a3f56c5e548451882eb81bc229f1c24cec9bb289a7d93",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 702,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          684,
+          784
+        ],
+        "emissive": [
+          684,
+          784
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 138,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          171,
+          196
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_hatch",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_wagon",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_pickup",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/planter_long_flowers",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_hedge",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_blossom",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_poplar",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_twin",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_tower",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "unit_00",
+      "pos_px": [
+        92,
+        50,
+        117
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_01",
+      "pos_px": [
+        114,
+        50,
+        117
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_02",
+      "pos_px": [
+        136,
+        50,
+        117
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_03",
+      "pos_px": [
+        158,
+        50,
+        117
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_04",
+      "pos_px": [
+        58,
+        50,
+        55
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_05",
+      "pos_px": [
+        198,
+        50,
+        55
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_06",
+      "pos_px": [
+        58,
+        50,
+        134
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_07",
+      "pos_px": [
+        198,
+        50,
+        134
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

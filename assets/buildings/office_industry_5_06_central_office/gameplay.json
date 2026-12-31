@@ -1,0 +1,28 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/office_industry_5_06_central_office",
+  "name": {
+    "en": "Central Office",
+    "uk": "Великий офісний корпус"
+  },
+  "status": "approved",
+  "category": "office/high",
+  "tags": [
+    "commercial"
+  ],
+  "floors": 5,
+  "growable": true,
+  "income": [
+    "medium",
+    "high"
+  ],
+  "workers": {
+    "low": 60,
+    "medium": 420,
+    "high": 120
+  },
+  "trip_profile": {
+    "visitors": 120,
+    "freight": 1
+  }
+}

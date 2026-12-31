@@ -1,0 +1,254 @@
+{
+  "id": "core:building/logistics_4_05_service_60x40",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    8,
+    8
+  ],
+  "size_px": [
+    256,
+    33,
+    256
+  ],
+  "description_hash": "e479587f22e9bd437342601a1fca23b29dfa78b52dcfd5060a4384668f9cf3fa",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 750,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          596,
+          728
+        ],
+        "emissive": [
+          596,
+          728
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 138,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          149,
+          182
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_hatch",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_wagon",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_pickup",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "truck",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "truck_tent",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "truck_container",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/shrub_hedge",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_blossom",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/planter_long_grass",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/planter_square_flowers",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/planter_long_flowers",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/pallet_stack",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/pallet_boxes",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/pallet_wrapped",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_solar_pair",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "solar_00",
+      "pos_px": [
+        48,
+        30,
+        128
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_01",
+      "pos_px": [
+        48,
+        30,
+        224
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_02",
+      "pos_px": [
+        80,
+        30,
+        128
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_03",
+      "pos_px": [
+        80,
+        30,
+        224
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_04",
+      "pos_px": [
+        112,
+        30,
+        128
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_05",
+      "pos_px": [
+        112,
+        30,
+        224
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_06",
+      "pos_px": [
+        144,
+        30,
+        128
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_07",
+      "pos_px": [
+        144,
+        30,
+        224
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_08",
+      "pos_px": [
+        176,
+        30,
+        128
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_09",
+      "pos_px": [
+        176,
+        30,
+        224
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_10",
+      "pos_px": [
+        208,
+        30,
+        128
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_11",
+      "pos_px": [
+        208,
+        30,
+        224
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

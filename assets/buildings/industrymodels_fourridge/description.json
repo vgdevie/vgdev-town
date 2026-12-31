@@ -1,0 +1,178 @@
+{
+  "id": "core:building/industrymodels_fourridge",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": {
+      "palette": 9
+    },
+    "asphalt": {
+      "palette": 72
+    },
+    "asphalt_2": {
+      "palette": 69
+    },
+    "paving": {
+      "palette": 88
+    }
+  },
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "sockets": [
+    {
+      "id": "socket1",
+      "mass": "office",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          20,
+          50
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket2",
+      "mass": "office",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          20,
+          74
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket3",
+      "mass": "office",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          20,
+          98
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket4",
+      "mass": "office",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          20,
+          112
+        ],
+        "heading": "s"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "asphalt",
+        "rect_px": [
+          8,
+          0,
+          120,
+          40
+        ]
+      },
+      {
+        "material": "asphalt_2",
+        "rect_px": [
+          104,
+          40,
+          24,
+          64
+        ]
+      },
+      {
+        "material": "paving",
+        "rect_px": [
+          8,
+          0,
+          16,
+          40
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "staff",
+        "kind": "parking",
+        "cells": [
+          9,
+          2,
+          4,
+          2
+        ],
+        "vehicle_class": "car",
+        "aisle": "s",
+        "occupancy": 0.65
+      },
+      {
+        "id": "p1",
+        "kind": "prop",
+        "cell": [
+          14,
+          13
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p2",
+        "kind": "prop",
+        "cell": [
+          14,
+          14
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p3",
+        "kind": "prop",
+        "cell": [
+          14,
+          15
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p4",
+        "kind": "prop",
+        "cell": [
+          0,
+          4
+        ],
+        "heading": "n",
+        "asset": "core:prop/industrial_dumpster_lidded"
+      }
+    ]
+  }
+}

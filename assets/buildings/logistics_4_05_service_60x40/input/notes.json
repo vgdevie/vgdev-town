@@ -1,0 +1,907 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    8,
+    8
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "main",
+      "bbox_m": [
+        10,
+        35,
+        60,
+        40
+      ],
+      "floors": 3,
+      "real_floor_height_m": 9,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        6
+      ],
+      "ground_floor": "Погрузочные секции и вход"
+    },
+    "e": {
+      "bays": [
+        1
+      ],
+      "ground_floor": "Остекление"
+    },
+    "n": {
+      "bays": [
+        8
+      ],
+      "ground_floor": "Вентиляция"
+    },
+    "w": {
+      "bays": [
+        1
+      ],
+      "ground_floor": "Остекление"
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#e2dfd3"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#d8d6ce"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#c8c8c2"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#b4b6b3"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#989e9d"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#f2efe3"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#e4a23b"
+    },
+    {
+      "role": "frame",
+      "hex": "#343e46"
+    },
+    {
+      "role": "frame",
+      "hex": "#515c65"
+    },
+    {
+      "role": "door",
+      "hex": "#68747b"
+    },
+    {
+      "role": "door",
+      "hex": "#232d37"
+    },
+    {
+      "role": "door",
+      "hex": "#849097"
+    },
+    {
+      "role": "glass",
+      "hex": "#385265"
+    },
+    {
+      "role": "glass",
+      "hex": "#557585"
+    },
+    {
+      "role": "plinth",
+      "hex": "#848986"
+    },
+    {
+      "role": "roof",
+      "hex": "#dadad6"
+    },
+    {
+      "role": "roof",
+      "hex": "#d1d2d0"
+    },
+    {
+      "role": "roof",
+      "hex": "#e2e2de"
+    },
+    {
+      "role": "roof",
+      "hex": "#f4f3ec"
+    },
+    {
+      "role": "canopy",
+      "hex": "#747e83"
+    },
+    {
+      "role": "parapet",
+      "hex": "#eeeae0"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#9ba5aa"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#677580"
+    }
+  ],
+  "details": [
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        10.0,
+        35.0,
+        9.375
+      ],
+      "size_m": [
+        60.0,
+        0.625,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        10.0,
+        74.375,
+        9.375
+      ],
+      "size_m": [
+        60.0,
+        0.625,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        10.0,
+        35.625,
+        9.375
+      ],
+      "size_m": [
+        0.625,
+        38.75,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        69.375,
+        35.625,
+        9.375
+      ],
+      "size_m": [
+        0.625,
+        38.75,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        11.25,
+        32.5,
+        3.4375
+      ],
+      "size_m": [
+        4.6875,
+        2.5,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        17.5,
+        33.75,
+        4.375
+      ],
+      "size_m": [
+        5.0,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        17.5,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        22.1875,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        25.0,
+        33.75,
+        4.375
+      ],
+      "size_m": [
+        5.0,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        25.0,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        29.6875,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        32.5,
+        33.75,
+        4.375
+      ],
+      "size_m": [
+        5.0,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        32.5,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        37.1875,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        40.0,
+        33.75,
+        4.375
+      ],
+      "size_m": [
+        5.0,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        40.0,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        44.6875,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        47.5,
+        33.75,
+        4.375
+      ],
+      "size_m": [
+        5.0,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        47.5,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        52.1875,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        55.0,
+        33.75,
+        4.375
+      ],
+      "size_m": [
+        5.0,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        55.0,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        59.6875,
+        34.375,
+        0.0
+      ],
+      "size_m": [
+        0.3125,
+        0.625,
+        4.375
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        13.125,
+        49.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        13.4375,
+        49.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        13.125,
+        59.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        13.4375,
+        59.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        23.125,
+        49.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        23.4375,
+        49.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        23.125,
+        59.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        23.4375,
+        59.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        33.125,
+        49.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        33.4375,
+        49.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        33.125,
+        59.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        33.4375,
+        59.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        43.125,
+        49.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        43.4375,
+        49.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        43.125,
+        59.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        43.4375,
+        59.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        53.125,
+        49.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        53.4375,
+        49.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        53.125,
+        59.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        53.4375,
+        59.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        63.125,
+        49.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        63.4375,
+        49.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        63.125,
+        59.0625,
+        9.375
+      ],
+      "size_m": [
+        3.75,
+        1.875,
+        0.625
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        63.4375,
+        59.375,
+        10.0
+      ],
+      "size_m": [
+        3.125,
+        1.25,
+        0.3125
+      ],
+      "material": "roof_unit.001"
+    }
+  ],
+  "approximations": [
+    "Один зал, три яруса по 3,125 м и парапет 0,625 м. Детали заданы от нижнего юго-западного угла.",
+    "Решётки, окна и ворота нарисованы на стене."
+  ],
+  "assumptions": [
+    "Восточный торец повторяет западный.",
+    "Северная стена техническая.",
+    "Количество ворот и расположение оборудования оценены по изображению."
+  ],
+  "gameplay": {
+    "name": {
+      "en": "Service Warehouse",
+      "uk": "Малий сервісний склад"
+    },
+    "category": "logistics",
+    "tags": [
+      "industrial",
+      "lowrise"
+    ],
+    "floors": 1,
+    "income": [
+      "low",
+      "medium"
+    ],
+    "growable": true,
+    "workers": {
+      "low": 7,
+      "medium": 4,
+      "high": 1
+    },
+    "visitors": 4,
+    "freight": 18,
+    "reasoning": [
+      "2400 м² × 0,75 / 150 = 12 работников. Один складской зал.",
+      "6 ворот по 3 обслуживания в сутки. Распределение доходов оценочное."
+    ]
+  }
+}

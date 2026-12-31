@@ -1,0 +1,3707 @@
+{
+  "id": "core:building/logistics_4_01_large_160x100",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": {
+      "palette": 11
+    },
+    "asphalt": {
+      "palette": 67
+    },
+    "paving": {
+      "palette": 87
+    },
+    "plaza": {
+      "palette": 47
+    }
+  },
+  "footprint_tiles": [
+    18,
+    14
+  ],
+  "sockets": [
+    {
+      "id": "pv000",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv001",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv002",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv003",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv004",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv005",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv006",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv007",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv008",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv009",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv010",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv011",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv012",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv013",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv014",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv015",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv016",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv017",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv018",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv019",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv020",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv021",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv022",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv023",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv024",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv025",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv026",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv027",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv028",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv029",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv030",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv031",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv032",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv033",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv034",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv035",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv036",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv037",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv038",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          64,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv039",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv040",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv041",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          88,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv042",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv043",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv044",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          112,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv045",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv046",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv047",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          136,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv048",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv049",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv050",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv051",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv052",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv053",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv054",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv055",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv056",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv057",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv058",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv059",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv060",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv061",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv062",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv063",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv064",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv065",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv066",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv067",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv068",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv069",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv070",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv071",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv072",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv073",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv074",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv075",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv076",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv077",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv078",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv079",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv080",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv081",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv082",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv083",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv084",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv085",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv086",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          189,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv087",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv088",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv089",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          213,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv090",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv091",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv092",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          237,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv093",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv094",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv095",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          261,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv096",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv097",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv098",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv099",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv100",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv101",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv102",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv103",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv104",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv105",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv106",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv107",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv108",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv109",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv110",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv111",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv112",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv113",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv114",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv115",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv116",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv117",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv118",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv119",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv120",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv121",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv122",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv123",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv124",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv125",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv126",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv127",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv128",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv129",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv130",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv131",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv132",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv133",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv134",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          315,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv135",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv136",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv137",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          339,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv138",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv139",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv140",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          363,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv141",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv142",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv143",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          387,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv144",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv145",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv146",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv147",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv148",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv149",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv150",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv151",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv152",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv153",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          132
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv154",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          148
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv155",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          164
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv156",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv157",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv158",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv159",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv160",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv161",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv162",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv163",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv164",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv165",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          207
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv166",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          223
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv167",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          239
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv168",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv169",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv170",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv171",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv172",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv173",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv174",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv175",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv176",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv177",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          289
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv178",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          305
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv179",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          321
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv180",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv181",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv182",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          440,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv183",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv184",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv185",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          464,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv186",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv187",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv188",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          488,
+          396
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv189",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          364
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv190",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          380
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "pv191",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_solar_array",
+        "at_px": [
+          512,
+          396
+        ],
+        "heading": "s"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "asphalt",
+        "rect_px": [
+          56,
+          32,
+          480,
+          80
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          72,
+          0,
+          40,
+          32
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          328,
+          0,
+          40,
+          32
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          424,
+          8,
+          96,
+          24
+        ]
+      },
+      {
+        "material": "paving",
+        "rect_px": [
+          40,
+          0,
+          8,
+          112
+        ]
+      },
+      {
+        "material": "plaza",
+        "rect_px": [
+          16,
+          80,
+          40,
+          32
+        ]
+      }
+    ],
+    "props": [
+      {
+        "kind": "parking",
+        "id": "bay8",
+        "cells": [
+          8,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay14",
+        "cells": [
+          14,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay20",
+        "cells": [
+          20,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay26",
+        "cells": [
+          26,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay32",
+        "cells": [
+          32,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay38",
+        "cells": [
+          38,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay44",
+        "cells": [
+          44,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay50",
+        "cells": [
+          50,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay56",
+        "cells": [
+          56,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay62",
+        "cells": [
+          62,
+          9,
+          4,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "s",
+        "occupancy": 0.6
+      },
+      {
+        "kind": "parking",
+        "id": "bay53",
+        "cells": [
+          53,
+          2,
+          12,
+          2
+        ],
+        "vehicle_class": "car",
+        "aisle": "n",
+        "occupancy": 0.6
+      },
+      {
+        "id": "p11",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          3
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p12",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          7
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p13",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          11
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p14",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          15
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p15",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          19
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p16",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          23
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p17",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          27
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p18",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          31
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p19",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          35
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p20",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          39
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p21",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          43
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p22",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          47
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p23",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          51
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p24",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          5
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p25",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          13
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p26",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          21
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p27",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          29
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p28",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          37
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p29",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          45
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p30",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          1,
+          53
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p31",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          3
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p32",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          7
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p33",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          11
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p34",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          15
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p35",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          19
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p36",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          23
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p37",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          27
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p38",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          31
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p39",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          35
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p40",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          39
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p41",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          43
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p42",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          47
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p43",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          70,
+          51
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p44",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          5
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p45",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          13
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p46",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          21
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p47",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          29
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p48",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          37
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p49",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          45
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p50",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          70,
+          53
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p51",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          15,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p52",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          18,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p53",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          21,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p54",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          24,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p55",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          27,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p56",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          30,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p57",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          33,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p58",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          36,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p59",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          39,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p60",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          47,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p61",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          50,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p62",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          54,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p63",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          57,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p64",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          60,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p65",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          63,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p66",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          66,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p67",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          3,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p68",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          3,
+          4
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p69",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          3,
+          7
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p70",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          6,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p71",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          6,
+          4
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p72",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          6,
+          7
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p73",
+        "kind": "prop",
+        "asset": "core:prop/planter_long_grass",
+        "cell": [
+          3,
+          10
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p74",
+        "kind": "prop",
+        "asset": "core:prop/planter_long_flowers",
+        "cell": [
+          3,
+          12
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p75",
+        "kind": "prop",
+        "asset": "core:prop/planter_square_flowers",
+        "cell": [
+          6,
+          10
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p76",
+        "kind": "prop",
+        "asset": "core:prop/planter_square_flowers",
+        "cell": [
+          6,
+          12
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p77",
+        "kind": "prop",
+        "asset": "core:prop/pallet_boxes",
+        "cell": [
+          12,
+          11
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p78",
+        "kind": "prop",
+        "asset": "core:prop/pallet_wrapped",
+        "cell": [
+          12,
+          12
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p79",
+        "kind": "prop",
+        "asset": "core:prop/pallet_stack",
+        "cell": [
+          12,
+          13
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p80",
+        "kind": "prop",
+        "asset": "core:prop/forklift",
+        "cell": [
+          13,
+          11
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "p81",
+        "kind": "prop",
+        "asset": "core:prop/pallet_boxes",
+        "cell": [
+          30,
+          11
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p82",
+        "kind": "prop",
+        "asset": "core:prop/pallet_wrapped",
+        "cell": [
+          30,
+          12
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p83",
+        "kind": "prop",
+        "asset": "core:prop/pallet_stack",
+        "cell": [
+          30,
+          13
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p84",
+        "kind": "prop",
+        "asset": "core:prop/forklift",
+        "cell": [
+          31,
+          11
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "p85",
+        "kind": "prop",
+        "asset": "core:prop/pallet_boxes",
+        "cell": [
+          54,
+          11
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p86",
+        "kind": "prop",
+        "asset": "core:prop/pallet_wrapped",
+        "cell": [
+          54,
+          12
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p87",
+        "kind": "prop",
+        "asset": "core:prop/pallet_stack",
+        "cell": [
+          54,
+          13
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p88",
+        "kind": "prop",
+        "asset": "core:prop/forklift",
+        "cell": [
+          55,
+          11
+        ],
+        "heading": "n"
+      }
+    ]
+  }
+}

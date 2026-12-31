@@ -1,0 +1,29 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/ref_single_1",
+  "name": {
+    "en": "Relay Freight Terminal",
+    "uk": "Вантажний термінал «Естафета»"
+  },
+  "status": "approved",
+  "category": "logistics",
+  "tags": [
+    "industrial",
+    "lowrise"
+  ],
+  "floors": 3,
+  "growable": true,
+  "income": [
+    "low",
+    "medium"
+  ],
+  "workers": {
+    "low": 5,
+    "medium": 9,
+    "high": 1
+  },
+  "trip_profile": {
+    "visitors": 8,
+    "freight": 24
+  }
+}

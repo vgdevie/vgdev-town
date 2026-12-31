@@ -1,0 +1,1253 @@
+{
+  "schema": "lot-props/1",
+  "trees": [],
+  "parking": [
+    {
+      "id": "parking_00",
+      "vehicle_class": "car",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            108,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            116,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            124,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            132,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            140,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            148,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            156,
+            1,
+            24
+          ],
+          "heading": "s"
+        },
+        {
+          "pos_px": [
+            164,
+            1,
+            24
+          ],
+          "heading": "s"
+        }
+      ]
+    },
+    {
+      "id": "parking_01",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            72,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            88,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_02",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            112,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            128,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_03",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            152,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            168,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_04",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            192,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            208,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_05",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            232,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            248,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_06",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            272,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            288,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_07",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            312,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            328,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    },
+    {
+      "id": "parking_08",
+      "vehicle_class": "truck",
+      "occupancy": 0.6,
+      "stalls": [
+        {
+          "pos_px": [
+            352,
+            1,
+            92
+          ],
+          "heading": "n"
+        },
+        {
+          "pos_px": [
+            368,
+            1,
+            92
+          ],
+          "heading": "n"
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "p9",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        24
+      ]
+    },
+    {
+      "id": "p10",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        56
+      ]
+    },
+    {
+      "id": "p11",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        88
+      ]
+    },
+    {
+      "id": "p12",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        120
+      ]
+    },
+    {
+      "id": "p13",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        152
+      ]
+    },
+    {
+      "id": "p14",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        184
+      ]
+    },
+    {
+      "id": "p15",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        216
+      ]
+    },
+    {
+      "id": "p16",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        248
+      ]
+    },
+    {
+      "id": "p17",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        12,
+        1,
+        280
+      ]
+    },
+    {
+      "id": "p18",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        36
+      ]
+    },
+    {
+      "id": "p19",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        68
+      ]
+    },
+    {
+      "id": "p20",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p21",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        132
+      ]
+    },
+    {
+      "id": "p22",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        164
+      ]
+    },
+    {
+      "id": "p23",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        196
+      ]
+    },
+    {
+      "id": "p24",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        228
+      ]
+    },
+    {
+      "id": "p25",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        260
+      ]
+    },
+    {
+      "id": "p26",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        12,
+        1,
+        292
+      ]
+    },
+    {
+      "id": "p27",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        24
+      ]
+    },
+    {
+      "id": "p28",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        56
+      ]
+    },
+    {
+      "id": "p29",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        88
+      ]
+    },
+    {
+      "id": "p30",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        120
+      ]
+    },
+    {
+      "id": "p31",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        152
+      ]
+    },
+    {
+      "id": "p32",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        184
+      ]
+    },
+    {
+      "id": "p33",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        216
+      ]
+    },
+    {
+      "id": "p34",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        248
+      ]
+    },
+    {
+      "id": "p35",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "e",
+      "pos_px": [
+        444,
+        1,
+        280
+      ]
+    },
+    {
+      "id": "p36",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        36
+      ]
+    },
+    {
+      "id": "p37",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        68
+      ]
+    },
+    {
+      "id": "p38",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p39",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        132
+      ]
+    },
+    {
+      "id": "p40",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        164
+      ]
+    },
+    {
+      "id": "p41",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        196
+      ]
+    },
+    {
+      "id": "p42",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        228
+      ]
+    },
+    {
+      "id": "p43",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        260
+      ]
+    },
+    {
+      "id": "p44",
+      "asset": "core:prop/shrub_round",
+      "heading": "s",
+      "pos_px": [
+        444,
+        1,
+        292
+      ]
+    },
+    {
+      "id": "p45",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        112,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p46",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        136,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p47",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        160,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p48",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        184,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p49",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        208,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p50",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        232,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p51",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        256,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p52",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        280,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p53",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        304,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p54",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        328,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p55",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        352,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p56",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        376,
+        1,
+        4
+      ]
+    },
+    {
+      "id": "p57",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        40,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p58",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        72,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p59",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        104,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p60",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        136,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p61",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        168,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p62",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        200,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p63",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        232,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p64",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        264,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p65",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        296,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p66",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        328,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p67",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        360,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p68",
+      "asset": "core:prop/shrub_hedge",
+      "heading": "s",
+      "pos_px": [
+        392,
+        1,
+        316
+      ]
+    },
+    {
+      "id": "p69",
+      "asset": "core:prop/shrub_blossom",
+      "heading": "s",
+      "pos_px": [
+        28,
+        1,
+        12
+      ]
+    },
+    {
+      "id": "p70",
+      "asset": "core:prop/shrub_blossom",
+      "heading": "s",
+      "pos_px": [
+        28,
+        1,
+        36
+      ]
+    },
+    {
+      "id": "p71",
+      "asset": "core:prop/shrub_blossom",
+      "heading": "s",
+      "pos_px": [
+        28,
+        1,
+        60
+      ]
+    },
+    {
+      "id": "p72",
+      "asset": "core:prop/shrub_blossom",
+      "heading": "s",
+      "pos_px": [
+        52,
+        1,
+        12
+      ]
+    },
+    {
+      "id": "p73",
+      "asset": "core:prop/shrub_blossom",
+      "heading": "s",
+      "pos_px": [
+        52,
+        1,
+        36
+      ]
+    },
+    {
+      "id": "p74",
+      "asset": "core:prop/shrub_blossom",
+      "heading": "s",
+      "pos_px": [
+        52,
+        1,
+        60
+      ]
+    },
+    {
+      "id": "p75",
+      "asset": "core:prop/planter_long_grass",
+      "heading": "s",
+      "pos_px": [
+        32,
+        1,
+        84
+      ]
+    },
+    {
+      "id": "p76",
+      "asset": "core:prop/planter_square_flowers",
+      "heading": "s",
+      "pos_px": [
+        52,
+        1,
+        84
+      ]
+    },
+    {
+      "id": "p77",
+      "asset": "core:prop/planter_long_flowers",
+      "heading": "s",
+      "pos_px": [
+        32,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p78",
+      "asset": "core:prop/planter_square_flowers",
+      "heading": "s",
+      "pos_px": [
+        52,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p79",
+      "asset": "core:prop/pallet_stack",
+      "heading": "s",
+      "pos_px": [
+        100,
+        1,
+        92
+      ]
+    },
+    {
+      "id": "p80",
+      "asset": "core:prop/pallet_boxes",
+      "heading": "s",
+      "pos_px": [
+        100,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p81",
+      "asset": "core:prop/pallet_wrapped",
+      "heading": "s",
+      "pos_px": [
+        100,
+        1,
+        108
+      ]
+    },
+    {
+      "id": "p82",
+      "asset": "core:prop/pallet_stack",
+      "heading": "s",
+      "pos_px": [
+        220,
+        1,
+        92
+      ]
+    },
+    {
+      "id": "p83",
+      "asset": "core:prop/pallet_boxes",
+      "heading": "s",
+      "pos_px": [
+        220,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p84",
+      "asset": "core:prop/pallet_wrapped",
+      "heading": "s",
+      "pos_px": [
+        220,
+        1,
+        108
+      ]
+    },
+    {
+      "id": "p85",
+      "asset": "core:prop/pallet_stack",
+      "heading": "s",
+      "pos_px": [
+        340,
+        1,
+        92
+      ]
+    },
+    {
+      "id": "p86",
+      "asset": "core:prop/pallet_boxes",
+      "heading": "s",
+      "pos_px": [
+        340,
+        1,
+        100
+      ]
+    },
+    {
+      "id": "p87",
+      "asset": "core:prop/pallet_wrapped",
+      "heading": "s",
+      "pos_px": [
+        340,
+        1,
+        108
+      ]
+    },
+    {
+      "id": "roof-solar_00",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        51,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_01",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        51,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_02",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        90,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_03",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        90,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_04",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        128,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_05",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        128,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_06",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        166,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_07",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        166,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_08",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        205,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_09",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        205,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_10",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        243,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_11",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        243,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_12",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        282,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_13",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        282,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_14",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        320,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_15",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        320,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_16",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        358,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_17",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        358,
+        30,
+        280
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_18",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        397,
+        30,
+        136
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-solar_19",
+      "asset": "core:prop/roof_solar_pair",
+      "pos_px": [
+        397,
+        30,
+        280
+      ],
+      "heading": "s"
+    }
+  ]
+}

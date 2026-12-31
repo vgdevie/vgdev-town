@@ -1,0 +1,468 @@
+{
+  "id": "core:building/office_industry_5_11_energy_station",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": {
+      "palette": 11
+    },
+    "asphalt": {
+      "palette": 68
+    },
+    "paving": {
+      "palette": 45
+    },
+    "plaza": {
+      "palette": 47
+    }
+  },
+  "footprint_tiles": [
+    5,
+    6
+  ],
+  "sockets": [
+    {
+      "id": "unit_00",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_hex",
+        "at_px": [
+          58,
+          114
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "unit_01",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_hex",
+        "at_px": [
+          58,
+          142
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "unit_02",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_hex",
+        "at_px": [
+          102,
+          114
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "unit_03",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/industrial_chiller_hex",
+        "at_px": [
+          102,
+          142
+        ],
+        "heading": "s"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "asphalt",
+        "rect_px": [
+          8,
+          24,
+          64,
+          48
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          16,
+          0,
+          24,
+          24
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          88,
+          24,
+          64,
+          72
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          96,
+          0,
+          32,
+          24
+        ]
+      },
+      {
+        "material": "paving",
+        "rect_px": [
+          72,
+          0,
+          16,
+          96
+        ]
+      },
+      {
+        "material": "plaza",
+        "rect_px": [
+          48,
+          72,
+          24,
+          24
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "park0",
+        "kind": "parking",
+        "cells": [
+          1,
+          7,
+          8,
+          2
+        ],
+        "aisle": "s",
+        "vehicle_class": "car",
+        "occupancy": 0.55
+      },
+      {
+        "id": "park1",
+        "kind": "parking",
+        "cells": [
+          12,
+          7,
+          4,
+          5
+        ],
+        "aisle": "s",
+        "vehicle_class": "truck",
+        "occupancy": 0.55
+      },
+      {
+        "id": "garden2",
+        "kind": "prop",
+        "asset": "core:prop/planter_long_flowers",
+        "cell": [
+          6,
+          9
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden3",
+        "kind": "prop",
+        "asset": "core:prop/planter_long_grass",
+        "cell": [
+          6,
+          11
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden4",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          5,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden5",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          6,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden6",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          7,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden7",
+        "kind": "prop",
+        "asset": "core:prop/shrub_round",
+        "cell": [
+          8,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden8",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          1,
+          10
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden9",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          3,
+          10
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden10",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          5,
+          10
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden11",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          18,
+          12
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden12",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          18,
+          15
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden13",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          18,
+          18
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden14",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          18,
+          21
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden15",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          16,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden16",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          17,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden17",
+        "kind": "prop",
+        "asset": "core:prop/shrub_blossom",
+        "cell": [
+          18,
+          1
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden18",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          2
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden19",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          5
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden20",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          8
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden21",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          11
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden22",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          14
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden23",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          17
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden24",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          0,
+          20
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "garden25",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          2,
+          23
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden26",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          5,
+          23
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden27",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          8,
+          23
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden28",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          11,
+          23
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden29",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          14,
+          23
+        ],
+        "heading": "n"
+      },
+      {
+        "id": "garden30",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          17,
+          23
+        ],
+        "heading": "n"
+      }
+    ]
+  }
+}

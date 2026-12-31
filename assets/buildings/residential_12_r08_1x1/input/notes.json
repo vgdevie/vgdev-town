@@ -1,0 +1,895 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "main",
+      "bbox_m": [
+        0.625,
+        1.875,
+        8.75,
+        7.5
+      ],
+      "floors": 15,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "ground_floor": "Жилой вестибюль, центральная стеклянная дверь под козырьком"
+    },
+    "e": {
+      "bays": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    },
+    "n": {
+      "bays": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ]
+    },
+    "w": {
+      "bays": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#d6c4ac"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#b35e40"
+    },
+    {
+      "role": "glass",
+      "hex": "#42596a"
+    },
+    {
+      "role": "glass",
+      "hex": "#617984"
+    },
+    {
+      "role": "glass",
+      "hex": "#344553"
+    },
+    {
+      "role": "frame",
+      "hex": "#dedbd0"
+    },
+    {
+      "role": "plinth",
+      "hex": "#716d69"
+    },
+    {
+      "role": "door",
+      "hex": "#283741"
+    },
+    {
+      "role": "roof",
+      "hex": "#918e89"
+    },
+    {
+      "role": "parapet",
+      "hex": "#ece4d1"
+    },
+    {
+      "role": "canopy",
+      "hex": "#505b61"
+    },
+    {
+      "role": "roof_unit",
+      "hex": "#bab8ad"
+    },
+    {
+      "role": "roof",
+      "hex": "#747a7c"
+    },
+    {
+      "role": "roof",
+      "hex": "#8b9092"
+    },
+    {
+      "role": "frame",
+      "hex": "#495058"
+    },
+    {
+      "role": "frame",
+      "hex": "#a3b1ae"
+    }
+  ],
+  "details": [
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        0.625,
+        1.875,
+        46.875
+      ],
+      "size_m": [
+        8.75,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        9.0625,
+        1.875,
+        46.875
+      ],
+      "size_m": [
+        0.3125,
+        7.5,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        0.625,
+        9.0625,
+        46.875
+      ],
+      "size_m": [
+        8.75,
+        0.3125,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "main",
+      "position_m": [
+        0.625,
+        1.875,
+        46.875
+      ],
+      "size_m": [
+        0.3125,
+        7.5,
+        0.625
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "canopy",
+      "mass": "main",
+      "position_m": [
+        3.125,
+        0.625,
+        2.5
+      ],
+      "size_m": [
+        3.75,
+        1.25,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        3.125
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        3.4375
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        6.25
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        6.5625
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        9.375
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        9.6875
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        12.5
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        12.8125
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        15.625
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        15.9375
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        18.75
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        19.0625
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        21.875
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        22.1875
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        25.0
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        25.3125
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        28.125
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        28.4375
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        31.25
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        31.5625
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        34.375
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        34.6875
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        37.5
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        37.8125
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        40.625
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        40.9375
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        43.75
+      ],
+      "size_m": [
+        6.875,
+        1.25,
+        0.3125
+      ],
+      "material": "frame",
+      "side": "s"
+    },
+    {
+      "kind": "balcony",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        0.625,
+        44.0625
+      ],
+      "size_m": [
+        6.875,
+        0.9375,
+        0.9375
+      ],
+      "material": "frame3",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "main",
+      "position_m": [
+        0.625,
+        0.9375,
+        2.8125
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        45.3125
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "column",
+      "mass": "main",
+      "position_m": [
+        8.4375,
+        0.9375,
+        2.8125
+      ],
+      "size_m": [
+        0.9375,
+        0.9375,
+        45.3125
+      ],
+      "material": "wall_accent",
+      "side": "s"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        5.0,
+        46.875
+      ],
+      "size_m": [
+        6.875,
+        3.125,
+        2.5
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        1.5625,
+        5.0,
+        49.375
+      ],
+      "size_m": [
+        6.875,
+        3.125,
+        0.3125
+      ],
+      "material": "roof2"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        2.1875,
+        4.6875,
+        47.1875
+      ],
+      "size_m": [
+        2.8125,
+        0.3125,
+        0.3125
+      ],
+      "material": "frame2"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        2.1875,
+        4.6875,
+        47.8125
+      ],
+      "size_m": [
+        2.8125,
+        0.3125,
+        0.3125
+      ],
+      "material": "frame2"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        2.1875,
+        4.6875,
+        48.4375
+      ],
+      "size_m": [
+        2.8125,
+        0.3125,
+        0.3125
+      ],
+      "material": "frame2"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        6.5625,
+        6.5625,
+        49.6875
+      ],
+      "size_m": [
+        0.625,
+        0.625,
+        0.9375
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        6.5625,
+        6.5625,
+        50.625
+      ],
+      "size_m": [
+        0.625,
+        0.625,
+        0.3125
+      ],
+      "material": "frame2"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        7.5,
+        6.5625,
+        49.6875
+      ],
+      "size_m": [
+        0.625,
+        0.625,
+        0.9375
+      ],
+      "material": "roof_unit"
+    },
+    {
+      "kind": "roof_unit",
+      "mass": "main",
+      "position_m": [
+        7.5,
+        6.5625,
+        50.625
+      ],
+      "size_m": [
+        0.625,
+        0.625,
+        0.3125
+      ],
+      "material": "frame2"
+    }
+  ],
+  "approximations": [
+    "Контур, балконы и технические надстройки упрощены по пиксельной сетке."
+  ],
+  "assumptions": [
+    "Северный фасад восстановлен по ритму окон.",
+    "Западный фасад предположен.",
+    "Восточный фасад частично скрыт, окна оценочные.",
+    "Южный фасад адаптирован под жилой вход.",
+    "Размеры и этажность оценены по изображению."
+  ],
+  "gameplay": {
+    "name": {
+      "en": "Arc House",
+      "uk": "Дім з дугою"
+    },
+    "category": "residential/high",
+    "tags": [
+      "residential",
+      "apartment",
+      "highrise"
+    ],
+    "floors": 15,
+    "income": [
+      "high"
+    ],
+    "growable": true,
+    "residents": {
+      "high": 16
+    },
+    "visitors": 2,
+    "reasoning": [
+      "65.6 м² × 15 × 0,75 / 45 м² ≈ 16. Только жильё."
+    ]
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "id": "core:building/industrymodels_fourridge",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "size_px": [
+    128,
+    65,
+    128
+  ],
+  "description_hash": "ca633aabdb4b41de96ba35e091f0bc780c4c15d7c150706235c921aac5df73d1",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 508,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          512,
+          568
+        ],
+        "emissive": [
+          512,
+          568
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 102,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          128,
+          142
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 62,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_hatch",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_wagon",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_pickup",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/industrial_dumpster_lidded",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_compact",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "socket1",
+      "pos_px": [
+        20,
+        40,
+        50
+      ],
+      "tags": []
+    },
+    {
+      "id": "socket2",
+      "pos_px": [
+        20,
+        40,
+        74
+      ],
+      "tags": []
+    },
+    {
+      "id": "socket3",
+      "pos_px": [
+        20,
+        40,
+        98
+      ],
+      "tags": []
+    },
+    {
+      "id": "socket4",
+      "pos_px": [
+        20,
+        40,
+        112
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

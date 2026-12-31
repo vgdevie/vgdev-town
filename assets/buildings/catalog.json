@@ -703,6 +703,130 @@
       }
     },
     {
+      "id": "core:building/industrymodels_batchworks",
+      "footprint": [
+        3,
+        3
+      ],
+      "tags": [
+        "lowrise",
+        "industrial"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Batch Works",
+        "uk": "Змішувальний цех"
+      },
+      "status": "approved",
+      "category": "industrial/light",
+      "size_px": [
+        96,
+        27,
+        96
+      ],
+      "preview": "preview.png",
+      "floors": 2,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 4,
+        "medium": 4,
+        "high": 0
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 8,
+        "visitors": 1,
+        "freight": 4
+      }
+    },
+    {
+      "id": "core:building/industrymodels_fourridge",
+      "footprint": [
+        4,
+        4
+      ],
+      "tags": [
+        "lowrise",
+        "industrial"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Four Ridge Mill",
+        "uk": "Фабрика «Чотири гребені»"
+      },
+      "status": "approved",
+      "category": "industrial/heavy",
+      "size_px": [
+        128,
+        65,
+        128
+      ],
+      "preview": "preview.png",
+      "floors": 4,
+      "growable": true,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 9,
+        "medium": 10,
+        "high": 2
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 21,
+        "visitors": 3,
+        "freight": 9
+      }
+    },
+    {
+      "id": "core:building/industrymodels_signalcenter",
+      "footprint": [
+        4,
+        4
+      ],
+      "tags": [
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Signal Center",
+        "uk": "Центр зв’язку"
+      },
+      "status": "approved",
+      "category": "office/low",
+      "size_px": [
+        128,
+        47,
+        128
+      ],
+      "preview": "preview.png",
+      "floors": 3,
+      "growable": false,
+      "income": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 10,
+        "medium": 59,
+        "high": 27
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 96,
+        "visitors": 12,
+        "freight": 1
+      }
+    },
+    {
       "id": "core:building/korona_high_36",
       "footprint": [
         10,
@@ -742,6 +866,836 @@
         "jobs": 600,
         "visitors": 800,
         "freight": 6
+      }
+    },
+    {
+      "id": "core:building/logistics_4_01_large_160x100",
+      "footprint": [
+        18,
+        14
+      ],
+      "tags": [
+        "industrial",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Solar Freight Depot A",
+        "uk": "Великий логістичний склад А"
+      },
+      "status": "approved",
+      "category": "logistics",
+      "size_px": [
+        576,
+        42,
+        448
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 52,
+        "medium": 25,
+        "high": 3
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 80,
+        "visitors": 12,
+        "freight": 60
+      }
+    },
+    {
+      "id": "core:building/logistics_4_03_medium_120x60",
+      "footprint": [
+        14,
+        10
+      ],
+      "tags": [
+        "industrial",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Medium Warehouse",
+        "uk": "Середній склад"
+      },
+      "status": "approved",
+      "category": "logistics",
+      "size_px": [
+        448,
+        33,
+        320
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 24,
+        "medium": 10,
+        "high": 2
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 36,
+        "visitors": 8,
+        "freight": 48
+      }
+    },
+    {
+      "id": "core:building/logistics_4_04_crossdock_80x50",
+      "footprint": [
+        11,
+        12
+      ],
+      "tags": [
+        "industrial",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Cross-dock Terminal",
+        "uk": "Компактний склад / крос-док"
+      },
+      "status": "approved",
+      "category": "logistics",
+      "size_px": [
+        352,
+        33,
+        384
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 13,
+        "medium": 6,
+        "high": 1
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 20,
+        "visitors": 6,
+        "freight": 60
+      }
+    },
+    {
+      "id": "core:building/logistics_4_05_service_60x40",
+      "footprint": [
+        8,
+        8
+      ],
+      "tags": [
+        "industrial",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Service Warehouse",
+        "uk": "Малий сервісний склад"
+      },
+      "status": "approved",
+      "category": "logistics",
+      "size_px": [
+        256,
+        33,
+        256
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 7,
+        "medium": 4,
+        "high": 1
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 12,
+        "visitors": 4,
+        "freight": 18
+      }
+    },
+    {
+      "id": "core:building/office_industry_5_06_central_office",
+      "footprint": [
+        9,
+        6
+      ],
+      "tags": [
+        "commercial"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Central Office",
+        "uk": "Великий офісний корпус"
+      },
+      "status": "approved",
+      "category": "office/high",
+      "size_px": [
+        288,
+        57,
+        192
+      ],
+      "preview": "preview.png",
+      "floors": 5,
+      "growable": true,
+      "income": [
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 60,
+        "medium": 420,
+        "high": 120
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 600,
+        "visitors": 120,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/office_industry_5_07_business_centre",
+      "footprint": [
+        8,
+        5
+      ],
+      "tags": [
+        "commercial"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Business Centre",
+        "uk": "Середній офісний корпус"
+      },
+      "status": "approved",
+      "category": "office/low",
+      "size_px": [
+        256,
+        47,
+        160
+      ],
+      "preview": "preview.png",
+      "floors": 4,
+      "growable": true,
+      "income": [
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 30,
+        "medium": 210,
+        "high": 60
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 300,
+        "visitors": 60,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/office_industry_5_08_garden_office",
+      "footprint": [
+        7,
+        5
+      ],
+      "tags": [
+        "commercial"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Garden Office",
+        "uk": "Компактний офісний корпус"
+      },
+      "status": "approved",
+      "category": "office/low",
+      "size_px": [
+        224,
+        37,
+        160
+      ],
+      "preview": "preview.png",
+      "floors": 3,
+      "growable": true,
+      "income": [
+        "medium",
+        "high"
+      ],
+      "workers": {
+        "low": 15,
+        "medium": 106,
+        "high": 23
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 144,
+        "visitors": 28,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/office_industry_5_11_energy_station",
+      "footprint": [
+        5,
+        6
+      ],
+      "tags": [
+        "industrial"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Energy Station",
+        "uk": "Енергостанція"
+      },
+      "status": "approved",
+      "category": "industrial/heavy",
+      "size_px": [
+        160,
+        34,
+        192
+      ],
+      "preview": "preview.png",
+      "floors": 1,
+      "growable": false,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 2,
+        "medium": 8,
+        "high": 2
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 12,
+        "visitors": 3,
+        "freight": 6
+      }
+    },
+    {
+      "id": "core:building/ref_single_1",
+      "footprint": [
+        6,
+        5
+      ],
+      "tags": [
+        "industrial",
+        "lowrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Relay Freight Terminal",
+        "uk": "Вантажний термінал «Естафета»"
+      },
+      "status": "approved",
+      "category": "logistics",
+      "size_px": [
+        192,
+        31,
+        160
+      ],
+      "preview": "preview.png",
+      "floors": 3,
+      "growable": true,
+      "income": [
+        "low",
+        "medium"
+      ],
+      "workers": {
+        "low": 5,
+        "medium": 9,
+        "high": 1
+      },
+      "trip_profile": {
+        "residents": 0,
+        "jobs": 15,
+        "visitors": 8,
+        "freight": 24
+      }
+    },
+    {
+      "id": "core:building/residential_12_r01_2x2",
+      "footprint": [
+        2,
+        2
+      ],
+      "tags": [
+        "residential",
+        "apartment"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Corner Court",
+        "uk": "Наріжний дім"
+      },
+      "status": "approved",
+      "category": "residential/medium",
+      "size_px": [
+        64,
+        83,
+        64
+      ],
+      "preview": "preview.png",
+      "floors": 7,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 57
+      },
+      "trip_profile": {
+        "residents": 57,
+        "jobs": 0,
+        "visitors": 6,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/residential_12_r02_2x2",
+      "footprint": [
+        2,
+        2
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Sandstone Terrace",
+        "uk": "Піщана тераса"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        64,
+        121,
+        64
+      ],
+      "preview": "preview.png",
+      "floors": 11,
+      "growable": true,
+      "income": [
+        "high"
+      ],
+      "residents": {
+        "high": 60
+      },
+      "trip_profile": {
+        "residents": 60,
+        "jobs": 4,
+        "visitors": 6,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r03_1x2",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Copper Tower",
+        "uk": "Мідна вежа"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        32,
+        202,
+        64
+      ],
+      "preview": "preview.png",
+      "floors": 19,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 74
+      },
+      "trip_profile": {
+        "residents": 74,
+        "jobs": 4,
+        "visitors": 7,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r04_2x1",
+      "footprint": [
+        2,
+        1
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "White Gallery",
+        "uk": "Біла галерея"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        64,
+        141,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 13,
+      "growable": true,
+      "income": [
+        "high"
+      ],
+      "residents": {
+        "high": 30
+      },
+      "trip_profile": {
+        "residents": 30,
+        "jobs": 4,
+        "visitors": 3,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r05_1x2",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [
+        "residential",
+        "apartment"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Sage House",
+        "uk": "Шавлієвий дім"
+      },
+      "status": "approved",
+      "category": "residential/medium",
+      "size_px": [
+        32,
+        91,
+        64
+      ],
+      "preview": "preview.png",
+      "floors": 8,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 27
+      },
+      "trip_profile": {
+        "residents": 27,
+        "jobs": 0,
+        "visitors": 3,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/residential_12_r06_1x2",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [
+        "residential",
+        "apartment"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Linen Court",
+        "uk": "Лляний двір"
+      },
+      "status": "approved",
+      "category": "residential/medium",
+      "size_px": [
+        32,
+        79,
+        64
+      ],
+      "preview": "preview.png",
+      "floors": 7,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 22
+      },
+      "trip_profile": {
+        "residents": 22,
+        "jobs": 0,
+        "visitors": 2,
+        "freight": 0
+      }
+    },
+    {
+      "id": "core:building/residential_12_r07_1x1",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Silver Steps",
+        "uk": "Срібні сходи"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        32,
+        151,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 14,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 23
+      },
+      "trip_profile": {
+        "residents": 23,
+        "jobs": 4,
+        "visitors": 2,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r08_1x1",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Arc House",
+        "uk": "Дім з дугою"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        32,
+        163,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 15,
+      "growable": true,
+      "income": [
+        "high"
+      ],
+      "residents": {
+        "high": 16
+      },
+      "trip_profile": {
+        "residents": 16,
+        "jobs": 4,
+        "visitors": 2,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r09_1x1",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Rose Pier",
+        "uk": "Рожева вежа"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        32,
+        119,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 11,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 18
+      },
+      "trip_profile": {
+        "residents": 18,
+        "jobs": 4,
+        "visitors": 2,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r10_1x1",
+      "footprint": [
+        1,
+        1
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Amber Frame",
+        "uk": "Бурштинова рама"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        32,
+        141,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 13,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 21
+      },
+      "trip_profile": {
+        "residents": 21,
+        "jobs": 4,
+        "visitors": 2,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r11_2x1",
+      "footprint": [
+        2,
+        1
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "Brick Atrium",
+        "uk": "Цегляний атріум"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        64,
+        143,
+        32
+      ],
+      "preview": "preview.png",
+      "floors": 13,
+      "growable": true,
+      "income": [
+        "high"
+      ],
+      "residents": {
+        "high": 28
+      },
+      "trip_profile": {
+        "residents": 28,
+        "jobs": 4,
+        "visitors": 3,
+        "freight": 1
+      }
+    },
+    {
+      "id": "core:building/residential_12_r12_1x2",
+      "footprint": [
+        1,
+        2
+      ],
+      "tags": [
+        "residential",
+        "apartment",
+        "highrise"
+      ],
+      "version": 1,
+      "name": {
+        "en": "North Link",
+        "uk": "Північна ланка"
+      },
+      "status": "approved",
+      "category": "residential/high",
+      "size_px": [
+        32,
+        120,
+        64
+      ],
+      "preview": "preview.png",
+      "floors": 11,
+      "growable": true,
+      "income": [
+        "medium"
+      ],
+      "residents": {
+        "medium": 38
+      },
+      "trip_profile": {
+        "residents": 38,
+        "jobs": 4,
+        "visitors": 4,
+        "freight": 1
       }
     },
     {

@@ -1,0 +1,26 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r12_1x2",
+  "name": {
+    "en": "North Link",
+    "uk": "Північна ланка"
+  },
+  "status": "approved",
+  "category": "residential/high",
+  "tags": [
+    "residential",
+    "apartment",
+    "highrise"
+  ],
+  "floors": 11,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 38
+  },
+  "trip_profile": {
+    "visitors": 4
+  }
+}

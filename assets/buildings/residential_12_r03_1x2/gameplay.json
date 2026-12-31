@@ -1,0 +1,26 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r03_1x2",
+  "name": {
+    "en": "Copper Tower",
+    "uk": "Мідна вежа"
+  },
+  "status": "approved",
+  "category": "residential/high",
+  "tags": [
+    "residential",
+    "apartment",
+    "highrise"
+  ],
+  "floors": 19,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 74
+  },
+  "trip_profile": {
+    "visitors": 7
+  }
+}

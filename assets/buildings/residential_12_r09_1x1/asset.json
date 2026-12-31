@@ -1,0 +1,87 @@
+{
+  "id": "core:building/residential_12_r09_1x1",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    1,
+    1
+  ],
+  "size_px": [
+    32,
+    119,
+    32
+  ],
+  "description_hash": "9391dd79e5ec6ccf0b1535ac68875c8329a6072bbcf0ee91fbfdf0c1256541c0",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 784,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          464,
+          504
+        ],
+        "emissive": [
+          464,
+          504
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 28,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          116,
+          126
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/roof_ac_compact",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "ac_0",
+      "pos_px": [
+        23,
+        110,
+        12
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

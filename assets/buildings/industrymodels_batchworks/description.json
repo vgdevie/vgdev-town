@@ -1,0 +1,143 @@
+{
+  "id": "core:building/industrymodels_batchworks",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": {
+      "palette": 7
+    },
+    "asphalt": {
+      "palette": 65
+    },
+    "paving": {
+      "palette": 58
+    }
+  },
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "sockets": [
+    {
+      "id": "socket1",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          15,
+          71
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket2",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          25,
+          71
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket3",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          35,
+          71
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket4",
+      "mass": "mill",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          45,
+          71
+        ],
+        "heading": "s"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "asphalt",
+        "rect_px": [
+          4,
+          0,
+          88,
+          92
+        ]
+      },
+      {
+        "material": "paving",
+        "rect_px": [
+          8,
+          0,
+          16,
+          24
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "p0",
+        "kind": "prop",
+        "cell": [
+          1,
+          10
+        ],
+        "heading": "n",
+        "asset": "core:prop/bin_wheelie"
+      },
+      {
+        "id": "p1",
+        "kind": "prop",
+        "cell": [
+          2,
+          10
+        ],
+        "heading": "n",
+        "asset": "core:prop/bin_wheelie"
+      },
+      {
+        "id": "p2",
+        "kind": "prop",
+        "cell": [
+          10,
+          1
+        ],
+        "heading": "n",
+        "asset": "core:prop/bin_wheelie"
+      }
+    ]
+  }
+}

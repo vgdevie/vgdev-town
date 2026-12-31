@@ -1,0 +1,364 @@
+{
+  "id": "core:building/ref_single_1",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": {
+      "palette": 13
+    },
+    "paving": {
+      "palette": 88
+    },
+    "asphalt": {
+      "palette": 102
+    },
+    "paving_2": {
+      "palette": 91
+    },
+    "plaza": {
+      "palette": 91
+    },
+    "gravel": {
+      "palette": 78
+    }
+  },
+  "footprint_tiles": [
+    6,
+    5
+  ],
+  "sockets": [
+    {
+      "id": "ac40",
+      "mass": "hub",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          40,
+          118
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "ac72",
+      "mass": "hub",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          72,
+          118
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "ac104",
+      "mass": "hub",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          104,
+          118
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "ac136",
+      "mass": "hub",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          136,
+          118
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "ac32",
+      "mass": "office",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_twin",
+        "at_px": [
+          32,
+          76
+        ],
+        "heading": "s"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "paving",
+        "rect_px": [
+          12,
+          52,
+          168,
+          104
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          52,
+          4,
+          132,
+          84
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          152,
+          0,
+          32,
+          8
+        ]
+      },
+      {
+        "material": "paving_2",
+        "rect_px": [
+          24,
+          0,
+          16,
+          56
+        ]
+      },
+      {
+        "material": "plaza",
+        "rect_px": [
+          16,
+          40,
+          32,
+          16
+        ]
+      },
+      {
+        "material": "gravel",
+        "rect_px": [
+          8,
+          64,
+          8,
+          24
+        ]
+      },
+      {
+        "material": "gravel",
+        "rect_px": [
+          176,
+          96,
+          8,
+          48
+        ]
+      }
+    ],
+    "props": [
+      {
+        "kind": "parking",
+        "id": "truck_row",
+        "cells": [
+          7,
+          1,
+          12,
+          5
+        ],
+        "vehicle_class": "truck",
+        "aisle": "n",
+        "occupancy": 0.67
+      },
+      {
+        "id": "p1",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          1,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p2",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          1,
+          4
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p3",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          1,
+          7
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p4",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          5,
+          1
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p5",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          5,
+          4
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p6",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          0,
+          12
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p7",
+        "kind": "prop",
+        "asset": "core:prop/tree_poplar",
+        "cell": [
+          0,
+          17
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p8",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          7,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p9",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          9,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p10",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          11,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p11",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          13,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p12",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          15,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p13",
+        "kind": "prop",
+        "asset": "core:prop/shrub_hedge",
+        "cell": [
+          17,
+          0
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p14",
+        "kind": "prop",
+        "asset": "core:prop/bin_dumpster",
+        "cell": [
+          1,
+          8
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p15",
+        "kind": "prop",
+        "asset": "core:prop/bin_dumpster",
+        "cell": [
+          1,
+          9
+        ],
+        "heading": "s"
+      },
+      {
+        "id": "p16",
+        "kind": "prop",
+        "asset": "core:prop/shipping_container_red",
+        "cell": [
+          22,
+          12
+        ],
+        "heading": "e"
+      },
+      {
+        "id": "p17",
+        "kind": "prop",
+        "asset": "core:prop/shipping_container_blue",
+        "cell": [
+          22,
+          15
+        ],
+        "heading": "e"
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r06_1x2",
+  "name": {
+    "en": "Linen Court",
+    "uk": "Лляний двір"
+  },
+  "status": "approved",
+  "category": "residential/medium",
+  "tags": [
+    "residential",
+    "apartment"
+  ],
+  "floors": 7,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 22
+  },
+  "trip_profile": {
+    "visitors": 2
+  }
+}

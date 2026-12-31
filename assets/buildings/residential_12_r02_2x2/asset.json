@@ -1,0 +1,72 @@
+{
+  "id": "core:building/residential_12_r02_2x2",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "size_px": [
+    64,
+    121,
+    64
+  ],
+  "description_hash": "617486945d529a25f8d6df1360783bab8a38027be3b887a2121dbfa7cab7f281",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 1516,
+      "meshes": 3,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          724,
+          780
+        ],
+        "emissive": [
+          724,
+          780
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 28,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          181,
+          195
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [],
+  "sockets": [],
+  "palette": "core"
+}

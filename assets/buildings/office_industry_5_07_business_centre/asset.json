@@ -1,0 +1,141 @@
+{
+  "id": "core:building/office_industry_5_07_business_centre",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    8,
+    5
+  ],
+  "size_px": [
+    256,
+    47,
+    160
+  ],
+  "description_hash": "14c35928e13654846bfa1ad4d1e627f4a5a16a516c920f498799763a6fe3fe8e",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 634,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          596,
+          692
+        ],
+        "emissive": [
+          596,
+          692
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 122,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          149,
+          173
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_hatch",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_wagon",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_pickup",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/planter_long_flowers",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_hedge",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_blossom",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/tree_poplar",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_twin",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "unit_00",
+      "pos_px": [
+        84,
+        40,
+        101
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_01",
+      "pos_px": [
+        106,
+        40,
+        101
+      ],
+      "tags": []
+    },
+    {
+      "id": "unit_02",
+      "pos_px": [
+        128,
+        40,
+        101
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

@@ -1,0 +1,75 @@
+{
+  "files": [
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "3aca681c15bc199f11ebfc72949cc272dda2318dd4568892ac42299f658711e0",
+      "size": 1511,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "65ac726418900c996bb6d9d81ea05eaf6853e7d39b2b0a0b9e501f88f417c382",
+      "size": 44044,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    },
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "56a033833f7e53889db2c78223a1f47161fed7b52e0b43815d6a1e94f92590be",
+      "size": 613708,
+      "used": "metadata"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "8166ebb8cafa59517e1a0436192a7b0ee8324fda05b48495a9b08d515a6db195",
+      "size": 8247,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "63a7660e5ef997d31ff0674e25991ce48acfcbeeada0d3a2e291be04a10dfde6",
+      "size": 1460833,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "lot.json",
+      "entry": "lot.json",
+      "sha256": "3bce74b293e8540aba255c54515a7a931edde5cd040ca8f4c89d68955aec0ea4",
+      "size": 1914,
+      "used": "ignored"
+    },
+    {
+      "file": "roof-props.json",
+      "entry": "roof-props.json",
+      "sha256": "758329a2c61710e1fd8092472e93e9fa579923d98ca2f5f659315963580cfbf4",
+      "size": 716,
+      "used": "ignored"
+    },
+    {
+      "file": "lot_top.png",
+      "entry": "lot_top.png",
+      "sha256": "5f218bcb9aa2a90baa4c9e213a568e3089f003b619190af61a677aad05ecafc2",
+      "size": 1990446,
+      "used": "ignored"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: lot.json.",
+    "Ignored unknown file: roof-props.json.",
+    "Ignored unknown file: lot_top.png.",
+    "Mass \"bay1\" vs sketch_1: notes 3 floor(s), shed; shape 3 floor(s), hip. Kept shape.",
+    "Notes mass \"bay2\" did not match a shape mass.",
+    "Notes mass \"bay3\" did not match a shape mass.",
+    "Notes mass \"bay4\" did not match a shape mass."
+  ],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}

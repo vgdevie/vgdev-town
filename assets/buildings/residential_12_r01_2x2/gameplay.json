@@ -1,0 +1,25 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r01_2x2",
+  "name": {
+    "en": "Corner Court",
+    "uk": "Наріжний дім"
+  },
+  "status": "approved",
+  "category": "residential/medium",
+  "tags": [
+    "residential",
+    "apartment"
+  ],
+  "floors": 7,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 57
+  },
+  "trip_profile": {
+    "visitors": 6
+  }
+}

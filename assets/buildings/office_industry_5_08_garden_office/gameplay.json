@@ -1,0 +1,28 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/office_industry_5_08_garden_office",
+  "name": {
+    "en": "Garden Office",
+    "uk": "Компактний офісний корпус"
+  },
+  "status": "approved",
+  "category": "office/low",
+  "tags": [
+    "commercial"
+  ],
+  "floors": 3,
+  "growable": true,
+  "income": [
+    "medium",
+    "high"
+  ],
+  "workers": {
+    "low": 15,
+    "medium": 106,
+    "high": 23
+  },
+  "trip_profile": {
+    "visitors": 28,
+    "freight": 1
+  }
+}

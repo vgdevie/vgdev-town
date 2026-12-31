@@ -1,0 +1,77 @@
+{
+  "schema": "lot-props/1",
+  "trees": [],
+  "parking": [],
+  "props": [
+    {
+      "id": "p0",
+      "asset": "core:prop/bin_wheelie",
+      "heading": "n",
+      "pos_px": [
+        12,
+        1,
+        84
+      ]
+    },
+    {
+      "id": "p1",
+      "asset": "core:prop/bin_wheelie",
+      "heading": "n",
+      "pos_px": [
+        20,
+        1,
+        84
+      ]
+    },
+    {
+      "id": "p2",
+      "asset": "core:prop/bin_wheelie",
+      "heading": "n",
+      "pos_px": [
+        84,
+        1,
+        12
+      ]
+    },
+    {
+      "id": "roof-socket1",
+      "asset": "core:prop/roof_ac_compact",
+      "pos_px": [
+        15,
+        20,
+        71
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-socket2",
+      "asset": "core:prop/roof_ac_compact",
+      "pos_px": [
+        25,
+        20,
+        71
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-socket3",
+      "asset": "core:prop/roof_ac_compact",
+      "pos_px": [
+        35,
+        20,
+        71
+      ],
+      "heading": "s"
+    },
+    {
+      "id": "roof-socket4",
+      "asset": "core:prop/roof_ac_compact",
+      "pos_px": [
+        45,
+        20,
+        71
+      ],
+      "heading": "s"
+    }
+  ]
+}

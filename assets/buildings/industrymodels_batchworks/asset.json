@@ -1,0 +1,118 @@
+{
+  "id": "core:building/industrymodels_batchworks",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    3,
+    3
+  ],
+  "size_px": [
+    96,
+    27,
+    96
+  ],
+  "description_hash": "1d8b87fc74ed5107c8c64d6f6a37d49b377837e30be610af186cc34e54ffc852",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 530,
+      "meshes": 4,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          428,
+          460
+        ],
+        "emissive": [
+          428,
+          460
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 50,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          107,
+          115
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 26,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "core:prop/bin_wheelie",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_ac_compact",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "socket1",
+      "pos_px": [
+        15,
+        20,
+        71
+      ],
+      "tags": []
+    },
+    {
+      "id": "socket2",
+      "pos_px": [
+        25,
+        20,
+        71
+      ],
+      "tags": []
+    },
+    {
+      "id": "socket3",
+      "pos_px": [
+        35,
+        20,
+        71
+      ],
+      "tags": []
+    },
+    {
+      "id": "socket4",
+      "pos_px": [
+        45,
+        20,
+        71
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

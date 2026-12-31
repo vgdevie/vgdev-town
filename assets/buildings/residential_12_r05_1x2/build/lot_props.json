@@ -1,0 +1,17 @@
+{
+  "schema": "lot-props/1",
+  "trees": [],
+  "parking": [],
+  "props": [
+    {
+      "id": "roof-ac_0",
+      "asset": "core:prop/roof_ac_compact",
+      "pos_px": [
+        14,
+        80,
+        17
+      ],
+      "heading": "n"
+    }
+  ]
+}

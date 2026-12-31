@@ -1,0 +1,71 @@
+{
+  "files": [
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "3e8c92149b4140e244a87aed50c1d68e429e37ff226634b0b571783c712c0282",
+      "size": 534240,
+      "used": "metadata"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "70d1c2a8abbd104dbfd8483c62f877ec9a3235782c15e9df7a9ecef603a6fe9a",
+      "size": 1277156,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "lot_top.png",
+      "entry": "lot_top.png",
+      "sha256": "104967caea6c6fabd5a0d1e0ff38feeb057d2c1b7a25418a92f97a835d222466",
+      "size": 2065868,
+      "used": "ignored"
+    },
+    {
+      "file": "lot.json",
+      "entry": "lot.json",
+      "sha256": "2c5d17b9f35181cdbcf3cd3e68077566387e9552672681059ead63f7ae96d41a",
+      "size": 16749,
+      "used": "ignored"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "260abbe445865eb806e206536c9a1fd6df845e52ba0f3cb6c817db9c6f57035a",
+      "size": 12063,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "roof-props.json",
+      "entry": "roof-props.json",
+      "sha256": "dcfc42ee8a21b2803cb59ebfde9692d84d8cf56caf3f295c699390fc75e2845d",
+      "size": 33211,
+      "used": "ignored"
+    },
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "07e382a78e2bc753e74a77131155afe1038bdc4ff5eb3f1b7455c82be1828f8e",
+      "size": 374,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "1d9d032d53886292c32828761f2c64afa23e72ffabf355f47b7bae148c32efd0",
+      "size": 30644,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: lot_top.png.",
+    "Ignored unknown file: lot.json.",
+    "Ignored unknown file: roof-props.json."
+  ],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}

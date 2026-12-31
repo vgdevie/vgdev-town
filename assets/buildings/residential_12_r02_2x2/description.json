@@ -1,0 +1,43 @@
+{
+  "id": "core:building/residential_12_r02_2x2",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": {
+      "palette": 63
+    },
+    "plaza": {
+      "palette": 47
+    }
+  },
+  "footprint_tiles": [
+    2,
+    2
+  ],
+  "sockets": [],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [
+      {
+        "material": "plaza",
+        "rect_px": [
+          24,
+          0,
+          16,
+          6
+        ]
+      }
+    ],
+    "props": []
+  }
+}

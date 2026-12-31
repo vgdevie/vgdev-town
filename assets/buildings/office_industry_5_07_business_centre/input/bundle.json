@@ -1,0 +1,71 @@
+{
+  "files": [
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "c17eedfa3975bbbd894a1653d4e845b120db3f7b5a6f4fb286a6528106adb288",
+      "size": 625480,
+      "used": "metadata"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "159acdf9ce0b63489b5e5694b6e4044cf9ebb438ab2dcdd1deef08cb003a3a0a",
+      "size": 1358599,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "lot_top.png",
+      "entry": "lot_top.png",
+      "sha256": "89f8059a13d7f801cb7285e3b8d5c242ad95544159d9062890df032fcc5b163b",
+      "size": 1268401,
+      "used": "ignored"
+    },
+    {
+      "file": "lot.json",
+      "entry": "lot.json",
+      "sha256": "816d0ee7f25dbf4a700ade746877bfe8f1a0316917b27d618187fb8b8073c78f",
+      "size": 7297,
+      "used": "ignored"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "7f55655cb71c97ee006dcd14a0271864f392e59491acd71cafb8d2bc691d6ba4",
+      "size": 12222,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "roof-props.json",
+      "entry": "roof-props.json",
+      "sha256": "3a1e845b60b915d8853950f03b9a0a9a0b62ee2408cf9c56bfee32f886786c9a",
+      "size": 531,
+      "used": "ignored"
+    },
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "5ed0b08814c34815c5237d0ba7557266c53751289b8f73b60c12a8df7f830a13",
+      "size": 366,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "78d7cc35b1abe827bcd48bde6152b70c124e638239a0691eef1d27ffb5fec32b",
+      "size": 32140,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: lot_top.png.",
+    "Ignored unknown file: lot.json.",
+    "Ignored unknown file: roof-props.json."
+  ],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}

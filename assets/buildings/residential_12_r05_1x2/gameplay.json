@@ -1,0 +1,25 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r05_1x2",
+  "name": {
+    "en": "Sage House",
+    "uk": "Шавлієвий дім"
+  },
+  "status": "approved",
+  "category": "residential/medium",
+  "tags": [
+    "residential",
+    "apartment"
+  ],
+  "floors": 8,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 27
+  },
+  "trip_profile": {
+    "visitors": 3
+  }
+}

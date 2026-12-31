@@ -1,0 +1,28 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/office_industry_5_07_business_centre",
+  "name": {
+    "en": "Business Centre",
+    "uk": "Середній офісний корпус"
+  },
+  "status": "approved",
+  "category": "office/low",
+  "tags": [
+    "commercial"
+  ],
+  "floors": 4,
+  "growable": true,
+  "income": [
+    "medium",
+    "high"
+  ],
+  "workers": {
+    "low": 30,
+    "medium": 210,
+    "high": 60
+  },
+  "trip_profile": {
+    "visitors": 60,
+    "freight": 1
+  }
+}

@@ -1,0 +1,237 @@
+{
+  "id": "core:building/industrymodels_signalcenter",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "grass": {
+      "palette": 9
+    },
+    "plaza": {
+      "palette": 91
+    },
+    "asphalt": {
+      "palette": 70
+    }
+  },
+  "footprint_tiles": [
+    4,
+    4
+  ],
+  "sockets": [
+    {
+      "id": "socket1",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          16,
+          26
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket2",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          16,
+          42
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket3",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          16,
+          58
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket4",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          16,
+          74
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket5",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_antenna_dish",
+        "at_px": [
+          52,
+          52
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket6",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_antenna_dish",
+        "at_px": [
+          84,
+          70
+        ],
+        "heading": "s"
+      }
+    },
+    {
+      "id": "socket7",
+      "mass": "signal",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_antenna_dish",
+        "at_px": [
+          110,
+          60
+        ],
+        "heading": "s"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "grass",
+    "surfaces": [
+      {
+        "material": "plaza",
+        "rect_px": [
+          8,
+          0,
+          112,
+          80
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          0,
+          0,
+          8,
+          120
+        ]
+      },
+      {
+        "material": "asphalt",
+        "rect_px": [
+          8,
+          88,
+          112,
+          32
+        ]
+      }
+    ],
+    "props": [
+      {
+        "id": "staff",
+        "kind": "parking",
+        "cells": [
+          3,
+          13,
+          10,
+          2
+        ],
+        "vehicle_class": "car",
+        "aisle": "s",
+        "occupancy": 0.65
+      },
+      {
+        "id": "p1",
+        "kind": "prop",
+        "cell": [
+          2,
+          0
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p2",
+        "kind": "prop",
+        "cell": [
+          3,
+          0
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p3",
+        "kind": "prop",
+        "cell": [
+          4,
+          0
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p4",
+        "kind": "prop",
+        "cell": [
+          5,
+          0
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p5",
+        "kind": "prop",
+        "cell": [
+          13,
+          0
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      },
+      {
+        "id": "p6",
+        "kind": "prop",
+        "cell": [
+          14,
+          0
+        ],
+        "heading": "n",
+        "asset": "core:prop/shrub_round"
+      }
+    ]
+  }
+}

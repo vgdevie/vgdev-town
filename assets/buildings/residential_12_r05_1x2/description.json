@@ -1,0 +1,58 @@
+{
+  "id": "core:building/residential_12_r05_1x2",
+  "schema": "building-description/1",
+  "class": {
+    "type": "unknown",
+    "subtype": "unknown",
+    "era": "unknown",
+    "region_style": "unknown"
+  },
+  "colors": {
+    "paving": {
+      "palette": 63
+    },
+    "plaza": {
+      "palette": 47
+    }
+  },
+  "footprint_tiles": [
+    1,
+    2
+  ],
+  "sockets": [
+    {
+      "id": "ac_0",
+      "mass": "main",
+      "on": "roof",
+      "tags": [],
+      "prop": {
+        "asset": "core:prop/roof_ac_compact",
+        "at_px": [
+          14,
+          17
+        ],
+        "heading": "n"
+      }
+    }
+  ],
+  "confidence": {},
+  "geometry": {
+    "source": "model",
+    "model": "input/visual.glb"
+  },
+  "lot": {
+    "ground": "paving",
+    "surfaces": [
+      {
+        "material": "plaza",
+        "rect_px": [
+          8,
+          0,
+          16,
+          6
+        ]
+      }
+    ],
+    "props": []
+  }
+}

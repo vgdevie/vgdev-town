@@ -1,0 +1,28 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/office_industry_5_11_energy_station",
+  "name": {
+    "en": "Energy Station",
+    "uk": "Енергостанція"
+  },
+  "status": "approved",
+  "category": "industrial/heavy",
+  "tags": [
+    "industrial"
+  ],
+  "floors": 1,
+  "growable": false,
+  "income": [
+    "low",
+    "medium"
+  ],
+  "workers": {
+    "low": 2,
+    "medium": 8,
+    "high": 2
+  },
+  "trip_profile": {
+    "visitors": 3,
+    "freight": 6
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r11_2x1",
+  "name": {
+    "en": "Brick Atrium",
+    "uk": "Цегляний атріум"
+  },
+  "status": "approved",
+  "category": "residential/high",
+  "tags": [
+    "residential",
+    "apartment",
+    "highrise"
+  ],
+  "floors": 13,
+  "growable": true,
+  "income": [
+    "high"
+  ],
+  "residents": {
+    "high": 28
+  },
+  "trip_profile": {
+    "visitors": 3
+  }
+}

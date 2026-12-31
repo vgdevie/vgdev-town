@@ -1,0 +1,30 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/industrymodels_fourridge",
+  "name": {
+    "en": "Four Ridge Mill",
+    "uk": "Фабрика «Чотири гребені»"
+  },
+  "status": "approved",
+  "category": "industrial/heavy",
+  "tags": [
+    "lowrise",
+    "industrial"
+  ],
+  "floors": 4,
+  "growable": true,
+  "income": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "workers": {
+    "low": 9,
+    "medium": 10,
+    "high": 2
+  },
+  "trip_profile": {
+    "visitors": 3,
+    "freight": 9
+  }
+}

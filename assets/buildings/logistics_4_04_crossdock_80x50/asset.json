@@ -1,0 +1,290 @@
+{
+  "id": "core:building/logistics_4_04_crossdock_80x50",
+  "version": 1,
+  "category": "building",
+  "footprint_tiles": [
+    11,
+    12
+  ],
+  "size_px": [
+    352,
+    33,
+    384
+  ],
+  "description_hash": "e2c0221c7f5b2166bcb467013db65d1208c6fa273872947ab84677b336f9a4cf",
+  "generator_version": "0.0.0",
+  "geometry_source": "model",
+  "modules_version": "0.5.0",
+  "facades": [
+    "n",
+    "e",
+    "s",
+    "w",
+    "roof"
+  ],
+  "slope_shape": null,
+  "tags": [
+    "unknown",
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "lods": [
+    {
+      "node": "LOD0",
+      "tris": 1150,
+      "meshes": 6,
+      "materials": 2,
+      "textures": {
+        "albedo": [
+          732,
+          852
+        ],
+        "emissive": [
+          732,
+          852
+        ]
+      }
+    },
+    {
+      "node": "LOD1",
+      "tris": 240,
+      "meshes": 2,
+      "materials": 2,
+      "textures": {
+        "facade": [
+          183,
+          213
+        ]
+      }
+    },
+    {
+      "node": "LOD2",
+      "tris": 14,
+      "meshes": 1,
+      "materials": 1,
+      "textures": {}
+    }
+  ],
+  "lot_props": [
+    {
+      "prop": "car_a",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_hatch",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_b",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_wagon",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "car_pickup",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "truck",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "truck_tent",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "truck_container",
+      "far": "lod1_instances"
+    },
+    {
+      "prop": "core:prop/shrub_hedge",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_round",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/shrub_blossom",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/planter_long_grass",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/planter_square_flowers",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/planter_long_flowers",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/pallet_stack",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/pallet_boxes",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/pallet_wrapped",
+      "far": "silhouette"
+    },
+    {
+      "prop": "core:prop/roof_solar_pair",
+      "far": "silhouette"
+    }
+  ],
+  "sockets": [
+    {
+      "id": "solar_00",
+      "pos_px": [
+        48,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_01",
+      "pos_px": [
+        48,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_02",
+      "pos_px": [
+        80,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_03",
+      "pos_px": [
+        80,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_04",
+      "pos_px": [
+        112,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_05",
+      "pos_px": [
+        112,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_06",
+      "pos_px": [
+        144,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_07",
+      "pos_px": [
+        144,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_08",
+      "pos_px": [
+        176,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_09",
+      "pos_px": [
+        176,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_10",
+      "pos_px": [
+        208,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_11",
+      "pos_px": [
+        208,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_12",
+      "pos_px": [
+        240,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_13",
+      "pos_px": [
+        240,
+        30,
+        252
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_14",
+      "pos_px": [
+        272,
+        30,
+        132
+      ],
+      "tags": []
+    },
+    {
+      "id": "solar_15",
+      "pos_px": [
+        272,
+        30,
+        252
+      ],
+      "tags": []
+    }
+  ],
+  "palette": "core"
+}

@@ -1,0 +1,71 @@
+{
+  "files": [
+    {
+      "file": "building_ref.blend",
+      "entry": "building_ref.blend",
+      "sha256": "4fe552857bf2fb70efe89d6b950f0a8537d234978c61044bce3ed3250e4c5ce6",
+      "size": 566516,
+      "used": "metadata"
+    },
+    {
+      "file": "iso.png",
+      "entry": "iso.png",
+      "sha256": "9c2880cd88eaa516a7deadbb1682547ab161cf38e76ba04aeb012e127ab1f52e",
+      "size": 1250358,
+      "used": "image",
+      "archived_file": "iso.png"
+    },
+    {
+      "file": "lot_top.png",
+      "entry": "lot_top.png",
+      "sha256": "e0dbba416e79558cf435918f28db9e84ab55496e30d7a87106bef084c4f25d08",
+      "size": 1585105,
+      "used": "ignored"
+    },
+    {
+      "file": "lot.json",
+      "entry": "lot.json",
+      "sha256": "b5659763eead7403c9e4778ee97d0bf3d9175fb7dc1418a0491ac6db5d48f13e",
+      "size": 7096,
+      "used": "ignored"
+    },
+    {
+      "file": "notes.json",
+      "entry": "notes.json",
+      "sha256": "1deca44ab52d87c6afd303fc709e300b56154c386b9796e19bef0da8c59695d5",
+      "size": 5812,
+      "used": "notes",
+      "archived_file": "notes.json"
+    },
+    {
+      "file": "roof-props.json",
+      "entry": "roof-props.json",
+      "sha256": "0306f0fe3c382e73f104178d14c83a54f5928c201644e8c0b3b69feb5ad99060",
+      "size": 741,
+      "used": "ignored"
+    },
+    {
+      "file": "shape.obj",
+      "entry": "shape.obj",
+      "sha256": "1921efa137e777ec1bdcfb71d07c84572874c24d823f7ed059f9feefb19a7620",
+      "size": 362,
+      "used": "shape",
+      "archived_file": "shape.obj"
+    },
+    {
+      "file": "visual.glb",
+      "entry": "visual.glb",
+      "sha256": "444d671290975e88914dbfcd1bd8089c3b40f27e7e6ebde15e51feafb199a7d5",
+      "size": 13344,
+      "used": "stored",
+      "archived_file": "visual.glb"
+    }
+  ],
+  "warnings": [
+    "Ignored unknown file: lot_top.png.",
+    "Ignored unknown file: lot.json.",
+    "Ignored unknown file: roof-props.json."
+  ],
+  "footprint_hint": true,
+  "input_image": "iso.png"
+}

@@ -1,0 +1,461 @@
+{
+  "schema": "building-ref-notes/1",
+  "footprint_tiles": [
+    6,
+    5
+  ],
+  "main_facade": "s",
+  "masses": [
+    {
+      "name": "hub",
+      "bbox_m": [
+        5.0,
+        27.5,
+        50.0,
+        20.0
+      ],
+      "floors": 3,
+      "roof": {
+        "type": "flat"
+      }
+    },
+    {
+      "name": "office",
+      "bbox_m": [
+        5.0,
+        17.5,
+        10.0,
+        10.0
+      ],
+      "floors": 2,
+      "roof": {
+        "type": "flat"
+      }
+    }
+  ],
+  "facades": {
+    "s": {
+      "bays": [
+        5,
+        5,
+        4
+      ],
+      "notes": "Диспетчерская и четыре пронумерованных дока"
+    },
+    "w": {
+      "bays": [
+        6,
+        6,
+        4
+      ],
+      "notes": "Стекло офиса и стрелки склада"
+    },
+    "n": {
+      "bays": [
+        10,
+        10,
+        10
+      ],
+      "notes": "Ритм панелей и верхние окна"
+    },
+    "e": {
+      "bays": [
+        6,
+        6,
+        4
+      ],
+      "notes": "Ленточное остекление под карнизом"
+    }
+  },
+  "materials": [
+    {
+      "role": "wall_main",
+      "hex": "#cdd5d6"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#a5b4bd"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#ecefe8"
+    },
+    {
+      "role": "wall_main",
+      "hex": "#798e9c"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#16405a"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#f47a31"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#ffbd49"
+    },
+    {
+      "role": "wall_accent",
+      "hex": "#225975"
+    },
+    {
+      "role": "frame",
+      "hex": "#192f42"
+    },
+    {
+      "role": "glass",
+      "hex": "#62b4ce"
+    },
+    {
+      "role": "glass",
+      "hex": "#4284a6"
+    },
+    {
+      "role": "door",
+      "hex": "#486377"
+    },
+    {
+      "role": "door",
+      "hex": "#344c61"
+    },
+    {
+      "role": "plinth",
+      "hex": "#35475a"
+    },
+    {
+      "role": "roof",
+      "hex": "#94a6b1"
+    },
+    {
+      "role": "roof",
+      "hex": "#788e9d"
+    },
+    {
+      "role": "roof",
+      "hex": "#bac6cc"
+    },
+    {
+      "role": "roof",
+      "hex": "#5b7283"
+    },
+    {
+      "role": "canopy",
+      "hex": "#f47a31"
+    },
+    {
+      "role": "canopy",
+      "hex": "#214660"
+    },
+    {
+      "role": "parapet",
+      "hex": "#486278"
+    }
+  ],
+  "details": [
+    {
+      "kind": "parapet",
+      "mass": "hub",
+      "position_m": [
+        5.0,
+        27.5,
+        9.375
+      ],
+      "size_m": [
+        50.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "hub",
+      "position_m": [
+        5.0,
+        47.1875,
+        9.375
+      ],
+      "size_m": [
+        50.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "hub",
+      "position_m": [
+        5.0,
+        27.8125,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        19.375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "hub",
+      "position_m": [
+        54.6875,
+        27.8125,
+        9.375
+      ],
+      "size_m": [
+        0.3125,
+        19.375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        18.125,
+        25.3125,
+        5.0
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        18.125,
+        25.3125,
+        5.3125
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy.001",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        25.625,
+        25.3125,
+        5.0
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        25.625,
+        25.3125,
+        5.3125
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy.001",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        33.125,
+        25.3125,
+        5.0
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        33.125,
+        25.3125,
+        5.3125
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy.001",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        40.625,
+        25.3125,
+        5.0
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy",
+      "side": "s"
+    },
+    {
+      "kind": "canopy",
+      "mass": "hub",
+      "position_m": [
+        40.625,
+        25.3125,
+        5.3125
+      ],
+      "size_m": [
+        6.25,
+        2.1875,
+        0.3125
+      ],
+      "material": "canopy.001",
+      "side": "s"
+    },
+    {
+      "kind": "parapet",
+      "mass": "office",
+      "position_m": [
+        5.0,
+        17.5,
+        6.25
+      ],
+      "size_m": [
+        10.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "office",
+      "position_m": [
+        5.0,
+        27.1875,
+        6.25
+      ],
+      "size_m": [
+        10.0,
+        0.3125,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "office",
+      "position_m": [
+        5.0,
+        17.8125,
+        6.25
+      ],
+      "size_m": [
+        0.3125,
+        9.375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "parapet",
+      "mass": "office",
+      "position_m": [
+        14.6875,
+        17.8125,
+        6.25
+      ],
+      "size_m": [
+        0.3125,
+        9.375,
+        0.3125
+      ],
+      "material": "parapet"
+    },
+    {
+      "kind": "canopy",
+      "mass": "office",
+      "position_m": [
+        6.875,
+        15.625,
+        2.8125
+      ],
+      "size_m": [
+        6.25,
+        1.875,
+        0.3125
+      ],
+      "material": "canopy.001",
+      "side": "s"
+    }
+  ],
+  "approximations": [
+    "Высота склада эквивалентна трём этажам. Внутри один высокий зал.",
+    "Ворота, швы, световые полосы крыши и номера нарисованы на текстуре."
+  ],
+  "assumptions": [
+    "Юг — четыре дока и вход в офис",
+    "Запад — знак в виде стрелок",
+    "Восток — боковые окна",
+    "Север — техническая стена с окнами",
+    "Все цвета и размеры выбраны без фото."
+  ],
+  "gameplay": {
+    "name": {
+      "en": "Relay Freight Terminal",
+      "uk": "Вантажний термінал «Естафета»"
+    },
+    "category": "logistics",
+    "tags": [
+      "industrial",
+      "lowrise"
+    ],
+    "floors": 3,
+    "income": [
+      "low",
+      "medium"
+    ],
+    "growable": true,
+    "workers": {
+      "low": 5,
+      "medium": 9,
+      "high": 1
+    },
+    "visitors": 8,
+    "freight": 24,
+    "reasoning": [
+      "Склад 1000 м² × 0,75 / 150 = 5 работников. Офис 200 м² × 0,75 / 15 = 10.",
+      "Четыре дока по шесть рейсов в сутки, по два посетителя на док."
+    ]
+  }
+}

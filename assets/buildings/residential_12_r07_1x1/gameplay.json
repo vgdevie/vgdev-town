@@ -1,0 +1,26 @@
+{
+  "schema": "building-gameplay/1",
+  "id": "core:building/residential_12_r07_1x1",
+  "name": {
+    "en": "Silver Steps",
+    "uk": "Срібні сходи"
+  },
+  "status": "approved",
+  "category": "residential/high",
+  "tags": [
+    "residential",
+    "apartment",
+    "highrise"
+  ],
+  "floors": 14,
+  "growable": true,
+  "income": [
+    "medium"
+  ],
+  "residents": {
+    "medium": 23
+  },
+  "trip_profile": {
+    "visitors": 2
+  }
+}
