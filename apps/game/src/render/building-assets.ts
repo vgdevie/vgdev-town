@@ -618,6 +618,54 @@ export function validateLod1MaterialBudget(
   }
 }
 
+/**
+ * Merges static LOD0 meshes that share a material, so one building costs a few
+ * draw calls that instancing then shares across every copy of the asset.
+ * Lot surfaces stay apart because they never cast shadows.
+ */
+export function mergeLod0Meshes(
+  root: TransformNode,
+  meshes: readonly Mesh[],
+): { sourceMeshes: Mesh[]; mergedMeshes: Mesh[] } {
+  const groups = new Map<string, Mesh[]>();
+  for (const mesh of meshes) {
+    if (mesh.getChildren().length > 0 || !mesh.material) continue;
+    const key = [
+      mesh.material.uniqueId,
+      mesh.name.startsWith("lot_"),
+      mesh.sideOrientation,
+      mesh.useVertexColors,
+      mesh.hasVertexAlpha,
+      mesh.getVerticesDataKinds().sort().join(),
+    ].join("|");
+    const group = groups.get(key);
+    if (group) group.push(mesh);
+    else groups.set(key, [mesh]);
+  }
+  const sourceMeshes: Mesh[] = [];
+  const mergedMeshes: Mesh[] = [];
+  for (const group of groups.values()) {
+    // Babylon bakes a mirrored single mesh without flipping its faces.
+    if (group.length < 2) continue;
+    const { useVertexColors, hasVertexAlpha } = group[0];
+    const lot = group[0].name.startsWith("lot_");
+    const merged = Mesh.MergeMeshes(group, true, true, undefined, false, false);
+    if (!merged) throw new Error("Could not merge building LOD0 meshes.");
+    const rootInverse = root.computeWorldMatrix(true).clone();
+    rootInverse.invert();
+    merged.bakeTransformIntoVertices(rootInverse);
+    merged.parent = root;
+    merged.name = `${lot ? "lot" : "mass"}_merged-${mergedMeshes.length}`;
+    merged.useVertexColors = useVertexColors;
+    merged.hasVertexAlpha = hasVertexAlpha;
+    merged.isPickable = false;
+    root.getScene().removeMesh(merged, true);
+    sourceMeshes.push(...group);
+    mergedMeshes.push(merged);
+  }
+  return { sourceMeshes, mergedMeshes };
+}
+
 function mergeLod1MeshGroup(
   root: TransformNode,
   meshes: readonly Mesh[],
@@ -706,17 +754,41 @@ export class LotPropTemplates {
     StandardMaterial
   >();
 
+  /**
+   * With `instanceLayerMask` placements are hardware instances of the shared
+   * templates, so repeated trees, props and cars batch into one draw call.
+   */
   constructor(
     private readonly scene: Scene,
     private readonly simplified = false,
     private readonly preview?: "day" | "night",
+    private readonly instanceLayerMask?: number,
   ) {}
 
-  createTree(name: string, parent: TransformNode | null): Mesh {
+  createTree(name: string, parent: TransformNode | null): AbstractMesh {
     this.tree ??= createTreeTemplate(this.scene, this.simplified);
-    const mesh = this.tree.clone(name, parent);
-    mesh.setEnabled(true);
+    const mesh = this.place(this.tree, name, parent);
     mesh.isVisible = true;
+    return mesh;
+  }
+
+  private place(
+    template: Mesh,
+    name: string,
+    parent: TransformNode | null,
+    unique = false,
+  ): AbstractMesh {
+    const mask = this.instanceLayerMask;
+    if (mask !== undefined && !unique && template.getTotalVertices() > 0) {
+      // Instances take lights and shadow receiving from their source.
+      template.layerMask |= mask;
+      template.receiveShadows = true;
+      const instance = template.createInstance(name);
+      instance.parent = parent;
+      return instance;
+    }
+    const mesh = template.clone(name, parent);
+    mesh.setEnabled(true);
     return mesh;
   }
 
@@ -725,7 +797,7 @@ export class LotPropTemplates {
     model: string,
     parent: TransformNode | null,
     seed = 0,
-  ): Mesh {
+  ): AbstractMesh {
     const index = vehicleShapeIndex(model);
     const { paint, cab } = vehiclePaint(index, seed);
     const key = `${model}:${paint.toHexString()}:${cab.toHexString()}`;
@@ -734,13 +806,17 @@ export class LotPropTemplates {
       template = createVehicleModel(this.scene, model, this.simplified, seed);
       this.vehicles.set(key, template);
     }
-    const mesh = template.clone(name, parent);
-    mesh.setEnabled(true);
-    return mesh;
+    return this.place(template, name, parent);
   }
 
-  createProp(name: string, asset: string, parent: TransformNode | null): Mesh {
-    const mesh = this.propTemplate(asset).clone(name, parent);
+  /** `unique` returns a separate mesh, for use as a thin-instance source. */
+  createProp(
+    name: string,
+    asset: string,
+    parent: TransformNode | null,
+    unique = false,
+  ): AbstractMesh {
+    const mesh = this.place(this.propTemplate(asset), name, parent, unique);
     const effect = propCatalogEntry(asset)?.effect;
     if (!this.simplified && effect) {
       if (!this.effects) {
@@ -750,7 +826,6 @@ export class LotPropTemplates {
       }
       this.effects.attach(mesh, effect);
     }
-    mesh.setEnabled(true);
     return mesh;
   }
 
@@ -829,8 +904,8 @@ export function placeLotProps(
   headingAngle: (side: Side) => number,
   parent: TransformNode | null,
   prefix: string,
-): Mesh[] {
-  const meshes: Mesh[] = [];
+): AbstractMesh[] {
+  const meshes: AbstractMesh[] = [];
   for (const [index, tree] of (props.trees ?? []).entries()) {
     const name = `${prefix}-tree-${index}`;
     const mesh = templates.createTree(name, parent);

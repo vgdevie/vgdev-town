@@ -16,9 +16,18 @@ describe("PerfRecorder", () => {
 
     expect(recorder.stop().split("\n")).toEqual([
       '# gpu=Adreno, "740"',
-      "t_s,fps,frames,slow_frames,render_ms_avg,render_ms_max,frame_ms_avg,frame_ms_max,view_h_m,note,sparse",
-      '0.1,30,3,2,4,6,50,50,640,"a,b",1',
-      "0.2,10,1,1,1,1,50,50,320.12,,0",
+      "# recording_frame_ms_p50=50",
+      "# recording_frame_ms_p95=50",
+      "# recording_frame_ms_p99=50",
+      "# recording_frames_gt16_7ms=3",
+      "# recording_frames_gt33_3ms=3",
+      "# recording_frames_gt50ms=0",
+      "# recording_frames_gt100ms=0",
+      "# recording_frame_intervals=3",
+      "# recording_percentile_bucket_ms=0.5",
+      "t_s,fps,frames,slow_frames,render_ms_avg,render_ms_max,frame_ms_avg,frame_ms_max,frame_ms_p50,frame_ms_p95,frame_ms_p99,frames_gt16_7ms,frames_gt33_3ms,frames_gt50ms,frames_gt100ms,view_h_m,note,sparse",
+      '0.1,30,3,2,4,6,50,50,50,50,50,2,2,0,0,640,"a,b",1',
+      "0.2,10,1,1,1,1,50,50,50,50,50,1,1,0,0,320.12,,0",
     ]);
     expect(recorder.recording).toBe(false);
   });
@@ -100,11 +109,55 @@ describe("PerfRecorder", () => {
       recorder.frame(time);
       recorder.sample(time, { i: time });
     }
-    expect(recorder.stop().split("\n")).toEqual([
-      "# dropped_oldest_samples=1",
-      "t_s,fps,frames,slow_frames,i",
-      "0,1000,1,0,2",
-      "0,1000,1,0,3",
+    const lines = recorder.stop().split("\n");
+    expect(lines[0]).toBe("# dropped_oldest_samples=1");
+    // The whole-recording summary still covers the dropped row.
+    expect(lines).toContain("# recording_frame_intervals=2");
+    expect(lines.filter((line) => !line.startsWith("#"))).toEqual([
+      "t_s,fps,frames,slow_frames,frame_ms_p50,frame_ms_p95,frame_ms_p99,frames_gt16_7ms,frames_gt33_3ms,frames_gt50ms,frames_gt100ms,i",
+      "0,1000,1,0,1,1,1,0,0,0,0,2",
+      "0,1000,1,0,1,1,1,0,0,0,0,3",
     ]);
+  });
+
+  it("reports interval and whole-recording percentiles and slow frame counts", () => {
+    const recorder = new PerfRecorder(1000, 10, 33);
+    recorder.start(0);
+    let now = 0;
+    recorder.frame(now);
+    // 96 frames of 10 ms, then one each of 20, 40, 60 and 2000 ms.
+    for (const ms of [...Array<number>(96).fill(10), 20, 40, 60, 2000]) {
+      now += ms;
+      recorder.frame(now);
+    }
+    recorder.sample(now, {});
+    recorder.frame((now += 5));
+    recorder.sample(now, {});
+
+    const lines = recorder.stop().split("\n");
+    const header = lines.find((line) => line.startsWith("t_s"))!.split(",");
+    const rows = lines.slice(-2).map((line) => {
+      const cells = line.split(",");
+      return Object.fromEntries(header.map((name, i) => [name, cells[i]]));
+    });
+    expect(rows[0]).toMatchObject({
+      frame_ms_p50: "10",
+      frame_ms_p95: "10",
+      frame_ms_p99: "60",
+      frames_gt16_7ms: "4",
+      frames_gt33_3ms: "3",
+      frames_gt50ms: "2",
+      frames_gt100ms: "1",
+    });
+    expect(rows[1]).toMatchObject({
+      frame_ms_p99: "5",
+      frames_gt16_7ms: "0",
+    });
+    expect(lines).toContain("# recording_frame_ms_p50=10");
+    expect(lines).toContain("# recording_frame_ms_p99=60");
+    expect(lines).toContain("# recording_frames_gt100ms=1");
+
+    recorder.start(0);
+    expect(recorder.stop()).toBe("");
   });
 });

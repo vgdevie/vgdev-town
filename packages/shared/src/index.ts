@@ -3,6 +3,9 @@
 export const STREAMING_FRAME = {
   buildingMs: 3,
   natureMs: 2,
+  /** While a loading screen covers the city, apply more per frame to finish sooner. */
+  loadingBuildingMs: 10,
+  loadingNatureMs: 6,
   hiddenRenderIntervalMs: 200,
 } as const;
 

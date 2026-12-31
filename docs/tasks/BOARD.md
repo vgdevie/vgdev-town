@@ -142,6 +142,7 @@
 | [M6-19](A-engine/M6-19.md) | Карточка здания | A | agent | C-60, C-64 | standard | review |
 | [M6-20](A-engine/M6-20.md) | Белый мир: режим рендера для информационных слоёв | A | agent | — | heavy | review |
 | [M6-21](A-engine/M6-21.md) | Диагностические фазы создания обычного мира в Worker и Rec | A | agent | — | standard | review |
+| [M6-22](A-engine/M6-22.md) | Производительность мобильного рендера: инстансинг, загрузка, диагностика | A | agent | — | heavy | review |
 
 ### M7
 

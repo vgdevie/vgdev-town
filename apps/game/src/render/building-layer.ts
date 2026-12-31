@@ -12,6 +12,7 @@ import {
   Vector3,
 } from "@babylonjs/core/Maths/math.vector.js";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.core.js";
@@ -30,6 +31,7 @@ import {
   BuildingMaterials,
   LotPropTemplates,
   loadBuildingMetadata,
+  mergeLod0Meshes,
   sideDirections,
   type BuildingMetadata,
 } from "./building-assets";
@@ -84,7 +86,7 @@ interface PlacedNode {
   casters: readonly [AbstractMesh[], AbstractMesh[]];
   casterLod?: 0 | 1 | 2;
   props: readonly [TransformNode, TransformNode];
-  propMeshes: readonly Mesh[][];
+  propMeshes: readonly AbstractMesh[][];
   propSizeBands: readonly number[];
   simplePropSizeBands: readonly number[];
   vehicles: TransformNode;
@@ -115,7 +117,7 @@ interface PropGroup {
   matrices: Matrix[];
   sizeBand: number;
   /** Reuse the first detailed mesh for repeated props without individual effects. */
-  near?: { mesh: Mesh; meshes: Mesh[]; bands: number[] };
+  near?: { mesh: AbstractMesh; meshes: AbstractMesh[]; bands: number[] };
 }
 
 interface ChunkPropBatch {
@@ -378,8 +380,18 @@ export class BuildingLayer {
     this.fill.intensity = GAME_CONSTANTS.building.fillLightIntensity;
     this.fill.groundColor.setAll(1);
     this.fill.specular.setAll(0);
-    this.templates = new LotPropTemplates(scene);
-    this.simpleTemplates = new LotPropTemplates(scene, true);
+    this.templates = new LotPropTemplates(
+      scene,
+      false,
+      undefined,
+      buildingLightMask,
+    );
+    this.simpleTemplates = new LotPropTemplates(
+      scene,
+      true,
+      undefined,
+      buildingLightMask,
+    );
     this.lod2Material = new StandardMaterial("building-lod2-material", scene);
     this.lod2Material.specularColor.setAll(0);
     setInfoRole(this.lod2Material, "building");
@@ -962,6 +974,15 @@ export class BuildingLayer {
         if (!(lod0Root instanceof TransformNode)) {
           throw new Error("Building GLB is missing the LOD0 transform node.");
         }
+        const lod0 = mergeLod0Meshes(
+          lod0Root,
+          lod0Root
+            .getChildMeshes(false)
+            .filter(
+              (mesh): mesh is Mesh =>
+                mesh instanceof Mesh && mesh.getTotalVertices() > 0,
+            ),
+        );
         const lod2Root = container.transformNodes.find(
           (node) => node.name === "LOD2",
         );
@@ -1023,13 +1044,17 @@ export class BuildingLayer {
           this.attachFog?.(material);
           new BuildingLodDither(material, this.lodBlend, true);
         }
-        const mergedSources = new Set<AbstractMesh>(sourceMeshes);
+        const mergedSources = new Set<AbstractMesh>([
+          ...sourceMeshes,
+          ...lod0.sourceMeshes,
+        ]);
         container.meshes.splice(
           0,
           container.meshes.length,
           ...new Set([
             ...container.meshes.filter((mesh) => !mergedSources.has(mesh)),
             ...mergedMeshes,
+            ...lod0.mergedMeshes,
           ]),
         );
         for (const mesh of container.meshes) {
@@ -1067,8 +1092,8 @@ export class BuildingLayer {
       false,
       {
         predicate: excludeBatchedLod,
-        doNotInstantiate: (mesh) =>
-          !loaded.lod1Meshes.some((template) => template === mesh),
+        // Every copy of an asset shares hardware instances of its meshes.
+        doNotInstantiate: false,
       },
     );
     const tile = GAME_CONSTANTS.grid.metersPerTile;
@@ -1125,7 +1150,7 @@ export class BuildingLayer {
         parkingIndex,
       }),
     );
-    const propMeshes: [Mesh[], Mesh[]] = [[], []];
+    const propMeshes: [AbstractMesh[], AbstractMesh[]] = [[], []];
     const propSizeBands: number[] = [];
     const simplePropSizeBands: number[] = [];
     const billboard = (prop: string, position: Vector3, sizeBand: number) => {
@@ -1298,8 +1323,13 @@ export class BuildingLayer {
       this.originX,
       this.originZ,
     );
+    // Buildings move only on an origin shift, so their matrices stay frozen.
+    const subtree = [anchor, ...anchor.getDescendants()] as TransformNode[];
+    for (const node of subtree) node.unfreezeWorldMatrix();
     anchor.position.set(x, y, z);
     anchor.rotation.y = rotationY;
+    // Preorder: every parent is refreshed before its children.
+    for (const node of subtree) node.freezeWorldMatrix();
   }
 
   private removeNodes(key: string): void {
@@ -1449,7 +1479,12 @@ export class BuildingLayer {
         const name = `building-chunk-${key}-props-${lod}-${asset}`;
         let mesh: Mesh;
         if (lod === 1) {
-          mesh = this.simpleTemplates.createProp(name, asset, root);
+          mesh = this.simpleTemplates.createProp(
+            name,
+            asset,
+            root,
+            true,
+          ) as Mesh;
         } else {
           if (!near) continue;
           if (matrices.length === 1) {
@@ -1457,11 +1492,11 @@ export class BuildingLayer {
             near.bands.push(sizeBand);
             continue;
           }
-          mesh = near.mesh;
-          mesh.name = name;
-          mesh.parent = root;
-          mesh.position.setAll(0);
-          mesh.rotation.setAll(0);
+          // Thin instances need their own mesh, not a shared-template instance.
+          const source = near.mesh as InstancedMesh;
+          mesh = source.sourceMesh.clone(name, root);
+          mesh.setEnabled(true);
+          source.dispose();
         }
         mesh.layerMask |= buildingLightMask;
         mesh.receiveShadows = true;
@@ -1591,9 +1626,13 @@ export class BuildingLayer {
         this.reportCount();
         return;
       }
-      ready = meshes.every(
-        (mesh) => mesh.isDisposed() || !mesh.isEnabled() || mesh.isReady(true),
-      );
+      ready = meshes.every((mesh) => {
+        if (mesh.isDisposed() || !mesh.isEnabled()) return true;
+        // InstancedMesh reports ready unconditionally; check its source shader.
+        return mesh instanceof InstancedMesh
+          ? mesh.sourceMesh.isReady(true, true)
+          : mesh.isReady(true);
+      });
     });
     const cancel = () => {
       this.scene.onAfterRenderObservable.remove(observer);

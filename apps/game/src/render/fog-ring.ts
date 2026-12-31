@@ -1,6 +1,7 @@
 /** attachFogRing: material plugin that dithers scenery into fog outside the playable bounds. */
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { MaterialPluginBase } from "@babylonjs/core/Materials/materialPluginBase.js";
+import { RegisterMaterialPlugin } from "@babylonjs/core/Materials/materialPluginManager.js";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer.js";
@@ -80,30 +81,28 @@ color = vec4(mix(color.rgb, vec3(${rgb}), fogAmount), mix(color.a, 1., fogAmount
   }
 }
 
+type Attach = (material: Scene["materials"][number]) => void;
+
+const attachers = new WeakMap<Scene, Attach>();
+
 export function attachFogRing(scene: Scene, bounds: WorldBounds) {
   const origin = { x: 0, z: 0 };
   const attached = new WeakSet<StandardMaterial>();
-  const attach = (material: Scene["materials"][number]) => {
+  const attach: Attach = (material) => {
     if (material instanceof StandardMaterial && !attached.has(material)) {
       attached.add(material);
       new FogRingPlugin(material, bounds, origin);
     }
   };
+  attachers.set(scene, attach);
+  // The plugin must join in the material constructor: a material UBO created
+  // without its uniform makes every later shader variant drop its draw calls.
+  RegisterMaterialPlugin("fog-ring", (material) => {
+    attachers.get(material.getScene())?.(material);
+    return null;
+  });
   scene.materials.forEach(attach);
-  // Babylon defers addition notifications; existing materials can be reported again.
-  const pending = new Set<Scene["materials"][number]>();
-  const observer = scene.onNewMaterialAddedObservable.add((material) => {
-    pending.add(material);
-  });
-  const beforeRender = scene.onBeforeRenderObservable.add(() => {
-    for (const material of pending) attach(material);
-    pending.clear();
-  });
-  scene.onDisposeObservable.addOnce(() => {
-    scene.onNewMaterialAddedObservable.remove(observer);
-    scene.onBeforeRenderObservable.remove(beforeRender);
-    pending.clear();
-  });
+  scene.onDisposeObservable.addOnce(() => attachers.delete(scene));
   return {
     attachMaterial: attach,
     setOrigin(x: number, z: number) {

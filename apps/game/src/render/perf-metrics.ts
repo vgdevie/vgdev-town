@@ -65,21 +65,56 @@ export function meshInstanceCount(
 export interface MeshCategoryStats {
   meshes: number;
   instances: number;
+  /** Distinct geometry sources: an estimate of main-pass draws, not a GPU counter. */
+  sources: number;
+  triangles: number;
 }
 
-/** Active (drawn this frame) mesh entries and their instances per category. */
-export function activeMeshStats(
-  scene: Scene,
-): Record<MeshCategory, MeshCategoryStats> {
-  const stats = Object.fromEntries(
-    MESH_CATEGORIES.map((category) => [category, { meshes: 0, instances: 0 }]),
+export interface ActiveMeshStats {
+  categories: Record<MeshCategory, MeshCategoryStats>;
+  activeMaterials: number;
+  /** Active InstancedMesh entries. */
+  hardwareInstances: number;
+  thinInstances: number;
+}
+
+/** Active (drawn this frame) mesh entries, instances and sources per category. */
+export function activeMeshStats(scene: Scene): ActiveMeshStats {
+  const categories = Object.fromEntries(
+    MESH_CATEGORIES.map((category) => [
+      category,
+      { meshes: 0, instances: 0, sources: 0, triangles: 0 },
+    ]),
   ) as Record<MeshCategory, MeshCategoryStats>;
+  const sources = new Map<MeshCategory, Set<object>>();
+  const materials = new Set<object>();
+  let hardwareInstances = 0;
+  let thinInstances = 0;
   const active = scene.getActiveMeshes();
   for (let index = 0; index < active.length; index++) {
     const mesh = active.data[index];
     const category = meshCategory(mesh);
-    stats[category].meshes++;
-    stats[category].instances += meshInstanceCount(mesh, category);
+    const stats = categories[category];
+    stats.meshes++;
+    stats.instances += meshInstanceCount(mesh, category);
+
+    const sourceMesh = (mesh as { sourceMesh?: AbstractMesh }).sourceMesh;
+    if (sourceMesh) hardwareInstances++;
+    let seen = sources.get(category);
+    if (!seen) sources.set(category, (seen = new Set()));
+    seen.add(sourceMesh ?? mesh);
+    stats.sources = seen.size;
+
+    const thin =
+      (mesh as { thinInstanceCount?: number }).thinInstanceCount ?? 0;
+    thinInstances += thin;
+    stats.triangles += (mesh.getTotalIndices() / 3) * Math.max(1, thin);
+    if (mesh.material) materials.add(mesh.material);
   }
-  return stats;
+  return {
+    categories,
+    activeMaterials: materials.size,
+    hardwareInstances,
+    thinInstances,
+  };
 }

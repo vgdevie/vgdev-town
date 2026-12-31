@@ -1,6 +1,11 @@
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { describe, expect, it } from "vitest";
-import { meshCategory, meshInstanceCount } from "./perf-metrics";
+import type { Scene } from "@babylonjs/core/scene.js";
+import {
+  activeMeshStats,
+  meshCategory,
+  meshInstanceCount,
+} from "./perf-metrics";
 
 function fakeMesh(
   name: string,
@@ -39,9 +44,7 @@ describe("perf metrics", () => {
     expect(
       meshCategory(fakeMesh("building-3,4-mass_a", ["LOD0", "building-3,4"])),
     ).toBe("buildings");
-    expect(meshCategory(fakeMesh("building-lod2-3,4"))).toBe(
-      "buildings_lod2",
-    );
+    expect(meshCategory(fakeMesh("building-lod2-3,4"))).toBe("buildings_lod2");
     expect(meshCategory(fakeMesh("brush-preview"))).toBe("other");
   });
 
@@ -61,5 +64,54 @@ describe("perf metrics", () => {
       ),
     ).toBe(7);
     expect(meshInstanceCount(fakeMesh("chunk-0,0"), "terrain")).toBe(1);
+  });
+
+  it("counts geometry sources, triangles and materials of active meshes", () => {
+    const material = {};
+    const geometry = (indices: number) => ({
+      getTotalIndices: () => indices,
+      material,
+    });
+    const source = fakeMesh("building-0,0-mass", [], geometry(36));
+    const instance = () =>
+      fakeMesh("building-1,0-mass", [], {
+        ...geometry(36),
+        sourceMesh: source,
+      });
+    const data = [
+      source,
+      instance(),
+      instance(),
+      fakeMesh("vehicles-car", [], {
+        ...geometry(6),
+        material: {},
+        thinInstanceCount: 5,
+      }),
+      fakeMesh("nature-billboards-0,0", [], {
+        ...geometry(36),
+        subMeshes: [{ indexCount: 36 }],
+      }),
+    ];
+    const stats = activeMeshStats({
+      getActiveMeshes: () => ({ data, length: data.length }),
+    } as unknown as Scene);
+
+    expect(stats.categories.buildings).toEqual({
+      meshes: 3,
+      instances: 3,
+      sources: 1,
+      triangles: 36,
+    });
+    expect(stats.categories.vehicles).toMatchObject({
+      sources: 1,
+      triangles: 10,
+    });
+    expect(stats.categories.nature_far.triangles).toBe(12);
+    expect(stats.categories.terrain.sources).toBe(0);
+    expect(stats).toMatchObject({
+      activeMaterials: 2,
+      hardwareInstances: 2,
+      thinInstances: 5,
+    });
   });
 });

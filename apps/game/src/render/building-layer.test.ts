@@ -3,6 +3,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { GAME_CONSTANTS } from "@vgdev/shared";
@@ -16,6 +17,7 @@ import {
   BuildingMaterials,
   LotPropTemplates,
   isBuildingMetadata,
+  mergeLod0Meshes,
   mergeLod1MeshGroups,
   placeLotProps,
   validateLod1MaterialBudget,
@@ -723,6 +725,15 @@ it("slices the chunk across frames and publishes with the latest origin, LOD and
     expect(scene.getMeshByName("building-16,0-LOD0-walls")?.isEnabled()).toBe(
       true,
     );
+    // Published buildings are frozen, yet still follow origin shifts.
+    const walls = scene.getMeshByName("building-16,0-LOD0-walls")!;
+    expect(walls.isWorldMatrixFrozen).toBe(true);
+    const x = walls.getAbsolutePosition().x;
+    layer.setOrigin(0, 0);
+    expect(walls.getAbsolutePosition().x).toBe(
+      x + GAME_CONSTANTS.grid.metersPerChunkEdge,
+    );
+    expect(walls.isWorldMatrixFrozen).toBe(true);
     layer.removeChunk(1, 0);
     expect(casters.size).toBe(0);
   } finally {
@@ -854,6 +865,93 @@ it("batches Blender decoration by asset and keeps roof height after a world-orig
     create.mockRestore();
     clone.mockRestore();
     layer.dispose();
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("merges LOD0 meshes by material without flipping faces under a mirrored root", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const gltf = new TransformNode("__root__", scene);
+  gltf.scaling.z = -1;
+  const root = new TransformNode("LOD0", scene);
+  root.parent = gltf;
+  const wall = new StandardMaterial("wall", scene);
+  const lot = new StandardMaterial("lot", scene);
+  const box = (name: string, material: StandardMaterial, x: number) => {
+    const mesh = MeshBuilder.CreateBox(name, {}, scene);
+    mesh.material = material;
+    mesh.parent = root;
+    mesh.position.x = x;
+    return mesh;
+  };
+  const single = box("mass_roof", new StandardMaterial("roof", scene), 0);
+  try {
+    const { sourceMeshes, mergedMeshes } = mergeLod0Meshes(root, [
+      box("mass_a_walls", wall, 0),
+      box("mass_b_walls", wall, 3),
+      box("lot_grass", lot, 6),
+      box("lot_path", lot, 9),
+      single,
+    ]);
+    expect(mergedMeshes.map((mesh) => mesh.name)).toEqual([
+      "mass_merged-0",
+      "lot_merged-1",
+    ]);
+    expect(sourceMeshes).toHaveLength(4);
+    expect(sourceMeshes.every((mesh) => mesh.isDisposed())).toBe(true);
+    expect(single.isDisposed()).toBe(false);
+    const [walls] = mergedMeshes;
+    expect(walls.parent).toBe(root);
+    expect(walls.material).toBe(wall);
+    const positions = walls.getVerticesData("position")!;
+    const normals = walls.getVerticesData("normal")!;
+    const indices = walls.getIndices()!;
+    expect(Math.max(...positions.filter((_, i) => i % 3 === 0))).toBe(3.5);
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((corner) =>
+        Vector3.FromArray(positions, indices[i + corner] * 3),
+      );
+      const normal = Vector3.FromArray(normals, indices[i] * 3);
+      expect(
+        Vector3.Dot(Vector3.Cross(b.subtract(a), c.subtract(a)), normal),
+      ).toBeLessThan(0);
+    }
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});
+
+it("places lot props as lit, shadow-receiving instances of shared templates", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const templates = new LotPropTemplates(scene, false, "day", 0x10000000);
+  try {
+    const prop = PROP_CATALOG.find(
+      (entry) => isBlenderProp(entry) && !isEffectOnlyProp(entry),
+    )!;
+    const create = [
+      (name: string) => templates.createTree(name, null),
+      (name: string) => templates.createVehicle(name, "car_a", null, 1),
+      (name: string) => templates.createProp(name, prop.id, null),
+    ];
+    for (const [index, make] of create.entries()) {
+      const [first, second] = [make(`a${index}`), make(`b${index}`)];
+      expect(first).toBeInstanceOf(InstancedMesh);
+      const source = (first as InstancedMesh).sourceMesh;
+      expect((second as InstancedMesh).sourceMesh).toBe(source);
+      expect(first.receiveShadows).toBe(true);
+      expect(source.layerMask & 0x10000000).not.toBe(0);
+      expect(first.isEnabled() && first.isVisible).toBe(true);
+    }
+    const unique = templates.createProp("unique", prop.id, null, true);
+    expect(unique).toBeInstanceOf(Mesh);
+    expect(unique).not.toBeInstanceOf(InstancedMesh);
+    expect(unique.isEnabled()).toBe(true);
+  } finally {
+    templates.dispose();
     scene.dispose();
     engine.dispose();
   }

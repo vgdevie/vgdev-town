@@ -3265,13 +3265,20 @@ async function startGame(
   let renderedFrame = 0;
   let perfScene: SceneInstrumentation | undefined;
   let perfGpu: EngineInstrumentation | undefined;
+  let perfShaders: EngineInstrumentation | undefined;
+  // Shader counters are cumulative; rows report the difference between samples.
+  let perfShaderCount = 0;
+  let perfShaderMs = 0;
   let activePerfRevision = -1;
   let previousPerfFrameEnd: number | undefined;
   const disposePerfInstrumentation = () => {
     perfScene?.dispose();
     perfGpu?.dispose();
+    perfShaders?.dispose();
     perfScene = undefined;
     perfGpu = undefined;
+    perfShaders = undefined;
+    perfShaderCount = perfShaderMs = 0;
   };
   perfMeta = () => {
     const engine = renderer.engine;
@@ -3321,7 +3328,16 @@ async function startGame(
     const buildingWork = buildingLayer?.takeDiagnostics();
     const natureWork = { nature_ms_sum: natureMs, nature_ms_max: natureMaxMs };
     natureMs = natureMaxMs = 0;
-    const categories = activeMeshStats(scene);
+    const activeStats = activeMeshStats(scene);
+    const shaderCounter = perfShaders?.shaderCompilationTimeCounter;
+    const shaderCount = shaderCounter?.count ?? 0;
+    const shaderMs = shaderCounter?.total ?? 0;
+    const shaderValues = {
+      shader_compiles: shaderCounter && shaderCount - perfShaderCount,
+      shader_compile_ms: shaderCounter && shaderMs - perfShaderMs,
+    };
+    perfShaderCount = shaderCount;
+    perfShaderMs = shaderMs;
     const trafficStats = perfTrafficFrame?.stats;
     const values: Record<string, PerfValue> = {
       engine_fps: engine.getFps(),
@@ -3343,6 +3359,10 @@ async function startGame(
       total_meshes: scene.meshes.length,
       active_tris: scene.getActiveIndices() / 3,
       materials: scene.materials.length,
+      active_materials: activeStats.activeMaterials,
+      hw_instances: activeStats.hardwareInstances,
+      thin_instances: activeStats.thinInstances,
+      ...shaderValues,
       textures: scene.textures.length,
       geometries: scene.getGeometries().length,
       chunks_loaded: decorations?.chunks,
@@ -3448,8 +3468,11 @@ async function startGame(
       graphics_current: JSON.stringify(graphicsSettings),
     };
     for (const category of MESH_CATEGORIES) {
-      values[`${category}_m`] = categories[category].meshes;
-      values[`${category}_i`] = categories[category].instances;
+      const stats = activeStats.categories[category];
+      values[`${category}_m`] = stats.meshes;
+      values[`${category}_i`] = stats.instances;
+      values[`${category}_src`] = stats.sources;
+      values[`${category}_tris`] = stats.triangles;
     }
     perfTrafficFrame = undefined;
     perfVehicleFrames = 0;
@@ -3489,6 +3512,8 @@ async function startGame(
       meshQueue?.setRecording(true);
       buildingLayer?.takeDiagnostics();
       natureMs = natureMaxMs = 0;
+      perfShaderCount = perfShaders?.shaderCompilationTimeCounter.count ?? 0;
+      perfShaderMs = perfShaders?.shaderCompilationTimeCounter.total ?? 0;
     } else if (!perfRecorder.recording) {
       meshQueue?.setRecording(false);
     }
@@ -3586,12 +3611,16 @@ async function startGame(
       );
       if (perfRecorder.recording) streamMs = performance.now() - streamStart;
       const preparing = background && loadSummary === undefined;
+      // Buildings and nature are invisible while loading, so only progress matters.
+      const loading = preparing || (!background && !loadingScreen.hidden);
       buildingLayer?.update(
-        preparing ? MENU_PLANET.meshApplyBudgetMs : STREAMING_FRAME.buildingMs,
+        loading
+          ? STREAMING_FRAME.loadingBuildingMs
+          : STREAMING_FRAME.buildingMs,
       );
       try {
         const elapsed = meshes.updateNature(
-          preparing ? MENU_PLANET.meshApplyBudgetMs : STREAMING_FRAME.natureMs,
+          loading ? STREAMING_FRAME.loadingNatureMs : STREAMING_FRAME.natureMs,
         );
         if (preparing || perfRecorder.recording) {
           natureMs += elapsed;
@@ -3767,6 +3796,8 @@ async function startGame(
         perfScene = new SceneInstrumentation(scene);
         perfScene.captureActiveMeshesEvaluationTime = true;
         perfScene.captureRenderTargetsRenderTime = true;
+        perfShaders = new EngineInstrumentation(renderer.engine);
+        perfShaders.captureShaderCompilationTime = true;
         if (
           renderer.engine.getCaps().timerQuery &&
           typeof (renderer.engine as { captureGPUFrameTime?: unknown })

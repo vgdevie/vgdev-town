@@ -2,6 +2,7 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Matrix } from "@babylonjs/core/Maths/math.vector.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
@@ -69,7 +70,7 @@ export class PropEffects {
     for (const beacon of this.beacons) beacon.setEnabled(night);
   }
 
-  attach(parent: Mesh, effect: PropEffect): void {
+  attach(parent: AbstractMesh, effect: PropEffect): void {
     if (effect.kind === "fans") {
       this.attachRotor(parent, effect);
       return;
@@ -108,7 +109,7 @@ export class PropEffects {
     }
   }
 
-  private attachRotor(parent: Mesh, { fans }: FanEffect): void {
+  private attachRotor(parent: AbstractMesh, { fans }: FanEffect): void {
     this.rotorTemplate ??= this.createRotorTemplate();
     const mesh = this.rotorTemplate.clone(`${parent.name}-fans`, parent);
     // Thin-instance vertex bindings belong to the geometry, not the clone.
