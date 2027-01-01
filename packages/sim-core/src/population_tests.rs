@@ -100,6 +100,7 @@ fn people_arrive_gradually_until_the_starter_homes_are_full() {
     run(&mut world, cycles_per_day() as u32, 64, all);
     let day = residents(&world);
     assert!(day > first && day < u64::from(HOUSE_UNITS), "{day}");
+    place(&mut world, "factory", -8, -2);
     run(&mut world, 60 * cycles_per_day() as u32, 64, all);
     assert_eq!(residents(&world), u64::from(HOUSE_UNITS));
     assert_eq!(world.city_summary().unwrap().population, 8);
@@ -112,7 +113,7 @@ fn houses_without_a_road_stay_empty_and_the_rich_wait_for_a_better_rating() {
     world.enable_population(None).unwrap();
     place(&mut world, "flats", -8, 1);
     place(&mut world, "flats", 8, 20);
-    run(&mut world, 5 * cycles_per_day() as u32, 64, |(_, z)| z == 1);
+    run(&mut world, cycles_per_day() as u32, 64, |(_, z)| z == 1);
     let state = population(&world);
     assert_eq!(state.occupants((8, 20), "test:b/flats"), 0);
     assert!(units(&world, 0) > 0 && units(&world, 1) > 0);
@@ -172,6 +173,7 @@ fn fractions_add_up_to_the_last_resident_of_a_hut() {
     let first = residents(&world);
     assert!(first > 0 && first < u64::from(UNIT / 2), "{first}");
     assert_eq!(population(&world).occupants((-8, 1), "test:b/hut"), 0);
+    place(&mut world, "factory", -8, -2);
     run(&mut world, 30 * cycles_per_day() as u32, 64, all);
     assert_eq!(residents(&world), u64::from(UNIT));
     assert_eq!(population(&world).occupants((-8, 1), "test:b/hut"), 1);
@@ -281,11 +283,19 @@ fn a_poor_rating_empties_houses_only_after_two_days() {
     place(&mut world, "house", -8, 1);
     world.enable_population(None).unwrap();
     let before = residents(&world);
-    world.population.as_mut().unwrap().rating = 10;
+    world
+        .population
+        .as_mut()
+        .unwrap()
+        .buildings
+        .get_mut(&(-8, 1))
+        .unwrap()
+        .ratings[1]
+        .shown = 10.0;
     let patience = config::LEAVE_AFTER_DAYS as u32 * cycles_per_day() as u32;
-    run(&mut world, patience, 64, all);
+    run(&mut world, patience, 64, |_| false);
     assert_eq!(residents(&world), before);
-    run(&mut world, cycles_per_day() as u32, 64, all);
+    run(&mut world, cycles_per_day() as u32, 64, |_| false);
     let after = residents(&world);
     assert!(after < before && after > before / 2, "{after} of {before}");
 }
@@ -528,4 +538,65 @@ fn the_matching_does_not_depend_on_the_portion_size() {
     let whole = play(1000);
     assert_eq!(play(1), whole);
     assert_eq!(play(7), whole);
+}
+
+#[test]
+fn a_better_house_gets_more_arrivals_but_not_all() {
+    let mut world = town();
+    world.enable_population(None).unwrap();
+    for x in [-8, 8] {
+        place(&mut world, "flats", x, 1);
+    }
+    world.sync_population().unwrap();
+    let state = world.population.as_mut().unwrap();
+    for rating in &mut state.buildings.get_mut(&(8, 1)).unwrap().ratings {
+        rating.shown = 90.0;
+    }
+    run(&mut world, 1, 1, all);
+    let better = &population(&world).buildings[&(8, 1)];
+    let other = &population(&world).buildings[&(-8, 1)];
+    assert!(better.total(1) > other.total(1) && other.total(1) > 0);
+    assert!(better.total(2) > 0 && other.total(2) == 0);
+    assert!(world.city_summary().unwrap().average_rating > config::NEUTRAL_RATING as u8);
+}
+
+#[test]
+fn shopping_slots_are_shared_and_disappear_with_the_shop() {
+    let mut world = town();
+    let mut catalog = assets();
+    let mut shop = catalog[2].clone();
+    shop.id = "test:b/shop".into();
+    shop.category = "commercial/low".into();
+    shop.trip_profile.visitors = 4;
+    catalog.push(shop);
+    world.set_growth_catalog(catalog);
+    place(&mut world, "house", -8, 1);
+    place(&mut world, "house", 8, 1);
+    place(&mut world, "shop", 0, 1);
+    world.enable_population(None).unwrap();
+    run(&mut world, 2, 1, all);
+    let share = world.building_work((-8, 1)).unwrap().shopping.share;
+    assert!(share > 0.0 && share < 0.5);
+    assert_eq!(share, world.building_work((8, 1)).unwrap().shopping.share);
+    world.remove_building(0, 1).unwrap();
+    run(&mut world, 2, 1, all);
+    assert_eq!(world.building_work((-8, 1)).unwrap().shopping.share, 0.0);
+}
+
+#[test]
+fn nearby_decor_crosses_a_chunk_boundary_and_caps_at_the_lot() {
+    use crate::{constants::zone_growth::FILLER_BONUS_CAP, growth::Decor};
+    let mut decor = rating::Decorations::default();
+    let effect = Decor {
+        radius_tiles: 2,
+        strength: 6.0,
+    };
+    decor.replace(
+        (-1, 0),
+        vec![((-2, 1), (2, 1), effect), ((-1, 2), (1, 1), effect)],
+    );
+    assert_eq!(decor.bonus((0, 1), (2, 2)), f64::from(FILLER_BONUS_CAP));
+    assert_eq!(decor.bonus((2, 1), (2, 2)), 0.0);
+    decor.replace((-1, 0), vec![]);
+    assert_eq!(decor.bonus((0, 1), (2, 2)), 0.0);
 }

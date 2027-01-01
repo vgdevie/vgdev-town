@@ -641,6 +641,13 @@ impl CityRoads for &TrafficSimulation {
         self.home_linked(origin)
     }
 
+    fn street(&self, origin: (i32, i32)) -> f64 {
+        self.city
+            .building_zone(origin)
+            .and_then(|zone| self.city.zones[zone].access)
+            .map_or(0.0, |access| self.lanes[access.lane].congestion_speed_ratio)
+    }
+
     fn driving_seconds(&self, home: (i32, i32), job: (i32, i32)) -> Option<f64> {
         let zone = self.city.building_zone(job)?;
         let access = self.city.zones[zone].access?;

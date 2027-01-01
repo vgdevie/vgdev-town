@@ -129,7 +129,10 @@
     },
     "filler/residential": {
       "name": { "en": "Residential filler", "uk": "Фонове житло" },
-      "palette": 20
+      "palette": 20,
+      "defaults": {
+        "influence": [{ "kind": "decor", "radius_tiles": 2, "strength": 5 }]
+      }
     },
     "filler/commercial": {
       "name": { "en": "Commercial filler", "uk": "Фонова торгівля" },

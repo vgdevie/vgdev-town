@@ -5,7 +5,7 @@
 //! does not depend on the portion size, only on the number of completed cycles.
 // spec: 18#принципы, 18#заселение-и-отъезд, 18#хранение
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::sync::Arc;
 
@@ -16,6 +16,8 @@ use crate::constants::{population as config, traffic};
 use crate::traffic::TrafficSimulation;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+mod rating;
+pub use rating::{Factor, Rating, Reason};
 mod work;
 pub(crate) use work::Distribution;
 pub use work::{commute_minutes, BuildingWork};
@@ -42,6 +44,9 @@ struct Building {
     /// Workplaces per income level, in people.
     jobs: [u32; INCOMES],
     residents: Counts,
+    size: Key,
+    shop_places: u32,
+    ratings: [Rating; INCOMES],
     /// Cycles in a row with a rating below the leaving threshold.
     low_cycles: [u16; INCOMES],
 }
@@ -70,6 +75,7 @@ impl Building {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CitySummary {
     pub population: u64,
+    pub average_rating: u8,
     pub free_housing: [u64; INCOMES],
 }
 
@@ -77,7 +83,9 @@ pub struct CitySummary {
 struct Totals {
     residents: [u64; INCOMES],
     jobs: [u64; INCOMES],
-    /// Free housing of linked houses.
+    rating_sum: f64,
+    weighted: [u64; INCOMES],
+    /// Eligible free housing of linked houses.
     free: [u64; INCOMES],
 }
 
@@ -85,7 +93,8 @@ struct Totals {
 struct Apply {
     free: [u64; INCOMES],
     arrivals: [u64; INCOMES],
-    carry: [u64; INCOMES],
+    carry: [u128; INCOMES],
+    rating_sum: f64,
     /// Units handed out so far, so that education shares stay exact.
     given: [u64; INCOMES],
     after: [u64; INCOMES + INCOMES],
@@ -103,6 +112,10 @@ enum Phase {
 pub(crate) trait CityRoads {
     /// Whether trips can reach the building at this origin.
     fn linked(&self, origin: Key) -> bool;
+
+    fn street(&self, origin: Key) -> f64 {
+        f64::from(self.linked(origin) as u8)
+    }
 
     /// Driving time between two buildings, when a route tree knows it.
     fn driving_seconds(&self, _home: Key, _job: Key) -> Option<f64> {
@@ -138,8 +151,8 @@ pub(crate) struct Population {
     published: bool,
     /// Match again without waiting for a cycle.
     rematch: bool,
-    /// Every house gets this until the rating of C-72 exists.
-    pub(crate) rating: u8,
+    registry: rating::Registry,
+    decorations: rating::Decorations,
 }
 
 impl Default for Population {
@@ -161,7 +174,8 @@ impl Default for Population {
             distribution: None,
             published: false,
             rematch: true,
-            rating: config::NEUTRAL_RATING as u8,
+            registry: rating::Registry::default(),
+            decorations: rating::Decorations::default(),
         }
     }
 }
@@ -277,16 +291,25 @@ impl Population {
     fn update_chunk(
         &mut self,
         chunk: Key,
-        placed: &[(PlacedBuilding, [u32; INCOMES], [u32; INCOMES])],
+        placed: &[(PlacedBuilding, &crate::growth::GrowthAsset)],
     ) {
         let mut keys = Vec::with_capacity(placed.len());
         let mut old = self.chunks.remove(&chunk).unwrap_or_default();
         old.sort_unstable();
-        for (building, homes, jobs) in placed {
+        let mut decorations = Vec::new();
+        for (building, asset) in placed {
+            let size = asset.oriented(building.rotation);
+            if let Some(effect) = asset.decor {
+                decorations.push((building.origin, size, effect));
+            }
+            let (homes, jobs) = (asset.homes(), asset.workplaces());
+            if homes == [0; INCOMES] && jobs == [0; INCOMES] && asset.shop_places() == 0 {
+                continue;
+            }
             let key = building.origin;
             keys.push(key);
             let kept = self.buildings.get(&key).is_some_and(|known| {
-                known.asset_id == building.asset_id && known.homes == *homes && known.jobs == *jobs
+                known.asset_id == building.asset_id && known.homes == homes && known.jobs == jobs
             });
             if !kept {
                 self.demolish(key);
@@ -294,14 +317,18 @@ impl Population {
                     key,
                     Building {
                         asset_id: building.asset_id.clone(),
-                        homes: *homes,
-                        jobs: *jobs,
+                        homes,
+                        jobs,
+                        size,
+                        shop_places: asset.shop_places(),
+                        ratings: [Rating::default(); INCOMES],
                         residents: Counts::default(),
                         low_cycles: [0; INCOMES],
                     },
                 );
             }
         }
+        self.decorations.replace(chunk, decorations);
         keys.sort_unstable();
         for key in old {
             if keys.binary_search(&key).is_err() {
@@ -355,11 +382,29 @@ impl Population {
                 let mut visited = 0;
                 for (&key, building) in portion(&mut self.buildings, cursor, limit) {
                     let linked = building.is_house() && roads.linked(key);
+                    if building.is_house() {
+                        let work = self
+                            .work
+                            .get(&key)
+                            .filter(|_| linked)
+                            .copied()
+                            .unwrap_or_default();
+                        self.registry.update(
+                            &mut building.ratings,
+                            &work,
+                            roads.street(key),
+                            self.decorations.bonus(key, building.size),
+                        );
+                    }
                     for income in 0..INCOMES {
                         totals.residents[income] += u64::from(building.total(income));
                         totals.jobs[income] += u64::from(building.jobs[income]);
-                        if linked {
-                            totals.free[income] += u64::from(building.free(income));
+                        let rating = building.ratings[income];
+                        totals.rating_sum += rating.shown * f64::from(building.total(income));
+                        if linked && rating.allows(income) {
+                            let free = u64::from(building.free(income));
+                            totals.free[income] += free;
+                            totals.weighted[income] += free * rating.weight();
                         }
                     }
                     cursor = Some(key);
@@ -390,11 +435,6 @@ impl Population {
         }
     }
 
-    fn allows(&self, income: usize) -> bool {
-        let threshold = [0, config::MEDIUM_INCOME_RATING, config::HIGH_INCOME_RATING][income];
-        i32::from(self.rating) >= threshold
-    }
-
     /// Arrivals of this cycle per income, decided on the totals of the whole city.
     fn plan(&self, totals: &Totals) -> Apply {
         let unit = f64::from(UNIT);
@@ -402,24 +442,22 @@ impl Population {
         let population: u64 = totals.residents.iter().sum();
         let starter =
             (config::STARTER_POPULATION as u64 * u64::from(UNIT)).saturating_sub(population) as f64;
-        let open: u64 = (0..INCOMES)
-            .filter(|&income| self.allows(income))
-            .map(|income| totals.free[income])
-            .sum();
+        let open: u64 = totals.free.iter().sum();
+        let average = average_rating(totals.rating_sum, population);
         let mut apply = Apply {
-            free: totals.free,
+            free: totals.weighted,
             ..Apply::default()
         };
         for income in 0..INCOMES {
             let free = totals.free[income];
-            if free == 0 || !self.allows(income) {
+            if free == 0 {
                 continue;
             }
             let jobs = (totals.jobs[income] as f64 * unit
                 - totals.residents[income] as f64 * config::WORKFORCE_SHARE)
                 .max(0.0);
             let for_work =
-                jobs * f64::from(config::ARRIVALS_PER_FREE_JOB_PER_DAY) * f64::from(self.rating)
+                jobs * f64::from(config::ARRIVALS_PER_FREE_JOB_PER_DAY) * f64::from(average)
                     / 100.0;
             let starter = starter * free as f64 / open as f64;
             let housing = free as f64 * config::ARRIVAL_SHARE_PER_DAY;
@@ -427,7 +465,9 @@ impl Population {
             // Rounded up, so that a small city keeps receiving people.
             apply.arrivals[income] = ((per_day / cycles).ceil() as u64).min(free);
             // A different house receives the odd units in every cycle.
-            apply.carry[income] = mix(self.cycle * INCOMES as u64 + income as u64) % free;
+            apply.carry[income] = u128::from(
+                mix(self.cycle * INCOMES as u64 + income as u64) % totals.weighted[income],
+            );
             apply.given[income] = mix(self.cycle ^ income as u64) % 100;
         }
         apply
@@ -440,8 +480,6 @@ impl Population {
         limit: usize,
         linked: impl Fn(Key) -> bool,
     ) {
-        let rating = i32::from(self.rating);
-        let open: [bool; INCOMES] = std::array::from_fn(|income| self.allows(income));
         let patience = (config::LEAVE_AFTER_DAYS as u64 * cycles_per_day()) as u16;
         let leaving = (cycles_per_day() as f64 / config::LEAVE_SHARE_PER_DAY) as u32;
         let mut visited = 0;
@@ -454,7 +492,9 @@ impl Population {
             let before = building.occupants();
             let linked = linked(key);
             for income in 0..INCOMES {
-                if rating < config::LEAVE_RATING {
+                let rating = building.ratings[income];
+                let free = building.free(income);
+                if rating.shown < f64::from(config::LEAVE_RATING) {
                     building.low_cycles[income] = building.low_cycles[income].saturating_add(1);
                 } else {
                     building.low_cycles[income] = 0;
@@ -463,11 +503,12 @@ impl Population {
                     let units = building.total(income).div_ceil(leaving);
                     take(&mut building.residents[income], None, units);
                 }
-                let free = building.free(income);
-                let total = apply.free[income];
-                if linked && open[income] && total > 0 {
-                    apply.carry[income] += u64::from(free) * apply.arrivals[income];
-                    let units = (apply.carry[income] / total).min(u64::from(free)) as u32;
+                let total = u128::from(apply.free[income]);
+                if linked && rating.allows(income) && total > 0 {
+                    apply.carry[income] += u128::from(free)
+                        * u128::from(rating.weight())
+                        * u128::from(apply.arrivals[income]);
+                    let units = (apply.carry[income] / total).min(u128::from(free)) as u32;
                     apply.carry[income] %= total;
                     settle(
                         &mut building.residents[income],
@@ -476,6 +517,7 @@ impl Population {
                         &mut apply.given[income],
                     );
                 }
+                apply.rating_sum += rating.shown * f64::from(building.total(income));
                 apply.after[income] += u64::from(building.total(income));
                 apply.after[INCOMES + income] += u64::from(building.free(income));
             }
@@ -488,6 +530,7 @@ impl Population {
             let residents: u64 = apply.after[..INCOMES].iter().sum();
             self.summary = CitySummary {
                 population: rounded(residents),
+                average_rating: average_rating(apply.rating_sum, residents),
                 free_housing: std::array::from_fn(|income| rounded(apply.after[INCOMES + income])),
             };
             self.rematch = false;
@@ -530,15 +573,18 @@ impl Population {
 
     fn refresh_summary(&mut self) {
         let mut residents = 0;
+        let mut rating_sum = 0.0;
         let mut free = [0_u64; INCOMES];
         for building in self.buildings.values() {
             for (income, free) in free.iter_mut().enumerate() {
+                rating_sum += building.ratings[income].shown * f64::from(building.total(income));
                 residents += u64::from(building.total(income));
                 *free += u64::from(building.free(income));
             }
         }
         self.summary = CitySummary {
             population: rounded(residents),
+            average_rating: average_rating(rating_sum, residents),
             free_housing: free.map(rounded),
         };
     }
@@ -697,6 +743,14 @@ fn mix(value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
+fn average_rating(sum: f64, residents: u64) -> u8 {
+    if residents == 0 {
+        config::NEUTRAL_RATING as u8
+    } else {
+        (sum / residents as f64).round() as u8
+    }
+}
+
 fn rounded(units: u64) -> u64 {
     (units + u64::from(UNIT / 2)) / u64::from(UNIT)
 }
@@ -737,6 +791,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
 
     pub fn city_summary(&self) -> Option<CitySummary> {
         self.population.as_ref().map(|value| value.summary())
+    }
+
+    pub fn building_ratings(&self, origin: Key) -> Option<[Rating; INCOMES]> {
+        let building = self.population.as_ref()?.buildings.get(&origin)?;
+        building.is_house().then_some(building.ratings)
     }
 
     /// Work of the residents and jobs of the building at this origin.
@@ -820,28 +879,19 @@ impl<S: ChunkSource> ChunkWorld<S> {
             Ok(())
         } else {
             let full = population.revision.is_none();
+            if full {
+                population.registry = rating::Registry::new(self.growth_assets());
+            }
             self.changed_buildings(full).map(|changed| {
                 // Every chunk is updated before residents look for new homes.
-                let mut seen = BTreeSet::new();
                 for (chunk, placed) in changed {
                     let placed: Vec<_> = placed
                         .into_iter()
                         .filter_map(|building| {
                             let asset = self.growth_asset(&building.asset_id)?;
-                            let (homes, jobs) = (asset.homes(), asset.workplaces());
-                            (homes != [0; INCOMES] || jobs != [0; INCOMES]).then(|| {
-                                debug_assert_eq!(
-                                    (
-                                        building.origin.0.div_euclid(SIDE),
-                                        building.origin.1.div_euclid(SIDE)
-                                    ),
-                                    chunk
-                                );
-                                (building, homes, jobs)
-                            })
+                            Some((building, asset))
                         })
                         .collect();
-                    seen.insert(chunk);
                     population.update_chunk(chunk, &placed);
                 }
                 population.revision = Some(self.revision);

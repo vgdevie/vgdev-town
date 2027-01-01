@@ -7,6 +7,7 @@ interface CatalogBuilding {
   footprint: number[];
   status?: string;
   growable?: boolean;
+  influence?: { kind: string; radius_tiles?: number; strength?: number }[];
   income?: string[];
   residents?: { low?: number; medium?: number; high?: number };
   workers?: { low?: number; medium?: number; high?: number };
@@ -35,6 +36,7 @@ export function growthAssets(buildings: readonly CatalogBuilding[]) {
     jobs: building.workers?.medium ?? building.trip_profile?.jobs ?? 0,
     homesByIncome: byIncome(building.residents),
     jobsByIncome: byIncome(building.workers),
+    decor: building.influence?.find((item) => item.kind === "decor"),
     tripProfile: building.trip_profile,
   }));
 }

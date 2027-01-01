@@ -18,6 +18,20 @@ pub fn commute_minutes(seconds: f64) -> f64 {
     seconds / f64::from(config::TRAVEL_SECONDS_PER_MINUTE)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Access {
+    pub(super) share: f64,
+    pub(super) minutes: f64,
+    pub(super) estimated: bool,
+}
+
+#[derive(Default)]
+struct Shop {
+    origin: Key,
+    places: f64,
+    demand: f64,
+}
+
 /// Work of the residents of a building and the workers of its jobs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BuildingWork {
@@ -33,6 +47,8 @@ pub struct BuildingWork {
     pub occupied: [u32; INCOMES],
     /// Levels short of workers for three days in a row.
     pub short_of_workers: [bool; INCOMES],
+    pub(super) access: [Access; INCOMES],
+    pub(super) shopping: Access,
     short_cycles: [u16; INCOMES],
 }
 
@@ -74,6 +90,7 @@ struct HomeCell {
     /// Workers still without a job.
     left: [f64; INCOMES],
     flows: Vec<Flow>,
+    shopping: Option<(Cell, Access)>,
 }
 
 struct JobCell {
@@ -116,6 +133,7 @@ pub(super) struct Matching {
     regular: bool,
     home_map: BTreeMap<Cell, HomeCell>,
     job_map: BTreeMap<Cell, (Key, [u64; INCOMES])>,
+    shops: BTreeMap<Cell, Shop>,
     home_cells: Vec<Cell>,
     homes: Vec<HomeCell>,
     job_cells: Vec<Cell>,
@@ -194,6 +212,7 @@ impl Matching {
             regular,
             home_map: BTreeMap::new(),
             job_map: BTreeMap::new(),
+            shops: BTreeMap::new(),
             home_cells: Vec::new(),
             homes: Vec::new(),
             job_cells: Vec::new(),
@@ -230,6 +249,9 @@ impl Matching {
             }
             Stage::Demand(round, at) => {
                 if at < self.homes.len() {
+                    if round == 0 {
+                        self.shopping(at, roads);
+                    }
                     self.demand(at, roads);
                     self.stage = Stage::Demand(round, at + 1);
                 } else {
@@ -255,7 +277,7 @@ impl Matching {
             }
             Stage::Index(at) => {
                 if at < self.homes.len() {
-                    self.index(at);
+                    self.index(at, roads);
                     self.stage = Stage::Index(at + 1);
                 } else {
                     self.start_assign();
@@ -288,7 +310,16 @@ impl Matching {
             return;
         }
         let cell = cell_of(key);
-        if (0..INCOMES).any(|income| building.total(income) > 0) {
+        if building.shop_places > 0 {
+            self.shops
+                .entry(cell)
+                .or_insert_with(|| Shop {
+                    origin: key,
+                    ..Shop::default()
+                })
+                .places += f64::from(building.shop_places);
+        }
+        if building.is_house() {
             let home = self.home_map.entry(cell).or_insert_with(|| HomeCell {
                 origin: key,
                 ..HomeCell::default()
@@ -321,6 +352,32 @@ impl Matching {
                 demand: [0.0; INCOMES],
                 taken: [0.0; INCOMES],
             });
+        }
+    }
+
+    /// Share visitor slots of the nearest shopping cell among all its catchment.
+    fn shopping(&mut self, at: usize, roads: &impl CityRoads) {
+        let home = &mut self.homes[at];
+        let nearest = self
+            .shops
+            .iter_mut()
+            .map(|(cell, shop)| {
+                let (seconds, estimated) = travel(roads, home.origin, shop.origin);
+                (cell, shop, commute_minutes(seconds), estimated)
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        if let Some((&cell, shop, minutes, estimated)) = nearest {
+            if minutes < f64::from(config::SHOPPING_ZERO_MINUTES) {
+                shop.demand += home.workers.iter().sum::<f64>() / config::WORKFORCE_SHARE;
+                home.shopping = Some((
+                    cell,
+                    Access {
+                        minutes,
+                        estimated,
+                        share: 0.0,
+                    },
+                ));
+            }
         }
     }
 
@@ -389,7 +446,7 @@ impl Matching {
     }
 
     /// Sums the flows of one home cell and builds both directions of the distribution.
-    fn index(&mut self, at: usize) {
+    fn index(&mut self, at: usize, roads: &impl CityRoads) {
         let flows = std::mem::take(&mut self.homes[at].flows);
         let mut per_job = BTreeMap::<u32, f64>::new();
         let mut sums = [(0.0, 0.0, false); INCOMES];
@@ -409,6 +466,30 @@ impl Matching {
                 result.share = (given / workers).min(1.0);
                 result.seconds = (time / given) as f32;
                 result.estimated = rough;
+            }
+        }
+        // Even an empty house needs a score: evaluate a prospective worker
+        // against unfilled vacancies, without taking a place in the distribution.
+        for (income, result) in self.home_results[at].iter_mut().enumerate() {
+            if self.homes[at].workers[income] > 0.0 {
+                continue;
+            }
+            let mut total = 0.0;
+            let mut time = 0.0;
+            weights(
+                &self.jobs,
+                self.homes[at].origin,
+                income,
+                roads,
+                |_, weight, seconds, estimated| {
+                    time += weight * seconds;
+                    total += weight;
+                    result.estimated |= estimated;
+                },
+            );
+            if total > 0.0 {
+                result.share = 1.0;
+                result.seconds = (time / total) as f32;
             }
         }
         for (job, value) in per_job {
@@ -449,10 +530,20 @@ impl Matching {
         let cell = cell_of(key);
         let seeking: f64 = (0..INCOMES).map(|income| workers(building, income)).sum();
         work.workers = whole(seeking + 0.5);
-        if linked && seeking > 0.0 {
+        if linked && building.is_house() {
             if let Ok(at) = self.home_cells.binary_search(&cell) {
+                if let Some((cell, mut shopping)) = self.homes[at].shopping {
+                    let shop = &self.shops[&cell];
+                    shopping.share = (shop.places / shop.demand.max(1.0)).min(1.0);
+                    work.shopping = shopping;
+                }
                 let mut time = 0.0;
                 for (income, result) in self.home_results[at].iter_mut().enumerate() {
+                    work.access[income] = Access {
+                        share: result.share,
+                        minutes: commute_minutes(f64::from(result.seconds)),
+                        estimated: result.estimated,
+                    };
                     let before = whole(result.workers * result.share);
                     result.workers += workers(building, income);
                     let employed = whole(result.workers * result.share) - before;

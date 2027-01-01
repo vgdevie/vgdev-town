@@ -290,3 +290,43 @@ fn outsiders_leave_with_their_demolished_workplace() {
     }
     assert_eq!(sim.city.external_total, 0);
 }
+
+#[test]
+fn a_new_shortcut_improves_satisfaction_within_two_days() {
+    use crate::constants::population::CYCLE_SECONDS;
+    let mut world = town();
+    world.remove_roads(&[(0, 0)]).unwrap();
+    for edge in [
+        [(-20, 0), (-20, -50)],
+        [(-20, -50), (20, -50)],
+        [(20, -50), (20, 0)],
+    ] {
+        world
+            .build_road_path(&edge, "street", RoadHeightMode::Follow, 0.0)
+            .unwrap();
+    }
+    let observe = |world: &mut ChunkWorld<FlatSource>| {
+        let mut sim = simulation(world);
+        sim.build_route_trees();
+        rematch(world, &mut sim);
+        let work = world.building_work(HOME).unwrap();
+        assert!(!work.estimated && work.employed > 0, "{work:?}");
+        let initial = world.building_ratings(HOME).unwrap()[1].shown;
+        for _ in 0..2 * traffic_constants::GAME_DAY_SECONDS / CYCLE_SECONDS {
+            world.advance_population(f64::from(CYCLE_SECONDS));
+            match_workers(world, &mut sim);
+        }
+        let rating = world.building_ratings(HOME).unwrap()[1].shown;
+        assert!((rating - initial).abs() <= 40.0 + 1e-8);
+        (work.commute_seconds, rating)
+    };
+    let before = observe(&mut world);
+    world
+        .build_road_path(&[(-1, 0), (1, 0)], "street", RoadHeightMode::Follow, 0.0)
+        .unwrap();
+    let after = observe(&mut world);
+    assert!(
+        after.0 < before.0 && after.1 > before.1,
+        "{before:?} {after:?}"
+    );
+}

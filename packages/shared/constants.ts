@@ -948,6 +948,16 @@ export const GAME_CONSTANTS = {
     starterPopulation: 200,
     workforceShare: 0.55,
     neutralRating: 50,
+    ratingChangePerDay: 20,
+    /** Low, medium, high; registry order in population/rating.rs. */
+    ratingWeights: [
+      30, 25, 25, 30, 20, 15, 15, 15, 10, 15, 20, 20, 5, 10, 15, 5, 10, 15,
+    ],
+    commuteFullMinutes: 15,
+    commuteZeroMinutes: 60,
+    shoppingFullMinutes: 10,
+    shoppingZeroMinutes: 40,
+    decorRadiusTiles: 2,
     mediumIncomeRating: 40,
     highIncomeRating: 60,
     leaveRating: 25,

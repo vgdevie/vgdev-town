@@ -41,6 +41,9 @@ it("offers approved homes from the real catalog", () => {
         asset.residents > 0,
     ),
   ).toBe(true);
+  expect(
+    assets.find((asset) => asset.category === "filler/residential")?.decor,
+  ).toMatchObject({ kind: "decor", radius_tiles: 2, strength: 5 });
   for (const zone of [
     "residential",
     "commercial",

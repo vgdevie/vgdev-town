@@ -2325,7 +2325,14 @@
         "jobs": 0,
         "visitors": 0,
         "freight": 0
-      }
+      },
+      "influence": [
+        {
+          "kind": "decor",
+          "radius_tiles": 2,
+          "strength": 5
+        }
+      ]
     },
     {
       "id": "core:filler/residential_garden",
@@ -2354,7 +2361,14 @@
         "jobs": 0,
         "visitors": 0,
         "freight": 0
-      }
+      },
+      "influence": [
+        {
+          "kind": "decor",
+          "radius_tiles": 2,
+          "strength": 5
+        }
+      ]
     },
     {
       "id": "core:filler/residential_orchard",
@@ -2383,7 +2397,14 @@
         "jobs": 0,
         "visitors": 0,
         "freight": 0
-      }
+      },
+      "influence": [
+        {
+          "kind": "decor",
+          "radius_tiles": 2,
+          "strength": 5
+        }
+      ]
     },
     {
       "id": "core:filler/residential_parking",
@@ -2412,7 +2433,14 @@
         "jobs": 0,
         "visitors": 0,
         "freight": 0
-      }
+      },
+      "influence": [
+        {
+          "kind": "decor",
+          "radius_tiles": 2,
+          "strength": 5
+        }
+      ]
     },
     {
       "id": "core:filler/residential_playground",
@@ -2441,7 +2469,14 @@
         "jobs": 0,
         "visitors": 0,
         "freight": 0
-      }
+      },
+      "influence": [
+        {
+          "kind": "decor",
+          "radius_tiles": 2,
+          "strength": 5
+        }
+      ]
     }
   ]
 }

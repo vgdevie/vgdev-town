@@ -48,6 +48,7 @@ pub struct GrowthAsset {
     pub jobs: u32,
     /// Resolved catalog profile that makes the building a source of trips.
     pub trip_profile: TripProfile,
+    pub decor: Option<Decor>,
     /// Resident places per income (`low`, `medium`, `high`).
     pub homes_by_income: Option<[u32; 3]>,
     /// Workplaces per income level.
@@ -65,6 +66,12 @@ pub struct TripProfile {
     pub vehicle_mix: Option<BTreeMap<String, f64>>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Decor {
+    pub radius_tiles: i32,
+    pub strength: f64,
+}
+
 impl TripProfile {
     /// The catalog mix in vehicle type order; `None` keeps the passenger default.
     pub(crate) fn vehicle_mix(&self) -> Option<[f64; 4]> {
@@ -77,6 +84,13 @@ impl TripProfile {
 }
 
 impl GrowthAsset {
+    pub(crate) fn shop_places(&self) -> u32 {
+        match self.category_zone() {
+            Some((ZoneKind::Commercial | ZoneKind::Mixed, _)) => self.trip_profile.visitors,
+            _ => 0,
+        }
+    }
+
     /// Resident capacity per income; a catalog without levels houses the middle income.
     pub(crate) fn homes(&self) -> [u32; 3] {
         self.homes_by_income
@@ -335,6 +349,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.growth.assets = assets;
         self.growth.task = None;
         self.trip_cache.get_mut().forget_sites();
+    }
+
+    pub(crate) fn growth_assets(&self) -> &[GrowthAsset] {
+        &self.growth.assets
     }
 
     pub(crate) fn growth_asset(&self, id: &str) -> Option<&GrowthAsset> {
