@@ -627,8 +627,9 @@ function runPopulation(
   currentWorld.advancePopulation(gameSeconds);
   const deadline = performance.now() + GAME_CONSTANTS.population.budgetMs;
   while (currentWorld.populationWork() && performance.now() < deadline);
-  const [population, low, medium, high] = currentWorld.citySummary();
-  const summary = [population, low, medium, high].join();
+  const city = currentWorld.citySummary();
+  const [population, low, medium, high, rating, unemployed] = city;
+  const summary = city.join();
   if (population === undefined || summary === postedCitySummary) return;
   postedCitySummary = summary;
   workerScope.postMessage({
@@ -636,6 +637,17 @@ function runPopulation(
     worldId: activeWorldId,
     population,
     freeHousing: [low, medium, high],
+    ...(rating !== undefined && {
+      demand: {
+        rating,
+        unemployed,
+        freeJobs: Array.from(city.slice(6, 9)),
+        eligible: Array.from(city.slice(9, 12)),
+        values: Array.from(city.slice(12, 17)),
+        needed: Array.from(city.slice(17, 22)),
+        supplied: Array.from(city.slice(22, 27)),
+      },
+    }),
   });
 }
 

@@ -454,7 +454,35 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return false;
     }
     citySummary() {
-      return Float64Array.of(12, 1, 2, 3);
+      return Float64Array.of(
+        12,
+        1,
+        2,
+        3,
+        55,
+        2,
+        4,
+        5,
+        6,
+        1,
+        2,
+        0,
+        10,
+        -20,
+        0,
+        30,
+        -40,
+        11,
+        12,
+        13,
+        14,
+        15,
+        1,
+        2,
+        3,
+        4,
+        5,
+      );
     }
     growthWork() {
       return false;
@@ -1703,6 +1731,15 @@ it("opens an old save with growth and reports grown chunks as building deltas", 
       worldId: 0,
       population: 12,
       freeHousing: [1, 2, 3],
+      demand: {
+        rating: 55,
+        unemployed: 2,
+        freeJobs: [4, 5, 6],
+        eligible: [1, 2, 0],
+        values: [10, -20, 0, 30, -40],
+        needed: [11, 12, 13, 14, 15],
+        supplied: [1, 2, 3, 4, 5],
+      },
     },
   ]);
 });

@@ -155,13 +155,19 @@ impl GeneratedWorld {
             .map_err(wasm_world_error)
     }
 
-    /// `[population, free low, free medium, free high]`; empty without population.
+    /// `[population, free housing x3, rating, unemployment, jobs x3, eligible homes x3, values/need/supply x5]`; empty without population.
     #[wasm_bindgen(js_name = citySummary)]
     pub fn city_summary(&self) -> Vec<f64> {
         self.world.city_summary().map_or_else(Vec::new, |summary| {
             std::iter::once(summary.population)
                 .chain(summary.free_housing)
+                .chain([u64::from(summary.average_rating), summary.demand.unemployed])
+                .chain(summary.demand.free_jobs)
+                .chain(summary.demand.eligible)
                 .map(|value| value as f64)
+                .chain(summary.demand.values.map(f64::round))
+                .chain(summary.demand.needed.map(f64::round))
+                .chain(summary.demand.supplied.map(f64::round))
                 .collect()
         })
     }

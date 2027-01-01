@@ -196,6 +196,7 @@ impl Shapes {
 
 #[derive(Default)]
 pub(crate) struct Balance {
+    pub city: Option<crate::population::Demand>,
     pub residents: f64,
     pub jobs: f64,
     pub shop_jobs: f64,
@@ -216,6 +217,10 @@ impl Balance {
 
     // spec: 17#рост
     pub fn demand(&self, kind: ZoneKind) -> f64 {
+        if let Some(city) = self.city {
+            return f64::from(u8::from(city.active[kind as usize]));
+        }
+        // Fixtures without population simulate occupancy at full capacity.
         let workers = self.residents * zone_growth::WORK_SHARE;
         let scale = f64::from(zone_growth::DEMAND_SCALE);
         let housing = (self.jobs + f64::from(zone_growth::HOUSING_BASE_JOBS) - workers) / scale;

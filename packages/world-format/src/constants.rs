@@ -1074,6 +1074,15 @@ pub mod population {
     pub const STARTER_POPULATION: i32 = 200;
     pub const WORKFORCE_SHARE: f64 = 0.55;
     pub const NEUTRAL_RATING: i32 = 50;
+    pub const DEMAND_BASE: i32 = 40;
+    pub const DEMAND_START: i32 = 5;
+    pub const DEMAND_SMOOTHING_DAYS: f64 = 0.5;
+    pub const DEMAND_MIN_RATING_FACTOR: f64 = 0.5;
+    pub const DEMAND_MAX_RATING_FACTOR: f64 = 1.2;
+    pub const PURCHASES_PER_RESIDENT: f64 = 0.5;
+    pub const VISITING_SHOPPERS: i32 = 4;
+    pub const EXTERNAL_INDUSTRY_JOBS: i32 = 20;
+    pub const LOGISTICS_FREIGHT_SHARE: f64 = 0.25;
     pub const RATING_CHANGE_PER_DAY: i32 = 20;
     pub const RATING_WEIGHTS: [i32; 18] =
         [30, 25, 25, 30, 20, 15, 15, 15, 10, 15, 20, 20, 5, 10, 15, 5, 10, 15];

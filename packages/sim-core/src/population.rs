@@ -16,6 +16,9 @@ use crate::constants::{population as config, traffic};
 use crate::traffic::TrafficSimulation;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+mod demand;
+use crate::growth::ZoneKind;
+pub use demand::Demand;
 mod rating;
 pub use rating::{Factor, Rating, Reason};
 mod work;
@@ -46,6 +49,8 @@ struct Building {
     residents: Counts,
     size: Key,
     shop_places: u32,
+    kind: Option<ZoneKind>,
+    freight: u32,
     ratings: [Rating; INCOMES],
     /// Cycles in a row with a rating below the leaving threshold.
     low_cycles: [u16; INCOMES],
@@ -72,8 +77,9 @@ impl Building {
 }
 
 /// Whole people, rounded, for the interface.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CitySummary {
+    pub demand: Demand,
     pub population: u64,
     pub average_rating: u8,
     pub free_housing: [u64; INCOMES],
@@ -81,6 +87,13 @@ pub struct CitySummary {
 
 #[derive(Clone, Copy, Default)]
 struct Totals {
+    shops: u64,
+    offices: u64,
+    industry: u64,
+    freight: u64,
+    logistics: u64,
+    occupied: [u64; INCOMES],
+    unemployed: u64,
     residents: [u64; INCOMES],
     jobs: [u64; INCOMES],
     rating_sum: f64,
@@ -91,6 +104,7 @@ struct Totals {
 
 #[derive(Clone, Copy, Default)]
 struct Apply {
+    demand: Demand,
     free: [u64; INCOMES],
     arrivals: [u64; INCOMES],
     carry: [u128; INCOMES],
@@ -303,7 +317,11 @@ impl Population {
                 decorations.push((building.origin, size, effect));
             }
             let (homes, jobs) = (asset.homes(), asset.workplaces());
-            if homes == [0; INCOMES] && jobs == [0; INCOMES] && asset.shop_places() == 0 {
+            if homes == [0; INCOMES]
+                && jobs == [0; INCOMES]
+                && asset.shop_places() == 0
+                && asset.trip_profile.freight == 0
+            {
                 continue;
             }
             let key = building.origin;
@@ -321,6 +339,8 @@ impl Population {
                         jobs,
                         size,
                         shop_places: asset.shop_places(),
+                        kind: asset.category_zone().map(|(kind, _)| kind),
+                        freight: asset.trip_profile.freight,
                         ratings: [Rating::default(); INCOMES],
                         residents: Counts::default(),
                         low_cycles: [0; INCOMES],
@@ -381,6 +401,28 @@ impl Population {
             Phase::Gather(mut cursor, mut totals) => {
                 let mut visited = 0;
                 for (&key, building) in portion(&mut self.buildings, cursor, limit) {
+                    let jobs = building.jobs.iter().copied().map(u64::from).sum::<u64>();
+                    totals.shops += u64::from(building.shop_places);
+                    match building.kind {
+                        Some(ZoneKind::Office) => totals.offices += jobs,
+                        Some(ZoneKind::Industrial) => totals.industry += jobs,
+                        Some(ZoneKind::Logistics) => {
+                            totals.logistics += u64::from(building.freight)
+                        }
+                        _ => {}
+                    }
+                    if matches!(
+                        building.kind,
+                        Some(ZoneKind::Industrial | ZoneKind::Commercial | ZoneKind::Mixed)
+                    ) {
+                        totals.freight += u64::from(building.freight);
+                    }
+                    if let Some(work) = self.work.get(&key) {
+                        totals.unemployed += u64::from(work.workers.saturating_sub(work.employed));
+                        for (total, occupied) in totals.occupied.iter_mut().zip(work.occupied) {
+                            *total += u64::from(occupied);
+                        }
+                    }
                     let linked = building.is_house() && roads.linked(key);
                     if building.is_house() {
                         let work = self
@@ -411,7 +453,14 @@ impl Population {
                     visited += 1;
                 }
                 self.phase = if visited < limit {
-                    Phase::Apply(None, self.plan(&totals))
+                    let mut apply = self.plan(&totals);
+                    apply.demand = self.summary.demand;
+                    apply.demand.update(
+                        &totals,
+                        average_rating(totals.rating_sum, totals.residents.iter().sum()),
+                        self.cycle == 0,
+                    );
+                    Phase::Apply(None, apply)
                 } else {
                     Phase::Gather(cursor, totals)
                 };
@@ -529,6 +578,7 @@ impl Population {
             self.cycle += 1;
             let residents: u64 = apply.after[..INCOMES].iter().sum();
             self.summary = CitySummary {
+                demand: apply.demand,
                 population: rounded(residents),
                 average_rating: average_rating(apply.rating_sum, residents),
                 free_housing: std::array::from_fn(|income| rounded(apply.after[INCOMES + income])),
@@ -583,6 +633,7 @@ impl Population {
             }
         }
         self.summary = CitySummary {
+            demand: self.summary.demand,
             population: rounded(residents),
             average_rating: average_rating(rating_sum, residents),
             free_housing: free.map(rounded),
@@ -629,8 +680,13 @@ impl Population {
                 bytes.extend_from_slice(&cycles.to_le_bytes());
             }
         }
-        // Demand summary: empty until C-71.
-        bytes.extend_from_slice(&0_u32.to_le_bytes());
+        let demand = self.summary.demand;
+        let size = std::mem::size_of_val(&demand.values) + demand.active.len();
+        bytes.extend_from_slice(&(size as u32).to_le_bytes());
+        for value in demand.values {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend(demand.active.map(u8::from));
         let checksum = checksum(&bytes);
         bytes.extend_from_slice(&checksum.to_le_bytes());
         bytes
@@ -642,6 +698,7 @@ impl Population {
             return false;
         };
         self.cycle = saved.cycle;
+        self.summary.demand = saved.demand;
         self.pool = saved.pool;
         for record in saved.records.chunks_exact(RECORD_BYTES) {
             let mut reader = Reader(record);
@@ -675,6 +732,7 @@ impl Building {
 }
 
 struct Saved<'a> {
+    demand: Demand,
     cycle: u64,
     pool: Counts,
     records: &'a [u8],
@@ -702,7 +760,27 @@ impl<'a> Saved<'a> {
         if rest.0.len() < 4 || rest.0.len() - 4 != u32::from_le_bytes(rest.array()) as usize {
             return None;
         }
+        let mut demand = Demand::default();
+        if !rest.0.is_empty() {
+            if rest.0.len() != std::mem::size_of_val(&demand.values) + demand.active.len() {
+                return None;
+            }
+            for value in &mut demand.values {
+                *value = f64::from_le_bytes(rest.array());
+                if !(-100.0..=100.0).contains(value) {
+                    return None;
+                }
+            }
+            for active in &mut demand.active {
+                *active = match rest.array() {
+                    [1] => true,
+                    [0] => false,
+                    _ => return None,
+                };
+            }
+        }
         Some(Self {
+            demand,
             cycle,
             pool,
             records,
@@ -768,6 +846,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
             population.occupy_legacy();
         }
         population.refresh_summary();
+        if population.cycle == 0 {
+            population.summary.demand.update(
+                &Totals::default(),
+                config::NEUTRAL_RATING as u8,
+                true,
+            );
+        }
         population.changed.clear();
         population.rematch = true;
         Ok(loaded || saved.is_none())

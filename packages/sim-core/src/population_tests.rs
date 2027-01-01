@@ -600,3 +600,166 @@ fn nearby_decor_crosses_a_chunk_boundary_and_caps_at_the_lot() {
     decor.replace((-1, 0), vec![]);
     assert_eq!(decor.bonus((0, 1), (2, 2)), 0.0);
 }
+
+#[test]
+fn demand_counts_only_housing_that_newcomers_can_take() {
+    let mut world = town();
+    world.enable_population(None).unwrap();
+    place(&mut world, "flats", -8, 1);
+    place(&mut world, "flats", 8, 20);
+    run(&mut world, 1, 1, |(_, z)| z == 1);
+    let demand = world.city_summary().unwrap().demand;
+    assert_eq!(demand.eligible, [8, 8, 0]);
+    assert_eq!(demand.values[0], 92.0);
+
+    let mut totals = Totals {
+        residents: [200 * u64::from(UNIT), 0, 0],
+        jobs: [165, 0, 0],
+        free: [0, 0, 300 * u64::from(UNIT)],
+        ..Totals::default()
+    };
+    let mut d = Demand::default();
+    d.update(&totals, 50, true);
+    assert!(
+        d.values[0] > 5.0,
+        "high income surplus cannot house low income arrivals"
+    );
+    totals.free.swap(0, 2);
+    d.update(&totals, 50, true);
+    assert!(d.values[0] < 0.0);
+    totals.jobs = [0; 3];
+    totals.free = [0; 3];
+    d.active[0] = true;
+    d.update(&totals, 50, true);
+    assert!(!d.active[0]);
+}
+
+#[test]
+fn signed_demand_formulas_smoothing_and_hysteresis() {
+    let mut d = Demand::default();
+    d.update(&Totals::default(), 50, true);
+    assert_eq!(d.values, [100.0, 10.0, 0.0, 50.0, 0.0]);
+    assert_eq!(d.value(ZoneKind::Mixed), 55.0);
+    let totals = Totals {
+        residents: [100, 200, 0].map(|n| n * u64::from(UNIT)),
+        shops: 200,
+        offices: 110,
+        industry: 200,
+        freight: 200,
+        logistics: 25,
+        ..Totals::default()
+    };
+    d.update(&totals, 50, false);
+    assert!(d.values[1] > 0.0 && d.values[1] < 10.0);
+    d.update(&totals, 50, true);
+    assert_eq!(d.values.map(|v| v.round() as i32), [-50, -30, 0, -100, 50]);
+    d.active = [false; 6];
+    for (value, expected) in [
+        (5., false),
+        (6., true),
+        (0., true),
+        (-1., false),
+        (4., false),
+    ] {
+        d.values[0] = value;
+        d.refresh_thresholds();
+        assert_eq!(d.active[0], expected);
+    }
+}
+
+#[test]
+fn a_town_without_jobs_stops_growing_housing() {
+    let mut world = town();
+    let mut home = assets().remove(0);
+    home.growable = true;
+    home.approved = true;
+    home.homes_by_income = Some([20, 0, 0]);
+    world.set_growth_catalog(vec![home]);
+    world.enable_population(None).unwrap();
+    world
+        .set_zone((-32, 1), (-1, 2), "residential", "low")
+        .unwrap();
+    for _ in 0..cycles_per_day() * 3 {
+        world.run_growth_steps(1).unwrap();
+        run(&mut world, 1, 64, all);
+    }
+    let before = population(&world).buildings.len();
+    assert!(before > 0);
+    world
+        .set_zone((0, 1), (31, 2), "residential", "low")
+        .unwrap();
+    assert!(!world.city_summary().unwrap().demand.active[0]);
+    world.run_growth_steps(20).unwrap();
+    world.sync_population().unwrap();
+    assert_eq!(population(&world).buildings.len(), before);
+}
+
+/// A real street on the test map. Run with --nocapture for chart data.
+#[test]
+fn demand_balance_thirty_days() {
+    let mut world = town();
+    let mut catalog = assets();
+    let mut shop = catalog[2].clone();
+    shop.id = "test:b/store".into();
+    shop.category = "commercial/low".into();
+    shop.trip_profile.visitors = 12;
+    shop.trip_profile.freight = 4;
+    catalog.push(shop);
+    catalog[0].trip_profile.residents = 12;
+    catalog[0].homes_by_income = Some([8, 4, 0]);
+    catalog[2].jobs_by_income = Some([10, 0, 0]);
+    catalog[2].trip_profile.freight = 8;
+    for asset in &mut catalog {
+        asset.growable = !asset.id.ends_with("hut") && !asset.id.ends_with("flats");
+        asset.approved = true;
+    }
+    world.set_growth_catalog(catalog);
+    world.enable_population(None).unwrap();
+    world
+        .set_zone((-32, 1), (31, 2), "residential", "low")
+        .unwrap();
+    world
+        .set_zone((-32, -2), (-1, -1), "industrial", "low")
+        .unwrap();
+    world
+        .set_zone((0, -2), (31, -1), "commercial", "low")
+        .unwrap();
+    let steps = config::CYCLE_SECONDS / crate::constants::zone_growth::STEP_SECONDS;
+    let mut previous = world.city_summary().unwrap().demand.values;
+    let mut first = 0;
+    for day in 1..=30 {
+        let mut crossings = [0; 5];
+        for _ in 0..cycles_per_day() {
+            world.run_growth_steps(steps as u32).unwrap();
+            run(&mut world, 1, 64, all);
+            let current = world.city_summary().unwrap().demand.values;
+            for i in 0..5 {
+                if current[i] * previous[i] < 0.0 {
+                    crossings[i] += 1;
+                }
+            }
+            previous = current;
+        }
+        let city = world.city_summary().unwrap();
+        println!(
+            "DAY {day} {} {:?}",
+            city.population,
+            city.demand.values.map(|v| v.round() as i32)
+        );
+        assert!(crossings.iter().all(|&n| n <= 1), "{crossings:?}");
+        if day == 1 {
+            first = city.population;
+        }
+    }
+    assert!(first > 0 && world.city_summary().unwrap().population > first);
+    for kind in [
+        ZoneKind::Residential,
+        ZoneKind::Commercial,
+        ZoneKind::Industrial,
+    ] {
+        assert!(population(&world)
+            .buildings
+            .values()
+            .any(|b| b.kind == Some(kind)));
+    }
+}

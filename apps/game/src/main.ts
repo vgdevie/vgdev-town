@@ -72,6 +72,7 @@ import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
 import { createDemolitionTool } from "./ui/demolition-tool";
+import { createCityDemand } from "./ui/city-demand";
 import { createZoneTool } from "./ui/zone-tool";
 import { layerTileColors } from "./render/info-layers/mini-map-field";
 import { createLayerChoice } from "./ui/layer-choice";
@@ -1293,6 +1294,7 @@ async function startGame(
   }
 
   const commandsReadyAt = performance.now();
+  let demandPanel: ReturnType<typeof createCityDemand> | undefined;
   if (testScene === null && !waterPreview) {
     const scheduleAutosave = () => {
       if (!backgroundEntered || client !== simulationClient || leavingCity)
@@ -1305,10 +1307,12 @@ async function startGame(
     };
     trackClientSubscription(client.onWorldDelta(scheduleAutosave));
     // Residents change without chunk edits, so they are saved at a slower pace.
+    demandPanel = createCityDemand(applicationRoot, uiStrings, () => buildTools);
     let populationSaveTimer: number | undefined;
     trackClientSubscription(
-      client.onCitySummary(({ population }) => {
-        applicationRoot.dataset.cityPopulation = String(population);
+      client.onCitySummary((summary) => {
+        demandPanel?.update(summary);
+        applicationRoot.dataset.cityPopulation = String(summary.population);
         populationSaveTimer ??= window.setTimeout(() => {
           populationSaveTimer = undefined;
           scheduleAutosave();
@@ -1957,6 +1961,7 @@ async function startGame(
     roadTools?.dispose();
     demolitionTool?.dispose();
     zoneTool?.dispose();
+    demandPanel?.dispose();
     layersPanel?.dispose();
     unsubscribeLayerData?.();
     infoLayers?.dispose();
@@ -2311,6 +2316,12 @@ async function startGame(
               buildingAssetId(tool) === undefined ? tool : null,
             );
             buildingTool?.setTool(buildingAssetId(tool));
+            demandPanel?.select(tool);
+            if (zoning) {
+              roadTools?.deactivate();
+              tools?.setTool("navigate");
+              return;
+            }
             const terrainTool = terrainToolFor(tool);
             if (
               tool === "home" ||

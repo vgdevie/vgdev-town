@@ -460,6 +460,16 @@ export interface CitySummaryMessage {
   t: "city.summary";
   worldId: number;
   population: number;
+  /** Optional for earlier workers. Zone order: housing, retail, office, industry, logistics. */
+  demand?: {
+    rating: number;
+    unemployed: number;
+    freeJobs: readonly number[];
+    eligible: readonly number[];
+    values: readonly number[];
+    needed: readonly number[];
+    supplied: readonly number[];
+  };
   /** Free resident places by income: low, medium, high. */
   freeHousing: readonly [low: number, medium: number, high: number];
 }

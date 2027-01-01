@@ -948,6 +948,15 @@ export const GAME_CONSTANTS = {
     starterPopulation: 200,
     workforceShare: 0.55,
     neutralRating: 50,
+    demandBase: 40,
+    demandStart: 5,
+    demandSmoothingDays: 0.5,
+    demandMinRatingFactor: 0.5,
+    demandMaxRatingFactor: 1.2,
+    purchasesPerResident: 0.5,
+    visitingShoppers: 4,
+    externalIndustryJobs: 20,
+    logisticsFreightShare: 0.25,
     ratingChangePerDay: 20,
     /** Low, medium, high; registry order in population/rating.rs. */
     ratingWeights: [

@@ -476,7 +476,9 @@ impl<S: ChunkSource> ChunkWorld<S> {
             None => {
                 match task.grid.take() {
                     Some(grid) => {
-                        task.plan = Some(Box::new(Plan::new(&planner, grid, task.mode)));
+                        let mut plan = Plan::new(&planner, grid, task.mode);
+                        plan.balance.city = self.city_summary().map(|city| city.demand);
+                        task.plan = Some(Box::new(plan));
                     }
                     None => task.grid = Some(self.growth_grid(&planner)),
                 }
@@ -767,8 +769,19 @@ impl<S: ChunkSource> ChunkWorld<S> {
         self.rewrite_buildings(&evicted.iter().collect::<Vec<_>>(), &[])
     }
 
-    /// Demand per zone kind from the balance of residents and jobs, 0…1.
+    /// Signed city demand, or the full-occupancy fixture balance without population.
     pub fn zone_demand(&mut self) -> Result<[(ZoneKind, f64); 6], WorldError> {
+        if let Some(city) = self.city_summary() {
+            return Ok([
+                ZoneKind::Residential,
+                ZoneKind::Commercial,
+                ZoneKind::Office,
+                ZoneKind::Industrial,
+                ZoneKind::Logistics,
+                ZoneKind::Mixed,
+            ]
+            .map(|kind| (kind, city.demand.value(kind))));
+        }
         let mut balance = Balance::default();
         for (&(cx, cz), bytes) in &self.modified {
             let data = decode_chunk(bytes).map_err(invalid)?;

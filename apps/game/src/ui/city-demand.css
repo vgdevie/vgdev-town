@@ -1,0 +1,114 @@
+.city-demand,
+.demand-details {
+  border: 2px solid var(--town-ink);
+  border-radius: 6px;
+  box-shadow: 0 3px var(--town-ink);
+  font:
+    1rem Town,
+    system-ui,
+    sans-serif;
+}
+.city-demand:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 4px 8px;
+  position: absolute;
+  top: 4.5rem;
+  left: 4.25rem;
+  z-index: 16;
+  min-height: 44px;
+  color: var(--town-text-light);
+  background: var(--town-enamel-edge);
+}
+#app:has(.mini-map__toggle[aria-expanded="true"]) .city-demand,
+#app[data-traffic-screenshot="true"] .city-demand {
+  display: none;
+}
+.city-demand__chart {
+  display: flex;
+  gap: 4px;
+  height: 30px;
+  background: linear-gradient(
+    transparent 48%,
+    var(--town-cream) 48% 52%,
+    transparent 52%
+  );
+}
+.city-demand__chart span {
+  position: relative;
+  background-color: #ffffff22;
+  width: 8px;
+}
+.city-demand__chart .selected {
+  outline: 2px solid var(--town-amber);
+}
+.city-demand__chart i {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+.demand-details {
+  color: var(--town-ink);
+  background: var(--town-paper);
+  width: min(27rem, 92vw);
+  max-height: 90dvh;
+  padding: 0.75rem;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+.demand-details::backdrop {
+  background: #13292399;
+}
+.demand-details header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 1.2rem;
+}
+.demand-details p {
+  margin: 0.45rem 0;
+  font-size: 0.9rem;
+}
+.demand-details button {
+  font: inherit;
+  color: inherit;
+  border: 2px solid var(--town-ink);
+  border-radius: 5px;
+  background: var(--town-cream);
+  min-width: 44px;
+  min-height: 44px;
+}
+.demand-details button:active {
+  background: var(--town-amber);
+}
+.demand-details .demand-details__zone {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: start;
+  width: 100%;
+  margin: 0.25rem 0;
+  padding: 0.25rem 0.55rem;
+  border-inline-start-width: 0.65rem;
+}
+.demand-details__zone small {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.55rem;
+  justify-content: space-between;
+  font-size: 0.78rem;
+}
+.demand-details table {
+  width: 100%;
+  font-size: 0.85rem;
+  text-align: end;
+  margin-top: 0.6rem;
+}
+.demand-details th:first-child {
+  text-align: start;
+}
+.tool-submenu__row[data-row="zone-demand"] {
+  max-width: min(14rem, 52vw);
+  margin-left: auto;
+}

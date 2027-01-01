@@ -286,7 +286,10 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
   неизвестен или повреждён, `world.ready` содержит `cityFileRejected: true`.
   Ответ `world.export` включает `city`. Изменившиеся итоги города воркер
   присылает сам: `{ t: "city.summary", worldId, population,
-  freeHousing: [low, medium, high] }`, числа целые. Расчёт идёт после кадра
+  freeHousing: [low, medium, high], demand? }`, числа целые. В `demand` — оценка
+  `rating`, безработные `unemployed`, вакансии `freeJobs` и пригодные для заселения
+  места `eligible` по доходу, сглаженный спрос `values`, потребность `needed`
+  и предложение `supplied` для пяти типов зон в порядке из `18`. Расчёт идёт после кадра
   транспорта порциями в пределах `POPULATION_BUDGET_MS`.
 - `terrain.edit`, `undo` и `redo` выполняются в `sim-core` (M1-02) и не
   требуют резидентности области: склон распространяется через любые чанки
