@@ -153,6 +153,7 @@ enum Stage {
 }
 
 pub(super) struct Matching {
+    pub(super) display: super::display::CityDisplay,
     stage: Stage,
     levels: [bool; 3],
     study: super::study::Study,
@@ -235,6 +236,7 @@ fn after(
 impl Matching {
     pub(super) fn new(regular: bool, active: [bool; 3]) -> Self {
         Self {
+            display: Default::default(),
             stage: Stage::Gather(None),
             levels: active,
             study: super::study::Study::new(active),
@@ -676,6 +678,7 @@ impl Matching {
         }) {
             changed.push((key, work.employed, occupied(&work)));
         }
+        self.display.jobs(building, Some(&work), self.levels);
         self.work.insert(key, work);
     }
 }

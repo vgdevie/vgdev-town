@@ -14,7 +14,12 @@ export function layerTileColors(
   layer: InfoLayerDefinition,
   chunk: LayerChunkData,
 ): Uint8ClampedArray | undefined {
-  const buffer = layer.methods.includes("field") ? chunk.field : chunk.lines;
+  const buffer =
+    layer.source === "people"
+      ? chunk.buildings
+      : layer.methods.includes("field")
+        ? chunk.field
+        : chunk.lines;
   if (!buffer) return undefined;
   const steps = GAME_CONSTANTS.infoLayers.paletteSteps;
   const rgb = (layer.categories ?? layer.palette).map((color) =>
@@ -38,6 +43,15 @@ export function layerTileColors(
   };
   if (layer.methods.includes("field")) {
     new Uint8Array(buffer).forEach((value, tile) => paint(tile, value));
+    return pixels;
+  }
+  if (layer.source === "people") {
+    const rows = new Int32Array(buffer);
+    for (let i = 0; i < rows.length; i += 3) {
+      const x = rows[i] - chunk.cx * side,
+        z = rows[i + 1] - chunk.cz * side;
+      paint(z * side + x, rows[i + 2]);
+    }
     return pixels;
   }
   const lines = new Float32Array(buffer);

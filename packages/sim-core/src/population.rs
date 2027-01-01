@@ -16,6 +16,7 @@ use crate::constants::{population as config, traffic};
 use crate::traffic::TrafficSimulation;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+mod display;
 mod mobility;
 mod study;
 pub use study::Education;
@@ -85,6 +86,7 @@ impl Building {
 /// Whole people, rounded, for the interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CitySummary {
+    pub(crate) display: display::CityDisplay,
     pub demand: Demand,
     pub population: u64,
     pub average_rating: u8,
@@ -112,6 +114,7 @@ struct Totals {
 
 #[derive(Clone, Copy, Default)]
 struct Apply {
+    display: display::CityDisplay,
     demand: Demand,
     free: [u64; INCOMES],
     arrivals: [u64; INCOMES],
@@ -566,6 +569,9 @@ impl Population {
                     distribution: &mut self.distribution,
                 };
                 if matching.step(&mut target, limit, &roads) {
+                    self.summary.display.enrolled = matching.display.enrolled;
+                    self.summary.display.waiting = matching.display.waiting;
+                    self.summary.display.shortage = matching.display.shortage;
                     self.published = true;
                 } else {
                     self.phase = Phase::Work(matching);
@@ -660,6 +666,7 @@ impl Population {
                 apply.after[income] += u64::from(building.total(income));
                 apply.after[INCOMES + income] += u64::from(building.free(income));
             }
+            apply.display.people(building);
             if building.occupants() != before {
                 self.changed.push((key, building.occupants()));
             }
@@ -668,6 +675,11 @@ impl Population {
             self.cycle += 1;
             let residents: u64 = apply.after[..INCOMES].iter().sum();
             self.summary = CitySummary {
+                display: display::CityDisplay {
+                    education: apply.display.education,
+                    income: apply.display.income,
+                    ..self.summary.display
+                },
                 demand: apply.demand,
                 population: rounded(residents),
                 average_rating: average_rating(apply.rating_sum, residents),
@@ -715,7 +727,10 @@ impl Population {
         let mut residents = 0;
         let mut rating_sum = 0.0;
         let mut free = [0_u64; INCOMES];
-        for building in self.buildings.values() {
+        let mut display = display::CityDisplay::default();
+        for (key, building) in &self.buildings {
+            display.people(building);
+            display.jobs(building, self.work.get(key), self.levels);
             for (income, free) in free.iter_mut().enumerate() {
                 rating_sum += building.ratings[income].shown * f64::from(building.total(income));
                 residents += u64::from(building.total(income));
@@ -723,6 +738,7 @@ impl Population {
             }
         }
         self.summary = CitySummary {
+            display,
             demand: self.summary.demand,
             population: rounded(residents),
             average_rating: average_rating(rating_sum, residents),

@@ -3,6 +3,7 @@ import { ZONE_COLORS } from "../render/info-layers/registry";
 import type { BuildToolsPanel } from "./tools/panel";
 import type { UI_STRINGS } from "./strings";
 import "./city-demand.css";
+import { splitTotal, distribution, sum } from "../population-display";
 
 const zones = [
   "zone-residential-low",
@@ -85,6 +86,9 @@ export function createCityDemand(
     element("th", tr, name);
     return [element("td", tr), element("td", tr), element("td", tr)];
   });
+  const education = element("p", dialog);
+  const shortage = element("p", dialog);
+  const labels = strings.buildingCard;
   let current: CitySummaryMessage | undefined;
   function select(tool: string | null) {
     const kind = tool?.split("-")[1];
@@ -146,6 +150,24 @@ export function createCityDemand(
         eligible.textContent = String(d.eligible[i]);
         jobs.textContent = String(d.freeJobs[i]);
       });
+      education.textContent =
+        d.education && sum(d.education)
+          ? labels.schooling +
+            ": " +
+            distribution(
+              labels.qualifications,
+              splitTotal(d.education, 100),
+              "%",
+            )
+          : "";
+      shortage.textContent = d.shortage
+        ? labels.shortage +
+          ": " +
+          (distribution(
+            [labels.any, ...labels.qualifications.slice(1)],
+            d.shortage,
+          ) || "0")
+        : "";
       select(getTools()?.currentTool ?? null);
     },
     dispose() {

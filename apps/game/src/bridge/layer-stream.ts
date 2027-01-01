@@ -23,7 +23,16 @@ import {
   type SegmentSpeed,
 } from "./info-layer-data";
 
+import {
+  populationValue,
+  populationSummary,
+  type LayerPeople,
+} from "./population-layer";
+type Origin = readonly [number, number];
+
 export interface LayerStreamHost {
+  people?(cx: number, cz: number, source?: Origin): readonly LayerPeople[];
+  city?(): Float64Array;
   worldId(): number | undefined;
   /** Keys `cx,cz` of the chunks the client holds. */
   residentChunks(): Iterable<string>;
@@ -46,6 +55,7 @@ type ChannelName = "field" | "buildings" | "lines";
 type SentChunk = Partial<Record<ChannelName, Uint8Array>>;
 
 interface Subscription {
+  source?: Origin;
   layerId: string;
   requestId: number;
   version: number;
@@ -80,12 +90,13 @@ export class LayerStream {
   ) {}
 
   /** Replaces the subscription; `false` for an unknown layer. */
-  subscribe(layerId: string, requestId: number): boolean {
+  subscribe(layerId: string, requestId: number, source?: Origin): boolean {
     if (layerId !== VACANT_ZONES && !infoLayer(layerId)) return false;
     this.unsubscribe();
     const subscription: Subscription = {
       layerId,
       requestId,
+      source,
       version: 0,
       sent: new Map(),
       postedAt: -Infinity,
@@ -193,7 +204,19 @@ export class LayerStream {
           count++;
         }
       }
-      if (wantsBuildings) {
+      if (layer.source === "people") {
+        const rows =
+          this.host.people?.(
+            cx,
+            cz,
+            layer.group === "services" ? subscription.source : undefined,
+          ) ?? [];
+        const values = new Int32Array(rows.length * 3);
+        rows.forEach((row, i) =>
+          values.set([...row.origin, populationValue(layer.id, row)], i * 3),
+        );
+        data.buildings = new Uint8Array(values.buffer);
+      } else if (wantsBuildings) {
         let buildings = this.buildingCache.get(key);
         if (!buildings) {
           buildings = await this.host.buildings(cx, cz);
@@ -261,6 +284,11 @@ export class LayerStream {
       summary = [...this.zoneTotals];
     } else if (layer.source === "traffic") {
       summary = congestion ? trafficSummary(congestion) : [];
+    } else if (layer.source === "people") {
+      summary = populationSummary(
+        layer.id,
+        this.host.city?.() ?? new Float64Array(),
+      );
     } else summary = [count ? Math.round(total / count) : 0];
     // The debug numbers follow the chunks, so only real ones resend on their own.
     const numbers = layer.source === "debug" ? "" : summary.join();

@@ -1,6 +1,12 @@
 /** buildingCardModel: what the card of a building shows, from a registry of rows. */
 // spec: 39#состав
-import type { BuildingInfo } from "@vgdev/shared";
+import {
+  sum,
+  educationCounts,
+  splitTotal,
+  distribution,
+} from "../population-display";
+import { GAME_CONSTANTS, type BuildingInfo } from "@vgdev/shared";
 
 import catalog from "../../../../assets/buildings/catalog.json";
 import { buildingCatalogEntry } from "../render/building-catalog";
@@ -8,8 +14,7 @@ import { infoLayer } from "../render/info-layers/registry";
 import type { UI_STRINGS } from "./strings";
 
 export type BuildingCardStrings = (typeof UI_STRINGS)[
-  | "en"
-  | "ru"]["buildingCard"];
+  "en" | "ru"]["buildingCard"];
 
 export type BuildingCardBlockId =
   "general" | "housing" | "business" | "service";
@@ -73,6 +78,180 @@ function breakdown(
   return `${total}: ${detail}`;
 }
 
+type People = NonNullable<BuildingInfo["population"]>;
+type Reason = People["ratings"][number]["reasons"][number];
+
+function reasons(p: People, counts: number[], strings: BuildingCardStrings) {
+  // Use only populated income groups. A shared factor gets one line, ranked by
+  // its weighted loss, preserving the core's order for ties.
+  const byFactor = new Map<
+    Reason["factor"],
+    {
+      loss: number;
+      weight: number;
+      value: number;
+      coverage: number;
+      estimated: boolean;
+    }
+  >();
+  p.ratings.forEach((rating, i) => {
+    if (!counts[i]) return;
+    for (const r of rating.reasons) {
+      const item = byFactor.get(r.factor) ?? {
+        loss: 0,
+        weight: 0,
+        value: 0,
+        coverage: 0,
+        estimated: false,
+      };
+      item.loss += counts[i] * r.loss;
+      item.weight += counts[i];
+      item.value += counts[i] * r.value;
+      item.coverage += counts[i] * r.coverage;
+      item.estimated ||= r.estimated;
+      byFactor.set(r.factor, item);
+    }
+  });
+  return [...byFactor]
+    .sort((a, b) => b[1].loss - a[1].loss)
+    .slice(0, 3)
+    .map(([factor, r]) => {
+      const value = r.value / r.weight;
+      const minutes =
+        (r.estimated ? "≈" : "") + Math.round(value) + " " + strings.minutes;
+      const percent = Math.round((r.coverage / r.weight) * 100);
+      let detail: string;
+      switch (factor) {
+        case "street":
+        case "employment":
+          detail = Math.round(value * 100) + "%";
+          break;
+        case "commute":
+          detail = value ? minutes : strings.noTrip;
+          break;
+        case "shopping":
+        case "education":
+          detail =
+            (percent ? minutes + " · " : "") +
+            strings.covered +
+            " " +
+            percent +
+            "%";
+          break;
+        case "decor":
+          detail = String(Math.round(value * 10) / 10);
+          break;
+      }
+      return {
+        id: "reason-" + factor,
+        label: strings.reason[factor],
+        value: detail,
+        layerId:
+          factor === "commute" || factor === "street"
+            ? "traffic"
+            : factor === "education"
+              ? "schools"
+              : "satisfaction",
+      };
+    });
+}
+
+function liveRows(
+  { info, strings: s, data }: RowContext,
+  block: BuildingCardBlockId,
+): BuildingCardRow[] {
+  const p = info.population;
+  if (!p) return [];
+  const w = p.work;
+  const rows: BuildingCardRow[] = [];
+  if (block === "housing" && data.residents) {
+    const counts = p.residents.map(sum);
+    const units = sum(counts);
+    const total = Math.round(units / GAME_CONSTANTS.population.fixedPointScale);
+    const detail = distribution(
+      [s.income.low, s.income.medium, s.income.high],
+      splitTotal(counts, total),
+    );
+    rows.push({
+      id: "residents",
+      label: s.residents,
+      value:
+        total +
+        " / " +
+        sum(Object.values(data.residents)) +
+        (detail ? " · " + detail : ""),
+      layerId: "income",
+    });
+    if (total) {
+      const rating = sum(p.ratings.map((r, i) => r.shown * counts[i])) / units;
+      rows.push(
+        {
+          id: "education",
+          label: s.schooling,
+          value: distribution(
+            s.qualifications,
+            splitTotal(educationCounts(p.residents), 100),
+            "%",
+          ),
+          layerId: "education",
+        },
+        {
+          id: "satisfaction",
+          label: s.satisfaction,
+          value: Math.round(rating) + "/100",
+          layerId: "satisfaction",
+        },
+        ...reasons(p, counts, s),
+      );
+    }
+  }
+  if (block === "business" && w && sum(p.jobs)) {
+    rows.push({
+      id: "jobs",
+      label: s.jobs,
+      value: sum(w.occupied) + " / " + sum(p.jobs),
+    });
+    const missing = s.qualifications.map(() => 0);
+    w.short.forEach((short, i) => {
+      if (short)
+        missing[p.required[i]] += Math.max(0, p.jobs[i] - w.occupied[i]);
+    });
+    if (sum(missing))
+      rows.push({
+        id: "shortage",
+        label: s.shortage,
+        value: distribution([s.any, ...s.qualifications.slice(1)], missing),
+        layerId: "education",
+      });
+  }
+  if (
+    block === "service" &&
+    p.school !== null &&
+    w &&
+    data.capacity?.students
+  ) {
+    const layerId = p.school === 0 ? "schools" : "higher-education";
+    rows.push(
+      {
+        id: "students",
+        label: s.studentCapacity,
+        value: w.enrolled + " / " + data.capacity.students,
+        layerId,
+      },
+      { id: "waiting", label: s.waiting, value: String(w.waiting), layerId },
+    );
+    if (w.enrolled)
+      rows.push({
+        id: "study-time",
+        label: s.trip,
+        value:
+          (w.estimated ? "≈" : "") + Math.round(w.minutes) + " " + s.minutes,
+        layerId,
+      });
+  }
+  return rows;
+}
+
 /** Later mechanics add a row here. */
 const ROWS: readonly RowDefinition[] = [
   {
@@ -109,8 +288,8 @@ const ROWS: readonly RowDefinition[] = [
     id: "job-capacity",
     block: "business",
     label: (strings) => strings.jobCapacity,
-    value: ({ category, data, strings }) =>
-      category.startsWith("civic/")
+    value: ({ category, data, strings, info }) =>
+      info.population?.work || category.startsWith("civic/")
         ? undefined
         : breakdown(data.workers, strings.education),
   },
@@ -118,8 +297,10 @@ const ROWS: readonly RowDefinition[] = [
     id: "student-capacity",
     block: "service",
     label: (strings) => strings.studentCapacity,
-    value: ({ data }) =>
-      data.capacity?.students ? String(data.capacity.students) : undefined,
+    value: ({ data, info }) =>
+      !info.population?.work && data.capacity?.students
+        ? String(data.capacity.students)
+        : undefined,
   },
 ];
 
@@ -172,6 +353,7 @@ export function buildingCardModel(
         ];
       },
     );
+    rows.push(...liveRows(context, id));
     if (rows.length === 0) return [];
     return [{ id, ...(id === "general" ? {} : { title: strings[id] }), rows }];
   });

@@ -108,6 +108,7 @@ export function createBuildingSelection({
 
   function close(): void {
     sequence++;
+    if (!disposed && card.collapsed && activeLayer()) openLayer(activeLayer());
     selected = undefined;
     stopShift();
     window.clearTimeout(refreshTimer);
@@ -232,10 +233,13 @@ export function createBuildingSelection({
     const { building } = await client.getBuilding(info.origin);
     if (request !== sequence || disposed) return;
     if (!building || building.assetId !== info.assetId) close();
-    else show(building);
+    else {
+      show(building);
+      scheduleRefresh();
+    }
   };
 
-  const unsubscribe = client.onWorldDelta(() => {
+  function scheduleRefresh() {
     if (!selected || refreshTimer !== undefined) return;
     const wait =
       refreshedAt + GAME_CONSTANTS.buildingCard.refreshMs - performance.now();
@@ -243,7 +247,8 @@ export function createBuildingSelection({
       () => void refresh().catch(report),
       Math.max(0, wait),
     );
-  });
+  }
+  const unsubscribe = client.onWorldDelta(scheduleRefresh);
 
   async function demolish(): Promise<void> {
     if (!selected) return;
@@ -289,17 +294,22 @@ export function createBuildingSelection({
         hit && (!ground || hit.distance <= ground.distance)
           ? [hit.originX, hit.originZ]
           : ground?.tile;
-      const building = tile
-        ? (await client.getBuilding(tile)).building
-        : null;
+      const building = tile ? (await client.getBuilding(tile)).building : null;
       // A newer tap or a close owns the screen now.
       if (request !== sequence || disposed) return true;
       if (!building) {
         close();
         return false;
       }
+      if (card.collapsed) {
+        openLayer(activeLayer());
+        card.setCollapsed(false);
+      }
       refreshedAt = performance.now();
       show(building);
+      window.clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+      scheduleRefresh();
       uncover(building);
       return true;
     },

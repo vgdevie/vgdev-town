@@ -469,6 +469,9 @@ export interface CitySummaryMessage {
     values: readonly number[];
     needed: readonly number[];
     supplied: readonly number[];
+    /** Resident units by education; persistent vacancies by minimum qualification. */
+    education?: readonly number[];
+    shortage?: readonly number[];
   };
   /** Free resident places by income: low, medium, high. */
   freeHousing: readonly [low: number, medium: number, high: number];
@@ -763,7 +766,40 @@ export interface IntersectionInfoMessage {
 }
 
 /** A placed building as the core reports it. */
+export interface BuildingPopulation {
+  /** Fixed-point units by income, then education. */
+  residents: readonly (readonly number[])[];
+  ratings: readonly {
+    shown: number;
+    reasons: readonly {
+      factor:
+        | "commute"
+        | "employment"
+        | "shopping"
+        | "education"
+        | "street"
+        | "decor";
+      loss: number;
+      value: number;
+      coverage: number;
+      estimated: boolean;
+    }[];
+  }[];
+  jobs: readonly number[];
+  required: readonly number[];
+  school: number | null;
+  work: {
+    occupied: readonly number[];
+    short: readonly boolean[];
+    enrolled: number;
+    waiting: number;
+    minutes: number;
+    estimated: boolean;
+  } | null;
+}
+
 export interface BuildingInfo {
+  population?: BuildingPopulation;
   /** Minimum world tile of the footprint; identifies the building. */
   origin: TileCoordinate;
   assetId: string;
@@ -1148,6 +1184,61 @@ export function isBuildingGetCommand(
   );
 }
 
+function isBuildingPopulation(data: unknown): data is BuildingPopulation {
+  const vector = (
+    v: unknown,
+    n: number,
+    test: (item: unknown) => boolean = Number.isFinite,
+  ) => Array.isArray(v) && v.length === n && v.every(test);
+  if (!isRecord(data)) return false;
+  const w = data.work;
+  return (
+    vector(data.residents, 3, (row) => vector(row, 4)) &&
+    vector(data.jobs, 3) &&
+    vector(
+      data.required,
+      3,
+      (v) => Number.isInteger(v) && Number(v) >= 0 && Number(v) < 4,
+    ) &&
+    (data.school === null ||
+      ([0, 1, 2].includes(Number(data.school)) &&
+        typeof data.school === "number")) &&
+    vector(
+      data.ratings,
+      3,
+      (r) =>
+        isRecord(r) &&
+        Number.isFinite(r.shown) &&
+        Array.isArray(r.reasons) &&
+        r.reasons.every(
+          (reason: unknown) =>
+            isRecord(reason) &&
+            typeof reason.factor === "string" &&
+            [
+              "commute",
+              "employment",
+              "shopping",
+              "education",
+              "street",
+              "decor",
+            ].includes(reason.factor) &&
+            Number.isFinite(reason.loss) &&
+            Number.isFinite(reason.value) &&
+            Number.isFinite(reason.coverage) &&
+            typeof reason.estimated === "boolean",
+        ),
+    ) &&
+    (w === null ||
+      (isRecord(w) &&
+        vector(w.occupied, 3) &&
+        vector(w.short, 3, (flag) => typeof flag === "boolean") &&
+        Number.isFinite(w.enrolled) &&
+        Number.isFinite(w.waiting) &&
+        Number.isFinite(w.minutes) &&
+        typeof w.estimated === "boolean"))
+  );
+}
+
 function isBuildingInfo(value: unknown): value is BuildingInfo {
   return (
     isRecord(value) &&
@@ -1160,6 +1251,8 @@ function isBuildingInfo(value: unknown): value is BuildingInfo {
     ) &&
     isBuildingRotation(value.rotation) &&
     Number.isSafeInteger(value.baseHeight) &&
+    (value.population === undefined ||
+      isBuildingPopulation(value.population)) &&
     typeof value.auto === "boolean"
   );
 }

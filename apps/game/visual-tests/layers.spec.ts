@@ -37,7 +37,7 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
 
     await toggle.click();
     await expect(list.getByRole("heading", { name: "City" })).toBeVisible();
-    await expect(list.locator(".layers__item")).toHaveCount(2);
+    await expect(list.locator(".layers__item")).toHaveCount(7);
     await toggle.click();
     await expect(list).toBeHidden();
 

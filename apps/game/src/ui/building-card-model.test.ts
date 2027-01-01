@@ -63,3 +63,90 @@ describe("buildingCardModel", () => {
     expect(rows(card).map((row) => row.id)).toEqual(["origin"]);
   });
 });
+
+it("explains a mixed home and persistent vacancies in both languages", () => {
+  const info: BuildingInfo = {
+    origin: [0, 0],
+    assetId: "core:building/urlovska_tower_22",
+    size: [6, 4],
+    rotation: 0,
+    baseHeight: 0,
+    auto: true,
+    population: {
+      residents: [
+        [0, 0, 0, 0],
+        [0, 256, 0, 0],
+        [0, 0, 256, 256],
+      ],
+      ratings: [
+        { shown: 0, reasons: [] },
+        {
+          shown: 40,
+          reasons: [
+            {
+              factor: "street",
+              loss: 4,
+              value: 0.6,
+              coverage: 1,
+              estimated: false,
+            },
+          ],
+        },
+        {
+          shown: 70,
+          reasons: [
+            {
+              factor: "commute",
+              loss: 15,
+              value: 24,
+              coverage: 1,
+              estimated: true,
+            },
+            {
+              factor: "education",
+              loss: 9,
+              value: 17,
+              coverage: 0.5,
+              estimated: false,
+            },
+            {
+              factor: "shopping",
+              loss: 1,
+              value: 8,
+              coverage: 1,
+              estimated: false,
+            },
+          ],
+        },
+      ],
+      jobs: [2, 5, 6],
+      required: [0, 1, 3],
+      school: null,
+      work: {
+        occupied: [1, 5, 1],
+        short: [false, false, true],
+        enrolled: 0,
+        waiting: 0,
+        minutes: 0,
+        estimated: false,
+      },
+    },
+  };
+  for (const s of [strings, UI_STRINGS.en.buildingCard]) {
+    const list = rows(buildingCardModel(info, s));
+    expect(
+      list.filter((r) => r.id.startsWith("reason-")).map((r) => r.label),
+    ).toEqual([s.reason.commute, s.reason.education, s.reason.street]);
+    expect(list.find((r) => r.id === "reason-commute")?.value).toContain("≈24");
+    expect(list.find((r) => r.id === "satisfaction")?.value).toBe("60/100");
+    expect(list.find((r) => r.id === "shortage")?.value).toBe(
+      s.qualifications[3] + " 5",
+    );
+    expect(
+      list
+        .find((r) => r.id === "education")
+        ?.value.match(/\d+/g)
+        ?.map(Number),
+    ).toEqual([33, 34, 33]);
+  }
+});

@@ -55,7 +55,7 @@ export interface InfoLayerDefinition {
   /** How buildings merged into one far-zoom column combine their values. */
   aggregate: "sum" | "mean";
   /** Provider of the data in the simulation worker. */
-  source: "debug" | "zones" | "traffic";
+  source: "debug" | "zones" | "traffic" | "people";
   /** Field values are class codes (1…11), coloured by these instead of steps. */
   categories?: readonly string[];
   /** Legend of a categorical layer; other layers show the palette steps. */
@@ -100,6 +100,22 @@ const zoneClass = (
 /** Internal field-only subscription for the normal city, not a menu item. */
 export const VACANT_ZONES = "vacant-zones";
 
+const accessScale = {
+  low: { en: "Close · seats available", ru: "Рядом · есть места" },
+  high: { en: "Far / full", ru: "Далеко / мест нет" },
+};
+const accessStats = [
+  { label: { en: "Enrolled", ru: "Учатся" }, unit: "" },
+  { label: { en: "Waiting", ru: "В очереди" }, unit: "" },
+] as const;
+const peopleLayer = {
+  methods: ["buildings"],
+  aggregate: "mean",
+  source: "people",
+  group: "city",
+  palette: QUANTITY_PALETTE,
+} as const;
+
 /** A new layer is an entry here and a data provider in the worker. */
 export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
   {
@@ -126,6 +142,50 @@ export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
     ],
   },
   {
+    ...peopleLayer,
+    id: "satisfaction",
+    icon: "☺",
+    title: { en: "Satisfaction", ru: "Довольство" },
+    palette: QUALITY_PALETTE,
+    scale: {
+      low: { en: "Happy", ru: "Довольны" },
+      high: { en: "Unhappy", ru: "Недовольны" },
+    },
+    stats: [
+      { label: { en: "City average", ru: "В среднем по городу" }, unit: "%" },
+    ],
+  },
+  {
+    ...peopleLayer,
+    id: "income",
+    icon: "¤",
+    title: { en: "Income", ru: "Доход" },
+    scale: {
+      low: { en: "Low", ru: "Низкий" },
+      high: { en: "High", ru: "Высокий" },
+    },
+    stats: [
+      { label: { en: "Low income", ru: "Низкий доход" }, unit: "%" },
+      { label: { en: "High income", ru: "Высокий доход" }, unit: "%" },
+    ],
+  },
+  {
+    ...peopleLayer,
+    id: "education",
+    icon: "A",
+    title: { en: "Residents’ education", ru: "Образование жителей" },
+    scale: {
+      low: { en: "No schooling", ru: "Без образования" },
+      high: { en: "University", ru: "Университет" },
+    },
+    stats: [
+      {
+        label: { en: "College or university", ru: "Колледж или университет" },
+        unit: "%",
+      },
+    ],
+  },
+  {
     id: "traffic",
     group: "transport",
     icon: "≡",
@@ -145,6 +205,26 @@ export const INFO_LAYERS: readonly InfoLayerDefinition[] = [
       },
       { label: { en: "Jammed sections", ru: "Участков в пробке" }, unit: "" },
     ],
+  },
+  {
+    ...peopleLayer,
+    id: "schools",
+    group: "services",
+    icon: "▤",
+    title: { en: "Schools", ru: "Школы" },
+    palette: QUALITY_PALETTE,
+    scale: accessScale,
+    stats: accessStats,
+  },
+  {
+    ...peopleLayer,
+    id: "higher-education",
+    group: "services",
+    icon: "∑",
+    title: { en: "Colleges and universities", ru: "Колледжи и университеты" },
+    palette: QUALITY_PALETTE,
+    scale: accessScale,
+    stats: accessStats,
   },
   {
     id: "debug-ground",

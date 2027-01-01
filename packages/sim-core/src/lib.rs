@@ -155,7 +155,16 @@ impl GeneratedWorld {
             .map_err(wasm_world_error)
     }
 
-    /// `[population, free housing x3, rating, unemployment, jobs x3, eligible homes x3, values/need/supply x5]`; empty without population.
+    #[wasm_bindgen(js_name = layerPeople)]
+    pub fn layer_people(&self, cx: i32, cz: i32, source: &[i32]) -> String {
+        let origin = match source {
+            [x, z] => Some((*x, *z)),
+            _ => None,
+        };
+        serde_json::to_string(&self.world.layer_people((cx, cz), origin)).expect("display data")
+    }
+
+    /// `[population, free housing x3, rating, unemployment, jobs x3, eligible homes x3, values/need/supply x5, education/shortage x4, enrolled/waiting/income x3]`; empty without population.
     #[wasm_bindgen(js_name = citySummary)]
     pub fn city_summary(&self) -> Vec<f64> {
         self.world.city_summary().map_or_else(Vec::new, |summary| {
@@ -168,6 +177,11 @@ impl GeneratedWorld {
                 .chain(summary.demand.values.map(f64::round))
                 .chain(summary.demand.needed.map(f64::round))
                 .chain(summary.demand.supplied.map(f64::round))
+                .chain(summary.display.education.map(|v| v as f64))
+                .chain(summary.display.shortage.map(|v| v as f64))
+                .chain(summary.display.enrolled.map(|v| v as f64))
+                .chain(summary.display.waiting.map(|v| v as f64))
+                .chain(summary.display.income.map(|v| v as f64))
                 .collect()
         })
     }
@@ -229,7 +243,14 @@ fn building_info<S: ChunkSource>(
     z: i32,
 ) -> Result<String, JsValue> {
     let building = world.building_at(x, z).map_err(wasm_world_error)?;
-    Ok(building.map_or_else(|| "null".into(), |placed| placed.info_json()))
+    let Some(placed) = building else {
+        return Ok("null".into());
+    };
+    let mut value = placed.info_value();
+    if let Some(data) = world.card_data(placed.origin) {
+        value["population"] = data;
+    }
+    Ok(value.to_string())
 }
 
 fn place_building<S: ChunkSource>(

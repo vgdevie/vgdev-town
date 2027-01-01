@@ -26,6 +26,9 @@ pub struct PlacedBuilding {
 impl PlacedBuilding {
     /// The building as `building.info` reports it. `size` is at rotation 0.
     pub fn info_json(&self) -> String {
+        self.info_value().to_string()
+    }
+    pub(crate) fn info_value(&self) -> serde_json::Value {
         serde_json::json!({
             "origin": [self.origin.0, self.origin.1],
             "assetId": self.asset_id,
@@ -34,7 +37,6 @@ impl PlacedBuilding {
             "baseHeight": self.base_height,
             "auto": self.flags & building::AUTO_FLAG as u8 != 0,
         })
-        .to_string()
     }
 
     pub(crate) fn dimensions(&self) -> (i32, i32) {

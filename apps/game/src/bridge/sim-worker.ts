@@ -108,6 +108,12 @@ const layerStream = new LayerStream({
     if (!residentChunks.has(`${cx},${cz}`)) currentWorld.releaseChunk(cx, cz);
     return zoneField(codes, occupancy);
   },
+  people: (cx, cz, source) =>
+    world instanceof GeneratedWorld
+      ? JSON.parse(world.layerPeople(cx, cz, Int32Array.from(source ?? [])))
+      : [],
+  city: () =>
+    world instanceof GeneratedWorld ? world.citySummary() : new Float64Array(),
   zonedChunks: () => {
     if (!(world instanceof GeneratedWorld))
       return [...residentChunks].map(
@@ -646,6 +652,10 @@ function runPopulation(
         values: Array.from(city.slice(12, 17)),
         needed: Array.from(city.slice(17, 22)),
         supplied: Array.from(city.slice(22, 27)),
+        ...(city.length >= 35 && {
+          education: Array.from(city.slice(27, 31)),
+          shortage: Array.from(city.slice(31, 35)),
+        }),
       },
     }),
   });
@@ -1411,7 +1421,8 @@ async function handleMessage(input: unknown): Promise<void> {
         layerStream.unsubscribe();
         return;
       }
-      if (layerStream.subscribe(input.layerId, input.requestId)) return;
+      if (layerStream.subscribe(input.layerId, input.requestId, input.source))
+        return;
     }
     postError({
       t: "error",

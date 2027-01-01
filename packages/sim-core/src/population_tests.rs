@@ -1081,6 +1081,26 @@ fn match_once(world: &mut ChunkWorld<FlatSource>) {
 }
 
 #[test]
+fn card_and_layer_project_the_same_matching_and_limit_the_school_catchment() {
+    let mut world = education_town(1, 30);
+    place(&mut world, "school", 4, 1);
+    place(&mut world, "school", 35, 1);
+    match_once(&mut world);
+    let home = world.card_data((0, 1)).unwrap();
+    assert_eq!(home["residents"][0][0], 400 * UNIT);
+    assert!(world.card_data((10, 10)).is_none());
+    let school = world.card_data((4, 1)).unwrap();
+    assert_eq!(school["school"], 0);
+    assert_eq!(school["work"]["enrolled"], 30);
+    assert_eq!(world.city_summary().unwrap().display.enrolled, [60, 0, 0]);
+    let rows = world.layer_people((0, 0), Some((4, 1)));
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row["residents"] == home["residents"]));
+    assert!(world.layer_people((2, 0), Some((4, 1))).is_empty());
+    assert_eq!(world.layer_people((2, 0), None).len(), 1);
+}
+
+#[test]
 fn education_places_are_shared_distance_weighted_and_optional() {
     let mut world = education_town(1, 30);
     place(&mut world, "school", 4, 1);

@@ -5,7 +5,8 @@ use crate::constants::zone_growth::FILLER_BONUS_CAP;
 use crate::growth::{Decor, GrowthAsset};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Factor {
     Commute,
     Employment,
@@ -24,7 +25,7 @@ const REGISTRY: [Factor; 6] = [
     Factor::Decor,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct Reason {
     pub factor: Factor,
     /// Lost rating points after normalization.
