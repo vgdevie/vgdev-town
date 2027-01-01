@@ -48,6 +48,38 @@ describe("streamed buildings", () => {
     expect(setChunk).toHaveBeenCalledTimes(2);
   });
 
+  it("builds only buildings added to a known chunk and forgets gone ones", async () => {
+    const lot = (originX: number) =>
+      ({
+        assetId: "house",
+        originX,
+        originZ: 0,
+        rotation: 0,
+      }) as unknown as PlacedBuildingInstance;
+    const construct = vi.fn();
+    const forget = vi.fn();
+    const buildings = new StreamedBuildings(
+      { setChunk: vi.fn(), removeChunk: vi.fn(), construct, forget },
+      () => true,
+      () => true,
+      vi.fn(),
+    );
+    const receive = async (instances: PlacedBuildingInstance[]) => {
+      buildings.receive(0, 0, Promise.resolve(instances));
+      await Promise.resolve();
+    };
+    await receive([lot(0), lot(1)]);
+    await receive([lot(0), lot(1)]);
+    expect(construct).not.toHaveBeenCalled();
+    await receive([lot(1), lot(2)]);
+    expect(construct.mock.calls).toEqual([[[lot(2)]]]);
+    expect(forget.mock.calls).toEqual([[[lot(0)]]]);
+    buildings.released(0, 0);
+    expect(forget).toHaveBeenLastCalledWith([lot(1), lot(2)]);
+    await receive([lot(1), lot(2)]);
+    expect(construct).toHaveBeenCalledTimes(1);
+  });
+
   it("applies updates to shown chunks and drops stale or released decodes", async () => {
     const tracked = new Set(["0,0"]);
     const rendered = new Set(["0,0"]);

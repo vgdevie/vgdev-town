@@ -9,9 +9,17 @@ export interface BuildingChunkTarget {
     instances: readonly PlacedBuildingInstance[],
   ): void;
   removeChunk(cx: number, cz: number): void;
+  /** Buildings that appeared in a chunk already known. */
+  construct?(instances: readonly PlacedBuildingInstance[]): void;
+  /** Buildings that are gone: demolished or unloaded with their chunk. */
+  forget?(instances: readonly PlacedBuildingInstance[]): void;
 }
 
 const key = (cx: number, cz: number) => `${cx},${cz}`;
+
+/** Same lot, model and facing mean the same building across chunk updates. */
+export const buildingIdentity = (instance: PlacedBuildingInstance): string =>
+  `${instance.originX},${instance.originZ},${instance.assetId},${instance.rotation}`;
 
 export class StreamedBuildings {
   private readonly data = new Map<string, readonly PlacedBuildingInstance[]>();
@@ -48,6 +56,7 @@ export class StreamedBuildings {
       (instances) => {
         if (this.decoding.get(id) !== version) return;
         this.decoding.delete(id);
+        this.compare(this.data.get(id), instances);
         this.data.set(id, instances);
         if (this.isRendered(cx, cz) || this.shown.has(id)) this.show(cx, cz);
       },
@@ -73,8 +82,24 @@ export class StreamedBuildings {
   released(cx: number, cz: number): void {
     const id = key(cx, cz);
     this.hidden(cx, cz);
+    const instances = this.data.get(id);
+    if (instances) this.target.forget?.(instances);
     this.data.delete(id);
     this.decoding.delete(id);
+  }
+
+  /** The first data of a chunk holds existing buildings; only later ones are new. */
+  private compare(
+    previous: readonly PlacedBuildingInstance[] | undefined,
+    next: readonly PlacedBuildingInstance[],
+  ): void {
+    if (!previous) return;
+    const before = new Set(previous.map(buildingIdentity));
+    const after = new Set(next.map(buildingIdentity));
+    const removed = previous.filter((i) => !after.has(buildingIdentity(i)));
+    const added = next.filter((i) => !before.has(buildingIdentity(i)));
+    if (removed.length) this.target.forget?.(removed);
+    if (added.length) this.target.construct?.(added);
   }
 
   private show(cx: number, cz: number): void {

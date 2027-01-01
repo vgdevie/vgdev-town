@@ -67,6 +67,13 @@ export const TEST_SCENES: readonly TestScene[] = [
     viewport: { width: 1200, height: 900 },
   },
   {
+    id: "building_construction",
+    description: "Houses and a tower while they are being built",
+    area: "buildings",
+    defaultCamera: "0",
+    viewport: { width: 1280, height: 720 },
+  },
+  {
     id: "road_paths",
     description: "Road path planning references",
     area: "roads",

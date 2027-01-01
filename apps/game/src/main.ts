@@ -66,6 +66,7 @@ import {
   createBuildingPreview,
   createReferenceModelPreview,
 } from "./render/building-preview";
+import { createBuildingConstructionPreview } from "./render/building-construction-preview";
 import { roadPathExamples } from "./test-scenes/road-previews";
 import type { WaterFixture } from "./streaming/water-fixture";
 import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
@@ -982,6 +983,10 @@ async function startGame(
   const testScene = parameters.get("test");
   if (testScene === "building_preview") {
     await startBuildingPreview();
+    return;
+  }
+  if (testScene === "building_construction") {
+    await startBuildingConstructionPreview();
     return;
   }
   if (
@@ -4108,6 +4113,66 @@ async function startRoadCatalogPreview(
   });
   scene.executeWhenReady(() => {
     applicationRoot.dataset.testReady = "true";
+  });
+}
+
+async function startBuildingConstructionPreview(): Promise<void> {
+  const time = Number(parameters.get("time") ?? "0.5");
+  const viewHeightParameter = parameters.get("viewHeight");
+  if (!Number.isFinite(time) || time < 0) {
+    throw new Error("Building construction time must be a finite number.");
+  }
+  const renderer = await createRenderer(canvas, graphicsSettings);
+  activeRenderer = renderer;
+  graphicsPanel?.setResolvedBackend(renderer.backend);
+  canvas.hidden = false;
+  overlay.root.style.display = "none";
+  const { scene, ground } = createGameScene(renderer.engine);
+  ground.isVisible = false;
+  scene.animationsEnabled = false;
+  const preview = createBuildingConstructionPreview(scene, time, (error) => {
+    console.error(error);
+    applicationRoot.dataset.worldStatus = "error";
+  });
+  const camera = createCamera("construction-camera", scene, canvas);
+  camera.target.copyFrom(preview.target);
+  applyTestRotation(camera);
+  scene.activeCamera = camera;
+  const viewHeight = Number(viewHeightParameter ?? preview.viewHeightMeters);
+  const resize = () => {
+    renderer.engine.resize();
+    const viewWidth =
+      viewHeight * (canvas.clientWidth / canvas.clientHeight || 1);
+    camera.orthoLeft = -viewWidth / 2;
+    camera.orthoRight = viewWidth / 2;
+    camera.orthoTop = viewHeight / 2;
+    camera.orthoBottom = -viewHeight / 2;
+    preview.layer.setViewHeight(viewHeight, canvas.clientHeight || 1);
+  };
+  resize();
+  window.addEventListener("resize", resize);
+  disposeStreaming = () => {
+    window.removeEventListener("resize", resize);
+    preview.layer.dispose();
+    preview.shadows.dispose();
+  };
+  applicationRoot.dataset.worldStatus = "ready";
+  let renderedFrame = 0;
+  let idleFrames = 0;
+  renderer.engine.runRenderLoop(() => {
+    preview.layer.update(STREAMING_FRAME.loadingBuildingMs);
+    preview.shadows.update(camera);
+    scene.render();
+    applicationRoot.dataset.renderFrame = String(++renderedFrame);
+    idleFrames =
+      preview.layer.pending === 0 && scene.isReady() ? idleFrames + 1 : 0;
+    // A finished construction rebuilds its chunk, so wait for a few calm frames.
+    if (idleFrames === 10) {
+      applicationRoot.dataset.constructions = String(
+        preview.layer.constructions,
+      );
+      applicationRoot.dataset.testReady = "true";
+    }
   });
 }
 

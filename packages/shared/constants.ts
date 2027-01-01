@@ -1128,6 +1128,31 @@ export const GAME_CONSTANTS = {
   rotation: {
     objectQuarterTurnDegrees: 90,
   },
+  /** Client-side animation of a new building; the simulation does not see it. */
+  buildingConstruction: {
+    /** The body grows from the ground to the roof in this time. */
+    durationMs: 20_000,
+    /** Pause between the finished body and the landscaping of the lot. */
+    landscapingDelayMs: 1500,
+    /** Buildings at least this tall get a tower crane. */
+    craneMinHeightMeters: 20,
+    craneMastSegmentMeters: 3.125,
+    craneMastWidthMeters: 1.25,
+    craneClearanceMeters: 6.25,
+    craneJibMeters: 15,
+    craneRotationPeriodMs: 30_000,
+    slabThicknessMeters: 0.4,
+    slabOverhangMeters: 0.12,
+    /** Vertical step between recomputed slab outlines. */
+    bandMeters: 0.625,
+    scaffoldBeltMeters: 3.75,
+    scaffoldRiseMeters: 1.25,
+    scaffoldOffsetMeters: 0.45,
+    scaffoldPostSpacingMeters: 2.5,
+    beamMeters: 0.14,
+    netTexturePixels: 8,
+    netCellMeters: 2.5,
+  },
   building: {
     lodViewHeightMeters: 240,
     lod2ViewHeightMeters: 640,

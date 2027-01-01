@@ -44,6 +44,12 @@ import {
 } from "./vehicle-models";
 import { buildingCatalogEntry } from "./building-catalog";
 import { BuildingLodDither, buildingLodBlend } from "./building-lod-dither";
+import {
+  buildingFootprint,
+  ConstructionKit,
+  ConstructionSite,
+  type BuildingFootprint,
+} from "./building-construction";
 import { attachInfoData, infoDataStore } from "./info-layers/data-store";
 import { prewarmForInfoWhite, setInfoRole } from "./info-white";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
@@ -58,7 +64,9 @@ import {
   type NatureBillboardInstance,
 } from "./nature-billboards";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
+import { buildingIdentity } from "../streaming/streamed-buildings";
 import type { ShadowCasters } from "./terrain-shadows";
+import { Plane } from "@babylonjs/core/Maths/math.plane.js";
 
 // Outside Babylon's default mesh mask, so existing terrain/road lighting is unchanged.
 const buildingLightMask = 0x10000000;
@@ -70,6 +78,9 @@ interface LoadedBuilding {
   lod1Meshes: readonly Mesh[];
   lod2Mesh: Mesh | undefined;
   transitionMaterials: readonly StandardMaterial[];
+  /** LOD0 meshes of the body, without the lot. */
+  bodyMeshes: readonly Mesh[];
+  footprint?: BuildingFootprint;
 }
 
 export interface BuildingGhost {
@@ -91,6 +102,43 @@ interface PlacedNode {
   simplePropSizeBands: readonly number[];
   vehicles: TransformNode;
   lotVehicles: readonly LotVehiclePlacement[];
+  construction?: Construction;
+}
+
+interface Construction {
+  site: ConstructionSite;
+  start: number;
+  height: number;
+  baseY: number;
+  /** Shared by every material of the body; lowering `d` raises the cut. */
+  cut: Plane;
+  materials: readonly StandardMaterial[];
+  finished: boolean;
+  rebuilding: boolean;
+}
+
+/** Private copy of a building material that can be clipped without touching other buildings. */
+function clippedMaterial(
+  source: StandardMaterial,
+  scene: Scene,
+  cut: Plane,
+): StandardMaterial {
+  const material = new StandardMaterial(`${source.name}-construction`, scene);
+  material.diffuseTexture = source.diffuseTexture;
+  material.emissiveTexture = source.emissiveTexture;
+  material.diffuseColor.copyFrom(source.diffuseColor);
+  material.emissiveColor.copyFrom(source.emissiveColor);
+  material.specularColor.copyFrom(source.specularColor);
+  material.ambientColor.copyFrom(source.ambientColor);
+  material.transparencyMode = source.transparencyMode;
+  material.useAlphaFromDiffuseTexture = source.useAlphaFromDiffuseTexture;
+  material.useEmissiveAsIllumination = source.useEmissiveAsIllumination;
+  material.linkEmissiveWithDiffuse = source.linkEmissiveWithDiffuse;
+  material.disableLighting = source.disableLighting;
+  material.backFaceCulling = source.backFaceCulling;
+  material.metadata = source.metadata;
+  material.clipPlane = cut;
+  return material;
 }
 
 interface LotVehiclePlacement {
@@ -362,6 +410,16 @@ export class BuildingLayer {
   private originZ = 0;
   private disposed = false;
   private infoWhite = false;
+  /** Start time of every building being constructed, by identity. */
+  private readonly builds = new Map<string, number>();
+  private readonly constructing = new Set<PlacedNode>();
+  /** Latest instances of each chunk, to rebuild it after a construction. */
+  private readonly requested = new Map<
+    string,
+    readonly PlacedBuildingInstance[]
+  >();
+  private kit?: ConstructionKit;
+  private clock: () => number = () => performance.now();
 
   constructor(
     private readonly scene: Scene,
@@ -403,6 +461,32 @@ export class BuildingLayer {
     this.templates.setGameTime(seconds);
   }
 
+  /** Replaces the wall clock of construction animations, for deterministic scenes. */
+  setConstructionClock(clock: () => number): void {
+    this.clock = clock;
+  }
+
+  /** Buildings that just appeared: animate them when they are drawn. */
+  construct(instances: readonly PlacedBuildingInstance[]): void {
+    if (this.disposed || this.infoWhite) return;
+    const now = this.clock();
+    for (const instance of instances) {
+      this.builds.set(buildingIdentity(instance), now);
+    }
+  }
+
+  /** Buildings that were demolished or unloaded. */
+  forget(instances: readonly PlacedBuildingInstance[]): void {
+    for (const instance of instances) {
+      this.builds.delete(buildingIdentity(instance));
+    }
+  }
+
+  /** Buildings still being constructed, for diagnostics and scenes. */
+  get constructions(): number {
+    return this.builds.size;
+  }
+
   /**
    * White world of information layers: only LOD2 chunk batches at any zoom,
    * without lot props or parked vehicles. The batches then cast the shadows.
@@ -412,6 +496,16 @@ export class BuildingLayer {
     this.infoWhite = enabled;
     for (const batch of this.lod2Batches.values()) this.castLod2(batch);
     this.refresh();
+    if (enabled && this.builds.size) {
+      // The white world shows data, so pending constructions finish at once.
+      const keys = [...this.requested].filter(([, instances]) =>
+        instances.some((instance) =>
+          this.builds.has(buildingIdentity(instance)),
+        ),
+      );
+      this.builds.clear();
+      for (const [key, instances] of keys) this.rebuild(key, instances);
+    }
   }
 
   private get shownLod(): 0 | 1 | 2 {
@@ -538,6 +632,7 @@ export class BuildingLayer {
 
   /** A Babylon operation cannot be interrupted; check the budget between steps. */
   update(budgetMs: number): void {
+    this.animateConstructions();
     if (!this.ready.size || !(budgetMs > 0)) return;
     const start = performance.now();
     let elapsed = 0;
@@ -569,6 +664,95 @@ export class BuildingLayer {
     work?.return();
   }
 
+  private animateConstructions(): void {
+    if (!this.constructing.size) return;
+    const now = this.clock();
+    const done: PlacedNode[] = [];
+    for (const node of this.constructing) {
+      if (this.animate(node, now)) done.push(node);
+    }
+    const keys = new Set<string>();
+    for (const node of done) {
+      for (const [key, nodes] of this.chunks) {
+        if (nodes.includes(node)) keys.add(key);
+      }
+    }
+    for (const key of keys) {
+      const instances = this.requested.get(key);
+      if (instances) this.rebuild(key, instances);
+    }
+  }
+
+  private rebuild(
+    key: string,
+    instances: readonly PlacedBuildingInstance[],
+  ): void {
+    const [cx, cz] = key.split(",").map(Number);
+    this.setChunk(cx, cz, instances);
+  }
+
+  /** Moves the cut to the current height; true once the lot may be landscaped. */
+  private animate(node: PlacedNode, now: number): boolean {
+    const construction = node.construction!;
+    const { durationMs, landscapingDelayMs } =
+      GAME_CONSTANTS.buildingConstruction;
+    const elapsed = now - construction.start;
+    const height =
+      Math.min(1, Math.max(0, elapsed / durationMs)) * construction.height;
+    construction.cut.d = -(construction.baseY + height);
+    if (!construction.finished) {
+      construction.site.update(height, now);
+      if (elapsed >= durationMs) {
+        construction.finished = true;
+        // The cut stays just above the roof until the chunk is rebuilt.
+        construction.cut.d = -(construction.baseY + construction.height + 1);
+        this.setSiteCasters(node, false);
+        construction.site.root.setEnabled(false);
+      }
+    } else {
+      construction.cut.d = -(construction.baseY + construction.height + 1);
+    }
+    if (construction.rebuilding || elapsed < durationMs + landscapingDelayMs)
+      return false;
+    construction.rebuilding = true;
+    this.builds.delete(buildingIdentity(node.instance));
+    return true;
+  }
+
+  private setSiteCasters(node: PlacedNode, cast: boolean): void {
+    const slab = node.construction!.site.slab;
+    for (const casters of node.casters) {
+      const index = casters.indexOf(slab);
+      if (cast && index < 0) casters.push(slab);
+      else if (!cast && index >= 0) casters.splice(index, 1);
+    }
+    if (!cast) this.shadows?.remove(slab);
+  }
+
+  /** The construction of an instance still running, if the model has a body. */
+  private activeBuild(
+    instance: PlacedBuildingInstance,
+    loaded: LoadedBuilding,
+  ): { start: number; footprint: BuildingFootprint } | undefined {
+    const id = buildingIdentity(instance);
+    const start = this.builds.get(id);
+    if (start === undefined) return;
+    const { durationMs, landscapingDelayMs } =
+      GAME_CONSTANTS.buildingConstruction;
+    const tile = GAME_CONSTANTS.grid.metersPerTile;
+    if (this.clock() - start < durationMs + landscapingDelayMs) {
+      loaded.footprint ??= buildingFootprint(
+        loaded.bodyMeshes,
+        instance.width * tile,
+        instance.depth * tile,
+      );
+      if (loaded.footprint.height > 0)
+        return { start, footprint: loaded.footprint };
+    }
+    this.builds.delete(id);
+    return;
+  }
+
   /** Replaces the buildings whose origin lies in chunk `(cx, cz)`. */
   setChunk(
     cx: number,
@@ -581,6 +765,7 @@ export class BuildingLayer {
     const known = instances.filter((instance) =>
       buildingCatalogEntry(instance.assetId),
     );
+    this.requested.set(key, instances);
     if (known.length === 0) {
       this.removeNodes(key);
       this.setLotBillboards(key, []);
@@ -639,6 +824,7 @@ export class BuildingLayer {
     const nodes: PlacedNode[] = [];
     const billboards: NatureBillboardInstance[] = [];
     const groups = new Map<string, PropGroup>();
+    let published = false;
     try {
       for (const [i, instance] of instances.entries()) {
         const anchor = buildingAnchor(instance, x, z);
@@ -671,6 +857,7 @@ export class BuildingLayer {
       // at the time the chunk was requested.
       if (!preview) this.removeNodes(key);
       this.chunks.set(key, nodes);
+      published = true;
       try {
         if (lod2) this.buildLod2Batch(key, x, z, lod2);
         else if (preview) preview.root.setEnabled(this.shownLod === 2);
@@ -696,6 +883,11 @@ export class BuildingLayer {
         for (const node of nodes) {
           node.anchor.parent = null;
           this.position(node);
+          if (node.construction) {
+            node.construction.site.root.parent = null;
+            this.constructing.add(node);
+            this.animate(node, this.clock());
+          }
           this.updateLod(node);
         }
         this.setLotBillboards(key, billboards);
@@ -706,13 +898,26 @@ export class BuildingLayer {
         throw error;
       }
     } finally {
+      if (!published) {
+        for (const node of nodes) this.disposeConstruction(node);
+      }
       stage.dispose(false, false);
     }
+  }
+
+  private disposeConstruction(node: PlacedNode): void {
+    const construction = node.construction;
+    if (!construction) return;
+    this.constructing.delete(node);
+    this.shadows?.remove(construction.site.slab);
+    construction.site.dispose();
+    for (const material of construction.materials) material.dispose();
   }
 
   removeChunk(cx: number, cz: number): void {
     const key = `${cx},${cz}`;
     this.cancel(key);
+    this.requested.delete(key);
     this.removeNodes(key);
     this.setLotBillboards(key, []);
   }
@@ -896,12 +1101,15 @@ export class BuildingLayer {
 
   dispose(): void {
     this.disposed = true;
+    this.builds.clear();
+    this.requested.clear();
     this.loading.clear();
     for (const key of this.ready.keys()) this.cancel(key);
     for (const key of this.chunks.keys()) {
       this.removeNodes(key);
       this.setLotBillboards(key, []);
     }
+    this.kit?.dispose();
     for (const key of this.lotVehicleBatches.keys()) {
       this.removeLotVehicleBatch(key);
     }
@@ -1069,6 +1277,14 @@ export class BuildingLayer {
           lod1Meshes: mergedMeshes,
           lod2Mesh,
           transitionMaterials,
+          bodyMeshes: lod0Root
+            .getChildMeshes(false)
+            .filter(
+              (mesh): mesh is Mesh =>
+                mesh instanceof Mesh &&
+                mesh.getTotalVertices() > 0 &&
+                !mesh.name.startsWith("lot_"),
+            ),
         };
       })();
       this.assets.set(assetId, asset);
@@ -1087,13 +1303,15 @@ export class BuildingLayer {
     const name = `building-${instance.originX},${instance.originZ}`;
     const anchor = new TransformNode(name, this.scene);
     anchor.parent = stage;
+    const build = this.activeBuild(instance, loaded);
     const entries = loaded.container.instantiateModelsToScene(
       (source) => `${name}-${source}`,
       false,
       {
         predicate: excludeBatchedLod,
-        // Every copy of an asset shares hardware instances of its meshes.
-        doNotInstantiate: false,
+        // Every copy of an asset shares hardware instances of its meshes,
+        // except a building under construction with its own clip planes.
+        doNotInstantiate: build ? () => true : false,
       },
     );
     const tile = GAME_CONSTANTS.grid.metersPerTile;
@@ -1125,6 +1343,14 @@ export class BuildingLayer {
     const vehicles = new TransformNode(`${name}-vehicles-0`, this.scene);
     for (const group of props) group.parent = anchor;
     vehicles.parent = anchor;
+    if (build) {
+      return this.placeConstruction(instance, build, stage, {
+        anchor,
+        levels: [levels[0], levels[1]],
+        props,
+        vehicles,
+      });
+    }
     const metersPerPixel = GAME_CONSTANTS.grid.metersPerPixel;
     const parked = fillParking(
       loaded.metadata.parking ?? [],
@@ -1279,13 +1505,97 @@ export class BuildingLayer {
     return node;
   }
 
+  /** A building under construction: its own clipped body, no lot, props or cars. */
+  private placeConstruction(
+    instance: PlacedBuildingInstance,
+    { start, footprint }: { start: number; footprint: BuildingFootprint },
+    stage: TransformNode,
+    parts: Pick<PlacedNode, "anchor" | "levels" | "props" | "vehicles">,
+  ): PlacedNode {
+    const { grid, building } = GAME_CONSTANTS;
+    const baseY = buildingAnchor(instance, 0, 0).y;
+    const cut = new Plane(0, 1, 0, -baseY);
+    // The baked far surfaces merge the lot with the roofs; cut the lot off.
+    const lotTop =
+      baseY + (building.lotPadHeightPixels + 0.5) * grid.metersPerPixel;
+    const materials = new Map<string, StandardMaterial>();
+    const casters: [AbstractMesh[], AbstractMesh[]] = [[], []];
+    for (const level of [0, 1] as const) {
+      for (const mesh of parts.levels[level].getChildMeshes()) {
+        mesh.isPickable = false;
+        mesh.layerMask |= buildingLightMask;
+        mesh.receiveShadows = true;
+        if (!mesh.getTotalVertices()) continue;
+        if (mesh.name.includes("-lot_")) {
+          mesh.setEnabled(false);
+          continue;
+        }
+        const source = mesh.material;
+        if (!(source instanceof StandardMaterial)) {
+          throw new Error("Building construction requires standard materials.");
+        }
+        const surfaces = level === 1 && mesh.name.endsWith("surfaces");
+        const key = `${level},${surfaces},${source.uniqueId}`;
+        let material = materials.get(key);
+        if (!material) {
+          material = clippedMaterial(source, this.scene, cut);
+          if (surfaces) material.clipPlane2 = new Plane(0, -1, 0, lotTop);
+          this.attachFog?.(material);
+          new BuildingLodDither(material, this.lodBlend, level === 1);
+          materials.set(key, material);
+        }
+        mesh.material = material;
+        casters[level].push(mesh);
+      }
+    }
+    this.kit ??= new ConstructionKit(
+      this.scene,
+      buildingLightMask,
+      this.attachFog,
+    );
+    const site = new ConstructionSite(
+      this.kit,
+      parts.anchor.name,
+      footprint,
+      instance.width * grid.metersPerTile,
+      instance.depth * grid.metersPerTile,
+      // Cranes of neighbouring sites should not point the same way.
+      (instance.originX * 7 + instance.originZ * 13) % 6,
+    );
+    site.root.parent = stage;
+    const node: PlacedNode = {
+      ...parts,
+      instance,
+      casters,
+      propMeshes: [[], []],
+      propSizeBands: [],
+      simplePropSizeBands: [],
+      lotVehicles: [],
+      construction: {
+        site,
+        start,
+        height: footprint.height,
+        baseY,
+        cut,
+        materials: [...materials.values()],
+        finished: false,
+        rebuilding: false,
+      },
+    };
+    this.setSiteCasters(node, true);
+    return node;
+  }
+
   private updateLod(node: PlacedNode): void {
     const lod = this.shownLod;
+    const construction = node.construction;
     if (lod === 2) {
       for (const level of [0, 1] as const) {
         node.props[level].setEnabled(false);
-        node.levels[level].setEnabled(false);
+        // A construction keeps its clipped far model instead of the chunk batch.
+        node.levels[level].setEnabled(construction !== undefined && level === 1);
       }
+      construction?.site.setDetailed(false);
       node.vehicles.setEnabled(false);
       if (node.casterLod !== 2) {
         this.removeCasters(node);
@@ -1293,6 +1603,7 @@ export class BuildingLayer {
       }
       return;
     }
+    construction?.site.setDetailed(true);
     const bands =
       this.propLod === 0 ? node.propSizeBands : node.simplePropSizeBands;
     node.propMeshes[this.propLod]?.forEach((mesh, index) =>
@@ -1317,12 +1628,14 @@ export class BuildingLayer {
     for (const mesh of node.casters[node.casterLod]) this.shadows?.remove(mesh);
   }
 
-  private position({ anchor, instance }: PlacedNode): void {
+  private position({ anchor, instance, construction }: PlacedNode): void {
     const { x, y, z, rotationY } = buildingAnchor(
       instance,
       this.originX,
       this.originZ,
     );
+    construction?.site.root.position.set(x, y, z);
+    if (construction) construction.site.root.rotation.y = rotationY;
     // Buildings move only on an origin shift, so their matrices stay frozen.
     const subtree = [anchor, ...anchor.getDescendants()] as TransformNode[];
     for (const node of subtree) node.unfreezeWorldMatrix();
@@ -1337,6 +1650,7 @@ export class BuildingLayer {
     for (const node of this.chunks.get(key) ?? []) {
       this.removeCasters(node);
       node.anchor.dispose(false, false);
+      this.disposeConstruction(node);
     }
     this.removeLotVehicleBatch(key);
     this.propBatches.get(key)?.root.dispose(false, false);
@@ -1368,7 +1682,9 @@ export class BuildingLayer {
     const tile = GAME_CONSTANTS.grid.metersPerTile;
     for (const [index, node] of nodes.entries()) {
       const template = loaded[index]?.lod2Mesh;
-      if (!template) continue;
+      // A building under construction is drawn on its own, not in the batch.
+      if (!template || this.activeBuild(node.instance, loaded[index]))
+        continue;
       const halfWidth = (node.instance.width * tile) / 2;
       const halfDepth = (node.instance.depth * tile) / 2;
       const anchor = buildingAnchor(node.instance, x, z);

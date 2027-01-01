@@ -1361,6 +1361,24 @@ test("building tool previews and places buildings with LODs @ui", async ({
     { timeout: 30000 },
   );
   expect(await page.evaluate(() => window.historyTestState.errors)).toEqual([]);
+  // Lot props and cars appear once construction is over; skip to that moment.
+  await page.evaluate(
+    (skipMs) => {
+      const layer = Reflect.get(
+        window,
+        "placementLayer",
+      ) as import("../src/render/building-layer").BuildingLayer;
+      layer.setConstructionClock(() => performance.now() + skipMs);
+    },
+    GAME_CONSTANTS.buildingConstruction.durationMs * 2,
+  );
+  await page.waitForFunction(() => {
+    const layer = Reflect.get(
+      window,
+      "placementLayer",
+    ) as import("../src/render/building-layer").BuildingLayer;
+    return layer.constructions === 0 && layer.pending === 0;
+  });
   const lods = await page.evaluate(async () => {
     const { BuildingLayer } = await import("/src/render/building-layer.ts");
     const original = BuildingLayer.prototype.setViewHeight;

@@ -1243,6 +1243,27 @@ pub mod rotation {
     pub const OBJECT_QUARTER_TURN_DEGREES: i32 = 90;
 }
 
+pub mod building_construction {
+    pub const DURATION_MS: i32 = 20000;
+    pub const LANDSCAPING_DELAY_MS: i32 = 1500;
+    pub const CRANE_MIN_HEIGHT_METERS: i32 = 20;
+    pub const CRANE_MAST_SEGMENT_METERS: f64 = 3.125;
+    pub const CRANE_MAST_WIDTH_METERS: f64 = 1.25;
+    pub const CRANE_CLEARANCE_METERS: f64 = 6.25;
+    pub const CRANE_JIB_METERS: i32 = 15;
+    pub const CRANE_ROTATION_PERIOD_MS: i32 = 30000;
+    pub const SLAB_THICKNESS_METERS: f64 = 0.4;
+    pub const SLAB_OVERHANG_METERS: f64 = 0.12;
+    pub const BAND_METERS: f64 = 0.625;
+    pub const SCAFFOLD_BELT_METERS: f64 = 3.75;
+    pub const SCAFFOLD_RISE_METERS: f64 = 1.25;
+    pub const SCAFFOLD_OFFSET_METERS: f64 = 0.45;
+    pub const SCAFFOLD_POST_SPACING_METERS: f64 = 2.5;
+    pub const BEAM_METERS: f64 = 0.14;
+    pub const NET_TEXTURE_PIXELS: i32 = 8;
+    pub const NET_CELL_METERS: f64 = 2.5;
+}
+
 pub mod building {
     pub const LOD_VIEW_HEIGHT_METERS: i32 = 240;
     pub const LOD2_VIEW_HEIGHT_METERS: i32 = 640;
