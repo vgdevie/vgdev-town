@@ -999,6 +999,14 @@ export const GAME_CONSTANTS = {
     budgetMs: 1,
     repeatRadiusTiles: 12,
     fillerMinAgeSeconds: 60,
+    densityRadiusTiles: 8,
+    mediumDensityRating: 45,
+    highDensityRating: 65,
+    highDensityEmployment: 0.8,
+    densityHoldDays: 1,
+    densityMinAgeDays: 2,
+    densityMaxLots: 4,
+    densityCapacityRatio: 1.5,
     regrowCooldownSeconds: 30,
     fillerBonusCap: 10,
     /** Demand v1: share of residents looking for work. */
@@ -1096,6 +1104,10 @@ export const GAME_CONSTANTS = {
   },
   /** White world shown under information layers (spec 38). */
   infoLayers: {
+    vacantZoneOpacity: 0.58,
+    vacantZoneSaturation: 0.72,
+    vacantZoneGridHalfWidth: 0.024,
+    vacantZoneGridShade: 0.62,
     transitionMs: 300,
     shadowColorRgb: [77, 143, 199],
     midColorRgb: [169, 203, 230],

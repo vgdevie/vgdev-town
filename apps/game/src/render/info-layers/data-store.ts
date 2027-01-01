@@ -230,12 +230,24 @@ infoValue = floor(${sample(`clamp(infoLocal, ${vec2Type}(0.001), ${vec2Type}(0.9
       .slice(1, count)
       .map((name, at) => `if (${index} > ${at}.5) { infoPaint = ${u}${name}; }`)
       .join("\n");
+  // Chunk-local coordinates keep the grid aligned across floating-origin changes.
+  const zones = GAME_CONSTANTS.infoLayers;
+  const vacant = buildings
+    ? ""
+    : `
+${vec2} zoneTile = fract(infoLocal * ${side}.);
+${vec2} zoneEdge = min(zoneTile, ${vec2Type}(1.) - zoneTile);
+${float} zoneInterior = smoothstep(0., ${zones.vacantZoneGridHalfWidth * 2}, min(zoneEdge.x, zoneEdge.y));
+${float} zoneLuma = dot(infoPaint, ${vec3Type}(0.299, 0.587, 0.114));
+infoPaint = mix(${vec3Type}(zoneLuma), infoPaint, ${zones.vacantZoneSaturation}) * mix(${zones.vacantZoneGridShade}, 1., zoneInterior);
+infoAmount = infoAmount * ${zones.vacantZoneOpacity};`;
   const categories = `if (${u}infoDataParams.y > 0.5) {
 ${float} infoOccupied = step(${ZONE_OCCUPIED_BIT - 0.5}, infoValue);
 ${float} infoClass = infoValue - infoOccupied * ${ZONE_OCCUPIED_BIT}. - 1.;
 infoPaint = ${u}${paletteNames[0]};
 ${picks("infoClass", paletteNames.length)}
 infoAmount = ${u}infoDataParams.x;
+${vacant}
 if (infoOccupied > 0.5) { infoAmount = 0.; }
 }\n`;
   return `if (${u}infoDataParams.x > 0.) {

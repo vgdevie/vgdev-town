@@ -119,6 +119,7 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Err(WorldError::EditRejected(EditRejection::ZoneNothingToPaint));
         }
 
+        let mut density_changes = BTreeSet::new();
         let mut painted = BTreeSet::new();
         let mut placements = BTreeMap::new();
         let mut origins = BTreeSet::new();
@@ -129,6 +130,18 @@ impl<S: ChunkSource> ChunkWorld<S> {
             }
             if code != 0 {
                 self.building_occupancy_mask_with_cache(cx, cz, &mut placements, false)?;
+                if let ZoneSection::V1(previous) =
+                    decode_zones_section(&data.zones).map_err(invalid)?
+                {
+                    for &(index, _) in &values {
+                        if previous[index] != 0 && previous[index] != code {
+                            density_changes.insert((
+                                cx * SIDE + index as i32 % SIDE,
+                                cz * SIDE + index as i32 / SIDE,
+                            ));
+                        }
+                    }
+                }
                 painted.extend(values.iter().map(|&(index, _)| {
                     (
                         cx * SIDE + index as i32 % SIDE,
@@ -203,6 +216,13 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let mut changed: BTreeSet<_> = edits.iter().map(|edit| (edit.cx, edit.cz)).collect();
         self.zone_changes.extend(&changed);
         self.push_history(edits);
+        for building in placements.values().flatten() {
+            for tile in crate::growth_plan::footprint(building) {
+                if density_changes.contains(&tile) {
+                    self.note_density_change(tile, code);
+                }
+            }
+        }
         self.evict_buildings(&fillers)?;
         for (x, z) in origins {
             changed.extend(self.remove_building(x, z)?);

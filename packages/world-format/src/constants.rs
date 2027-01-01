@@ -1117,6 +1117,14 @@ pub mod zone_growth {
     pub const BUDGET_MS: i32 = 1;
     pub const REPEAT_RADIUS_TILES: i32 = 12;
     pub const FILLER_MIN_AGE_SECONDS: i32 = 60;
+    pub const DENSITY_RADIUS_TILES: i32 = 8;
+    pub const MEDIUM_DENSITY_RATING: i32 = 45;
+    pub const HIGH_DENSITY_RATING: i32 = 65;
+    pub const HIGH_DENSITY_EMPLOYMENT: f64 = 0.8;
+    pub const DENSITY_HOLD_DAYS: i32 = 1;
+    pub const DENSITY_MIN_AGE_DAYS: i32 = 2;
+    pub const DENSITY_MAX_LOTS: i32 = 4;
+    pub const DENSITY_CAPACITY_RATIO: f64 = 1.5;
     pub const REGROW_COOLDOWN_SECONDS: i32 = 30;
     pub const FILLER_BONUS_CAP: i32 = 10;
     pub const WORK_SHARE: f64 = 0.5;
@@ -1220,6 +1228,10 @@ pub mod graphics {
 }
 
 pub mod info_layers {
+    pub const VACANT_ZONE_OPACITY: f64 = 0.58;
+    pub const VACANT_ZONE_SATURATION: f64 = 0.72;
+    pub const VACANT_ZONE_GRID_HALF_WIDTH: f64 = 0.024;
+    pub const VACANT_ZONE_GRID_SHADE: f64 = 0.62;
     pub const TRANSITION_MS: i32 = 300;
     pub const SHADOW_COLOR_RGB: [i32; 3] = [77, 143, 199];
     pub const MID_COLOR_RGB: [i32; 3] = [169, 203, 230];

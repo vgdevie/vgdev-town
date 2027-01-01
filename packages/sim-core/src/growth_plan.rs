@@ -8,6 +8,10 @@ use crate::constants::traffic::city_trips::ACCESS_RADIUS_TILES;
 use crate::constants::{building, terrain, zone_growth, zones};
 use crate::growth::{GrowthAsset, ZoneKind};
 
+#[path = "density.rs"]
+mod density;
+pub(crate) use density::{Replacement, Site};
+
 pub(crate) type Tile = (i32, i32);
 /// Footprint as `(x, z, width, depth)`.
 type Rect = (i32, i32, i32, i32);
@@ -86,6 +90,7 @@ pub(crate) struct Occupant {
 
 #[derive(Default)]
 pub(crate) struct Grid {
+    pub sites: HashMap<Tile, Site>,
     pub cells: HashMap<Tile, Cell>,
     pub roads: BTreeSet<Tile>,
     pub buildings: Vec<Option<Occupant>>,
@@ -247,6 +252,8 @@ pub(crate) enum Mode {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
+    Assess,
+    Upgrade,
     Build,
     Fill,
     Done,
@@ -257,10 +264,14 @@ pub(crate) struct Planner<'a> {
     pub seed: u64,
     pub step: u64,
     pub cooldown: &'a BTreeMap<Tile, u64>,
+    pub since: &'a BTreeMap<(Tile, u8), u64>,
+    pub rezoned: &'a BTreeMap<Tile, u8>,
     pub born: &'a BTreeMap<Tile, u64>,
 }
 
 pub(crate) struct Plan {
+    pub since: BTreeMap<(Tile, u8), u64>,
+    pub replacement: Option<Replacement>,
     pub grid: Grid,
     shapes: Shapes,
     mode: Mode,
@@ -311,7 +322,9 @@ impl Plan {
             grid,
             shapes,
             mode,
-            phase: Phase::Build,
+            phase: Phase::Assess,
+            since: BTreeMap::new(),
+            replacement: None,
             order,
             cursor: 0,
             balance,
@@ -340,7 +353,11 @@ impl Plan {
             }
             let Some(&tile) = self.order.get(self.cursor) else {
                 self.cursor = 0;
-                if self.phase == Phase::Build {
+                if self.phase == Phase::Assess {
+                    self.phase = Phase::Upgrade;
+                } else if self.phase == Phase::Upgrade {
+                    self.phase = Phase::Build;
+                } else if self.phase == Phase::Build {
                     self.phase = Phase::Fill;
                 } else if self.mode == Mode::Rearrange {
                     self.finish_area(planner);
@@ -351,6 +368,20 @@ impl Plan {
             };
             tiles += 1;
             match self.phase {
+                Phase::Assess => {
+                    self.assess(planner, tile);
+                    self.cursor += 1;
+                }
+                Phase::Upgrade => {
+                    self.cursor += 1;
+                    if self.upgrade(planner, tile) {
+                        tiles = TILES_PER_UNIT;
+                        if self.replacement.is_some() {
+                            self.cursor = 0;
+                            self.phase = Phase::Build;
+                        }
+                    }
+                }
                 Phase::Build => {
                     // A search is the expensive part: it ends the unit.
                     if self.build_at(planner, tile) {
@@ -375,30 +406,17 @@ impl Plan {
             .is_some_and(|&until| planner.step < until)
     }
 
-    /// Keep the old lot until its entire footprint has a new density and a replacement fits.
     fn mismatched(&self, planner: &Planner, occupant: &Occupant) -> bool {
         let Some(asset) = planner.asset(&occupant.placed.asset_id) else {
             return false;
         };
-        if occupant.filler {
-            return footprint(&occupant.placed).any(|tile| {
+        occupant.filler
+            && footprint(&occupant.placed).any(|tile| {
                 self.grid
                     .cells
                     .get(&tile)
                     .and_then(|cell| zone_of(cell.code))
                     .is_some_and(|(kind, _)| !asset.fills(kind))
-            });
-        }
-        let Some((own, density)) = asset.category_zone() else {
-            return false;
-        };
-        self.mode == Mode::Step
-            && footprint(&occupant.placed).all(|tile| {
-                self.grid
-                    .cells
-                    .get(&tile)
-                    .and_then(|cell| zone_of(cell.code))
-                    .is_some_and(|(kind, level)| kind == own && density != level)
             })
     }
 
@@ -423,7 +441,7 @@ impl Plan {
                 });
             return !aged || !young || self.mismatched(planner, occupant);
         }
-        self.mismatched(planner, occupant)
+        false
     }
 
     fn access(&self, rect: (i32, i32, i32, i32), rotation: u8) -> bool {
@@ -527,9 +545,22 @@ impl Plan {
         }
         let aged = self.mode == Mode::Step;
         let mut lots = Vec::new();
+        let mut locations = BTreeMap::new();
         for &shape in self.shapes.of(kind) {
             for rect in self.lots(planner, tile, kind, shape, aged) {
-                lots.push((rect, shape));
+                let site = *locations
+                    .entry((rect.0, rect.1))
+                    .or_insert_with(|| self.location(planner, (rect.0, rect.1), kind));
+                let income = self.income(site);
+                if self.permitted(site, kind, shape.level, income)
+                    && planner.assets.iter().any(|a| {
+                        a.building_zone() == Some((kind, shape.level))
+                            && a.oriented(shape.rotation) == (shape.width, shape.depth)
+                            && density::accepts(a, income)
+                    })
+                {
+                    lots.push((rect, shape, income));
+                }
             }
         }
         if lots.is_empty() {
@@ -586,7 +617,7 @@ impl Plan {
         }
         let mut losses = BTreeMap::<(i32, i32, i32, i32), usize>::new();
         let mut best = usize::MAX;
-        for &(rect, _) in &lots {
+        for &(rect, ..) in &lots {
             if losses.contains_key(&rect) {
                 continue;
             }
@@ -645,7 +676,7 @@ impl Plan {
                 .count()
         };
         let mut chosen: Option<((i32, usize, u64), usize, _, u8)> = None;
-        for (rect, shape) in lots {
+        for (rect, shape, income) in lots {
             if losses[&rect] != best {
                 continue;
             }
@@ -655,6 +686,7 @@ impl Plan {
                     continue;
                 };
                 if own != kind
+                    || !density::accepts(asset, income)
                     || level > zone_level
                     || level != shape.level
                     || asset.oriented(shape.rotation) != (shape.width, shape.depth)

@@ -763,3 +763,267 @@ fn demand_balance_thirty_days() {
             .any(|b| b.kind == Some(kind)));
     }
 }
+
+const GROWTH_DAY: u32 =
+    (traffic::GAME_DAY_SECONDS / crate::constants::zone_growth::STEP_SECONDS) as u32;
+
+fn density_town(lots: i32) -> ChunkWorld<FlatSource> {
+    let mut world = town();
+    let mut house = assets().remove(0);
+    house.approved = true;
+    house.growable = true;
+    world.set_growth_catalog(vec![house]);
+    world.enable_population(None).unwrap();
+    world
+        .set_zone((-2, 1), (2 * lots - 3, 2), "residential", "high")
+        .unwrap();
+    world.run_growth_steps(1).unwrap();
+    world.sync_population().unwrap();
+    assert_eq!(population(&world).buildings.len(), lots as usize);
+    world
+}
+
+fn add_flats(world: &mut ChunkWorld<FlatSource>, width: u8, homes: [u32; 3]) {
+    let mut flats = assets().remove(1);
+    flats.footprint = [width, 2];
+    flats.approved = true;
+    flats.growable = true;
+    flats.homes_by_income = Some(homes);
+    let mut catalog = world.growth_assets().to_vec();
+    catalog.retain(|a| a.id != flats.id);
+    catalog.push(flats);
+    world.set_growth_catalog(catalog);
+}
+
+fn score(world: &mut ChunkWorld<FlatSource>, value: f64) {
+    for b in world.population.as_mut().unwrap().buildings.values_mut() {
+        for rating in &mut b.ratings {
+            rating.shown = value;
+        }
+    }
+}
+
+#[test]
+fn density_merges_across_chunks_preserving_income_education_and_road_undo() {
+    let mut world = density_town(2);
+    for b in world.population.as_mut().unwrap().buildings.values_mut() {
+        b.residents[1] = [123, 456, 789, 21];
+    }
+    world
+        .build_road_path(&[(4, 4), (8, 4)], "street", RoadHeightMode::Follow, 0.)
+        .unwrap();
+    add_flats(&mut world, 4, [0, 24, 0]);
+    world.run_growth_steps(2 * GROWTH_DAY - 1).unwrap();
+    assert_eq!(population(&world).buildings.len(), 2);
+    world.run_growth_steps(1).unwrap();
+    let city = population(&world);
+    assert_eq!(city.buildings.len(), 1);
+    assert_eq!(city.buildings[&(-2, 1)].residents[1], [246, 912, 1578, 42]);
+    assert!(city.pool_is_empty());
+    world.undo().unwrap();
+    assert_eq!(
+        world.building_at(1, 2).unwrap().unwrap().asset_id,
+        "test:b/flats"
+    );
+    world.sync_population().unwrap();
+    assert_eq!(residents(&world), 2778);
+}
+
+#[test]
+fn density_requires_continuous_rating_and_a_viable_replacement() {
+    let mut world = density_town(1);
+    let at = (-2, 1);
+    world
+        .population
+        .as_mut()
+        .unwrap()
+        .buildings
+        .get_mut(&at)
+        .unwrap()
+        .residents[1][0] = UNIT;
+    add_flats(&mut world, 2, [0, 11, 0]); // less than 1.5 × 8
+    world.run_growth_steps(2 * GROWTH_DAY).unwrap();
+    assert_eq!(population(&world).buildings[&at].asset_id, "test:b/house");
+    add_flats(&mut world, 2, [24, 0, 0]); // wrong income for existing residents
+    world.run_growth_steps(1).unwrap();
+    assert_eq!(population(&world).buildings[&at].asset_id, "test:b/house");
+    score(&mut world, 44.);
+    world.run_growth_steps(1).unwrap();
+    add_flats(&mut world, 2, [0, 12, 0]);
+    score(&mut world, 45.);
+    world.run_growth_steps(GROWTH_DAY).unwrap();
+    assert_eq!(population(&world).buildings[&at].asset_id, "test:b/house");
+    world.run_growth_steps(1).unwrap();
+    score(&mut world, 0.);
+    world.run_growth_steps(1).unwrap();
+    assert_eq!(population(&world).buildings[&at].asset_id, "test:b/flats");
+    assert_eq!(residents(&world), u64::from(UNIT));
+}
+
+#[test]
+fn density_thirty_days_limits_rebuilds_per_lot_and_per_step() {
+    let mut world = density_town(2);
+    add_flats(&mut world, 2, [0, 12, 0]);
+    let mut tower = world.growth_assets()[0].clone();
+    tower.id = "test:b/tower".into();
+    tower.category = "residential/high".into();
+    tower.homes_by_income = Some([0, 18, 0]);
+    let mut catalog = world.growth_assets().to_vec();
+    catalog.push(tower);
+    world.set_growth_catalog(catalog);
+    let mut last = BTreeMap::new();
+    let mut changes = Vec::new();
+    for step in 1..=30 * GROWTH_DAY {
+        score(
+            &mut world,
+            if step <= 2 * GROWTH_DAY + 1 { 64. } else { 65. },
+        );
+        world.run_growth_steps(1).unwrap();
+        let before = changes.len();
+        for (&at, b) in &population(&world).buildings {
+            let (time, id) = last.entry(at).or_insert((0, "test:b/house".to_owned()));
+            if b.asset_id != *id {
+                assert!(step - *time >= 2 * GROWTH_DAY);
+                changes.push((step, at, b.asset_id.clone()));
+                *time = step;
+                *id = b.asset_id.clone();
+            }
+        }
+        assert!(changes.len() - before <= 1);
+    }
+    println!("30 days: {changes:?}");
+    assert_eq!(changes.len(), 4);
+}
+
+#[test]
+fn density_empty_lot_uses_eligible_income_and_neighbour_ratings() {
+    let mut world = density_town(1);
+    let mut high = assets().remove(1);
+    high.category = "residential/high".into();
+    high.income = vec!["high".into()];
+    high.approved = true;
+    high.growable = true;
+    let mut low = assets().remove(0);
+    low.income = vec!["low".into()];
+    low.approved = true;
+    low.growable = true;
+    world.set_growth_catalog(vec![high, low]);
+    world
+        .population
+        .as_mut()
+        .unwrap()
+        .summary
+        .demand
+        .missing_homes = [10., 0., 20.];
+    world
+        .set_zone((0, 1), (1, 2), "residential", "high")
+        .unwrap();
+    world.run_growth_steps(1).unwrap();
+    assert_eq!(
+        world.building_at(0, 1).unwrap().unwrap().asset_id,
+        "test:b/house"
+    );
+    world.sync_population().unwrap();
+    score(&mut world, 65.);
+    world
+        .set_zone((2, 1), (3, 2), "residential", "high")
+        .unwrap();
+    world.run_growth_steps(1).unwrap();
+    assert_eq!(
+        world.building_at(2, 1).unwrap().unwrap().asset_id,
+        "test:b/flats"
+    );
+}
+
+#[test]
+fn density_business_requires_positive_demand_and_eighty_percent_next_door() {
+    let mut world = town();
+    let mut factory = assets().remove(2);
+    factory.jobs_by_income = Some([10, 0, 0]);
+    let mut heavy = factory.clone();
+    heavy.id = "test:b/heavy".into();
+    heavy.growable = true;
+    heavy.approved = true;
+    heavy.category = "industrial/heavy".into();
+    world.set_growth_catalog(vec![factory, heavy]);
+    place(&mut world, "factory", 0, 1);
+    world.enable_population(None).unwrap();
+    world
+        .set_zone((2, 1), (3, 2), "industrial", "high")
+        .unwrap();
+    let i = ZoneKind::Industrial as usize;
+    for (occupied, demand, expected) in [(7, 10., false), (8, 0., false), (8, 10., true)] {
+        let city = world.population.as_mut().unwrap();
+        city.summary.demand.values[i] = demand;
+        city.summary.demand.active[i] = true;
+        city.work.entry((0, 1)).or_default().occupied = [occupied, 0, 0];
+        world.run_growth_steps(1).unwrap();
+        assert_eq!(world.building_at(2, 1).unwrap().is_some(), expected);
+    }
+}
+
+#[test]
+fn density_manual_requires_whole_player_rezoning_even_with_demand() {
+    let mut world = town();
+    place(&mut world, "house", 0, 1);
+    world.enable_population(None).unwrap();
+    add_flats(&mut world, 2, [0, 12, 0]);
+    world
+        .set_zone((0, 1), (0, 2), "residential", "medium")
+        .unwrap();
+    world.run_growth_steps(3 * GROWTH_DAY).unwrap();
+    assert_eq!(
+        world.building_at(0, 1).unwrap().unwrap().asset_id,
+        "test:b/house"
+    );
+    world
+        .set_zone((1, 1), (1, 2), "residential", "medium")
+        .unwrap();
+    world.run_growth_steps(1).unwrap();
+    assert_eq!(
+        world.building_at(0, 1).unwrap().unwrap().asset_id,
+        "test:b/flats"
+    );
+}
+
+#[test]
+fn density_combines_four_lots_and_old_fillers_but_never_a_fifth_lot() {
+    for fifth in [false, true] {
+        let mut world = density_town(4);
+        let mut catalog = world.growth_assets().to_vec();
+        catalog.push(GrowthAsset {
+            category: "filler/residential".into(),
+            id: "test:b/yard".into(),
+            approved: true,
+            footprint: [1, 2],
+            ..Default::default()
+        });
+        world.set_growth_catalog(catalog);
+        world
+            .set_zone(
+                (6, 1),
+                (if fifth { 7 } else { 6 }, 2),
+                "residential",
+                "high",
+            )
+            .unwrap();
+        world.run_growth_steps(1).unwrap();
+        let last = world.building_at(6, 1).unwrap().unwrap();
+        assert_eq!(
+            last.asset_id,
+            if fifth { "test:b/house" } else { "test:b/yard" }
+        );
+        add_flats(&mut world, if fifth { 10 } else { 9 }, [0, 60, 0]);
+        world.run_growth_steps(2 * GROWTH_DAY).unwrap();
+        if fifth {
+            assert_eq!(population(&world).buildings.len(), 5);
+            assert_eq!(world.building_at(6, 1).unwrap().unwrap(), last);
+        } else {
+            assert_eq!(population(&world).buildings.len(), 1);
+            assert_eq!(
+                world.building_at(6, 1).unwrap().unwrap().asset_id,
+                "test:b/flats"
+            );
+        }
+    }
+}

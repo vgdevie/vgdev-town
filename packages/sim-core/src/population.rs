@@ -235,6 +235,33 @@ fn portion(
 }
 
 impl Population {
+    pub(crate) fn growth_site(&self, at: Key) -> crate::growth_plan::Site {
+        let Some(b) = self.buildings.get(&at) else {
+            return Default::default();
+        };
+        crate::growth_plan::Site {
+            ratings: b.is_house().then_some(b.ratings.map(|r| r.shown)),
+            occupied: self
+                .work
+                .get(&at)
+                .map_or(0, |work| work.occupied.iter().sum()),
+            jobs: b.jobs.iter().sum(),
+            residents: std::array::from_fn(|i| u64::from(b.total(i))),
+        }
+    }
+
+    pub(crate) fn can_move(&self, change: &crate::growth_plan::Replacement) -> bool {
+        (0..INCOMES).all(|i| {
+            let units = change
+                .from
+                .iter()
+                .filter_map(|key| self.buildings.get(key))
+                .map(|b| u64::from(b.total(i)))
+                .sum::<u64>();
+            units <= u64::from(change.capacity[i]) * u64::from(UNIT)
+        })
+    }
+
     pub(crate) fn summary(&self) -> CitySummary {
         self.summary
     }
@@ -956,7 +983,40 @@ impl<S: ChunkSource> ChunkWorld<S> {
         population.request_rematch();
     }
 
-    fn sync_population(&mut self) -> Result<(), WorldError> {
+    /// Move the exact income × education counts before the normal demolition
+    /// pool can send them to an unrelated house.
+    pub(crate) fn move_to_replacement(
+        &mut self,
+        change: &crate::growth_plan::Replacement,
+    ) -> Result<(), WorldError> {
+        let Some(population) = &mut self.population else {
+            return Ok(());
+        };
+        let mut incoming = Counts::default();
+        for key in &change.from {
+            if let Some(building) = population.buildings.get_mut(key) {
+                for (to, row) in incoming
+                    .iter_mut()
+                    .zip(std::mem::take(&mut building.residents))
+                {
+                    for (total, count) in to.iter_mut().zip(row) {
+                        *total += count;
+                    }
+                }
+            }
+        }
+        self.sync_population()?;
+        let population = self.population.as_mut().expect("simulation still enabled");
+        if let Some(building) = population.buildings.get_mut(&change.to) {
+            building.residents = incoming;
+            population.changed.push((change.to, building.occupants()));
+        }
+        population.request_rematch();
+        population.refresh_summary();
+        Ok(())
+    }
+
+    pub(crate) fn sync_population(&mut self) -> Result<(), WorldError> {
         let Some(mut population) = self.population.take() else {
             return Ok(());
         };

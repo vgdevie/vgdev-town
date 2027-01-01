@@ -42,7 +42,7 @@ pub struct GrowthAsset {
     pub footprint: [u8; 2],
     pub growable: bool,
     pub approved: bool,
-    /// Accepted income levels; unused until lot rating exists (C-73).
+    /// Accepted income levels; an omitted list accepts every income.
     pub income: Vec<String>,
     pub residents: u32,
     pub jobs: u32,
@@ -199,8 +199,12 @@ pub(crate) struct Growth {
 pub(crate) struct GrowthHistoryState {
     /// Tile to the first step allowed to build on it again.
     cooldown: BTreeMap<Key, u64>,
-    /// Origin of a filler to the step that built it.
+    /// Step that built this lot, including fillers.
     born: BTreeMap<Key, u64>,
+    /// Continuous eligibility since a given step, per origin and target density.
+    since: BTreeMap<(Key, u8), u64>,
+    /// Player-changed zone codes under existing automatic buildings.
+    rezoned: BTreeMap<Key, u8>,
     /// Chunks whose buildings changed outside the player's own edits.
     changed: BTreeSet<Key>,
 }
@@ -463,12 +467,17 @@ impl<S: ChunkSource> ChunkWorld<S> {
             self.growth.task = Some(task);
             return Ok(true);
         }
+        if task.grid.is_none() && task.plan.is_none() {
+            self.sync_population()?;
+        }
         let planner = Planner {
             assets: &self.growth.assets,
             seed: self.growth.seed,
             step: self.growth.step + 1,
             cooldown: &self.growth.state.cooldown,
             born: &self.growth.state.born,
+            since: &self.growth.state.since,
+            rezoned: &self.growth.state.rezoned,
         };
         let done = match task.plan.as_mut() {
             Some(plan) => plan.work(&planner),
@@ -490,10 +499,14 @@ impl<S: ChunkSource> ChunkWorld<S> {
             return Ok(true);
         }
         let plan = task.plan.take().expect("plan was just finished");
-        self.apply_growth(&plan)?;
+        if !self.apply_growth(&plan)? {
+            // Residents changed while this snapshot was being searched: retry the step.
+            return Ok(true);
+        }
         match task.mode {
             Mode::Rearrange => self.growth.rearrange_from = None,
             Mode::Step => {
+                self.growth.state.since = plan.since;
                 self.growth.due -= 1;
                 self.growth.step += 1;
                 let step = self.growth.step;
@@ -533,6 +546,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
                 let filler = planner
                     .asset(&placed.asset_id)
                     .is_some_and(GrowthAsset::is_filler);
+                if let Some(population) = &self.population {
+                    grid.sites
+                        .insert(placed.origin, population.growth_site(placed.origin));
+                }
                 grid.insert(Occupant {
                     auto: is_auto(placed),
                     filler,
@@ -548,7 +565,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
         grid
     }
 
-    fn apply_growth(&mut self, plan: &Plan) -> Result<(), WorldError> {
+    pub(crate) fn note_density_change(&mut self, tile: Key, code: u8) {
+        self.growth.state.rezoned.insert(tile, code);
+    }
+
+    fn apply_growth(&mut self, plan: &Plan) -> Result<bool, WorldError> {
         let added: Vec<&PlacedBuilding> = plan
             .added
             .iter()
@@ -560,20 +581,31 @@ impl<S: ChunkSource> ChunkWorld<S> {
             .iter()
             .map(|occupant| &occupant.placed)
             .collect();
-        for placed in &removed {
-            self.growth.state.born.remove(&placed.origin);
-        }
-        for &index in &plan.added {
-            if let Some(occupant) = plan.grid.buildings[index].as_ref() {
-                if occupant.filler {
-                    self.growth
-                        .state
-                        .born
-                        .insert(occupant.placed.origin, self.growth.step + 1);
-                }
+        if let (Some(change), Some(population)) = (&plan.replacement, &self.population) {
+            if !population.can_move(change) {
+                return Ok(false);
             }
         }
-        self.rewrite_buildings(&removed, &added)
+        self.rewrite_buildings(&removed, &added)?;
+        if let Some(change) = &plan.replacement {
+            self.move_to_replacement(change)?;
+        }
+        for placed in &removed {
+            self.growth.state.born.remove(&placed.origin);
+            for tile in footprint(placed) {
+                self.growth.state.rezoned.remove(&tile);
+            }
+        }
+        for placed in added {
+            self.growth
+                .state
+                .born
+                .insert(placed.origin, self.growth.step + 1);
+            for tile in footprint(placed) {
+                self.growth.state.rezoned.remove(&tile);
+            }
+        }
+        Ok(true)
     }
 
     /// Changes building instances and clears nature under new ones, without touching history.
