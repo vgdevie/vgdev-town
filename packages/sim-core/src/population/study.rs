@@ -67,15 +67,23 @@ impl Study {
         }
     }
 
+    pub(super) fn add_seats(&mut self, key: Key, level: usize, count: u32) {
+        self.seats
+            .entry((cell_of(key), level))
+            .or_insert_with(|| Seats {
+                origin: key,
+                ..Seats::default()
+            })
+            .capacity += f64::from(count);
+    }
+
+    pub(super) fn share(&self, key: Key, level: usize, count: u32) -> f64 {
+        f64::from(count) / self.seats[&(cell_of(key), level)].capacity.max(1.0)
+    }
+
     pub(super) fn gather(&mut self, key: Key, building: &Building) {
         if let Some(level) = building.school {
-            self.seats
-                .entry((cell_of(key), level))
-                .or_insert_with(|| Seats {
-                    origin: key,
-                    ..Seats::default()
-                })
-                .capacity += f64::from(building.students);
+            self.add_seats(key, level, building.students);
         }
         if building.is_house() {
             let people = f64::from(building.occupants_units()) / f64::from(UNIT);

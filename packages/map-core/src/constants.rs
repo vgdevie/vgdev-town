@@ -1275,6 +1275,7 @@ pub mod info_layers {
 }
 
 pub mod building_card {
+    pub const PLACEMENT_DELAY_MS: i32 = 200;
     pub const REFRESH_MS: i32 = 1000;
     pub const UNDO_NOTICE_MS: i32 = 6000;
     pub const CAMERA_SHIFT_MS: i32 = 250;

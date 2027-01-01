@@ -14,6 +14,7 @@ import {
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh.js";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder.js";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder.js";
 import type { Ray } from "@babylonjs/core/Culling/ray.core.js";
 import "@babylonjs/core/Culling/ray.js";
@@ -377,6 +378,8 @@ function outlineMaterial(scene: Scene): StandardMaterial {
 }
 
 export class BuildingLayer {
+  private catchment?: Mesh;
+  private catchmentOrigin = [0, 0];
   private outlined?: { mesh: Mesh; instance: PlacedBuildingInstance };
   private outlineMaterial?: StandardMaterial;
   private readonly assets = new Map<string, Promise<LoadedBuilding>>();
@@ -963,6 +966,45 @@ export class BuildingLayer {
     return undefined;
   }
 
+  /** One temporary line batch, only for homes in streamed chunks. */
+  highlightHomes(homes: readonly (readonly [number, number])[]): void {
+    this.catchment?.dispose();
+    this.catchment = undefined;
+    if (!homes.length || this.disposed) return;
+    const selected = new Set(homes.map(([x, z]) => x + "," + z));
+    const lines: Vector3[][] = [];
+    const gap = GAME_CONSTANTS.buildingCard.outlineMarginMeters;
+    for (const nodes of this.chunks.values())
+      for (const node of nodes) {
+        const { originX, originZ } = node.instance;
+        if (!selected.has(originX + "," + originZ)) continue;
+        const bounds = modelBounds(node);
+        if (!bounds) continue;
+        const { min, max } = bounds;
+        const corners = [
+          [min.x - gap, min.z - gap],
+          [max.x + gap, min.z - gap],
+          [max.x + gap, max.z + gap],
+          [min.x - gap, max.z + gap],
+        ];
+        for (const y of [min.y + gap, max.y + gap])
+          lines.push(
+            [...corners, corners[0]].map(([x, z]) => new Vector3(x, y, z)),
+          );
+        for (const [x, z] of corners)
+          lines.push([
+            new Vector3(x, min.y + gap, z),
+            new Vector3(x, max.y + gap, z),
+          ]);
+      }
+    if (!lines.length) return;
+    const mesh = CreateLineSystem("placement-homes", { lines }, this.scene);
+    mesh.isPickable = false;
+    mesh.color = Color3.FromHexString("#ffbd36");
+    this.catchment = mesh;
+    this.catchmentOrigin = [this.originX, this.originZ];
+  }
+
   /** Draws the outline of one building, or removes it. */
   outline(instance: PlacedBuildingInstance | undefined): void {
     this.outlined?.mesh.dispose(false, false);
@@ -993,6 +1035,11 @@ export class BuildingLayer {
   setOrigin(originX: number, originZ: number): void {
     this.originX = originX;
     this.originZ = originZ;
+    this.catchment?.position.set(
+      this.catchmentOrigin[0] - originX,
+      0,
+      this.catchmentOrigin[1] - originZ,
+    );
     this.positionOutline();
     for (const nodes of this.chunks.values()) {
       for (const node of nodes) this.position(node);
@@ -1118,6 +1165,7 @@ export class BuildingLayer {
     this.templates.dispose();
     this.simpleTemplates.dispose();
     this.fill.dispose();
+    this.highlightHomes([]);
     this.outline(undefined);
     this.outlineMaterial?.dispose();
     this.lod2Material.dispose();
@@ -1593,7 +1641,9 @@ export class BuildingLayer {
       for (const level of [0, 1] as const) {
         node.props[level].setEnabled(false);
         // A construction keeps its clipped far model instead of the chunk batch.
-        node.levels[level].setEnabled(construction !== undefined && level === 1);
+        node.levels[level].setEnabled(
+          construction !== undefined && level === 1,
+        );
       }
       construction?.site.setDetailed(false);
       node.vehicles.setEnabled(false);
@@ -1683,8 +1733,7 @@ export class BuildingLayer {
     for (const [index, node] of nodes.entries()) {
       const template = loaded[index]?.lod2Mesh;
       // A building under construction is drawn on its own, not in the batch.
-      if (!template || this.activeBuild(node.instance, loaded[index]))
-        continue;
+      if (!template || this.activeBuild(node.instance, loaded[index])) continue;
       const halfWidth = (node.instance.width * tile) / 2;
       const halfDepth = (node.instance.depth * tile) / 2;
       const anchor = buildingAnchor(node.instance, x, z);

@@ -9,6 +9,12 @@ export function workerErrorReason(
   error: SimulationError,
   strings: Strings,
 ): string {
+  if (isCommandRejection(error.reason))
+    return rejectionLabel(error.reason.code, strings);
+  return fallbackLabel(error, strings);
+}
+
+export function rejectionLabel(code: CommandRejectionCode, strings: Strings) {
   const reasons: Record<CommandRejectionCode, string> = {
     ...strings.roadReasons,
     footprint_occupied: strings.demolishBuildingFirst,
@@ -42,7 +48,9 @@ export function workerErrorReason(
     not_an_intersection: strings.workerErrors.notAnIntersection,
     not_implemented: strings.toolComingSoon,
   };
-  if (isCommandRejection(error.reason)) return reasons[error.reason.code];
+  return reasons[code];
+}
+function fallbackLabel(error: SimulationError, strings: Strings) {
   const known: Partial<Record<SimulationError["code"], string>> = {
     CHUNK_OUTSIDE_WORLD: strings.roadReasons.outside_world,
     outside_world: strings.roadReasons.outside_world,

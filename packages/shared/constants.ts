@@ -1161,6 +1161,7 @@ export const GAME_CONSTANTS = {
   },
   /** Card of a tapped building (spec 39). */
   buildingCard: {
+    placementDelayMs: 200,
     /** Shortest pause between two refreshes of an open card. */
     refreshMs: 1000,
     /** How long the "bring back" notice stays after a demolition. */

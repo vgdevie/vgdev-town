@@ -1,0 +1,53 @@
+.placement-info {
+  position: absolute;
+  z-index: 4;
+  left: max(10px, env(safe-area-inset-left));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(410px, calc(100% - 20px));
+  max-height: 25dvh;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--vg-surface);
+  color: var(--vg-ink, #183351);
+  box-shadow: 0 2px 8px #132a4340;
+  font-size: 12px;
+  line-height: 1.25;
+  pointer-events: none;
+}
+.placement-info:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.placement-info strong {
+  font-size: 14px;
+}
+.placement-info div {
+  overflow: auto;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.placement-info span {
+  display: block;
+}
+.placement-info output {
+  font-weight: 600;
+  color: #146157;
+}
+.placement-info output:empty {
+  display: none;
+}
+@media (orientation: portrait) {
+  #app:has(.traffic-debug:not([hidden])) .placement-info {
+    bottom: calc(
+      max(12px, env(safe-area-inset-bottom)) + var(--vg-target) + var(--vg-gap)
+    );
+  }
+}
+@media (orientation: landscape) {
+  .placement-info {
+    width: min(370px, 44vw);
+    max-height: 38dvh;
+  }
+}

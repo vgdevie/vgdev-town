@@ -1321,3 +1321,47 @@ fn education_office_demand_follows_degrees_not_income() {
     assert!((demand.needed[2] - 55.0).abs() < 1e-9);
     assert_eq!(demand.needed[3], f64::from(config::EXTERNAL_INDUSTRY_JOBS));
 }
+
+#[test]
+fn school_forecast_matches_assignment_without_mutating_the_city() {
+    let mut world = education_town(1, 900);
+    let forecast = world.population.as_ref().unwrap().forecast(
+        world.growth_asset("test:b/school").unwrap(),
+        (4, 1),
+        &all,
+    );
+    assert_eq!(forecast["homes"], serde_json::json!([[0, 1]]));
+    assert!(world.building_at(4, 1).unwrap().is_none());
+    place(&mut world, "school", 4, 1);
+    match_once(&mut world);
+    let enrolled = world.building_work((4, 1)).unwrap().education.enrolled;
+    assert!(enrolled > 0);
+    assert!((forecast["students"].as_u64().unwrap() as u32).abs_diff(enrolled) * 10 <= enrolled);
+}
+
+#[test]
+fn placement_forecasts_use_road_times_and_distinguish_unrouted_estimates() {
+    struct SlowRoad;
+    impl CityRoads for SlowRoad {
+        fn linked(&self, _: Key) -> bool {
+            true
+        }
+        fn driving_seconds(&self, _: Key, _: Key) -> Option<f64> {
+            Some(180.0)
+        }
+    }
+    let mut world = education_town(1, 900);
+    match_once(&mut world);
+    let city = population(&world);
+    let school = world.growth_asset("test:b/school").unwrap();
+    let far = city.forecast(school, (35, 1), &SlowRoad);
+    assert_eq!(far["students"], 0);
+    assert_eq!(far["homes"], serde_json::json!([]));
+    let home = world.growth_asset("test:b/house").unwrap();
+    let job = city.forecast(home, (35, 1), &SlowRoad);
+    assert_eq!(job["minutes"], 45);
+    assert_eq!(job["estimated"], false);
+    assert_eq!(city.forecast(home, (35, 1), &all)["estimated"], true);
+    let factory = world.growth_asset("test:b/factory").unwrap();
+    assert_eq!(city.forecast(factory, (35, 1), &SlowRoad)["workers"], 0);
+}

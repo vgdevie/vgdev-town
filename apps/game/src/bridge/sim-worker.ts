@@ -23,6 +23,8 @@ import type {
 import {
   GAME_CONSTANTS,
   isBuildingCommand,
+  isPlacementForecastCommand,
+  isPlacementForecastMessage,
   isBuildingGetCommand,
   isBuildingInfoMessage,
   isCommandRejection,
@@ -1241,6 +1243,39 @@ async function handleMessage(input: unknown): Promise<void> {
   input = input.command;
   if (!isRecord(input) || typeof input.t !== "string") {
     throw new Error("Invalid world command.");
+  }
+
+  if (input.t === "placement.forecast") {
+    if (!isPlacementForecastCommand(input)) {
+      postError({
+        t: "error",
+        code: "UNSUPPORTED_MESSAGE",
+        message: "Invalid placement forecast.",
+        worldId: activeWorldId,
+      });
+      return;
+    }
+    const {
+      assetId,
+      origin: [x, z],
+      rotation,
+      requestId,
+    } = input;
+    const currentWorld = world;
+    const response = {
+      t: "placement.forecast.result",
+      worldId: activeWorldId,
+      requestId,
+      forecast: JSON.parse(
+        changeWorld(() =>
+          currentWorld.placementForecast(assetId, x, z, rotation),
+        ),
+      ) as unknown,
+    };
+    if (!isPlacementForecastMessage(response))
+      throw new Error("Invalid WASM placement forecast.");
+    workerScope.postMessage(response);
+    return;
   }
 
   if (input.t === "building.get") {

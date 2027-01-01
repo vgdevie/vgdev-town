@@ -85,6 +85,12 @@ export const UI_STRINGS = {
     intersectionTitle: "Intersection",
     intersectionCrosswalks: "Pedestrian crossings",
     intersectionClose: "Close",
+    placement: {
+      noRoad: "No road access",
+      study: "Students within {time} min: {value}",
+      workers: "Available workers within {time} min: {value}",
+      job: "Nearest vacancy: {value} min",
+    },
     buildingCard: {
       close: "Close",
       demolish: "Demolish",
@@ -96,6 +102,7 @@ export const UI_STRINGS = {
       manual: "Placed by hand, will not be replaced",
       filler: "Decoration of a leftover zone plot: no residents and no jobs.",
       category: "Category",
+      resources: "Resources",
       floors: "Floors",
       origin: "Origin",
       housing: "Housing",
@@ -604,7 +611,14 @@ export const UI_STRINGS = {
     intersectionTitle: "Перекрёсток",
     intersectionCrosswalks: "Пешеходные переходы",
     intersectionClose: "Закрыть",
+    placement: {
+      noRoad: "Нет подъезда к дороге",
+      study: "Учащихся в пределах {time} мин: {value}",
+      workers: "Свободных работников рядом ({time} мин): {value}",
+      job: "До свободной работы: {value} мин",
+    },
     buildingCard: {
+      resources: "Ресурсы",
       close: "Закрыть",
       demolish: "Снести",
       confirm: (name: string) => `Снести «${name}»?`,

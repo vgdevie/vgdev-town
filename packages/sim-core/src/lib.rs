@@ -643,6 +643,20 @@ impl FlatWorld {
         Ok(Self { world })
     }
 
+    #[wasm_bindgen(js_name = placementForecast)]
+    pub fn placement_forecast(
+        &self,
+        id: &str,
+        x: i32,
+        z: i32,
+        rotation: u8,
+    ) -> Result<String, JsValue> {
+        self.world
+            .placement_forecast(id, (x, z), rotation, None)
+            .map(|v| v.to_string())
+            .map_err(wasm_world_error)
+    }
+
     #[wasm_bindgen(js_name = buildingInfo)]
     pub fn building_info(&mut self, x: i32, z: i32) -> Result<String, JsValue> {
         building_info(&mut self.world, x, z)
@@ -1202,6 +1216,20 @@ impl GeneratedWorld {
     #[wasm_bindgen(js_name = worldCreatePhaseMs)]
     pub fn world_create_phase_ms(&self) -> Vec<f64> {
         self.world_create_phase_ms.to_vec()
+    }
+
+    #[wasm_bindgen(js_name = placementForecast)]
+    pub fn placement_forecast(
+        &self,
+        id: &str,
+        x: i32,
+        z: i32,
+        rotation: u8,
+    ) -> Result<String, JsValue> {
+        self.world
+            .placement_forecast(id, (x, z), rotation, self.transit.as_ref())
+            .map(|v| v.to_string())
+            .map_err(wasm_world_error)
     }
 
     #[wasm_bindgen(js_name = buildingInfo)]

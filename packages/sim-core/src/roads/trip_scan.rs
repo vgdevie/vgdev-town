@@ -190,6 +190,31 @@ fn access_tiles<'a>(
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
+    pub(crate) fn forecast_site(
+        &self,
+        origin: (i32, i32),
+        size: (i32, i32),
+        asset_id: &str,
+    ) -> Result<TripSite, WorldError> {
+        let mut cache = self.trip_cache.borrow_mut();
+        cache.sync(&self.modified)?;
+        if cache.access.is_none() {
+            cache.access = Some(access_tiles(cache.chunks.values().flat_map(|c| &c.roads))?);
+        }
+        Ok(Source {
+            id: TripSourceId::Building {
+                x: origin.0,
+                z: origin.1,
+                asset_id: asset_id.into(),
+            },
+            origin,
+            size,
+            capacity: TripCapacity::default(),
+            vehicle_mix: None,
+        }
+        .resolve(cache.access.as_ref().unwrap()))
+    }
+
     pub(crate) fn traffic_network(
         &self,
         seed: u64,

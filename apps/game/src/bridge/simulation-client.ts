@@ -4,10 +4,13 @@ import {
   isDemolishResultMessage,
   isIntersectionInfoMessage,
   isBuildingResultMessage,
+  isPlacementForecastMessage,
   isBuildingInfoMessage,
   isLayerDataMessage,
 } from "@vgdev/shared";
 import type {
+  PlacementForecastCommand,
+  PlacementForecastMessage,
   BuildingInfoMessage,
   LayerDataMessage,
   BuildingResultMessage,
@@ -89,6 +92,11 @@ type PendingRequest =
   | {
       kind: "intersection";
       resolve: (message: IntersectionInfoMessage) => void;
+      reject: (error: Error) => void;
+    }
+  | {
+      kind: "forecast";
+      resolve: (message: PlacementForecastMessage) => void;
       reject: (error: Error) => void;
     }
   | {
@@ -422,6 +430,30 @@ export class SimulationClient {
     });
   }
 
+  async forecastPlacement(
+    input: Omit<PlacementForecastCommand, "requestId" | "t">,
+  ): Promise<PlacementForecastMessage> {
+    await this.waitUntilReady();
+    if (!this.isReady() || this.currentWorldId === undefined) {
+      throw new Error("Simulation world is not ready.");
+    }
+    const requestId = this.nextRequestId++;
+    const worldId = this.currentWorldId;
+    const worker = this.getWorker();
+    return new Promise((resolve, reject) => {
+      this.pending.set(requestId, { kind: "forecast", resolve, reject });
+      this.postMessage(
+        worker,
+        {
+          t: "world.command",
+          worldId,
+          command: { ...input, t: "placement.forecast", requestId },
+        },
+        requestId,
+      );
+    });
+  }
+
   async getBuilding(
     tile: readonly [number, number],
   ): Promise<BuildingInfoMessage> {
@@ -661,6 +693,20 @@ export class SimulationClient {
       if (!this.worldReady || message.worldId !== this.currentWorldId) return;
       for (const listener of this.citySummaryListeners) {
         listener(message);
+      }
+      return;
+    }
+
+    if (message.t === "placement.forecast.result") {
+      if (message.worldId !== this.currentWorldId) return;
+      if (!isPlacementForecastMessage(message)) {
+        this.handleWorkerFailure(new Error("Invalid placement forecast."));
+        return;
+      }
+      const pending = this.pending.get(message.requestId);
+      if (pending?.kind === "forecast") {
+        this.pending.delete(message.requestId);
+        pending.resolve(message);
       }
       return;
     }

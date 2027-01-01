@@ -220,6 +220,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       source.edgeOverrideCalls.push({ x, z, side, wallType });
       return Int32Array.from([Math.floor(x / 16), Math.floor(z / 16)]);
     }
+    placementForecast() {
+      return JSON.stringify({ kind: "noRoad" });
+    }
     buildingInfo(x: number, z: number) {
       return x === 4 && z === 3
         ? JSON.stringify({
@@ -998,6 +1001,21 @@ it("routes intersection settings through WASM and publishes road deltas", async 
     ).toHaveLength(2),
   );
 
+  command({
+    t: "placement.forecast",
+    assetId: "test:school",
+    origin: [4, 3],
+    rotation: 1,
+    requestId: 4,
+  });
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual({
+      t: "placement.forecast.result",
+      worldId: 0,
+      requestId: 4,
+      forecast: { kind: "noRoad" },
+    }),
+  );
   command({ t: "building.get", tile: [4, 3], requestId: 1 });
   command({ t: "building.get", tile: [5, 3], requestId: 2 });
   command({ t: "building.get", tile: [500, 3], requestId: 3 });

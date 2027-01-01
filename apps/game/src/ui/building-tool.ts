@@ -10,6 +10,7 @@ import {
 import type { BuildingGhost, BuildingLayer } from "../render/building-layer";
 import type { PlacedBuildingInstance } from "../streaming/chunk-buildings";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
+import { createPlacementInfo } from "./placement-info";
 import { centredBuildingOrigin } from "./debug-tools";
 
 type Rotation = Extract<SimWorkerCommand, { t: "building.place" }>["rotation"];
@@ -25,6 +26,7 @@ export function createBuildingTool(
   onFinished: () => void,
   onError: (error: Error) => void,
 ) {
+  const info = createPlacementInfo(canvas, client, layer, onError);
   let entry: BuildingCatalogEntry | undefined;
   let rotation: Rotation = 0;
   let repeat = false;
@@ -82,6 +84,7 @@ export function createBuildingTool(
   };
   const refresh = () => {
     if (!entry || busy) return;
+    info.schedule();
     const version = ++requestVersion;
     const currentGeneration = generation;
     valid = undefined;
@@ -97,7 +100,11 @@ export function createBuildingTool(
           throw new Error("Unexpected building preview response.");
         valid = message.result.valid;
         reason = message.result.valid ? undefined : message.result.reason.code;
-        if (message.result.valid) baseHeight = message.result.baseHeight;
+        if (message.result.valid) {
+          baseHeight = message.result.baseHeight;
+          const { assetId, origin, rotation } = command("building.preview");
+          info.schedule({ assetId, origin, rotation });
+        } else info.reject(message.result.reason.code);
         position();
         ghost?.setValid(valid);
         onChange();
@@ -171,6 +178,7 @@ export function createBuildingTool(
     if (!entry || !ghost || valid !== true || busy || canvas.inert) return;
     const currentGeneration = generation;
     ++requestVersion;
+    info.schedule();
     busy = true;
     onChange();
     void client
@@ -183,6 +191,7 @@ export function createBuildingTool(
         if (!message.result.valid) {
           valid = false;
           reason = message.result.reason.code;
+          info.reject(message.result.reason.code);
           ghost?.setValid(false);
           onChange();
         } else if (repeat) {
@@ -284,6 +293,7 @@ export function createBuildingTool(
     busy = false;
     if (assetId !== undefined && !entry)
       throw new Error(`Unknown building: ${assetId}`);
+    info.select(entry);
     if (!entry) return;
     const initial = centre();
     tile = initial.tile;
@@ -342,6 +352,7 @@ export function createBuildingTool(
     canBuild: () => !!ghost && valid === true && !busy,
     dispose() {
       setTool(undefined);
+      info.dispose();
       if (refreshFrame !== undefined) cancelAnimationFrame(refreshFrame);
       unsubscribeDelta();
       unsubscribeChunk();

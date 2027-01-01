@@ -22,6 +22,11 @@ export type BuildingCardBlockId =
 /** Catalog numbers of a building; a missing one hides its row. */
 interface BuildingData {
   floors?: number;
+  utilities?: {
+    power_kw?: number;
+    water_m3_day?: number;
+    waste_kg_day?: number;
+  };
   residents?: Readonly<Record<string, number>>;
   workers?: Readonly<Record<string, number>>;
   capacity?: { students?: number };
@@ -32,6 +37,7 @@ interface RowContext {
   category: string;
   data: BuildingData;
   strings: BuildingCardStrings;
+  placement?: boolean;
 }
 
 interface RowDefinition {
@@ -272,6 +278,24 @@ const ROWS: readonly RowDefinition[] = [
     value: ({ data }) => (data.floors ? String(data.floors) : undefined),
   },
   {
+    id: "utilities",
+    block: "general",
+    label: (s) => s.resources,
+    value: ({ data }) => {
+      const v = data.utilities;
+      if (!v) return undefined;
+      return (
+        [
+          v.power_kw != null ? v.power_kw + " kW" : null,
+          v.water_m3_day != null ? v.water_m3_day + " m³/d" : null,
+          v.waste_kg_day != null ? v.waste_kg_day + " kg/d" : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined
+      );
+    },
+  },
+  {
     id: "origin",
     block: "general",
     layerId: "zones",
@@ -288,8 +312,8 @@ const ROWS: readonly RowDefinition[] = [
     id: "job-capacity",
     block: "business",
     label: (strings) => strings.jobCapacity,
-    value: ({ category, data, strings, info }) =>
-      info.population?.work || category.startsWith("civic/")
+    value: ({ category, data, strings, info, placement }) =>
+      info.population?.work || (!placement && category.startsWith("civic/"))
         ? undefined
         : breakdown(data.workers, strings.education),
   },
@@ -321,6 +345,7 @@ const DATA = new Map(
 export function buildingCardModel(
   info: BuildingInfo,
   strings: BuildingCardStrings,
+  placement = false,
 ): BuildingCardModel {
   const entry = buildingCatalogEntry(info.assetId);
   const category: string = entry?.category ?? "";
@@ -333,6 +358,7 @@ export function buildingCardModel(
   const context: RowContext = {
     info,
     category,
+    placement,
     data: DATA.get(info.assetId) ?? {},
     strings,
   };

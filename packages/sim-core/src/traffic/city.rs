@@ -1170,6 +1170,21 @@ impl TrafficSimulation {
             .collect()
     }
 
+    pub(crate) fn forecast_lane(&self, site: &TripSite) -> Option<usize> {
+        let ids;
+        let lanes = if let Some(lanes) = &self.city.lane_ids {
+            lanes
+        } else {
+            ids = self.city_lane_ids();
+            &ids
+        };
+        self.site_access(lanes, site).map(|a| a.lane)
+    }
+
+    pub(crate) fn forecast_seconds(&self, home: (i32, i32), lane: usize) -> Option<f64> {
+        self.route_planner.cell_seconds(cell_of(home), lane)
+    }
+
     fn site_access(&self, lane_ids: &BTreeMap<String, usize>, site: &TripSite) -> Option<Access> {
         let ((x, z), prefix) = site.road.as_ref()?;
         let tile_size = f64::from(grid::METERS_PER_TILE);

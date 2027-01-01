@@ -17,6 +17,7 @@ use crate::traffic::TrafficSimulation;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
 mod display;
+mod forecast;
 mod mobility;
 mod study;
 pub use study::Education;

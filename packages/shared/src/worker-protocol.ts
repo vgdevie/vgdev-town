@@ -313,6 +313,7 @@ export type SimWorkerCommand =
       rotation: BuildingRotation;
       terrace: "none";
     }
+  | PlacementForecastCommand
   | { t: "building.remove"; tile: TileCoordinate }
   | {
       /** The building over a tile, for the building card. */
@@ -811,6 +812,70 @@ export interface BuildingInfo {
   auto: boolean;
 }
 
+export interface PlacementForecastCommand {
+  t: "placement.forecast";
+  assetId: string;
+  origin: TileCoordinate;
+  rotation: BuildingRotation;
+  requestId: number;
+}
+export type PlacementForecast =
+  | { kind: "noRoad" }
+  | {
+      kind: "study";
+      students: number;
+      homes: readonly TileCoordinate[];
+      estimated: boolean;
+    }
+  | { kind: "workers"; workers: number; estimated: boolean }
+  | { kind: "job"; minutes: number; estimated: boolean };
+export interface PlacementForecastMessage {
+  t: "placement.forecast.result";
+  worldId: number;
+  requestId: number;
+  forecast: PlacementForecast | null;
+}
+function nonNegativeInteger(value: unknown): value is number {
+  return Number.isSafeInteger(value) && Number(value) >= 0;
+}
+export function isPlacementForecastCommand(
+  value: unknown,
+): value is PlacementForecastCommand {
+  return (
+    isRecord(value) &&
+    value.t === "placement.forecast" &&
+    nonNegativeInteger(value.requestId) &&
+    typeof value.assetId === "string" &&
+    value.assetId.length > 0 &&
+    isTileCoordinate(value.origin) &&
+    nonNegativeInteger(value.rotation) &&
+    value.rotation <= 3
+  );
+}
+export function isPlacementForecastMessage(
+  value: unknown,
+): value is PlacementForecastMessage {
+  if (
+    !isRecord(value) ||
+    value.t !== "placement.forecast.result" ||
+    !nonNegativeInteger(value.worldId) ||
+    !nonNegativeInteger(value.requestId)
+  )
+    return false;
+  const f = value.forecast;
+  if (f === null) return true;
+  if (!isRecord(f)) return false;
+  if (f.kind === "noRoad") return true;
+  if (typeof f.estimated !== "boolean") return false;
+  return (
+    (f.kind === "study" &&
+      nonNegativeInteger(f.students) &&
+      isTileCoordinateList(f.homes)) ||
+    (f.kind === "workers" && nonNegativeInteger(f.workers)) ||
+    (f.kind === "job" && nonNegativeInteger(f.minutes))
+  );
+}
+
 export interface BuildingInfoMessage {
   t: "building.info";
   worldId: number;
@@ -850,6 +915,7 @@ export type WorkerToMainMessage =
   | WorkerEventMessage
   | WorldExportMessage
   | IntersectionInfoMessage
+  | PlacementForecastMessage
   | BuildingInfoMessage
   | LayerDataMessage
   | ErrorMessage;
