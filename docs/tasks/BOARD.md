@@ -144,7 +144,7 @@
 | [M6-21](A-engine/M6-21.md) | Диагностические фазы создания обычного мира в Worker и Rec | A | agent | — | standard | review |
 | [M6-22](A-engine/M6-22.md) | Производительность мобильного рендера: инстансинг, загрузка, диагностика | A | agent | — | heavy | done |
 | [M6-23](A-engine/M6-23.md) | Визуальная стройка зданий: рост фасада, плита, леса и башенный кран | A | agent | M6-07 | heavy | review |
-| [M6-24](A-engine/M6-24.md) | Восемь групп панели инструментов | A | agent | — | standard | todo |
+| [M6-24](A-engine/M6-24.md) | Восемь групп панели инструментов | A | agent | — | standard | review |
 | [M6-25](A-engine/M6-25.md) | Панель разработчика внизу экрана | A | agent | M6-24 | standard | todo |
 | [M6-26](A-engine/M6-26.md) | Покрытия: земля, песок, камень, трава, мощение, плитка | A | agent | M6-24 | standard | todo |
 | [M6-27](A-engine/M6-27.md) | Посадка растений | A | agent | M6-24 | standard | todo |

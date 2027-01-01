@@ -1,5 +1,22 @@
 /** createIcon: inline SVG icons for the interface, selected by IconName. */
 export type IconName =
+  | "bus"
+  | "rail"
+  | "plane"
+  | "ship"
+  | "power"
+  | "pipe"
+  | "trash"
+  | "education"
+  | "health"
+  | "fire"
+  | "shield"
+  | "sport"
+  | "tree"
+  | "culture"
+  | "church"
+  | "leaf"
+  | "star"
   | "map"
   | "settings"
   | "terrain"
@@ -46,6 +63,25 @@ export type IconName =
   | "dice";
 
 const paths: Record<IconName, string> = {
+  bus: "M4 17V6Q4 3 7 3H17Q20 3 20 6V17H4ZM4 11H20M7 14H8M16 14H17M6 17V20M18 17V20",
+  rail: "M6 3V21M18 3V21M4 6H20M4 12H20M4 18H20",
+  plane:
+    "M12 2L14 10L22 15L14 14L13 19L16 22L12 21L8 22L11 19L10 14L2 15L10 10Z",
+  ship: "M3 13L12 9L21 13L18 19H6ZM7 11V6H17V11M12 6V3",
+  power: "M14 2L4 14H11L10 22L20 10H13Z",
+  pipe: "M4 3V14Q4 20 10 20H21V14H11V3ZM2 4H13M20 12V22",
+  trash: "M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17",
+  education: "M2 9L12 4L22 9L12 14ZM6 11V17Q12 21 18 17V11M22 9V16",
+  health: "M9 3H15V9H21V15H15V21H9V15H3V9H9Z",
+  fire: "M12 2Q19 8 19 14A7 7 0 0 1 5 14L8 8L10 12Z",
+  shield: "M12 3L20 6V12Q20 18 12 22Q4 18 4 12V6Z",
+  sport:
+    "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12M3 12H21M12 3Q5 12 12 21Q19 12 12 3",
+  tree: "M12 2L5 11H8L3 18H21L16 11H19ZM12 18V22",
+  culture: "M2 8L12 3L22 8ZM6 11V18M12 11V18M18 11V18M3 21H21",
+  church: "M12 2V9M9 5H15M4 21V14L12 9L20 14V21ZM10 21V16H14V21",
+  leaf: "M5 18Q1 5 21 3Q20 22 5 18ZM3 21L15 10",
+  star: "M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z",
   map: "M3 6.5 8 4l8 3 5-2.5v13L16 20l-8-3-5 2.5v-13ZM8 4v13m8-10v13",
   settings:
     "M10.5 3h3l.5 2.5 1.8.7 2.1-1.4 1.3 1.3-1.4 2.1.7 1.8 2.5.5v3l-2.5.5-.7 1.8 1.4 2.1-1.3 1.3-2.1-1.4-1.8.7-.5 2.5h-3l-.5-2.5-1.8-.7-2.1 1.4-1.3-1.3 1.4-2.1-.7-1.8-2.5-.5v-3l2.5-.5.7-1.8-1.4-2.1 1.3-1.3 2.1 1.4 1.8-.7L10.5 3ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",

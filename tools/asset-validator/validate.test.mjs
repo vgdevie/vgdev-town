@@ -57,6 +57,33 @@ async function mutateGlb(path, edit) {
   await writeFile(path, updated);
 }
 
+test("rejects an unknown building category", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "vgdev-asset-"));
+  t.after(() => rm(directory, { recursive: true }));
+  await writeFile(
+    join(directory, "description.json"),
+    await readFile(
+      new URL("../building-description/fixtures/valid.json", import.meta.url),
+    ),
+  );
+  await writeFile(
+    join(directory, "gameplay.json"),
+    JSON.stringify({
+      schema: "building-gameplay/1",
+      category: "civic/unknown",
+    }),
+  );
+  const report = await validateAsset(directory);
+  assert.ok(
+    report.errors.some((item) => item.code === "GAMEPLAY_CATEGORY_UNKNOWN"),
+  );
+  assert.ok(
+    !report.errors.some(
+      (item) => item.code === "GAMEPLAY_REGISTRY_SCHEMA_INVALID",
+    ),
+  );
+});
+
 test("reports missing build artifacts and unknown modules", async (t) => {
   const description = JSON.parse(
     await readFile(

@@ -372,6 +372,21 @@ fn clearing_a_zone_removes_its_development_in_one_undo_step() {
 }
 
 #[test]
+fn special_building_clears_zone_and_survives_zone_removal() {
+    let mut world = world(&[asset("core:building/mine", "special", 1, 1)]);
+    world.get(0, 0).unwrap();
+    zone(&mut world, (4, 2), (5, 2));
+    assert!(zoned(&mut world, 4, 2));
+    world
+        .place_building("core:building/mine", (1, 1), (4, 2), 0)
+        .unwrap();
+    assert!(!zoned(&mut world, 4, 2));
+    assert!(zoned(&mut world, 5, 2));
+    world.clear_zone((4, 2), (5, 2)).unwrap();
+    assert!(world.building_at(4, 2).unwrap().is_some());
+}
+
+#[test]
 fn zone_clear_keeps_services_but_removes_manually_zoned_homes() {
     let mut home = asset("core:building/manual", "residential/low", 1, 1);
     home.growable = false;

@@ -106,6 +106,193 @@
         ]
       }
     },
+    "utility": {
+      "name": {
+        "en": "Utilities",
+        "uk": "Постачання",
+        "ru": "Снабжение"
+      },
+      "palette": 32,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "utility/power": {
+      "name": {
+        "en": "Electricity",
+        "uk": "Електрика",
+        "ru": "Электричество"
+      },
+      "palette": 33,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "utility/water": {
+      "name": {
+        "en": "Water",
+        "uk": "Вода",
+        "ru": "Вода"
+      },
+      "palette": 34,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "utility/sewage": {
+      "name": {
+        "en": "Sewage",
+        "uk": "Каналізація",
+        "ru": "Канализация"
+      },
+      "palette": 35,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "utility/waste": {
+      "name": {
+        "en": "Waste",
+        "uk": "Відходи",
+        "ru": "Отходы"
+      },
+      "palette": 36,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "civic/health": {
+      "name": {
+        "en": "Health",
+        "uk": "Медицина",
+        "ru": "Медицина"
+      },
+      "palette": 42,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "civic/fire": {
+      "name": {
+        "en": "Firefighters",
+        "uk": "Пожежники",
+        "ru": "Пожарные"
+      },
+      "palette": 44,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "civic/police": {
+      "name": {
+        "en": "Police",
+        "uk": "Поліція",
+        "ru": "Полиция"
+      },
+      "palette": 45,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "leisure": {
+      "name": {
+        "en": "Leisure",
+        "uk": "Дозвілля",
+        "ru": "Досуг"
+      },
+      "palette": 50,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "leisure/parks": {
+      "name": {
+        "en": "Parks",
+        "uk": "Парки",
+        "ru": "Парки"
+      },
+      "palette": 51,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "leisure/sport": {
+      "name": {
+        "en": "Sport",
+        "uk": "Спорт",
+        "ru": "Спорт"
+      },
+      "palette": 52,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "leisure/culture": {
+      "name": {
+        "en": "Culture",
+        "uk": "Культура",
+        "ru": "Культура"
+      },
+      "palette": 53,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "leisure/religion": {
+      "name": {
+        "en": "Religion",
+        "uk": "Релігія",
+        "ru": "Религия"
+      },
+      "palette": 54,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "decor": {
+      "name": {
+        "en": "Decorations",
+        "uk": "Прикраси",
+        "ru": "Украшения"
+      },
+      "palette": 60,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "decor/objects": {
+      "name": {
+        "en": "Decor",
+        "uk": "Декор",
+        "ru": "Декор"
+      },
+      "palette": 61,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "decor/landmarks": {
+      "name": {
+        "en": "Landmarks",
+        "uk": "Пам’ятки",
+        "ru": "Достопримечательности"
+      },
+      "palette": 62,
+      "defaults": {
+        "growable": false
+      }
+    },
+    "special": {
+      "name": {
+        "en": "Special buildings",
+        "uk": "Спеціальні будівлі",
+        "ru": "Специальные здания"
+      },
+      "palette": 37,
+      "defaults": {
+        "growable": false
+      }
+    },
     "industrial": {
       "name": { "en": "Industrial", "uk": "Промисловість" },
       "palette": 52,

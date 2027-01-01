@@ -122,6 +122,46 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+]) {
+  test(`every visible group leads to a tool at ${viewport.width}px @ui @buildings`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/?test=chunk_streaming");
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-test-ready",
+      "true",
+      { timeout: 60000 },
+    );
+    const panel = page.locator(".build-tools__panel");
+    const tile = (id: string) => panel.locator(`[data-tool-id="${id}"]`);
+    for (const path of [
+      ["roads", "street"],
+      ["zones", "zone-residential-low"],
+      ["civic", "education"],
+      ["nature", "terrain", "raise"],
+      ["nature", "water"],
+      ["debug", "home"],
+    ]) {
+      await page.getByRole("button", { name: "Tools", exact: true }).click();
+      for (const id of path) await tile(id).click();
+      if (path[0] === "civic")
+        await panel.locator(".build-tools__item--building").first().click();
+      await expect(panel).toBeHidden();
+      await expect(page.locator(".build-tools")).toHaveAttribute(
+        "data-current-tool",
+        path[0] === "civic" ? /^building:/ : path.at(-1)!,
+      );
+      await page
+        .getByRole("button", { name: "Cancel tool", exact: true })
+        .click();
+    }
+  });
+}
+
 test("main menu is on the left and legacy panels are opt-in @ui", async ({
   page,
 }) => {
@@ -190,9 +230,9 @@ test("tree navigation selects a street and the graph is an independent toggle @u
   await expect(panel.locator(".build-tools__item")).toHaveText([
     "Roads",
     "Zones",
-    "Terrain",
+    "Social",
+    "Nature",
     "Debug",
-    "Services",
   ]);
   const firstItem = panel.locator(".build-tools__item").first();
   const firstItemBox = await firstItem.boundingBox();
@@ -512,6 +552,7 @@ test("portrait panel fits three columns and closing gestures never reach the wor
     buttonSizes.every(({ width, height }) => width >= 44 && height >= 44),
   ).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
+  await panel.getByRole("button", { name: "Nature", exact: true }).click();
   await panel.getByRole("button", { name: "Terrain", exact: true }).click();
   await panel.getByRole("button", { name: "Raise", exact: true }).click();
   const currentTool = page.getByRole("button", {
@@ -653,6 +694,7 @@ test("history follows the core across tools and rejects without changing the wor
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Tools" });
+  await panel.getByRole("button", { name: "Nature", exact: true }).click();
   await panel.getByRole("button", { name: "Terrain", exact: true }).click();
   await panel.getByRole("button", { name: "Raise", exact: true }).click();
   const undo = page.getByRole("button", { name: "Undo", exact: true });
@@ -676,6 +718,7 @@ test("history follows the core across tools and rejects without changing the wor
     throw new Error("The terrain edit did not change a resident chunk.");
 
   await page.getByRole("button", { name: "Change tool: Raise" }).click();
+  await panel.getByRole("button", { name: "Back" }).click();
   await panel.getByRole("button", { name: "Back" }).click();
   await panel.getByRole("button", { name: "Roads", exact: true }).click();
   await panel.getByRole("button", { name: "Street", exact: true }).click();
@@ -950,7 +993,7 @@ test("build tools switch between terrain and road inputs without stale selection
   ).toBe(false);
   await page.locator(".build-tools__current").click();
   await panel.locator(".build-tools__back").click();
-  await panel.getByRole("button", { name: "Terrain", exact: true }).click();
+  await panel.getByRole("button", { name: "Nature", exact: true }).click();
   await panel.getByRole("button", { name: "Water", exact: true }).click();
   await expect(page.locator(".build-tools")).toHaveAttribute(
     "data-current-tool",
@@ -1152,8 +1195,9 @@ test("building tool previews and places buildings with LODs @ui", async ({
   });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const toolPanel = page.getByRole("dialog", { name: "Tools" });
+  await toolPanel.getByRole("button", { name: "Social", exact: true }).click();
   await toolPanel
-    .getByRole("button", { name: "Services", exact: true })
+    .getByRole("button", { name: "Education", exact: true })
     .click();
   const school = toolPanel.getByRole("button", {
     name: "senior school c49",
@@ -1362,16 +1406,13 @@ test("building tool previews and places buildings with LODs @ui", async ({
   );
   expect(await page.evaluate(() => window.historyTestState.errors)).toEqual([]);
   // Lot props and cars appear once construction is over; skip to that moment.
-  await page.evaluate(
-    (skipMs) => {
-      const layer = Reflect.get(
-        window,
-        "placementLayer",
-      ) as import("../src/render/building-layer").BuildingLayer;
-      layer.setConstructionClock(() => performance.now() + skipMs);
-    },
-    GAME_CONSTANTS.buildingConstruction.durationMs * 2,
-  );
+  await page.evaluate((skipMs) => {
+    const layer = Reflect.get(
+      window,
+      "placementLayer",
+    ) as import("../src/render/building-layer").BuildingLayer;
+    layer.setConstructionClock(() => performance.now() + skipMs);
+  }, GAME_CONSTANTS.buildingConstruction.durationMs * 2);
   await page.waitForFunction(() => {
     const layer = Reflect.get(
       window,
@@ -1609,8 +1650,9 @@ test("building tool previews and places buildings with LODs @ui", async ({
     { animations: "disabled", timeout: 20000 },
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await toolPanel.getByRole("button", { name: "Social", exact: true }).click();
   await toolPanel
-    .getByRole("button", { name: "Services", exact: true })
+    .getByRole("button", { name: "Education", exact: true })
     .click();
   await school.click();
   await expect
@@ -1680,8 +1722,9 @@ test("building tool previews and places buildings with LODs @ui", async ({
     "",
   );
   await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await toolPanel.getByRole("button", { name: "Social", exact: true }).click();
   await toolPanel
-    .getByRole("button", { name: "Services", exact: true })
+    .getByRole("button", { name: "Education", exact: true })
     .click();
   await school.click();
   await page.getByRole("button", { name: "Cancel tool" }).click();

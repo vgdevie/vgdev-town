@@ -848,10 +848,12 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await enterPreparedCity(page);
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const tools = page.getByRole("dialog", { name: "Tools" });
+  await tools.getByRole("button", { name: "Nature", exact: true }).click();
   await tools.getByRole("button", { name: "Terrain", exact: true }).click();
   await tools.getByRole("button", { name: "Raise", exact: true }).click();
   await page.locator(".game-canvas").click({ position: { x: 400, y: 300 } });
   await page.locator(".build-tools__current").click();
+  await tools.locator(".build-tools__back").click();
   await tools.locator(".build-tools__back").click();
   await tools.getByRole("button", { name: "Debug", exact: true }).click();
   await tools.getByRole("button", { name: "Home", exact: true }).click();

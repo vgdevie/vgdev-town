@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILDING_CATALOG } from "../../render/building-catalog";
+import { buildingFolder, TOOL_REGISTRY } from "./registry";
 import { UI_STRINGS } from "../strings";
 import { createBuildToolsPanel, TOOL_CHANGE_EVENT } from "./panel";
 
@@ -9,6 +10,30 @@ afterEach(() => {
 });
 
 describe("build tool selection", () => {
+  it.each([
+    ["special", "zones", "special"],
+    ["utility/power", "utility", "power"],
+    ["utility/water", "utility", "waterSupply"],
+    ["utility/sewage", "utility", "sewage"],
+    ["utility/waste", "utility", "waste"],
+    ["civic/education/school", "civic", "education"],
+    ["civic/education/college", "civic", "education"],
+    ["civic/education/university", "civic", "education"],
+    ["civic/health", "civic", "health"],
+    ["civic/fire", "civic", "fire"],
+    ["civic/police", "civic", "police"],
+    ["leisure/parks", "leisure", "parks"],
+    ["leisure/sport", "leisure", "sport"],
+    ["leisure/culture", "leisure", "culture"],
+    ["leisure/religion", "leisure", "religion"],
+    ["decor/objects", "decor", "objects"],
+    ["decor/landmarks", "decor", "landmarks"],
+  ])("routes %s to %s / %s", (category, parent, id) => {
+    expect(buildingFolder(category)).toBe(id);
+    expect(TOOL_REGISTRY).toContainEqual(
+      expect.objectContaining({ id, parent, kind: "category" }),
+    );
+  });
   it("shows all zone subtypes together and selects zone marking by default", () => {
     const panel = createBuildToolsPanel(document.body, {
       graphVisible: false,
@@ -21,10 +46,11 @@ describe("build tool selection", () => {
       ".build-tools__toggle",
     );
     toggle?.click();
+    expect(panel.root.querySelector('[data-tool-id="transport"]')).toBeNull();
     expect(panel.root.querySelector('[data-tool-id="zones"]')).not.toBeNull();
     expect(
       panel.root
-        .querySelector('[data-tool-id="manual-services"] img')
+        .querySelector('[data-tool-id="civic"] img')
         ?.getAttribute("src"),
     ).toBe("/assets/tool-icons/services.png");
     expect(
@@ -124,12 +150,13 @@ describe("build tool selection", () => {
 
     panel.root.querySelector<HTMLButtonElement>(".build-tools__back")?.click();
     expect(zoneModeSwitch.checked).toBe(false);
-    expect(
-      panel.root.querySelector('[data-tool-id="manual-services"]'),
-    ).toBeNull();
+    expect(panel.root.querySelector('[data-tool-id="civic"]')).toBeNull();
     panel.root.querySelector<HTMLButtonElement>(".build-tools__back")?.click();
     panel.root
-      .querySelector<HTMLButtonElement>('[data-tool-id="manual-services"]')
+      .querySelector<HTMLButtonElement>('[data-tool-id="civic"]')
+      ?.click();
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-tool-id="education"]')
       ?.click();
     expect(
       panel.root.querySelector(".build-tools__item--building"),
@@ -293,7 +320,7 @@ describe("build tool selection", () => {
     current?.click();
     current?.click();
     expect(panel.root.querySelector(".build-tools__path")?.textContent).toBe(
-      "Tools › Terrain",
+      "Tools › Nature",
     );
     panel.dispose();
   });

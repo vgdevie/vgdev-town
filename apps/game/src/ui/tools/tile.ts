@@ -31,7 +31,7 @@ export const ZONE_TILE_LOOKS: Readonly<Record<string, TileLook>> = {
 
 const artwork: Readonly<Record<string, string>> = {
   roads: "roads",
-  "manual-services": "services",
+  civic: "services",
   "zone-residential-low": "housing-low",
   "zone-residential-medium": "housing-medium",
   "zone-residential-high": "housing-high",

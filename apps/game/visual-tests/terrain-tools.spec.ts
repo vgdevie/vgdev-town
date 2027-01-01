@@ -96,8 +96,15 @@ test("terrain tools edit terrain and water from the build-tools panel @terrain",
       await currentTool.click();
     } else {
       await page.getByRole("button", { name: "Tools", exact: true }).click();
-      await panel.getByRole("button", { name: "Terrain", exact: true }).click();
+      await panel.getByRole("button", { name: "Nature", exact: true }).click();
     }
+    if (tool === "Water") await panel.locator(".build-tools__back").click();
+    else if (
+      await panel
+        .getByRole("button", { name: "Terrain", exact: true })
+        .isVisible()
+    )
+      await panel.getByRole("button", { name: "Terrain", exact: true }).click();
     await panel.getByRole("button", { name: tool, exact: true }).click();
   };
   const setBrushSize = async (size: number) => {

@@ -46,14 +46,42 @@ export type ToolLabelKey =
   | "zoneOfficeHigh"
   | "zoneIndustrialLow"
   | "zoneIndustrialHigh"
-  | "zoneServices"
+  | FolderId
   | "zoneModeLabel"
   | "zoneModeZones"
   | "zoneModeManual"
   | "buildToolRoadGraph";
 
-type ToolCategoryId =
-  "roads" | "terrain" | "debug" | "zones" | "manual-services";
+type FolderId = keyof typeof import("../strings").UI_STRINGS.en.toolFolders;
+type ToolCategoryId = "roads" | "terrain" | "debug" | "zones" | FolderId;
+function folder<
+  const Id extends FolderId,
+  const Parent extends ToolCategoryId | null,
+>(id: Id, parent: Parent, icon: IconName) {
+  return { id, parent, icon, labelKey: id, kind: "category" } as const;
+}
+const buildingFolders: ReadonlyMap<string, FolderId> = new Map(
+  Object.entries({
+    "utility/power": "power",
+    "utility/water": "waterSupply",
+    "utility/sewage": "sewage",
+    "utility/waste": "waste",
+    "civic/health": "health",
+    "civic/fire": "fire",
+    "civic/police": "police",
+    "leisure/parks": "parks",
+    "leisure/sport": "sport",
+    "leisure/culture": "culture",
+    "leisure/religion": "religion",
+    "decor/objects": "objects",
+    "decor/landmarks": "landmarks",
+    special: "special",
+  } as const),
+);
+export function buildingFolder(category?: string) {
+  if (category?.startsWith("civic/education/")) return "education";
+  return buildingFolders.get(category ?? "");
+}
 
 interface ToolDefinition {
   id: string;
@@ -78,9 +106,33 @@ export const TOOL_REGISTRY = [
     labelKey: "zonesTitle",
     kind: "category",
   },
+  folder("transport", null, "bus"),
+  folder("buses", "transport", "bus"),
+  folder("rail", "transport", "rail"),
+  folder("airport", "transport", "plane"),
+  folder("port", "transport", "ship"),
+  folder("utility", null, "power"),
+  folder("power", "utility", "power"),
+  folder("waterSupply", "utility", "water"),
+  folder("sewage", "utility", "pipe"),
+  folder("waste", "utility", "trash"),
+  folder("civic", null, "building"),
+  folder("education", "civic", "education"),
+  folder("health", "civic", "health"),
+  folder("fire", "civic", "fire"),
+  folder("police", "civic", "shield"),
+  folder("leisure", null, "sport"),
+  folder("parks", "leisure", "tree"),
+  folder("sport", "leisure", "sport"),
+  folder("culture", "leisure", "culture"),
+  folder("religion", "leisure", "church"),
+  folder("nature", null, "tree"),
+  folder("decor", null, "star"),
+  folder("objects", "decor", "dice"),
+  folder("landmarks", "decor", "culture"),
   {
     id: "terrain",
-    parent: null,
+    parent: "nature",
     icon: "terrain",
     labelKey: "terrainTitle",
     kind: "category",
@@ -179,7 +231,7 @@ export const TOOL_REGISTRY = [
   },
   {
     id: "water",
-    parent: "terrain",
+    parent: "nature",
     icon: "water",
     labelKey: "buildToolWater",
     kind: "tool",
@@ -261,13 +313,9 @@ export const TOOL_REGISTRY = [
     labelKey: "zoneMixed",
     kind: "tool",
   },
-  {
-    id: "manual-services",
-    parent: null,
-    icon: "building",
-    labelKey: "zoneServices",
-    kind: "category",
-  },
+  folder("special", "zones", "warehouse"),
+  folder("plants", "nature", "leaf"),
+  folder("surfaces", "nature", "layers"),
   {
     id: "home",
     parent: "debug",

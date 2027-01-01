@@ -9,6 +9,7 @@ import { UI_STRINGS } from "../strings";
 import {
   TOOL_REGISTRY,
   buildingAssetId,
+  buildingFolder,
   buildingToolId,
   type ActiveToolId,
   type CategoryId,
@@ -97,7 +98,7 @@ export function createBuildToolsPanel(
     zoneOfficeHigh: strings.zoneOfficeHigh,
     zoneIndustrialLow: strings.zoneIndustrialLow,
     zoneIndustrialHigh: strings.zoneIndustrialHigh,
-    zoneServices: strings.zoneServices,
+    ...strings.toolFolders,
     zoneModeLabel: strings.zoneModeLabel,
     zoneModeZones: strings.zoneModeZones,
     zoneModeManual: strings.zoneModeManual,
@@ -226,7 +227,7 @@ export function createBuildToolsPanel(
       return {
         icon: "water",
         label: strings.toolEraseWater,
-        parent: "terrain",
+        parent: "nature",
       };
     }
     const buildingId = buildingAssetId(tool);
@@ -235,9 +236,7 @@ export function createBuildToolsPanel(
       return {
         icon: "building",
         label: building ? buildingLabel(building) : buildingId,
-        parent: building?.category?.startsWith("civic/")
-          ? "manual-services"
-          : "zones",
+        parent: buildingFolder(building?.category) ?? "zones",
       };
     }
     const entry = TOOL_REGISTRY.find(
@@ -252,31 +251,45 @@ export function createBuildToolsPanel(
       parent: entry.parent,
     };
   };
-  const zoneCategoryPrefix = (tool: ActiveToolId): string | undefined => {
-    const categories: Partial<Record<ActiveToolId, string>> = {
-      "zone-residential-low": "residential/low",
-      "zone-residential-medium": "residential/medium",
-      "zone-residential-high": "residential/high",
-      "zone-commercial-low": "commercial/low",
-      "zone-commercial-high": "commercial/high",
-      "zone-office-low": "office/low",
-      "zone-office-high": "office/high",
-      "zone-industrial-low": "industrial/light",
-      "zone-industrial-high": "industrial/heavy",
-      "zone-logistics": "logistics",
-      "zone-mixed": "mixed",
-    };
-    return categories[tool];
+  const zoneCategories: Partial<Record<ActiveToolId, string>> = {
+    "zone-residential-low": "residential/low",
+    "zone-residential-medium": "residential/medium",
+    "zone-residential-high": "residential/high",
+    "zone-commercial-low": "commercial/low",
+    "zone-commercial-high": "commercial/high",
+    "zone-office-low": "office/low",
+    "zone-office-high": "office/high",
+    "zone-industrial-low": "industrial/light",
+    "zone-industrial-high": "industrial/heavy",
+    "zone-logistics": "logistics",
+    "zone-mixed": "mixed",
   };
-  const renderBuildingChoices = (categoryPrefix: string) => {
-    for (const building of BUILDING_CATALOG) {
-      if (
-        building.status !== "approved" ||
-        (categoryPrefix.endsWith("/") &&
-          !building.category?.startsWith(categoryPrefix)) ||
-        (!categoryPrefix.endsWith("/") && building.category !== categoryPrefix)
-      )
-        continue;
+  const zoneCategoryPrefix = (tool: ActiveToolId) => zoneCategories[tool];
+  const manualCategories = new Set(Object.values(zoneCategories));
+  const buildings = new Map<string, BuildingCatalogEntry[]>();
+  for (const building of BUILDING_CATALOG) {
+    if (building.status !== "approved" || !building.category) continue;
+    const key =
+      buildingFolder(building.category) ??
+      (manualCategories.has(building.category) ? building.category : undefined);
+    if (!key) continue;
+    const list = buildings.get(key) ?? [];
+    list.push(building);
+    buildings.set(key, list);
+  }
+  const visibleCategories = new Set<CategoryId>();
+  function markVisible(id: CategoryId | null) {
+    while (id !== null && !visibleCategories.has(id)) {
+      visibleCategories.add(id);
+      id = category(id).parent;
+    }
+  }
+  for (const entry of TOOL_REGISTRY) {
+    if (entry.kind !== "category") markVisible(entry.parent);
+    else if (buildings.has(entry.id)) markVisible(entry.id);
+  }
+  const renderBuildingChoices = (key: string) => {
+    for (const building of buildings.get(key) ?? []) {
       const id = buildingToolId(building.assetId);
       const name = buildingLabel(building);
       const button = document.createElement("button");
@@ -411,6 +424,11 @@ export function createBuildToolsPanel(
       if (
         manualZoneSelection !== undefined ||
         entry.parent !== currentCategory ||
+        (entry.kind === "category" && !visibleCategories.has(entry.id)) ||
+        (currentCategory === "zones" &&
+          manualPlacement &&
+          entry.kind === "tool" &&
+          !buildings.has(zoneCategoryPrefix(entry.id) ?? "")) ||
         (currentCategory === null &&
           (entry.id === "demolish" || entry.id === "eyedropper"))
       )
@@ -492,8 +510,8 @@ export function createBuildToolsPanel(
         );
       }
       renderBuildingChoices(categoryPrefix);
-    } else if (currentCategory === "manual-services") {
-      renderBuildingChoices("civic/");
+    } else if (currentCategory !== null) {
+      renderBuildingChoices(currentCategory);
     }
   };
   const open = () => {
