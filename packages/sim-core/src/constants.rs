@@ -1208,6 +1208,11 @@ pub mod graphics {
     pub const DEFAULT_VEHICLE_LOD_VIEW_HEIGHT_METERS: i32 = 350;
     pub const DEFAULT_BUILDING_LOD_VIEW_HEIGHT_METERS: i32 = 300;
     pub const DEFAULT_TRIP_INTENSITY: f64 = 1.5;
+    pub const HAZE_START_METERS: i32 = 300;
+    pub const HAZE_RISE_METERS: i32 = 340;
+    pub const HAZE_MAX_OPACITY: f64 = 0.36;
+    pub const TILT_SHIFT_END_METERS: i32 = 45;
+    pub const TILT_SHIFT_RADIUS_RATIO: f64 = 0.005;
     pub const LOD_MIN_VIEW_HEIGHT_METERS: i32 = 20;
     pub const LOD_MAX_VIEW_HEIGHT_METERS: i32 = 640;
     pub const LOD_VIEW_HEIGHT_STEP_METERS: i32 = 10;

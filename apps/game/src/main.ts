@@ -3555,6 +3555,9 @@ async function startGame(
     let streamMs = 0;
     if (camera.orthoTop !== null && camera.orthoBottom !== null) {
       const height = camera.orthoTop - camera.orthoBottom;
+      if (!isTestMode || parameters.get("cameraEffects") === "on") {
+        graphics.setViewHeight(height);
+      }
       vehicleRenderer.setViewHeight(
         height,
         graphicsSettings.vehicleLodViewHeight,

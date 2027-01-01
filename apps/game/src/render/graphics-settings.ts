@@ -24,6 +24,7 @@ export interface GraphicsSettings {
   decorationDensityPercent: number;
   decorationLodViewHeight: number;
   vehicleLodViewHeight: number;
+  hazeStartMeters: number;
   buildingLodViewHeight: number;
   tripIntensity: number;
 }
@@ -55,6 +56,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
       GAME_CONSTANTS.graphics.defaultDecorationLodViewHeightMeters,
     vehicleLodViewHeight:
       GAME_CONSTANTS.graphics.defaultVehicleLodViewHeightMeters,
+    hazeStartMeters: GAME_CONSTANTS.graphics.hazeStartMeters,
     buildingLodViewHeight:
       GAME_CONSTANTS.graphics.defaultBuildingLodViewHeightMeters,
     tripIntensity: GAME_CONSTANTS.graphics.defaultTripIntensity,
@@ -106,6 +108,7 @@ const validators: {
     value <= GAME_CONSTANTS.vegetation.densityMaxPercent,
   decorationLodViewHeight: validLodViewHeight,
   vehicleLodViewHeight: validLodViewHeight,
+  hazeStartMeters: validLodViewHeight,
   buildingLodViewHeight: validLodViewHeight,
   tripIntensity: (value) =>
     typeof value === "number" &&

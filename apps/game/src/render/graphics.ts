@@ -1,4 +1,5 @@
 /** GraphicsController: applies runtime graphics settings (scaling, FXAA, color) to the scene. */
+import { cameraEffect, createCameraPass } from "./camera-effects";
 import type { Camera } from "@babylonjs/core/Cameras/camera.js";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine.js";
 import { ColorCurves } from "@babylonjs/core/Materials/colorCurves.js";
@@ -25,6 +26,7 @@ export interface GraphicsTargets {
 /** Applies runtime-changeable graphics settings to the live scene. */
 export class GraphicsController {
   private fxaa: FxaaPostProcess | undefined;
+  private cameraPass: ReturnType<typeof createCameraPass> | undefined;
   private rotating = false;
   private readonly defaultAnisotropy: number[];
   private readonly naturalColorCurves = new ColorCurves();
@@ -74,6 +76,17 @@ export class GraphicsController {
       settings.shadowMapSize,
       settings.shadowNormalBias,
     );
+  }
+
+  setViewHeight(height: number): void {
+    const amount = cameraEffect(height, this.settings.hazeStartMeters);
+    if (!amount) {
+      this.cameraPass?.dispose();
+      this.cameraPass = undefined;
+      return;
+    }
+    this.cameraPass ??= createCameraPass(this.targets.camera, this.msaa);
+    this.cameraPass.amount = amount;
   }
 
   setRotating(rotating: boolean): void {

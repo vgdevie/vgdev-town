@@ -258,6 +258,7 @@ export function createGraphicsPanel(
       | "tripIntensity"
       | "decorationLodViewHeight"
       | "vehicleLodViewHeight"
+      | "hazeStartMeters"
       | "buildingLodViewHeight",
     label: string,
     min: number,
@@ -284,6 +285,7 @@ export function createGraphicsPanel(
     ["decorationLodViewHeight", strings.graphicsDecorationLod],
     ["vehicleLodViewHeight", strings.graphicsVehicleLod],
     ["buildingLodViewHeight", strings.graphicsBuildingLod],
+    ["hazeStartMeters", strings.graphicsHazeStart],
   ] as const) {
     addRange(
       key,
