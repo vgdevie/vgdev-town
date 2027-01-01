@@ -47,7 +47,7 @@ export function applyGameplaySuggestion(draft, input, { categories, tags } = {})
 
 export function defaultCategory(classification, floors) {
   const tall = floors ?? 0;
-  if (classification === "civic") return "civic/education";
+  if (classification === "civic") return "civic/education/school";
   if (classification === "industrial") return tall ? "industrial/light" : "industrial";
   if (classification === "commercial")
     return tall ? (tall > 4 ? "commercial/high" : "commercial/low") : "commercial";

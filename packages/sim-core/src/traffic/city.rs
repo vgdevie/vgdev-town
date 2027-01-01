@@ -18,10 +18,12 @@ enum Purpose {
     /// A worker from outside: from a gate to the job and back to the same gate.
     ExternalIn,
     ExternalBack,
+    StudyOut,
+    StudyBack,
 }
 
 impl Purpose {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::CommuteOut,
         Self::CommuteBack,
         Self::Shopping,
@@ -29,6 +31,8 @@ impl Purpose {
         Self::FreightBack,
         Self::ExternalIn,
         Self::ExternalBack,
+        Self::StudyOut,
+        Self::StudyBack,
     ];
 
     fn is_external(self) -> bool {
@@ -38,7 +42,8 @@ impl Purpose {
     /// Capacity of a source that makes departures of this purpose possible at all.
     fn installed_units(self, capacity: &TripCapacity) -> u32 {
         match self {
-            Self::CommuteOut | Self::Shopping => capacity.residents,
+            Self::StudyOut | Self::CommuteOut | Self::Shopping => capacity.residents,
+            Self::StudyBack => u32::from(capacity.study.is_some()),
             Self::CommuteBack | Self::ExternalIn | Self::ExternalBack => capacity.jobs,
             Self::FreightOut => capacity.depot,
             Self::FreightBack => capacity.freight,
@@ -48,6 +53,8 @@ impl Purpose {
     /// Departures a day from a source.
     fn origin_units(self, zone: &Zone) -> u32 {
         match self {
+            Self::StudyOut => zone.students,
+            Self::StudyBack => zone.enrolled.max(zone.at_study),
             Self::CommuteOut => zone.employed_residents(),
             Self::CommuteBack => zone.taken_jobs(),
             // Jobs that residents leave to outsiders.
@@ -63,6 +70,7 @@ impl Purpose {
     /// Whether the worker matching, not gravity, decides these journeys.
     fn matched(self, zone: &Zone) -> bool {
         match self {
+            Self::StudyOut | Self::StudyBack => true,
             Self::CommuteOut => zone.employed.is_some(),
             Self::CommuteBack => zone.occupied.is_some(),
             _ => false,
@@ -71,7 +79,8 @@ impl Purpose {
 
     fn curve(self) -> &'static [f64] {
         match self {
-            Self::CommuteOut | Self::ExternalIn => &config::COMMUTE_OUT,
+            Self::StudyOut | Self::CommuteOut | Self::ExternalIn => &config::COMMUTE_OUT,
+            Self::StudyBack => &config::STUDY_BACK,
             Self::CommuteBack | Self::ExternalBack => &config::COMMUTE_BACK,
             Self::Shopping => &config::SHOPPING,
             Self::FreightOut | Self::FreightBack => &config::FREIGHT,
@@ -80,9 +89,12 @@ impl Purpose {
 
     fn beta(self) -> f64 {
         match self {
-            Self::CommuteOut | Self::CommuteBack | Self::ExternalIn | Self::ExternalBack => {
-                config::COMMUTE_BETA
-            }
+            Self::StudyOut
+            | Self::StudyBack
+            | Self::CommuteOut
+            | Self::CommuteBack
+            | Self::ExternalIn
+            | Self::ExternalBack => config::COMMUTE_BETA,
             Self::Shopping => config::SHOPPING_BETA,
             Self::FreightOut | Self::FreightBack => config::FREIGHT_BETA,
         }
@@ -91,6 +103,10 @@ impl Purpose {
     fn target_capacity(self, zone: &Zone) -> u32 {
         let capacity = &zone.capacity;
         match self {
+            Self::StudyOut => zone
+                .enrolled
+                .saturating_sub(zone.at_study + zone.reserved_study),
+            Self::StudyBack => zone.studying.saturating_sub(zone.returning_students),
             Self::CommuteOut => zone
                 .taken_jobs()
                 .saturating_sub(zone.at_work + zone.reserved_jobs),
@@ -105,6 +121,8 @@ impl Purpose {
 
     fn can_depart(self, zone: &Zone) -> bool {
         match self {
+            Self::StudyOut => zone.studying < zone.students,
+            Self::StudyBack => zone.at_study > 0,
             Self::CommuteOut => zone.away < zone.employed_residents(),
             Self::Shopping => zone.away < zone.capacity.residents,
             Self::CommuteBack => zone.at_work > 0,
@@ -249,6 +267,12 @@ struct Zone {
     /// Residents with a job and taken jobs of a building, once workers are matched.
     employed: Option<u32>,
     occupied: Option<u32>,
+    students: u32,
+    enrolled: u32,
+    studying: u32,
+    at_study: u32,
+    reserved_study: u32,
+    returning_students: u32,
     away: u32,
     at_work: u32,
     reserved_jobs: u32,
@@ -461,6 +485,14 @@ impl CityDemand {
                 self.zones[trip.from].at_work -= 1;
                 self.zones[trip.to].reserved_returns += 1;
             }
+            Purpose::StudyOut => {
+                self.zones[trip.from].studying += 1;
+                self.zones[trip.to].reserved_study += 1;
+            }
+            Purpose::StudyBack => {
+                self.zones[trip.from].at_study -= 1;
+                self.zones[trip.to].returning_students += 1;
+            }
             Purpose::Shopping => self.zones[trip.to].reserved_visits += 1,
             Purpose::FreightOut | Purpose::FreightBack => {
                 *self.zones[trip.to].freight_reservation() += 1;
@@ -502,6 +534,18 @@ impl CityDemand {
                 destination.reserved_returns -= 1;
                 destination.away -= 1;
             }
+            Purpose::StudyOut => {
+                destination.reserved_study -= 1;
+                if reached && !demolished {
+                    destination.at_study += 1;
+                } else {
+                    self.zones[trip.from].studying -= 1;
+                }
+            }
+            Purpose::StudyBack => {
+                destination.returning_students -= 1;
+                destination.studying -= 1;
+            }
             Purpose::Shopping => destination.reserved_visits -= 1,
             Purpose::FreightOut | Purpose::FreightBack => *destination.freight_reservation() -= 1,
         }
@@ -516,37 +560,66 @@ fn release_commuters(zones: &mut [Zone], removed: &[usize], in_flight: &[Option<
     if removed.is_empty() {
         return;
     }
-    let mut outbound = vec![0_u32; zones.len()];
-    for trip in in_flight.iter().flatten() {
-        if trip.purpose == Purpose::CommuteOut {
-            outbound[trip.from] += 1;
-        }
-    }
-    let working = |zones: &[Zone], home: usize| {
-        zones[home]
-            .away
-            .saturating_sub(zones[home].reserved_returns + outbound[home])
-    };
-    // Which commuter fills which job is not stored: release them in zone order.
-    let (mut next_home, mut next_work) = (0, 0);
-    for &index in removed {
-        let mut jobs = std::mem::take(&mut zones[index].at_work);
-        while jobs > 0 && next_home < zones.len() {
-            let released = working(zones, next_home).min(jobs);
-            zones[next_home].away -= released;
-            jobs -= released;
-            if jobs > 0 {
-                next_home += 1;
+    // Release both balances independently; a demolished school cannot
+    // strand students or release workers from their jobs.
+    for study in [false, true] {
+        let out = if study {
+            Purpose::StudyOut
+        } else {
+            Purpose::CommuteOut
+        };
+        let away = |z: &Zone| if study { z.studying } else { z.away };
+        let returns = |z: &Zone| {
+            if study {
+                z.returning_students
+            } else {
+                z.reserved_returns
+            }
+        };
+        fn balance(z: &mut Zone, study: bool) -> &mut u32 {
+            if study {
+                &mut z.studying
+            } else {
+                &mut z.away
             }
         }
-        let mut residents = working(zones, index);
-        zones[index].away -= residents;
-        while residents > 0 && next_work < zones.len() {
-            let released = zones[next_work].at_work.min(residents);
-            zones[next_work].at_work -= released;
-            residents -= released;
-            if residents > 0 {
-                next_work += 1;
+        fn present(z: &mut Zone, study: bool) -> &mut u32 {
+            if study {
+                &mut z.at_study
+            } else {
+                &mut z.at_work
+            }
+        }
+        let mut outbound = vec![0_u32; zones.len()];
+        for trip in in_flight.iter().flatten() {
+            if trip.purpose == out {
+                outbound[trip.from] += 1;
+            }
+        }
+        let working = |zones: &[Zone], home: usize| {
+            away(&zones[home]).saturating_sub(returns(&zones[home]) + outbound[home])
+        };
+        // Which commuter fills which job is not stored: release them in zone order.
+        let (mut next_home, mut next_work) = (0, 0);
+        for &index in removed {
+            let mut jobs = std::mem::take(present(&mut zones[index], study));
+            while jobs > 0 && next_home < zones.len() {
+                let released = working(zones, next_home).min(jobs);
+                *balance(&mut zones[next_home], study) -= released;
+                jobs -= released;
+                if jobs > 0 {
+                    next_home += 1;
+                }
+            }
+            let mut residents = working(zones, index);
+            *balance(&mut zones[index], study) -= residents;
+            while residents > 0 && next_work < zones.len() {
+                let released = (*present(&mut zones[next_work], study)).min(residents);
+                *present(&mut zones[next_work], study) -= released;
+                residents -= released;
+                if residents > 0 {
+                    next_work += 1;
+                }
             }
         }
     }
@@ -559,6 +632,63 @@ impl CityDemand {
             .binary_search_by_key(&origin, Zone::origin)
             .ok()
             .map(|index| range.start + index)
+    }
+
+    /// Only assigned cells participate. The level distinguishes a school and a
+    /// university sharing the same destination cell.
+    fn study_target(&self, from: usize, purpose: Purpose, sample: f64) -> Option<usize> {
+        let routes = &self.commute.as_ref()?.study;
+        let zone = &self.zones[from];
+        let own = cell_of(zone.origin());
+        let out = purpose == Purpose::StudyOut;
+        let flows = if out {
+            routes.forward.get(&own)?
+        } else {
+            routes.reverse.get(&(own, zone.capacity.study?))?
+        };
+        let places = |index: usize, level: usize| {
+            let z = &self.zones[index];
+            if z.access.is_some() && (!out || z.capacity.study == Some(level)) {
+                purpose.target_capacity(z)
+            } else {
+                0
+            }
+        };
+        let available = |cell, level| {
+            self.cells
+                .get(&cell)
+                .into_iter()
+                .flatten()
+                .map(|&i| u64::from(places(i, level)))
+                .sum::<u64>()
+        };
+        let total: f64 = flows
+            .iter()
+            .filter(|&&(cell, level, _)| available(cell, level) > 0)
+            .map(|f| f.2)
+            .sum();
+        let mut rank = sample * total;
+        for &(cell, level, weight) in flows {
+            let free = available(cell, level);
+            if free == 0 {
+                continue;
+            }
+            if rank >= weight {
+                rank -= weight;
+                continue;
+            }
+            let mut place = (rank / weight * free as f64) as u64;
+            return self.cells.get(&cell)?.iter().copied().find(|&i| {
+                let n = u64::from(places(i, level));
+                if place < n {
+                    true
+                } else {
+                    place -= n;
+                    false
+                }
+            });
+        }
+        None
     }
 
     /// Target of a matched commuter: a cell by the flows of the own cell, then a
@@ -623,6 +753,8 @@ impl CityDemand {
         for purpose in [
             Purpose::CommuteOut,
             Purpose::CommuteBack,
+            Purpose::StudyOut,
+            Purpose::StudyBack,
             Purpose::Shopping,
             Purpose::ExternalIn,
             Purpose::ExternalBack,
@@ -695,6 +827,15 @@ impl TrafficSimulation {
         let Some(zone) = self.city.building_zone(origin) else {
             return;
         };
+        let (students, enrolled) = self
+            .city
+            .commute
+            .as_ref()
+            .and_then(|d| d.study.counts.get(&origin))
+            .copied()
+            .unwrap_or_default();
+        self.city.zones[zone].students = students;
+        self.city.zones[zone].enrolled = enrolled;
         self.city.zones[zone].employed = Some(employed);
         self.city.zones[zone].occupied = Some(occupied);
         self.city.refresh_zone(zone);
@@ -767,6 +908,12 @@ impl TrafficSimulation {
                     retired: false,
                     employed: plan,
                     occupied: plan,
+                    students: 0,
+                    enrolled: 0,
+                    studying: 0,
+                    at_study: 0,
+                    reserved_study: 0,
+                    returning_students: 0,
                     away: 0,
                     at_work: 0,
                     reserved_jobs: 0,
@@ -839,6 +986,7 @@ impl TrafficSimulation {
             }
         }
         let gates = !self.transit.external.is_empty();
+        let zones_have_school = zones.iter().any(|z| z.capacity.study.is_some());
         let mut departures = Vec::new();
         for purpose in Purpose::ALL {
             if purpose.is_external() && !gates {
@@ -851,7 +999,9 @@ impl TrafficSimulation {
                 // An empty house keeps its departure, so residents moving in only change a rate.
                 let empty_house = matches!(purpose, Purpose::CommuteOut | Purpose::Shopping)
                     && zone.resident_slots > 0;
-                let wanted = if purpose.is_external() {
+                let wanted = if purpose == Purpose::StudyOut {
+                    zone.is_building() && zone.resident_slots > 0 && zones_have_school
+                } else if purpose.is_external() {
                     zone.is_building() && installed > 0
                 } else {
                     installed > 0 || empty_house
@@ -1554,6 +1704,12 @@ impl TrafficSimulation {
     }
 
     fn city_target(&self, from: usize, purpose: Purpose, sample: f64) -> Option<(usize, Access)> {
+        if matches!(purpose, Purpose::StudyOut | Purpose::StudyBack) {
+            let target = self.city.study_target(from, purpose, sample)?;
+            return self.city.zones[target]
+                .access
+                .map(|access| (target, access));
+        }
         let matched = purpose.matched(&self.city.zones[from]);
         let target = matched
             .then(|| self.city.commute_target(from, purpose, sample))

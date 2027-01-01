@@ -79,9 +79,30 @@
       "name": { "en": "Education", "uk": "Освіта" },
       "palette": 43,
       "defaults": {
-        "trip_profile": { "residents": 0, "jobs": 60, "visitors": 900, "freight": 2 },
+        "trip_profile": { "residents": 0, "visitors": 0, "freight": 2 }
+      }
+    },
+    "civic/education/school": {
+      "name": { "en": "School", "uk": "Школа" },
+      "defaults": {
         "influence": [
-          { "kind": "service", "service": "education_secondary", "radius_tiles": 20, "capacity": 900 }
+          { "kind": "service", "service": "education_school", "radius_tiles": 20 }
+        ]
+      }
+    },
+    "civic/education/college": {
+      "name": { "en": "College", "uk": "Коледж" },
+      "defaults": {
+        "influence": [
+          { "kind": "service", "service": "education_college", "radius_tiles": 20 }
+        ]
+      }
+    },
+    "civic/education/university": {
+      "name": { "en": "University", "uk": "Університет" },
+      "defaults": {
+        "influence": [
+          { "kind": "service", "service": "education_university", "radius_tiles": 20 }
         ]
       }
     },

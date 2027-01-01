@@ -1,5 +1,5 @@
 //! Who works where: residents are matched to jobs home cell by home cell, nearer jobs
-//! first. Workers take jobs of their own level; the rest of the jobs stay for outsiders.
+//! first. Qualified workers prefer their level before accepting simpler jobs.
 //!
 //! Every step is one home cell or one portion of buildings, and the result does not
 //! depend on the portion size.
@@ -12,6 +12,26 @@ use std::sync::Arc;
 use super::{cycles_per_day, Building, CityRoads, Key, INCOMES, UNIT};
 use crate::constants::{grid, population as config, traffic::city_trips};
 use crate::traffic::{cell_of, Cell};
+
+const GROUPS: usize = INCOMES * super::EDUCATIONS;
+const SLOTS: usize = INCOMES * 2;
+pub(super) fn slot(b: &Building, income: usize) -> usize {
+    if b.school == Some(0) || (b.advanced && income == 1) {
+        income + INCOMES
+    } else {
+        income
+    }
+}
+
+pub(super) fn required(levels: [bool; 3], slot: usize) -> usize {
+    let desired = if slot >= INCOMES { 2 } else { [0, 1, 3][slot] };
+    (1..=desired).rev().find(|&i| levels[i - 1]).unwrap_or(0)
+}
+
+fn cohort(b: &Building, i: usize) -> f64 {
+    f64::from(b.residents[i / super::EDUCATIONS][i % super::EDUCATIONS]) / f64::from(UNIT)
+        * config::WORKFORCE_SHARE
+}
 
 /// Minutes shown to the player for a commute of `seconds` of travel.
 pub fn commute_minutes(seconds: f64) -> f64 {
@@ -35,6 +55,9 @@ struct Shop {
 /// Work of the residents of a building and the workers of its jobs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BuildingWork {
+    pub education: super::Education,
+    pub(super) simpler: [f64; INCOMES],
+    pub(super) unemployed_cycles: [u16; INCOMES],
     /// Residents looking for work.
     pub workers: u32,
     /// Residents who have a job.
@@ -65,6 +88,7 @@ impl BuildingWork {
 /// Commute flows between home cells and job cells, for the choice of trip targets.
 #[derive(Debug, Default)]
 pub(crate) struct Distribution {
+    pub(crate) study: super::study::Routes,
     /// Both sorted.
     pub(crate) home_cells: Vec<Cell>,
     pub(crate) job_cells: Vec<Cell>,
@@ -76,7 +100,8 @@ pub(crate) struct Distribution {
 
 struct Flow {
     job: u32,
-    income: u8,
+    group: u8,
+    simpler: bool,
     workers: f64,
     seconds: f32,
     estimated: bool,
@@ -86,20 +111,21 @@ struct Flow {
 struct HomeCell {
     /// First linked house of the cell, for distances.
     origin: Key,
-    workers: [f64; INCOMES],
+    workers: [f64; GROUPS],
     /// Workers still without a job.
-    left: [f64; INCOMES],
+    left: [f64; GROUPS],
     flows: Vec<Flow>,
+    assigned: [f64; INCOMES],
     shopping: Option<(Cell, Access)>,
 }
 
 struct JobCell {
     origin: Key,
-    jobs: [f64; INCOMES],
-    free: [f64; INCOMES],
+    jobs: [f64; SLOTS],
+    free: [f64; SLOTS],
     /// Workers asking for these jobs in the current pass.
-    demand: [f64; INCOMES],
-    taken: [f64; INCOMES],
+    demand: [f64; SLOTS],
+    taken: [f64; SLOTS],
 }
 
 #[derive(Clone, Copy, Default)]
@@ -107,8 +133,7 @@ struct HomeResult {
     share: f64,
     seconds: f32,
     estimated: bool,
-    /// Running sum of workers, for exact rounding.
-    workers: f64,
+    simpler: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -129,17 +154,19 @@ enum Stage {
 
 pub(super) struct Matching {
     stage: Stage,
+    levels: [bool; 3],
+    study: super::study::Study,
     /// Part of a regular cycle: shortages age only then.
     regular: bool,
     home_map: BTreeMap<Cell, HomeCell>,
-    job_map: BTreeMap<Cell, (Key, [u64; INCOMES])>,
+    job_map: BTreeMap<Cell, (Key, [u64; SLOTS])>,
     shops: BTreeMap<Cell, Shop>,
     home_cells: Vec<Cell>,
     homes: Vec<HomeCell>,
     job_cells: Vec<Cell>,
     jobs: Vec<JobCell>,
-    home_results: Vec<[HomeResult; INCOMES]>,
-    job_results: Vec<[JobResult; INCOMES]>,
+    home_results: Vec<[HomeResult; GROUPS]>,
+    job_results: Vec<[JobResult; SLOTS]>,
     distribution: Distribution,
     work: BTreeMap<Key, BuildingWork>,
 }
@@ -164,7 +191,7 @@ fn whole(value: f64) -> u32 {
 }
 
 /// Travel seconds between two buildings and whether they are an estimate.
-fn travel(roads: &impl CityRoads, home: Key, job: Key) -> (f64, bool) {
+pub(super) fn travel(roads: &impl CityRoads, home: Key, job: Key) -> (f64, bool) {
     let tiles = (home.0 - job.0).unsigned_abs() + (home.1 - job.1).unsigned_abs();
     let metres = f64::from(tiles) * f64::from(grid::METERS_PER_TILE);
     let at = |kmh: i32| metres / (f64::from(kmh) / 3.6);
@@ -206,9 +233,11 @@ fn after(
 }
 
 impl Matching {
-    pub(super) fn new(regular: bool) -> Self {
+    pub(super) fn new(regular: bool, active: [bool; 3]) -> Self {
         Self {
             stage: Stage::Gather(None),
+            levels: active,
+            study: super::study::Study::new(active),
             regular,
             home_map: BTreeMap::new(),
             job_map: BTreeMap::new(),
@@ -252,7 +281,8 @@ impl Matching {
                     if round == 0 {
                         self.shopping(at, roads);
                     }
-                    self.demand(at, roads);
+                    self.study.round(self.homes[at].origin, roads, None, false);
+                    self.match_jobs(at, roads, false);
                     self.stage = Stage::Demand(round, at + 1);
                 } else {
                     self.stage = Stage::Flow(round, 0);
@@ -260,12 +290,19 @@ impl Matching {
             }
             Stage::Flow(round, at) => {
                 if at < self.homes.len() {
-                    self.flow(at, roads);
+                    self.study.round(
+                        self.homes[at].origin,
+                        roads,
+                        Some(&mut self.distribution.study),
+                        round + 1 == config::MATCH_ROUNDS as u32,
+                    );
+                    self.match_jobs(at, roads, true);
                     self.stage = Stage::Flow(round, at + 1);
                 } else {
+                    self.study.finish_round();
                     for job in &mut self.jobs {
                         job.free = std::array::from_fn(|i| (job.jobs[i] - job.taken[i]).max(0.0));
-                        job.demand = [0.0; INCOMES];
+                        job.demand = [0.0; SLOTS];
                     }
                     self.stage = if round + 1 < config::MATCH_ROUNDS as u32 {
                         Stage::Demand(round + 1, 0)
@@ -310,6 +347,7 @@ impl Matching {
             return;
         }
         let cell = cell_of(key);
+        self.study.gather(key, building);
         if building.shop_places > 0 {
             self.shops
                 .entry(cell)
@@ -325,13 +363,13 @@ impl Matching {
                 ..HomeCell::default()
             });
             for (income, sum) in home.workers.iter_mut().enumerate() {
-                *sum += workers(building, income);
+                *sum += cohort(building, income);
             }
         }
         if building.jobs != [0; INCOMES] {
-            let (_, jobs) = self.job_map.entry(cell).or_insert((key, [0; INCOMES]));
-            for (sum, &count) in jobs.iter_mut().zip(&building.jobs) {
-                *sum += u64::from(count);
+            let (_, jobs) = self.job_map.entry(cell).or_insert((key, [0; SLOTS]));
+            for (income, &count) in building.jobs.iter().enumerate() {
+                jobs[slot(building, income)] += u64::from(count);
             }
         }
     }
@@ -349,8 +387,8 @@ impl Matching {
                 origin,
                 jobs,
                 free: jobs,
-                demand: [0.0; INCOMES],
-                taken: [0.0; INCOMES],
+                demand: [0.0; SLOTS],
+                taken: [0.0; SLOTS],
             });
         }
     }
@@ -381,59 +419,60 @@ impl Matching {
         }
     }
 
-    /// Workers of one home cell ask for jobs in proportion to their weights.
-    fn demand(&mut self, at: usize, roads: &impl CityRoads) {
-        let (origin, left) = (self.homes[at].origin, self.homes[at].left);
-        let mut asked = Vec::new();
-        for (income, &left) in left.iter().enumerate() {
-            if left < 1e-9 {
-                continue;
-            }
-            asked.clear();
-            let mut total = 0.0;
-            weights(&self.jobs, origin, income, roads, |job, value, _, _| {
-                total += value;
-                asked.push((job, value));
-            });
-            for &(job, value) in &asked {
-                self.jobs[job].demand[income] += value * left / total;
-            }
-        }
-    }
-
-    /// Workers of one home cell take their part of the jobs they asked for.
-    fn flow(&mut self, at: usize, roads: &impl CityRoads) {
+    /// Each cohort applies to the best paying qualified tier with vacancies.
+    /// Competing cells see the same capacity until the end of a round.
+    fn match_jobs(&mut self, at: usize, roads: &impl CityRoads, allocate: bool) {
         let home = &mut self.homes[at];
         let mut asked = Vec::new();
-        for income in 0..INCOMES {
-            let left = home.left[income];
+        for group in 0..GROUPS {
+            let left = home.left[group];
             if left < 1e-9 {
                 continue;
             }
-            asked.clear();
+            let income = group / super::EDUCATIONS;
+            let education = group % super::EDUCATIONS;
             let mut total = 0.0;
-            weights(
-                &self.jobs,
-                home.origin,
-                income,
-                roads,
-                |job, value, seconds, estimated| {
-                    total += value;
-                    asked.push((job, value, seconds, estimated));
-                },
-            );
-            for &(job, value, seconds, estimated) in &asked {
+            asked.clear();
+            for tier in (0..=income).rev() {
+                for slot in [tier, tier + INCOMES] {
+                    if education < required(self.levels, slot) {
+                        continue;
+                    }
+                    weights(
+                        &self.jobs,
+                        home.origin,
+                        slot,
+                        roads,
+                        |job, value, seconds, estimated| {
+                            total += value;
+                            asked.push((job, slot, value, seconds, estimated));
+                        },
+                    );
+                }
+                if total > 0.0 || !self.levels.contains(&true) {
+                    break;
+                }
+            }
+            for &(job, slot, value, seconds, estimated) in &asked {
                 let cell = &mut self.jobs[job];
-                let filled = (cell.free[income] / cell.demand[income]).min(1.0);
-                let workers = value * left / total * filled;
-                cell.taken[income] += workers;
-                home.left[income] = (home.left[income] - workers).max(0.0);
+                let request = value * left / total;
+                if !allocate {
+                    cell.demand[slot] += request;
+                    continue;
+                }
+                let workers = request * (cell.free[slot] / cell.demand[slot]).min(1.0);
+                cell.taken[slot] += workers;
+                home.left[group] = (home.left[group] - workers).max(0.0);
                 home.flows.push(Flow {
                     job: job as u32,
-                    income: income as u8,
+                    group: group as u8,
                     workers,
                     seconds: seconds as f32,
                     estimated,
+                    simpler: self.levels.contains(&true)
+                        && (slot % INCOMES < income
+                            || (education > required(self.levels, slot)
+                                && self.levels[education - 1])),
                 });
             }
         }
@@ -442,54 +481,65 @@ impl Matching {
     fn start_index(&mut self) {
         self.distribution.forward = vec![Vec::new(); self.homes.len()];
         self.distribution.reverse = vec![Vec::new(); self.jobs.len()];
-        self.home_results = vec![[HomeResult::default(); INCOMES]; self.homes.len()];
+        self.home_results = vec![[HomeResult::default(); GROUPS]; self.homes.len()];
     }
 
     /// Sums the flows of one home cell and builds both directions of the distribution.
     fn index(&mut self, at: usize, roads: &impl CityRoads) {
         let flows = std::mem::take(&mut self.homes[at].flows);
         let mut per_job = BTreeMap::<u32, f64>::new();
-        let mut sums = [(0.0, 0.0, false); INCOMES];
+        let mut sums = [(0.0, 0.0, false, 0.0); GROUPS];
         for flow in flows {
             *per_job.entry(flow.job).or_default() += flow.workers;
-            let (given, time, rough) = &mut sums[usize::from(flow.income)];
+            let (given, time, rough, simpler) = &mut sums[usize::from(flow.group)];
+            if flow.simpler {
+                *simpler += flow.workers;
+            }
             *given += flow.workers;
             *time += flow.workers * f64::from(flow.seconds);
             *rough |= flow.estimated;
         }
-        for ((result, workers), (given, time, rough)) in self.home_results[at]
+        for ((result, workers), (given, time, rough, simpler)) in self.home_results[at]
             .iter_mut()
             .zip(self.homes[at].workers)
             .zip(sums)
         {
             if given > 0.0 {
                 result.share = (given / workers).min(1.0);
+                result.simpler = simpler / workers;
                 result.seconds = (time / given) as f32;
                 result.estimated = rough;
             }
         }
         // Even an empty house needs a score: evaluate a prospective worker
         // against unfilled vacancies, without taking a place in the distribution.
-        for (income, result) in self.home_results[at].iter_mut().enumerate() {
-            if self.homes[at].workers[income] > 0.0 {
-                continue;
-            }
+        for income in 0..INCOMES {
             let mut total = 0.0;
             let mut time = 0.0;
-            weights(
-                &self.jobs,
-                self.homes[at].origin,
-                income,
-                roads,
-                |_, weight, seconds, estimated| {
-                    time += weight * seconds;
-                    total += weight;
-                    result.estimated |= estimated;
-                },
-            );
-            if total > 0.0 {
+            let mut rough = false;
+            for slot in [income, income + INCOMES] {
+                weights(
+                    &self.jobs,
+                    self.homes[at].origin,
+                    slot,
+                    roads,
+                    |_, weight, seconds, estimated| {
+                        time += weight * seconds;
+                        total += weight;
+                        rough |= estimated;
+                    },
+                );
+            }
+            let i = income * super::EDUCATIONS;
+            if total > 0.0
+                && self.homes[at].workers[i..i + super::EDUCATIONS]
+                    .iter()
+                    .all(|&v| v == 0.0)
+            {
+                let result = &mut self.home_results[at][i];
                 result.share = 1.0;
                 result.seconds = (time / total) as f32;
+                result.estimated = rough;
             }
         }
         for (job, value) in per_job {
@@ -538,23 +588,58 @@ impl Matching {
                     work.shopping = shopping;
                 }
                 let mut time = 0.0;
-                for (income, result) in self.home_results[at].iter_mut().enumerate() {
+                for income in 0..INCOMES {
+                    let seeking = workers(building, income);
+                    let start = income * super::EDUCATIONS;
+                    let mut share = 0.0;
+                    let mut seconds = 0.0;
+                    let mut estimated = false;
+                    let mut simpler = 0.0;
+                    let cell_workers = self.homes[at].workers[start..start + super::EDUCATIONS]
+                        .iter()
+                        .sum::<f64>();
+                    for group in start..start + super::EDUCATIONS {
+                        let result = self.home_results[at][group];
+                        let proportion = if seeking > 0.0 {
+                            cohort(building, group) / seeking
+                        } else if cell_workers > 0.0 {
+                            self.homes[at].workers[group] / cell_workers
+                        } else {
+                            f64::from((group == start) as u8)
+                        };
+                        share += proportion * result.share;
+                        simpler += proportion * result.simpler;
+                        seconds += proportion * result.share * f64::from(result.seconds);
+                        estimated |= proportion > 0.0 && result.estimated;
+                    }
+                    if share > 0.0 {
+                        seconds /= share;
+                    }
                     work.access[income] = Access {
-                        share: result.share,
-                        minutes: commute_minutes(f64::from(result.seconds)),
-                        estimated: result.estimated,
+                        share,
+                        minutes: commute_minutes(seconds),
+                        estimated,
                     };
-                    let before = whole(result.workers * result.share);
-                    result.workers += workers(building, income);
-                    let employed = whole(result.workers * result.share) - before;
+                    work.simpler[income] = simpler;
+                    let assigned = &mut self.homes[at].assigned[income];
+                    let before = whole(*assigned);
+                    *assigned += seeking * share;
+                    let employed = whole(*assigned) - before;
                     work.employed += employed;
-                    time += f64::from(employed) * f64::from(result.seconds);
-                    work.estimated |= employed > 0 && result.estimated;
+                    time += f64::from(employed) * seconds;
+                    work.estimated |= employed > 0 && estimated;
                 }
                 work.workers = work.workers.max(work.employed);
                 if work.employed > 0 {
                     work.commute_seconds = (time / f64::from(work.employed)) as f32;
                 }
+            }
+        }
+        for income in 1..INCOMES {
+            if building.total(income) > 0 && work.access[income].share < 1.0 - 1e-9 {
+                work.unemployed_cycles[income] = old
+                    .map_or(0, |w| w.unemployed_cycles[income])
+                    .saturating_add(u16::from(self.regular));
             }
         }
         if building.jobs != [0; INCOMES] {
@@ -564,7 +649,7 @@ impl Matching {
             let patience = (config::WORKER_SHORTAGE_DAYS as u64 * cycles_per_day()) as u16;
             for (income, &jobs) in building.jobs.iter().enumerate() {
                 if let Some(at) = at {
-                    let result = &mut self.job_results[at][income];
+                    let result = &mut self.job_results[at][slot(building, income)];
                     let before = whole(f64::from(result.jobs) * result.share);
                     result.jobs += jobs;
                     work.occupied[income] = whole(f64::from(result.jobs) * result.share) - before;
@@ -578,9 +663,17 @@ impl Matching {
                 }
             }
         }
+        if linked {
+            self.study
+                .assign(key, building, &mut work, &mut self.distribution.study);
+        }
         let occupied = |work: &BuildingWork| work.occupied.iter().sum::<u32>();
-        if old.is_none_or(|old| old.employed != work.employed || occupied(&old) != occupied(&work))
-        {
+        if old.is_none_or(|old| {
+            old.education.outgoing != work.education.outgoing
+                || old.education.enrolled != work.education.enrolled
+                || old.employed != work.employed
+                || occupied(&old) != occupied(&work)
+        }) {
             changed.push((key, work.employed, occupied(&work)));
         }
         self.work.insert(key, work);

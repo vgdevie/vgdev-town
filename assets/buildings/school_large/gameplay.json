@@ -6,7 +6,7 @@
     "uk": "Велика школа"
   },
   "status": "approved",
-  "category": "civic/education",
+  "category": "civic/education/school",
   "tags": [
     "civic",
     "school",
@@ -23,7 +23,6 @@
     "students": 900
   },
   "trip_profile": {
-    "visitors": 900,
     "freight": 2
   }
 }

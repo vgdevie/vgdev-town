@@ -1716,7 +1716,7 @@
         "uk": "Велика школа"
       },
       "status": "approved",
-      "category": "civic/education",
+      "category": "civic/education/school",
       "size_px": [
         128,
         45,
@@ -1740,16 +1740,15 @@
       },
       "trip_profile": {
         "residents": 0,
-        "jobs": 60,
-        "visitors": 900,
-        "freight": 2
+        "visitors": 0,
+        "freight": 2,
+        "jobs": 60
       },
       "influence": [
         {
           "kind": "service",
-          "service": "education_secondary",
-          "radius_tiles": 20,
-          "capacity": 900
+          "service": "education_school",
+          "radius_tiles": 20
         }
       ]
     },
@@ -1770,7 +1769,7 @@
         "uk": "Середня школа C49"
       },
       "status": "approved",
-      "category": "civic/education",
+      "category": "civic/education/school",
       "size_px": [
         96,
         72,
@@ -1794,16 +1793,15 @@
       },
       "trip_profile": {
         "residents": 0,
-        "jobs": 50,
-        "visitors": 600,
-        "freight": 2
+        "visitors": 0,
+        "freight": 2,
+        "jobs": 50
       },
       "influence": [
         {
           "kind": "service",
-          "service": "education_secondary",
-          "radius_tiles": 20,
-          "capacity": 900
+          "service": "education_school",
+          "radius_tiles": 20
         }
       ]
     },

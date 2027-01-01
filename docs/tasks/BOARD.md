@@ -222,7 +222,7 @@
 | [C-71](C-buildings/C-71.md) | Спрос по зонам: расчёт, плашка и окно | C | agent | C-70 | standard | review |
 | [C-72](C-buildings/C-72.md) | Довольство жителей | C | agent | C-70 | standard | review |
 | [C-73](C-buildings/C-73.md) | Рост плотности и доход места | C | agent | C-71, C-72 | heavy | review |
-| [C-74](C-buildings/C-74.md) | Образование: места, уровни и рынок труда | C | agent | C-70, C-72 | heavy | todo |
+| [C-74](C-buildings/C-74.md) | Образование: места, уровни и рынок труда | C | agent | C-70, C-72 | heavy | review |
 | [C-75](C-buildings/C-75.md) | Население и образование в карточке и слоях | C | agent | C-72, C-74, M6-18, M6-19 | standard | todo |
 | [C-76](C-buildings/C-76.md) | Здания колледжа и университета | C | agent | C-74 | standard | todo |
 

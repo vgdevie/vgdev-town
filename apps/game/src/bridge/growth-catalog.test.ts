@@ -60,3 +60,20 @@ it("offers approved homes from the real catalog", () => {
       ),
     ).toBe(true);
 });
+
+it("passes approved school seats without duplicate visitor demand", () => {
+  const assets = JSON.parse(GROWTH_CATALOG_JSON) as ReturnType<
+    typeof growthAssets
+  >;
+  for (const [slug, seats] of [
+    ["school_large", 900],
+    ["senior_school_c49", 600],
+  ] as const) {
+    expect(assets.find((a) => a.id === "core:building/" + slug)).toMatchObject({
+      approved: true,
+      category: "civic/education/school",
+      students: seats,
+      tripProfile: { visitors: 0 },
+    });
+  }
+});

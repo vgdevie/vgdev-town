@@ -77,7 +77,10 @@ impl Registry {
             .any(|asset| asset.workplaces() != [0; INCOMES]);
         let shops = assets.iter().any(|asset| asset.shop_places() > 0);
         let decor = assets.iter().any(|asset| asset.decor.is_some());
-        let active = [jobs, jobs, shops, false, true, decor];
+        let education = assets
+            .iter()
+            .any(|a| a.approved && a.study_level().is_some());
+        let active = [jobs, jobs, shops, education, true, decor];
         let weights = std::array::from_fn(|income| {
             let raw: [f64; 6] = std::array::from_fn(|i| {
                 if active[i] {
@@ -124,7 +127,12 @@ impl Registry {
                         1.0,
                         job.estimated,
                     ),
-                    Factor::Employment => (job.share, job.share, 1.0, false),
+                    Factor::Employment => (
+                        job.share - work.simpler[income] * (1.0 - config::SIMPLER_JOB_FACTOR),
+                        job.share,
+                        1.0,
+                        false,
+                    ),
                     Factor::Shopping => (
                         shop.share
                             * falloff(
@@ -136,7 +144,12 @@ impl Registry {
                         shop.share,
                         shop.estimated,
                     ),
-                    Factor::Education => continue,
+                    Factor::Education => (
+                        work.education.score,
+                        work.education.minutes,
+                        work.education.served,
+                        work.education.estimated,
+                    ),
                     Factor::Street => (street, street, 1.0, false),
                     Factor::Decor => (decor / f64::from(FILLER_BONUS_CAP), decor, 1.0, false),
                 };
@@ -164,7 +177,7 @@ impl Registry {
     }
 }
 
-fn falloff(minutes: f64, full: i32, zero: i32) -> f64 {
+pub(super) fn falloff(minutes: f64, full: i32, zero: i32) -> f64 {
     ((f64::from(zero) - minutes) / f64::from(zero - full)).clamp(0.0, 1.0)
 }
 

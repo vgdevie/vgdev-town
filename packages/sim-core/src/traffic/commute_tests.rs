@@ -330,3 +330,41 @@ fn a_new_shortcut_improves_satisfaction_within_two_days() {
         "{before:?} {after:?}"
     );
 }
+
+#[test]
+fn education_uses_assignments_not_visitor_capacity_and_returns_in_the_afternoon() {
+    let mut world = town();
+    world.remove_building(FACTORY.0, FACTORY.1).unwrap();
+    let mut assets = world.growth_assets().to_vec();
+    let mut school = GrowthAsset {
+        id: "test:b/school".into(),
+        category: "civic/education/school".into(),
+        approved: true,
+        students: 3,
+        footprint: [2, 2],
+        ..GrowthAsset::default()
+    };
+    school.trip_profile.visitors = 900;
+    assets.push(school);
+    world.set_growth_catalog(assets);
+    world
+        .place_building("test:b/school", (2, 2), (-28, 1), 0)
+        .unwrap();
+    world.enable_population(None).unwrap();
+    let mut sim = simulation(&world);
+    match_workers(&mut world, &mut sim);
+    let at = sim.city.building_zone((-28, 1)).unwrap();
+    assert_eq!(sim.city.zones[at].capacity.visitors, 0);
+    assert_eq!(sim.city.zones[at].enrolled, 3);
+    sim.game_time_seconds = 0.0;
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS / 2 {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+    }
+    assert_eq!(sim.city.zones[at].at_study, 3);
+    for _ in 0..traffic_constants::GAME_DAY_SECONDS / 2 {
+        sim.advance(1.0, [0.0; 3]).unwrap();
+    }
+    assert_eq!(sim.city.zones[at].at_study, 0);
+    assert_eq!(sim.city.walked, 6);
+    assert!(sim.city.zones.iter().all(|z| z.studying == 0));
+}

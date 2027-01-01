@@ -51,6 +51,9 @@ impl Demand {
             let target = (jobs / config::WORKFORCE_SHARE * factor - people[income])
                 .max(0.0)
                 .min((jobs - workers[income]).max(0.0) / config::WORKFORCE_SHARE);
+            let moving = totals.moving[income] as f64 / f64::from(UNIT);
+            can_arrive |= moving > free;
+            let target = target.max(moving);
             matched += target.min(free);
             self.missing_homes[income] = (target - free).max(0.0);
             missing += self.missing_homes[income];
@@ -76,11 +79,13 @@ impl Demand {
             } else {
                 spare
             };
+        let educated = totals.educated as f64 / f64::from(UNIT) * config::WORKFORCE_SHARE;
         self.needed = [
             need,
             population * config::PURCHASES_PER_RESIDENT + f64::from(config::VISITING_SHOPPERS),
-            workers[1] + workers[2],
-            workers[0] + f64::from(config::EXTERNAL_INDUSTRY_JOBS),
+            educated,
+            population * config::WORKFORCE_SHARE - educated
+                + f64::from(config::EXTERNAL_INDUSTRY_JOBS),
             totals.freight as f64 * config::LOGISTICS_FREIGHT_SHARE,
         ];
         self.supplied = [

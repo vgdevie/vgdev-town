@@ -46,6 +46,7 @@ pub struct GrowthAsset {
     pub income: Vec<String>,
     pub residents: u32,
     pub jobs: u32,
+    pub students: u32,
     /// Resolved catalog profile that makes the building a source of trips.
     pub trip_profile: TripProfile,
     pub decor: Option<Decor>,
@@ -84,6 +85,15 @@ impl TripProfile {
 }
 
 impl GrowthAsset {
+    pub(crate) fn study_level(&self) -> Option<usize> {
+        match self.category.as_str() {
+            "civic/education/school" => Some(0),
+            "civic/education/college" => Some(1),
+            "civic/education/university" => Some(2),
+            _ => None,
+        }
+    }
+
     pub(crate) fn shop_places(&self) -> u32 {
         match self.category_zone() {
             Some((ZoneKind::Commercial | ZoneKind::Mixed, _)) => self.trip_profile.visitors,

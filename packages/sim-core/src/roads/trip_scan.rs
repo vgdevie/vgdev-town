@@ -305,7 +305,12 @@ impl<S: ChunkSource> ChunkWorld<S> {
         let capacity = TripCapacity {
             residents: profile.residents,
             jobs: profile.jobs,
-            visitors: profile.visitors,
+            study: asset.study_level(),
+            visitors: if asset.study_level().is_some() {
+                0
+            } else {
+                profile.visitors
+            },
             depot: if logistics { profile.freight } else { 0 },
             freight: if logistics { 0 } else { profile.freight },
         };

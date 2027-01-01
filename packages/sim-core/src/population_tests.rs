@@ -642,6 +642,7 @@ fn signed_demand_formulas_smoothing_and_hysteresis() {
     assert_eq!(d.value(ZoneKind::Mixed), 55.0);
     let totals = Totals {
         residents: [100, 200, 0].map(|n| n * u64::from(UNIT)),
+        educated: 200 * u64::from(UNIT),
         shops: 200,
         offices: 110,
         industry: 200,
@@ -1026,4 +1027,277 @@ fn density_combines_four_lots_and_old_fillers_but_never_a_fifth_lot() {
             );
         }
     }
+}
+
+fn education_town(levels: usize, seats: u32) -> ChunkWorld<FlatSource> {
+    let mut world = town();
+    let mut catalog = assets();
+    catalog[0].homes_by_income = Some([400, 120, 60]);
+    catalog[0].trip_profile.residents = 580;
+    catalog[2].jobs_by_income = Some([215, 90, 45]);
+    let mut shop = catalog[2].clone();
+    shop.id = "test:b/store".into();
+    shop.category = "commercial/low".into();
+    shop.trip_profile.visitors = 50;
+    shop.decor = Some(crate::growth::Decor {
+        radius_tiles: 1,
+        strength: 1.0,
+    });
+    catalog.push(shop);
+    catalog[2].trip_profile.jobs = 350;
+    for (index, name) in ["school", "college", "university"].iter().enumerate() {
+        catalog.push(GrowthAsset {
+            id: format!("test:b/{name}"),
+            category: format!("civic/education/{name}"),
+            footprint: [2, 2],
+            approved: index < levels,
+            students: seats,
+            ..GrowthAsset::default()
+        });
+    }
+    world.set_growth_catalog(catalog);
+    place(&mut world, "house", 0, 1);
+    place(&mut world, "factory", 2, 1);
+    world.enable_population(None).unwrap();
+    let b = world
+        .population
+        .as_mut()
+        .unwrap()
+        .buildings
+        .get_mut(&(0, 1))
+        .unwrap();
+    b.residents = Counts::default();
+    b.residents[0][0] = 400 * UNIT;
+    world
+}
+
+fn match_once(world: &mut ChunkWorld<FlatSource>) {
+    world.sync_population().unwrap();
+    let state = world.population.as_mut().unwrap();
+    state.request_rematch();
+    while state.has_work() {
+        state.step(1, all);
+    }
+}
+
+#[test]
+fn education_places_are_shared_distance_weighted_and_optional() {
+    let mut world = education_town(1, 30);
+    place(&mut world, "school", 4, 1);
+    match_once(&mut world);
+    let school = world.building_work((4, 1)).unwrap().education;
+    assert_eq!((school.enrolled, school.waiting), (30, 30));
+    let home = world.building_work((0, 1)).unwrap().education;
+    assert!((home.coverage[0] - 0.5).abs() < 1e-9);
+    assert!(
+        (home.score - 0.5).abs() < 1e-9,
+        "no penalty for unapproved levels"
+    );
+    assert_eq!(work::required([true, false, false], 4), 1);
+    assert_eq!(work::required([true, true, true], 4), 2);
+    world.remove_building(4, 1).unwrap();
+    place(&mut world, "school", 35, 1);
+    world.sync_population().unwrap();
+    struct Slow;
+    impl CityRoads for Slow {
+        fn linked(&self, _: Key) -> bool {
+            true
+        }
+        fn driving_seconds(&self, _: Key, _: Key) -> Option<f64> {
+            Some(180.0)
+        }
+    }
+    let state = world.population.as_mut().unwrap();
+    state.request_rematch();
+    while state.has_work() {
+        state.step(8, Slow);
+    }
+    assert_eq!(
+        world.building_work((0, 1)).unwrap().education.coverage,
+        [0.0; 3]
+    );
+    assert_eq!(
+        world.building_work((35, 1)).unwrap().education.minutes,
+        45.0
+    );
+}
+
+#[test]
+fn education_changes_slowly_after_closure_and_preserves_all_units() {
+    let mut world = education_town(3, 200);
+    for (name, x) in [("school", 4), ("college", 6), ("university", 8)] {
+        place(&mut world, name, x, 1);
+    }
+    match_once(&mut world);
+    let day = cycles_per_day() as u32;
+    run(&mut world, day, 3, all);
+    let educated = |w: &ChunkWorld<FlatSource>| {
+        population(w).buildings[&(0, 1)]
+            .residents
+            .iter()
+            .map(|row| row[1..].iter().sum::<u32>())
+            .sum::<u32>()
+    };
+    let before = educated(&world);
+    assert!(before > 0);
+    world.remove_building(4, 1).unwrap();
+    match_once(&mut world);
+    assert_eq!(educated(&world), before);
+    assert_eq!(
+        world.building_work((0, 1)).unwrap().education.coverage[0],
+        0.0
+    );
+    let mut counts = [0, 0, 0, 400 * UNIT];
+    mobility::renew(&mut counts, [0.0; 3]);
+    assert_eq!(counts, [20 * UNIT, 0, 0, 380 * UNIT]);
+    for _ in 0..60 {
+        mobility::renew(&mut counts, [0.87, 0.43, 0.61]);
+        assert_eq!(counts.iter().sum::<u32>(), 400 * UNIT);
+    }
+}
+
+#[test]
+fn education_balance_sixty_days() {
+    for school in [false, true] {
+        let mut world = education_town(3, 200);
+        if school {
+            for (name, x) in [("school", 4), ("college", 6), ("university", 8)] {
+                place(&mut world, name, x, 1);
+            }
+        }
+        match_once(&mut world);
+        for day in 1..=60 {
+            // Industrial overbuild: the second factory shares the same local workforce.
+            if day == 31 {
+                place(&mut world, "factory", 10, 1);
+                place(&mut world, "factory", 12, 1);
+            }
+            run(&mut world, cycles_per_day() as u32, 8, all);
+            if [1, 30, 60].contains(&day) {
+                let b = &population(&world).buildings[&(0, 1)];
+                let incomes = [0, 1, 2].map(|i| b.total(i) / UNIT);
+                let degrees =
+                    [0, 1, 2, 3].map(|i| b.residents.iter().map(|v| v[i]).sum::<u32>() / UNIT);
+                let jobs = world.building_work((2, 1)).unwrap().occupied;
+                println!("school={school}, day {day}: incomes={incomes:?} education={degrees:?} jobs={jobs:?}");
+            }
+        }
+        let b = &population(&world).buildings[&(0, 1)];
+        if school {
+            assert!(b.total(2) > UNIT);
+            assert!(world.building_work((2, 1)).unwrap().short_of_workers[0]);
+        } else {
+            assert!(b.total(0) > b.total(1) + b.total(2));
+            assert_eq!(b.total(2), 0);
+        }
+    }
+}
+
+#[test]
+fn education_income_changes_require_a_home_a_qualification_and_a_vacancy() {
+    let mut world = education_town(3, 200);
+    let state = world.population.as_mut().unwrap();
+    let home = (0, 1);
+    let levels = [true; 3];
+    let w = BuildingWork::default();
+    let b = state.buildings.get_mut(&home).unwrap();
+    b.residents[0] = [100 * UNIT; 4];
+    b.homes[1] = 0;
+    let mut day = mobility::Day::default();
+    day.gather(home, b, w, true, levels);
+    day.gather(
+        (2, 1),
+        state.buildings.get_mut(&(2, 1)).unwrap(),
+        w,
+        true,
+        levels,
+    );
+    while !day.apply(&mut state.buildings, &mut state.changed, 1) {}
+    assert!(day.missing[1] > 0);
+    assert_eq!(state.buildings[&home].total(0), 400 * UNIT);
+    let b = state.buildings.get_mut(&home).unwrap();
+    b.homes[1] = 120;
+    let mut day = mobility::Day::default();
+    day.gather(home, b, w, true, levels);
+    let after_renewal = b.residents[0];
+    day.gather(
+        (2, 1),
+        state.buildings.get_mut(&(2, 1)).unwrap(),
+        w,
+        true,
+        levels,
+    );
+    while !day.apply(&mut state.buildings, &mut state.changed, 1) {}
+    let b = &state.buildings[&home];
+    assert_eq!(b.residents[1][0], 0);
+    assert_eq!(
+        b.residents[1][1],
+        (f64::from(after_renewal[1]) * 0.03).floor() as u32
+    );
+    assert_eq!(
+        b.residents[1][2],
+        (f64::from(after_renewal[2]) * 0.05).floor() as u32
+    );
+    assert_eq!(b.occupants_units(), 400 * UNIT);
+}
+
+#[test]
+fn education_qualified_workers_accept_simpler_work_at_half_score() {
+    let mut world = education_town(3, 200);
+    let state = world.population.as_mut().unwrap();
+    let home = state.buildings.get_mut(&(0, 1)).unwrap();
+    home.residents = Counts::default();
+    home.residents[2][3] = 40 * UNIT;
+    let jobs = state.buildings.get_mut(&(2, 1)).unwrap();
+    jobs.jobs = [100, 0, 0];
+    match_once(&mut world);
+    let work = world.building_work((0, 1)).unwrap();
+    assert_eq!(work.employed, 22);
+    assert!((work.simpler[2] - 1.0).abs() < 1e-9);
+    let mut ratings = [Rating::default(); 3];
+    population(&world)
+        .registry
+        .update(&mut ratings, &work, 1.0, 1.0);
+    assert!((ratings[2].target - 49.0).abs() < 1e-8, "{:?}", ratings[2]);
+}
+
+#[test]
+fn education_demotion_waits_two_days_and_is_capped() {
+    let mut world = education_town(3, 200);
+    let state = world.population.as_mut().unwrap();
+    let home = (0, 1);
+    let b = state.buildings.get_mut(&home).unwrap();
+    b.residents = Counts::default();
+    b.residents[1][0] = 100 * UNIT;
+    let mut w = BuildingWork::default();
+    let threshold = (cycles_per_day() * config::UNEMPLOYMENT_DAYS as u64) as u16;
+    for (age, expected) in [(threshold, 0), (threshold + 1, 3)] {
+        let mut day = mobility::Day::default();
+        w.unemployed_cycles[1] = age;
+        day.gather(
+            home,
+            state.buildings.get_mut(&home).unwrap(),
+            w,
+            true,
+            [true; 3],
+        );
+        while !day.apply(&mut state.buildings, &mut state.changed, 1) {}
+        assert_eq!(state.buildings[&home].total(0), expected * UNIT);
+        assert_eq!(state.buildings[&home].occupants_units(), 100 * UNIT);
+    }
+}
+
+#[test]
+fn education_office_demand_follows_degrees_not_income() {
+    let mut totals = Totals {
+        residents: [100 * u64::from(UNIT), 0, 0],
+        ..Totals::default()
+    };
+    let mut demand = Demand::default();
+    demand.update(&totals, 50, true);
+    assert_eq!(demand.needed[2], 0.0);
+    totals.educated = totals.residents[0];
+    demand.update(&totals, 50, true);
+    assert!((demand.needed[2] - 55.0).abs() < 1e-9);
+    assert_eq!(demand.needed[3], f64::from(config::EXTERNAL_INDUSTRY_JOBS));
 }

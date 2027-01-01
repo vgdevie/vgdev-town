@@ -16,6 +16,9 @@ use crate::constants::{population as config, traffic};
 use crate::traffic::TrafficSimulation;
 use crate::world::{ChunkSource, ChunkWorld, WorldError};
 
+mod mobility;
+mod study;
+pub use study::Education;
 mod demand;
 use crate::growth::ZoneKind;
 pub use demand::Demand;
@@ -49,6 +52,9 @@ struct Building {
     residents: Counts,
     size: Key,
     shop_places: u32,
+    school: Option<usize>,
+    students: u32,
+    advanced: bool,
     kind: Option<ZoneKind>,
     freight: u32,
     ratings: [Rating; INCOMES],
@@ -87,6 +93,8 @@ pub struct CitySummary {
 
 #[derive(Clone, Copy, Default)]
 struct Totals {
+    educated: u64,
+    moving: [u64; INCOMES],
     shops: u64,
     offices: u64,
     industry: u64,
@@ -116,6 +124,8 @@ struct Apply {
 
 enum Phase {
     Idle,
+    Renew(Option<Key>, Box<mobility::Day>),
+    Move(Box<mobility::Day>),
     Gather(Option<Key>, Totals),
     Apply(Option<Key>, Apply),
     Work(Box<work::Matching>),
@@ -165,6 +175,8 @@ pub(crate) struct Population {
     published: bool,
     /// Match again without waiting for a cycle.
     rematch: bool,
+    moving: [u64; INCOMES],
+    levels: [bool; 3],
     registry: rating::Registry,
     decorations: rating::Decorations,
 }
@@ -188,6 +200,8 @@ impl Default for Population {
             distribution: None,
             published: false,
             rematch: true,
+            moving: [0; INCOMES],
+            levels: [false; 3],
             registry: rating::Registry::default(),
             decorations: rating::Decorations::default(),
         }
@@ -346,6 +360,7 @@ impl Population {
             let (homes, jobs) = (asset.homes(), asset.workplaces());
             if homes == [0; INCOMES]
                 && jobs == [0; INCOMES]
+                && asset.students == 0
                 && asset.shop_places() == 0
                 && asset.trip_profile.freight == 0
             {
@@ -366,6 +381,19 @@ impl Population {
                         jobs,
                         size,
                         shop_places: asset.shop_places(),
+                        school: asset
+                            .study_level()
+                            .filter(|&i| self.levels[i] && asset.students > 0),
+                        students: asset.students,
+                        advanced: matches!(
+                            asset.category.as_str(),
+                            "industrial/heavy"
+                                | "office/low"
+                                | "civic/hospital"
+                                | "civic/health/hospital"
+                                | "civic/healthcare/hospital"
+                                | "civic/education/school"
+                        ),
                         kind: asset.category_zone().map(|(kind, _)| kind),
                         freight: asset.trip_profile.freight,
                         ratings: [Rating::default(); INCOMES],
@@ -420,12 +448,42 @@ impl Population {
             Phase::Idle => {
                 if self.due > 0 {
                     self.due -= 1;
-                    self.phase = Phase::Gather(None, Totals::default());
+                    self.phase = if self.levels.contains(&true)
+                        && (self.cycle + 1) % cycles_per_day() == 0
+                    {
+                        Phase::Renew(None, Box::default())
+                    } else {
+                        Phase::Gather(None, Totals::default())
+                    };
                 } else if std::mem::take(&mut self.rematch) {
-                    self.phase = Phase::Work(Box::new(work::Matching::new(false)));
+                    self.phase = Phase::Work(Box::new(work::Matching::new(false, self.levels)));
+                }
+            }
+            Phase::Renew(mut cursor, mut day) => {
+                let mut visited = 0;
+                for (&key, b) in portion(&mut self.buildings, cursor, limit) {
+                    let linked = roads.linked(key);
+                    let work = self.work.get(&key).copied().unwrap_or_default();
+                    day.gather(key, b, work, linked, self.levels);
+                    cursor = Some(key);
+                    visited += 1;
+                }
+                self.phase = if visited < limit {
+                    Phase::Move(day)
+                } else {
+                    Phase::Renew(cursor, day)
+                };
+            }
+            Phase::Move(mut day) => {
+                if day.apply(&mut self.buildings, &mut self.changed, limit) {
+                    self.moving = day.missing;
+                    self.phase = Phase::Gather(None, Totals::default());
+                } else {
+                    self.phase = Phase::Move(day);
                 }
             }
             Phase::Gather(mut cursor, mut totals) => {
+                totals.moving = self.moving;
                 let mut visited = 0;
                 for (&key, building) in portion(&mut self.buildings, cursor, limit) {
                     let jobs = building.jobs.iter().copied().map(u64::from).sum::<u64>();
@@ -466,6 +524,11 @@ impl Population {
                         );
                     }
                     for income in 0..INCOMES {
+                        totals.educated += building.residents[income][2..]
+                            .iter()
+                            .copied()
+                            .map(u64::from)
+                            .sum::<u64>();
                         totals.residents[income] += u64::from(building.total(income));
                         totals.jobs[income] += u64::from(building.jobs[income]);
                         let rating = building.ratings[income];
@@ -611,7 +674,7 @@ impl Population {
                 free_housing: std::array::from_fn(|income| rounded(apply.after[INCOMES + income])),
             };
             self.rematch = false;
-            self.phase = Phase::Work(Box::new(work::Matching::new(true)));
+            self.phase = Phase::Work(Box::new(work::Matching::new(true, self.levels)));
         } else {
             self.phase = Phase::Apply(cursor, apply);
         }
@@ -1026,6 +1089,11 @@ impl<S: ChunkSource> ChunkWorld<S> {
             let full = population.revision.is_none();
             if full {
                 population.registry = rating::Registry::new(self.growth_assets());
+                for asset in self.growth_assets().iter().filter(|a| a.approved) {
+                    if let Some(i) = asset.study_level() {
+                        population.levels[i] = true;
+                    }
+                }
             }
             self.changed_buildings(full).map(|changed| {
                 // Every chunk is updated before residents look for new homes.

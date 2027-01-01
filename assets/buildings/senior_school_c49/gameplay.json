@@ -6,7 +6,7 @@
     "uk": "Середня школа C49"
   },
   "status": "approved",
-  "category": "civic/education",
+  "category": "civic/education/school",
   "tags": [
     "civic",
     "school",
@@ -23,7 +23,6 @@
     "students": 600
   },
   "trip_profile": {
-    "visitors": 600,
     "freight": 2
   }
 }

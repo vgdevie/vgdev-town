@@ -88,6 +88,7 @@ pub(crate) struct TripCapacity {
     pub residents: u32,
     /// Workplaces: morning targets and evening origins.
     pub jobs: u32,
+    pub study: Option<usize>,
     /// Shopping targets.
     pub visitors: u32,
     /// Freight depot side of `depot ↔ shop/work`.

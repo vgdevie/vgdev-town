@@ -2251,7 +2251,7 @@ async function accept(folder, id, result, assets, examples) {
     const classification = description.class?.type;
     const approvedCategory =
       classification === "civic"
-        ? "civic/education"
+        ? "civic/education/school"
         : classification === "commercial"
           ? "commercial"
           : classification === "industrial"

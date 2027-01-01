@@ -333,6 +333,9 @@ pub mod traffic {
         pub const COMMUTE_OUT: [f64; 24] =
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.45, 0.8, 1.0, 0.55, 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         #[rustfmt::skip]
+        pub const STUDY_BACK: [f64; 24] =
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.4, 0.8, 1.0, 0.6, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        #[rustfmt::skip]
         pub const COMMUTE_BACK: [f64; 24] =
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.45, 0.8, 1.0, 0.65, 0.25, 0.1, 0.0, 0.0];
         #[rustfmt::skip]
@@ -1090,6 +1093,17 @@ pub mod population {
     pub const COMMUTE_ZERO_MINUTES: i32 = 60;
     pub const SHOPPING_FULL_MINUTES: i32 = 10;
     pub const SHOPPING_ZERO_MINUTES: i32 = 40;
+    pub const STUDY_FULL_MINUTES: i32 = 15;
+    pub const STUDY_ZERO_MINUTES: i32 = 45;
+    pub const SCHOOL_SHARE: f64 = 0.15;
+    pub const HIGHER_STUDY_SHARE: f64 = 0.08;
+    pub const ADULT_RENEWAL_SHARE: f64 = 0.05;
+    pub const UNIVERSITY_SHARE: f64 = 0.35;
+    pub const COLLEGE_SHARE: f64 = 0.4;
+    pub const INCOME_CHANGE_SHARE: f64 = 0.03;
+    pub const COLLEGE_INCOME_CHANGE_SHARE: f64 = 0.05;
+    pub const UNEMPLOYMENT_DAYS: i32 = 2;
+    pub const SIMPLER_JOB_FACTOR: f64 = 0.5;
     pub const DECOR_RADIUS_TILES: i32 = 2;
     pub const MEDIUM_INCOME_RATING: i32 = 40;
     pub const HIGH_INCOME_RATING: i32 = 60;

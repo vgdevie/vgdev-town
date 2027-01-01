@@ -41,13 +41,13 @@ packages/shared/schemas/gameplay/
   "id": "core:building/school_large",
   "name": { "en": "Large School", "uk": "Велика школа" },
   "status": "approved",
-  "category": "civic/education",
+  "category": "civic/education/school",
   "tags": ["school", "1970s"],
   "capacity": { "students": 900 },
   "workers": { "low": 10, "medium": 45, "high": 5 },
-  "trip_profile": { "residents": 0, "visitors": 900, "freight": 2 },
+  "trip_profile": { "residents": 0, "visitors": 0, "freight": 2 },
   "influence": [
-    { "kind": "service", "service": "education_secondary", "radius_tiles": 24, "capacity": 900 },
+    { "kind": "service", "service": "education_school", "radius_tiles": 24, "capacity": 900 },
     { "kind": "noise", "radius_tiles": 4, "strength": 0.3 }
   ]
 }
@@ -58,7 +58,7 @@ packages/shared/schemas/gameplay/
 - `growable` — может ли здание вырасти в зоне само (`../10-world/17-zones-growth.md`), по умолчанию `true`; ручная установка доступна всегда. `income` — непустой список подходящих уровней дохода (`low`, `medium`, `high`), по умолчанию все.
 - `floors` — число надземных этажей самой высокой массы.
 - `residents` и `workers` — жители и работники по уровням дохода (классы жителей = уровни дохода): `{ "low": 40, "medium": 60 }`. Если `trip_profile.residents` / `jobs` не заданы в самом здании, `resolveGameplay` берёт их как сумму по уровням.
-- `capacity` — места услуг (`students`, `beds`, `seats`); работники задаются в `workers`, не в `capacity`.
+- `capacity` — места услуг (`students`, `beds`, `seats`); работники задаются в `workers`, не в `capacity`. В категориях `civic/education/school|college|university` места задаёт `capacity.students`, не `influence` и не `trip_profile.visitors` (см. [19](../10-world/19-education.md)).
 - `category` — ключ из `categories.json`; `tags` — только из `tags.json`.
 - Хранятся только отличия от категории (см. «Наследование»). Поля, которых нет в схеме, — ошибка `GAMEPLAY_UNKNOWN_FIELD`.
 - `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md); переехал из `description.json`, там он больше не допускается.
@@ -80,8 +80,9 @@ packages/shared/schemas/gameplay/
     "residential":      { "name": { "en": "Residential" }, "palette": 22 },
     "residential/high": { "name": { "en": "High-rise" } },
     "civic":            { "name": { "en": "Civic" }, "palette": 41 },
-    "civic/education":  { "name": { "en": "Education" },
-                          "defaults": { "influence": [{ "kind": "service", "service": "education_secondary", "radius_tiles": 20 }] } }
+    "civic/education":  { "name": { "en": "Education" } },
+    "civic/education/school": { "name": { "en": "School" },
+                          "defaults": { "influence": [{ "kind": "service", "service": "education_school", "radius_tiles": 20 }] } }
   }
 }
 ```

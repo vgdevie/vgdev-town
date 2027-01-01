@@ -693,7 +693,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Large School",
     name: {"en":"Large School","uk":"Велика школа"},
     status: "approved",
-    category: "civic/education",
+    category: "civic/education/school",
     tags: ["civic","school","education"],
   },
   {
@@ -704,7 +704,7 @@ export const GENERATED_BUILDING_CATALOG: readonly BuildingCatalogEntry[] = [
     label: "Senior School C49",
     name: {"en":"Senior School C49","uk":"Середня школа C49"},
     status: "approved",
-    category: "civic/education",
+    category: "civic/education/school",
     tags: ["civic","school","education"],
   },
   {
