@@ -289,6 +289,13 @@ export class ChunkMeshSet {
     }
   }
 
+  natureAt(
+    cx: number,
+    cz: number,
+  ): readonly NatureBillboardInstance[] | undefined {
+    return this.chunks.get(`${cx},${cz}`)?.naturePlacements;
+  }
+
   get naturePending(): number {
     return this.pendingNature.size;
   }

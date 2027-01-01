@@ -25,6 +25,10 @@ export class StreamedBuildings {
   private readonly data = new Map<string, readonly PlacedBuildingInstance[]>();
   private readonly decoding = new Map<string, { cx: number; cz: number }>();
   private readonly shown = new Set<string>();
+  instancesAt(cx: number, cz: number) {
+    return this.data.get(key(cx, cz));
+  }
+
   get decodingVisible(): boolean {
     for (const { cx, cz } of this.decoding.values()) {
       if (this.isRendered(cx, cz)) return true;

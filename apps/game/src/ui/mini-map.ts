@@ -16,6 +16,7 @@ export interface MiniMapTransport {
 }
 
 export interface MiniMap {
+  hasRoad(x: number, z: number): boolean;
   root: HTMLElement;
   startScan(): void;
   receiveChunk(message: ChunkDataMessage, encoded: ArrayBuffer): void;
@@ -290,6 +291,10 @@ export function createMiniMap(
 
   return {
     root,
+    hasRoad(x, z) {
+      const pixel = pixelOf(x, z);
+      return pixel !== undefined && roadCounts[pixel / bytesPerPixel] > 0;
+    },
     updateGameTime,
     startScan() {
       if (scanStarted || disposed || failed) return;

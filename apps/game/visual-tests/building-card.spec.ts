@@ -325,3 +325,45 @@ test("population cards open five layers and return to the source @buildings @ui"
   await page.locator('.layers__item[data-layer-id="higher-education"]').click();
   await capture("higher-education");
 });
+
+test("town WAV loops once and card refresh does not replay a tap @ui @buildings", async ({
+  page,
+}) => {
+  test.slow();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/town-audio/"))
+      requests.push(request.url().split("/town-audio/")[1]);
+  });
+  await page.addInitScript(() => {
+    const starts: boolean[] = [];
+    Reflect.set(window, "townStarts", starts);
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      starts.push(this.loop);
+      return start.apply(this, args);
+    };
+  });
+  await openCity(page);
+  await expect.poll(() => requests).toContain("loops/city.wav");
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, "townStarts")))
+    .toContain(true);
+  const taps = () =>
+    page.evaluate(
+      () =>
+        (Reflect.get(window, "townStarts") as boolean[]).filter((loop) => !loop)
+          .length,
+    );
+  const before = await taps();
+  await tapHouse(page, houses[0].offset);
+  await expect(page.locator(".building-card")).toBeVisible();
+  await expect.poll(() => requests).toContain("select/residential.wav");
+  await expect.poll(taps).toBe(before + 1);
+  await page.waitForTimeout(1500);
+  expect(await taps()).toBe(before + 1);
+  expect(
+    requests.filter((path) => path === "select/residential.wav"),
+  ).toHaveLength(1);
+  expect(requests.filter((path) => path === "loops/city.wav")).toHaveLength(1);
+});

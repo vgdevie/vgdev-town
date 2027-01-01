@@ -4,6 +4,7 @@ import "./ui/ui-v4.css";
 import "./ui/hud-v4.css";
 import "./ui/flat-theme.css";
 import { createPauseMenu, type PauseMenu } from "./ui/pause-menu";
+import { installTownAudio } from "./ui/town-audio";
 import { installUiSounds } from "./ui/ui-sounds";
 import { failStartupLoading, finishStartupLoading } from "./startup-loading";
 import { SimulationClient, SimulationError } from "./bridge/simulation-client";
@@ -2820,6 +2821,21 @@ async function startGame(
       },
       reportActionError,
     );
+    const townAudio = installTownAudio(
+      { meshes, buildings: streamedBuildings, roads: miniMap },
+      () => ({
+        x: (camera.target.x + originX) / GAME_CONSTANTS.grid.metersPerTile,
+        z: (camera.target.z + originZ) / GAME_CONSTANTS.grid.metersPerTile,
+        zoom:
+          cameraControls.viewHeight / GAME_CONSTANTS.grid.metersPerChunkEdge,
+      }),
+      () =>
+        backgroundEntered &&
+        !cityFlightInProgress &&
+        !leavingCity &&
+        !canvas.hidden &&
+        loadingScreen.hidden,
+    );
     const selection =
       buildingLayer &&
       createBuildingSelection({
@@ -2828,6 +2844,7 @@ async function startGame(
         scene,
         camera,
         layer: buildingLayer,
+        onSelect: townAudio.select,
         client,
         strings: uiStrings.buildingCard,
         viewHeight: () => cameraControls.viewHeight,
@@ -2946,6 +2963,7 @@ async function startGame(
       canvas.removeEventListener("pointerdown", handlePointerDown);
       canvas.removeEventListener("pointerup", handlePointerUp);
       canvas.removeEventListener("pointercancel", handlePointerCancel);
+      townAudio.dispose();
       intersectionPanel.dispose();
       selection?.dispose();
       if (buildingSelection === selection) buildingSelection = undefined;

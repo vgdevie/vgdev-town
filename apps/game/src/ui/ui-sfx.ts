@@ -40,6 +40,11 @@ class UiSfx {
   private flightGain?: GainNode;
   private flightRequest = 0;
 
+  /** City ambience shares the gesture-unlocked device, not the UI master gain. */
+  get audioContext(): AudioContext | undefined {
+    return this.unlocked ? this.context : undefined;
+  }
+
   unlock(): void {
     if (typeof AudioContext === "undefined") return;
     this.context ??= new AudioContext();

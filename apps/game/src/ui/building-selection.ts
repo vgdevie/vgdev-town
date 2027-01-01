@@ -37,6 +37,7 @@ export interface BuildingSelectionOptions {
   locked(): boolean;
   openLayer(layerId: string | undefined, source?: TileCoordinate): void;
   activeLayer(): string | undefined;
+  onSelect?(assetId: string): void;
   onError(error: Error): void;
 }
 
@@ -74,6 +75,7 @@ export function createBuildingSelection({
   locked,
   openLayer,
   activeLayer,
+  onSelect,
   onError,
 }: BuildingSelectionOptions): BuildingSelection {
   let selected: Selected | undefined;
@@ -307,6 +309,7 @@ export function createBuildingSelection({
       }
       refreshedAt = performance.now();
       show(building);
+      onSelect?.(building.assetId);
       window.clearTimeout(refreshTimer);
       refreshTimer = undefined;
       scheduleRefresh();
