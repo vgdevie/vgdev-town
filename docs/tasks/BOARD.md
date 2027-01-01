@@ -144,6 +144,11 @@
 | [M6-21](A-engine/M6-21.md) | Диагностические фазы создания обычного мира в Worker и Rec | A | agent | — | standard | review |
 | [M6-22](A-engine/M6-22.md) | Производительность мобильного рендера: инстансинг, загрузка, диагностика | A | agent | — | heavy | done |
 | [M6-23](A-engine/M6-23.md) | Визуальная стройка зданий: рост фасада, плита, леса и башенный кран | A | agent | M6-07 | heavy | review |
+| [M6-24](A-engine/M6-24.md) | Восемь групп панели инструментов | A | agent | — | standard | todo |
+| [M6-25](A-engine/M6-25.md) | Панель разработчика внизу экрана | A | agent | M6-24 | standard | todo |
+| [M6-26](A-engine/M6-26.md) | Покрытия: земля, песок, камень, трава, мощение, плитка | A | agent | M6-24 | standard | todo |
+| [M6-27](A-engine/M6-27.md) | Посадка растений | A | agent | M6-24 | standard | todo |
+| [M6-28](A-engine/M6-28.md) | Информация о здании при выборе места | A | agent | C-75 | standard | todo |
 
 ### M7
 
@@ -225,6 +230,16 @@
 | [C-74](C-buildings/C-74.md) | Образование: места, уровни и рынок труда | C | agent | C-70, C-72 | heavy | review |
 | [C-75](C-buildings/C-75.md) | Население и образование в карточке и слоях | C | agent | C-72, C-74, M6-18, M6-19 | standard | review |
 | [C-76](C-buildings/C-76.md) | Здания колледжа и университета | C | agent | C-74 | standard | todo |
+| [C-77](C-buildings/C-77.md) | Зоны агропромышленности и полей | C | agent | C-73, M6-24 | heavy | todo |
+| [C-78](C-buildings/C-78.md) | Потребление и выработка в данных зданий | C | agent | M6-24 | standard | todo |
+| [C-79](C-buildings/C-79.md) | Электросеть: линии, подстанции и кабели под дорогами | C | agent | C-78 | heavy | todo |
+| [C-80](C-buildings/C-80.md) | Электричество: нагрузка, перегруз, аварии и влияние на город | C | agent | C-79 | heavy | todo |
+| [C-81](C-buildings/C-81.md) | Слой электричества, предупреждения и окно «Снабжение» | C | agent | C-80, M6-18, M6-28 | standard | todo |
+| [C-82](C-buildings/C-82.md) | Солнце, ветер, пиковые станции и аккумуляторы | C | agent | C-80 | standard | todo |
+| [C-83](C-buildings/C-83.md) | Вода и канализация | C | agent | C-80, C-81 | standard | todo |
+| [C-84](C-buildings/C-84.md) | Отходы: свалки, заводы и мусоровозы | C | agent | C-83 | standard | todo |
+| [C-85](C-buildings/C-85.md) | Модели опор ЛЭП и подстанций | C | agent | C-79 | standard | todo |
+| [C-86](C-buildings/C-86.md) | Здания снабжения: станции, водокачки, очистные, отходы | C | agent | C-78 | standard | todo |
 
 ### Поток E
 

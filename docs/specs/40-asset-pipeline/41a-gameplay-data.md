@@ -59,6 +59,21 @@ packages/shared/schemas/gameplay/
 - `floors` — число надземных этажей самой высокой массы.
 - `residents` и `workers` — жители и работники по уровням дохода (классы жителей = уровни дохода): `{ "low": 40, "medium": 60 }`. Если `trip_profile.residents` / `jobs` не заданы в самом здании, `resolveGameplay` берёт их как сумму по уровням.
 - `capacity` — места услуг (`students`, `beds`, `seats`); работники задаются в `workers`, не в `capacity`. В категориях `civic/education/school|college|university` места задаёт `capacity.students`, не `influence` и не `trip_profile.visitors` (см. [19](../10-world/19-education.md)).
+- `utilities` — потребление здания при полной занятости: `power_kw`, `water_m3_day`, `waste_kg_day`. Обязательно у каждого здания напрямую или от категории. Значения категорий по умолчанию:
+
+| Категория | кВт | Вода, м³/день | Отходы, кг/день |
+|---|---:|---:|---:|
+| `residential/low` (частный дом) | 10 | 1 | 10 |
+| `residential/medium` | 60 | 15 | 150 |
+| `residential/high` | 100 | 30 | 300 |
+| `commercial/low`, `commercial/high` | 60, 500 | 5, 40 | 200, 1500 |
+| `office/low`, `office/high` | 80, 600 | 5, 40 | 80, 600 |
+| `industrial/light`, `industrial/heavy` | 300, 2000 | 20, 200 | 500, 3000 |
+| `logistics`, `agro` | 150, 50 | 5, 60 | 400, 100 |
+
+  Крупные здания задают своё: ориентир для жилья — 1 кВт, 0,15 м³ и 1,2 кг на жителя, но не меньше значений частного дома. У `filler/*` и `field/*` — нули.
+- `supply` — что здание даёт городу: `power_kw`, `voltage` (`low`, `high`), `profile` (`constant`, `solar`, `wind`, `peak`), `storage_kwh`, `transform_kw` (подстанция), `water_m3_day`, `water_source` (`ground`, `shore`), `sewage_m3_day`, `waste_kg_day`, `landfill_t`. Правила — `../70-city/70-electricity.md` и `../70-city/71-water-waste.md`.
+- `economy` — `build_cost`, `upkeep_per_day`. До появления бюджета только данные.
 - `category` — ключ из `categories.json`; `tags` — только из `tags.json`.
 - Хранятся только отличия от категории (см. «Наследование»). Поля, которых нет в схеме, — ошибка `GAMEPLAY_UNKNOWN_FIELD`.
 - `trip_profile` — [профиль источника поездок](../20-roads-traffic/25-trip-generation.md); переехал из `description.json`, там он больше не допускается.
