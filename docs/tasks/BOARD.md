@@ -142,7 +142,7 @@
 | [M6-19](A-engine/M6-19.md) | Карточка здания | A | agent | C-60, C-64 | standard | review |
 | [M6-20](A-engine/M6-20.md) | Белый мир: режим рендера для информационных слоёв | A | agent | — | heavy | review |
 | [M6-21](A-engine/M6-21.md) | Диагностические фазы создания обычного мира в Worker и Rec | A | agent | — | standard | review |
-| [M6-22](A-engine/M6-22.md) | Производительность мобильного рендера: инстансинг, загрузка, диагностика | A | agent | — | heavy | review |
+| [M6-22](A-engine/M6-22.md) | Производительность мобильного рендера: инстансинг, загрузка, диагностика | A | agent | — | heavy | done |
 | [M6-23](A-engine/M6-23.md) | Визуальная стройка зданий: рост фасада, плита, леса и башенный кран | A | agent | M6-07 | heavy | todo |
 
 ### M7
@@ -194,7 +194,6 @@
 | [C-47](C-buildings/C-47.md) | Сохранить рисунок фасадов DETAILS на LOD1 моделей Blender | C | agent | C-44, C-46 | heavy | review |
 | [C-48](C-buildings/C-48.md) | Устойчивый импорт пакета: бюджет в check, без тихой смены маршрута, терпимые заметки | C | agent | C-44 | standard | review |
 | [C-49](C-buildings/C-49.md) | Текстурные роли материалов и свет окон из текстуры в маршруте «модель» | C | agent | C-48, C-47 | heavy | done |
-| [C-50](C-buildings/C-50.md) | Произвольные формы в плане: проверка пакета, заметки, план масс | C | agent | C-49 | heavy | done |
 | [C-51](C-buildings/C-51.md) | Произвольные формы в плане: UV вдоль стен, LOD2-призмы, галерея | C | agent | C-50 | heavy | review |
 | [C-52](C-buildings/C-52.md) | Игровые свойства зданий: gameplay.json, справочники, наследование, каталог | C | agent | — | standard | review |
 | [C-53](C-buildings/C-53.md) | Студия ассетов: каталог, таблица, карточка с формой и JSON | C | agent | C-52 | heavy | review |
