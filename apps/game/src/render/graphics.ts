@@ -30,6 +30,8 @@ export interface GraphicsTargets {
 export class GraphicsController {
   private fxaa: FxaaPostProcess | undefined;
   private readonly cameraPass: ReturnType<typeof createCameraPass> | undefined;
+  private ssao: { dispose(): void } | undefined;
+  private ssaoLoading = false;
   private rotating = false;
   private readonly defaultAnisotropy: number[];
   private readonly naturalColorCurves = new ColorCurves();
@@ -64,6 +66,7 @@ export class GraphicsController {
     this.settings = settings;
     this.updateScaling();
     this.updateFxaa();
+    this.updateSsao();
     this.updateColorCorrection();
     this.targets.textures.forEach((texture, index) => {
       if (settings.textureFilter === "smooth") {
@@ -128,6 +131,28 @@ export class GraphicsController {
       this.fxaa.dispose(this.targets.camera);
       this.fxaa = undefined;
     }
+  }
+
+  private updateSsao(): void {
+    if (!this.settings.ssao) {
+      this.ssao?.dispose();
+      this.ssao = undefined;
+      return;
+    }
+    if (this.ssao || this.ssaoLoading) return;
+    this.ssaoLoading = true;
+    void import("./ssao")
+      .then(({ createSsao }) => {
+        const { camera } = this.targets;
+        // The option may have been switched off while the chunk was loading.
+        if (this.settings.ssao && !camera.getScene().isDisposed) {
+          this.ssao = createSsao(camera, this.msaa);
+        }
+      })
+      .catch((error: unknown) => console.error("SSAO failed to start.", error))
+      .finally(() => {
+        this.ssaoLoading = false;
+      });
   }
 
   private updateColorCorrection(): void {

@@ -180,6 +180,7 @@ export function createGraphicsPanel(
   );
   addCheckbox("rotationSupersampling", strings.graphicsRotationSupersampling);
   addCheckbox("fxaa", strings.graphicsFxaa);
+  addCheckbox("ssao", strings.graphicsSsao);
   addCheckbox("naturalColorCorrection", strings.graphicsNaturalColorCorrection);
   addSelect(
     "textureFilter",

@@ -1213,6 +1213,10 @@ pub mod graphics {
     pub const HAZE_MAX_OPACITY: f64 = 0.36;
     pub const TILT_SHIFT_END_METERS: i32 = 45;
     pub const TILT_SHIFT_RADIUS_RATIO: f64 = 0.008;
+    pub const SSAO_RADIUS_METERS: f64 = 2.5;
+    pub const SSAO_STRENGTH: f64 = 1.4;
+    pub const SSAO_SAMPLES: i32 = 16;
+    pub const SSAO_MIN_Z_ASPECT: f64 = 0.5;
     pub const LOD_MIN_VIEW_HEIGHT_METERS: i32 = 20;
     pub const LOD_MAX_VIEW_HEIGHT_METERS: i32 = 640;
     pub const LOD_VIEW_HEIGHT_STEP_METERS: i32 = 10;

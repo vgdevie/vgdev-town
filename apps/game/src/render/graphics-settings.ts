@@ -14,6 +14,7 @@ export interface GraphicsSettings {
   renderScale: RenderScale;
   rotationSupersampling: boolean;
   fxaa: boolean;
+  ssao: boolean;
   naturalColorCorrection: boolean;
   textureFilter: TextureFilter;
   anisotropy: number;
@@ -44,6 +45,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     renderScale: "device",
     rotationSupersampling: false,
     fxaa: false,
+    ssao: false,
     naturalColorCorrection: true,
     textureFilter: "pixel",
     anisotropy: GAME_CONSTANTS.graphics.defaultAnisotropyLevel,
@@ -87,6 +89,7 @@ const validators: {
     (typeof value === "number" && RENDER_SCALES.includes(value)),
   rotationSupersampling: (value) => typeof value === "boolean",
   fxaa: (value) => typeof value === "boolean",
+  ssao: (value) => typeof value === "boolean",
   naturalColorCorrection: (value) => typeof value === "boolean",
   textureFilter: (value) => value === "pixel" || value === "smooth",
   anisotropy: (value) =>
