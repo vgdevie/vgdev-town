@@ -244,10 +244,7 @@ export function buildTerrainGeometry(
       const edgeZ = Math.max(0, Math.min(side - 1, z));
       const value =
         ownSurface ?? neighborSurface(x, z) ?? surfaces[edgeZ * side + edgeX];
-      if (
-        value === undefined ||
-        value > GAME_CONSTANTS.terrain.surfacePavement
-      ) {
+      if (value === undefined || value > GAME_CONSTANTS.terrain.surfaceTile) {
         throw new RangeError(`Invalid terrain surface at tile ${x},${z}.`);
       }
       const corners = getTile(x, z) ?? readTile(heights, edgeX, edgeZ);

@@ -202,6 +202,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       this.redoStack.length = 0;
       return this.shift(changed, 1);
     }
+    paintSurface() {
+      return new Int32Array();
+    }
     paintWater(tiles: Int32Array, add: boolean) {
       if (source.fail) throw sourceFailure();
       const cx = Math.floor(tiles[0] / 16);
@@ -674,6 +677,9 @@ vi.mock("../../../../packages/sim-core/pkg/sim_core.js", () => ({
       return JSON.stringify({ lanes: [] });
     }
     editTerrain() {
+      return new Int32Array();
+    }
+    paintSurface() {
       return new Int32Array();
     }
     paintWater() {

@@ -9,6 +9,7 @@
 
 ```ts
 { t: "terrain.edit", op, area, amount }
+{ t: "surface.paint", rect, surface }
 { t: "water.paint", tiles, add }
 { t: "edge.override", tile, edge, wallType }
 { t: "road.preview", path, profile, startLevel, endLevel, constantHeight, join }   // ответ: preview
@@ -301,6 +302,7 @@ reason: { code, tiles? } }`. Допустимые коды — `COMMAND_REJECTIO
   места `eligible` по доходу, сглаженный спрос `values`, потребность `needed`
   и предложение `supplied` для пяти типов зон в порядке из `18`. Расчёт идёт после кадра
   транспорта порциями в пределах `POPULATION_BUDGET_MS`.
+- `surface.paint`: `rect: { min: [x,z], max: [x,z] }` включительно, размер по каждой оси не больше максимальной кисти рельефа; `surface` — целый код 0…5 из 10. Дороги, здания и вода пропускаются. Один тап с изменениями — один шаг истории. Дельта `terrain` включает соседей для переходов, в том числе по диагонали.
 - `terrain.edit`, `undo` и `redo` выполняются в `sim-core` (M1-02) и не
   требуют резидентности области: склон распространяется через любые чанки
   внутри карты. Ответ — `chunk.data` только для резидентных у клиента

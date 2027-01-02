@@ -318,6 +318,7 @@ function commandPhase(input: unknown): CommandPhase | undefined {
     case "road.build":
     case "template.place":
     case "debug.marker.place":
+    case "surface.paint":
     case "terrain.edit":
     case "sim.speed":
     case "sim.intensity":
@@ -1958,11 +1959,20 @@ async function handleMessage(input: unknown): Promise<void> {
     return;
   }
 
-  if (input.t === "zone.set" || input.t === "zone.clear") {
+  if (
+    input.t === "zone.set" ||
+    input.t === "zone.clear" ||
+    input.t === "surface.paint"
+  ) {
     if (
       !isRecord(input.rect) ||
       !isTileCoordinate(input.rect.min) ||
       !isTileCoordinate(input.rect.max) ||
+      (input.t === "surface.paint" &&
+        (typeof input.surface !== "number" ||
+          !Number.isInteger(input.surface) ||
+          input.surface < GAME_CONSTANTS.terrain.surfaceGrass ||
+          input.surface > GAME_CONSTANTS.terrain.surfaceTile)) ||
       (input.t === "zone.set" &&
         (typeof input.zone !== "string" || typeof input.density !== "string"))
     ) {
@@ -1979,6 +1989,15 @@ async function handleMessage(input: unknown): Promise<void> {
       max: readonly [number, number];
     };
     const currentWorld = world;
+    if (input.t === "surface.paint") {
+      const surface = input.surface as number;
+      postChangedChunks(
+        changeWorld(() =>
+          currentWorld.paintSurface(...rect.min, ...rect.max, surface),
+        ),
+      );
+      return;
+    }
     const changed = changeWorld(() =>
       input.t === "zone.set"
         ? currentWorld.setZone(

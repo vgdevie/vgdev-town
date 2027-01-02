@@ -144,6 +144,7 @@ for (const viewport of [
       ["civic", "education"],
       ["nature", "terrain", "raise"],
       ["nature", "water"],
+      ["nature", "surfaces", "surfaceTile"],
     ]) {
       await page.getByRole("button", { name: "Tools", exact: true }).click();
       for (const id of path) await tile(id).click();

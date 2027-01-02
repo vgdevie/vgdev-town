@@ -10,6 +10,7 @@ import { receiveTerrainShadows } from "./terrain-shadows";
 
 import {
   surfaceNames,
+  surfaceRamp,
   tilePixels,
   paletteSize,
   paletteHeight,
@@ -70,6 +71,7 @@ const textureUrls = [
   new URL("../../../../assets/terrain/sand.png", import.meta.url),
   new URL("../../../../assets/terrain/rock.png", import.meta.url),
   new URL("../../../../assets/terrain/pavement.png", import.meta.url),
+  new URL("../../../../assets/terrain/tile.png", import.meta.url),
   new URL("../../../../assets/terrain/snow.png", import.meta.url),
 ];
 
@@ -100,7 +102,7 @@ export async function loadTerrainArt(): Promise<TerrainArt> {
   const textureIndices = textureImages.map((image, surface) => {
     const colorIndex = new Map<number, number>();
     for (let shade = 0; shade < paletteWidth; shade++) {
-      const paletteIndex = surface * paletteWidth + shade;
+      const paletteIndex = surfaceRamp(surface) * paletteWidth + shade;
       const offset = paletteIndex * 4;
       colorIndex.set(
         (palette[offset] << 16) |

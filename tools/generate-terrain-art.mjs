@@ -172,6 +172,17 @@ function hash(x, y, seed) {
   return (value ^ (value >>> 16)) >>> 0;
 }
 
+function tileShade(x, y) {
+  const col = Math.floor(x / 4),
+    row = Math.floor(y / 4);
+  const joint = x % 4 === 0 || y % 4 === 0;
+  return (
+    (joint ? 6 : 10 + ((col + row) % 2)) +
+    (hash(col, row, 17) % 3) +
+    (hash(x, y, 9) % 9 === 0 ? -1 : 0)
+  );
+}
+
 function textureShade(surface, x, y) {
   const noise = hash(x, y, surface);
   const speckle = noise % 5 === 0 ? 2 : noise % 7 === 0 ? -2 : 0;
@@ -201,7 +212,9 @@ function textureShade(surface, x, y) {
   return (joint ? 5 : chipped ? 11 : 7 + ((x + y) % 3)) + speckle;
 }
 
-for (let surface = 0; surface < surfaces.length; surface++) {
+const textures = surfaces.map(({ name }, ramp) => ({ name, ramp }));
+textures.push({ name: "tile", ramp: readSharedNumber("surfaceRock") });
+for (const { name, ramp: surface } of textures) {
   const indexed = new Uint8Array(tileSize * tileSize);
   const rgba = new Uint8Array(tileSize * tileSize * 4);
   for (let y = 0; y < tileSize; y++) {
@@ -210,7 +223,12 @@ for (let surface = 0; surface < surfaces.length; surface++) {
       const sampleY = y === tileSize - 1 ? 0 : y;
       const shade = Math.max(
         0,
-        Math.min(paletteWidth - 1, textureShade(surface, sampleX, sampleY)),
+        Math.min(
+          paletteWidth - 1,
+          name === "tile"
+            ? tileShade(x, y)
+            : textureShade(surface, sampleX, sampleY),
+        ),
       );
       const pixel = y * tileSize + x;
       const paletteIndex = surface * paletteWidth + shade;
@@ -218,14 +236,8 @@ for (let surface = 0; surface < surfaces.length; surface++) {
       rgba.set(palette[paletteIndex], pixel * 4);
     }
   }
-  const regularPath = resolve(
-    root,
-    `assets/terrain/${surfaces[surface].name}.png`,
-  );
-  const indexedPath = resolve(
-    root,
-    `assets/terrain/indexed/${surfaces[surface].name}.png`,
-  );
+  const regularPath = resolve(root, `assets/terrain/${name}.png`);
+  const indexedPath = resolve(root, `assets/terrain/indexed/${name}.png`);
   mkdirSync(dirname(regularPath), { recursive: true });
   mkdirSync(dirname(indexedPath), { recursive: true });
   writeFileSync(regularPath, png(tileSize, tileSize, 6, rgba));

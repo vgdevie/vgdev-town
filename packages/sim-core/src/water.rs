@@ -367,7 +367,8 @@ pub(crate) fn prepare_changes<S: ChunkSource>(
             let terrain_changed = before.heights[start..start + CORNERS]
                 != next.heights[start..start + CORNERS]
                 || before.edges[index] != next.edges[index];
-            if !mask_changed && !terrain_changed {
+            let surface_changed = before.surface[index] != next.surface[index];
+            if !mask_changed && !terrain_changed && !surface_changed {
                 continue;
             }
             let x = i64::from(edit.cx) * i64::from(SIDE) + (index % CHUNK_SIDE) as i64;
@@ -379,7 +380,9 @@ pub(crate) fn prepare_changes<S: ChunkSource>(
             };
             for dz in -radius..=radius {
                 for dx in -radius..=radius {
-                    if dx.abs() + dz.abs() > radius {
+                    if dx.abs() + dz.abs() > radius
+                        && !(surface_changed && dx.abs() == 1 && dz.abs() == 1)
+                    {
                         continue;
                     }
                     let (Ok(tx), Ok(tz)) = (

@@ -1,3 +1,4 @@
+import { surfaceRamp } from "./terrain-texture";
 import { describe, expect, it } from "vitest";
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import {
@@ -157,7 +158,7 @@ describe("terrain material composition", () => {
       terrain.surfaceHalo[center - haloWidth] = neighbor;
       terrain.surfaceHalo[center - haloWidth - 1] = neighbor;
       const texture = composeChunkTerrainTexture(art(), terrain, 0, 0);
-      expect(surfaceAt(texture, 2, 2)).toBe(neighbor);
+      expect(surfaceAt(texture, 2, 2)).toBe(surfaceRamp(neighbor));
       expect(surfaceAt(texture, tilePixels / 2, tilePixels / 2)).toBe(
         GAME_CONSTANTS.terrain.surfaceGrass,
       );
@@ -190,7 +191,7 @@ describe("terrain material composition", () => {
       new Set([
         GAME_CONSTANTS.terrain.surfaceGrass,
         GAME_CONSTANTS.terrain.surfaceSand,
-        GAME_CONSTANTS.terrain.displaySurfaceSnow,
+        surfaceRamp(GAME_CONSTANTS.terrain.displaySurfaceSnow),
       ]),
     );
   });

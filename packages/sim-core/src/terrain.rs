@@ -63,7 +63,7 @@ impl TerrainChunk {
                         difference,
                     });
                 }
-                if self.data.surface[tile] > terrain_constants::SURFACE_PAVEMENT as u8 {
+                if self.data.surface[tile] > terrain_constants::SURFACE_TILE as u8 {
                     return Err(TerrainValidationError::InvalidSurface {
                         tile_x,
                         tile_z,
@@ -234,7 +234,7 @@ mod tests {
         );
 
         let mut chunk = TerrainChunk::default();
-        chunk.data.surface[0] = terrain_constants::SURFACE_PAVEMENT as u8 + 1;
+        chunk.data.surface[0] = terrain_constants::SURFACE_TILE as u8 + 1;
         assert!(matches!(
             chunk.validate(),
             Err(TerrainValidationError::InvalidSurface { .. })

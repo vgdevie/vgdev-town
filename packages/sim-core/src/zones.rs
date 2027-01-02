@@ -230,7 +230,10 @@ impl<S: ChunkSource> ChunkWorld<S> {
         Ok(changed.into_iter().collect())
     }
 
-    fn load_chunk(&mut self, (cx, cz): (i32, i32)) -> Result<(Vec<u8>, ChunkData), WorldError> {
+    pub(crate) fn load_chunk(
+        &mut self,
+        (cx, cz): (i32, i32),
+    ) -> Result<(Vec<u8>, ChunkData), WorldError> {
         let resident = self.is_resident(cx, cz);
         let encoded = self.get(cx, cz)?.to_vec();
         if !resident {

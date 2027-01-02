@@ -212,6 +212,11 @@ export type SimWorkerCommand =
       add: boolean;
     }
   | {
+      t: "surface.paint";
+      rect: { min: TileCoordinate; max: TileCoordinate };
+      surface: number;
+    }
+  | {
       t: "zone.set";
       rect: { min: TileCoordinate; max: TileCoordinate };
       zone:
@@ -692,7 +697,7 @@ export interface LoadPhaseEvent extends WorkerEventBase {
     | "world_trip_markers"
     | "world_growth_catalog"
     | "world_population"
-    | `command:${"road.build" | "template.place" | "debug.marker.place" | "terrain.edit" | "sim.speed" | "sim.intensity"}`
+    | `command:${"road.build" | "template.place" | "debug.marker.place" | "terrain.edit" | "surface.paint" | "sim.speed" | "sim.intensity"}`
     | "lane_graph"
     | "road_graph"
     | "transit_setup"

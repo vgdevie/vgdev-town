@@ -71,7 +71,11 @@ import {
 import { createBuildingConstructionPreview } from "./render/building-construction-preview";
 import { roadPathExamples } from "./test-scenes/road-previews";
 import type { WaterFixture } from "./streaming/water-fixture";
-import { createTerrainTools, type TerrainTool } from "./ui/terrain-tools";
+import {
+  createTerrainTools,
+  isSurfaceTool,
+  type TerrainTool,
+} from "./ui/terrain-tools";
 import { createRoadTools } from "./ui/road-tools";
 import { createDemolitionTool } from "./ui/demolition-tool";
 import { createCityDemand } from "./ui/city-demand";
@@ -223,6 +227,7 @@ function isRoadTool(
 }
 
 function terrainToolFor(tool: ActiveToolId | null): TerrainTool {
+  if (isSurfaceTool(tool)) return tool;
   switch (tool) {
     case "raise":
     case "lower":
@@ -1024,6 +1029,7 @@ async function startGame(
     testScene !== null &&
     testScene !== "grid_basic" &&
     testScene !== "chunk_seams" &&
+    testScene !== "surface_paint" &&
     testScene !== "surface_smoothing" &&
     testScene !== "chunk_streaming" &&
     testScene !== "fog_ring" &&
@@ -1345,6 +1351,7 @@ async function startGame(
   if (fatalWorkerError) throw fatalWorkerError;
   const isFixture =
     testScene === "chunk_seams" ||
+    testScene === "surface_paint" ||
     testScene === "surface_smoothing" ||
     testScene === "cliff_corners" ||
     testScene === "road_surfaces" ||
@@ -2003,8 +2010,10 @@ async function startGame(
         ).waterFixture(waterScene)
       : testScene === "cliff_corners"
         ? await (await import("./streaming/wall-fixture")).wallFixture()
-        : testScene === "surface_smoothing"
-          ? await (await import("./streaming/surface-fixture")).surfaceFixture()
+        : testScene === "surface_smoothing" || testScene === "surface_paint"
+          ? await (
+              await import("./streaming/surface-fixture")
+            ).surfaceFixture(testScene === "surface_paint")
           : testScene === "road_surfaces" ||
               testScene === "road_bridges" ||
               testScene === "road_connections" ||
@@ -2698,6 +2707,7 @@ async function startGame(
               return;
             }
             if (
+              isSurfaceTool(terrainTool) ||
               terrainTool === "raise" ||
               terrainTool === "lower" ||
               terrainTool === "smooth" ||

@@ -10,8 +10,28 @@ import {
 } from "@vgdev/shared";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 
+export const surfaceTools = {
+  surfaceDirt: GAME_CONSTANTS.terrain.surfaceDirt,
+  surfaceSand: GAME_CONSTANTS.terrain.surfaceSand,
+  surfaceRock: GAME_CONSTANTS.terrain.surfaceRock,
+  surfaceGrass: GAME_CONSTANTS.terrain.surfaceGrass,
+  surfacePavement: GAME_CONSTANTS.terrain.surfacePavement,
+  surfaceTile: GAME_CONSTANTS.terrain.surfaceTile,
+} as const;
+export function isSurfaceTool(
+  tool: string | null,
+): tool is keyof typeof surfaceTools {
+  return tool !== null && Object.hasOwn(surfaceTools, tool);
+}
 export type TerrainTool =
-  "navigate" | "raise" | "lower" | "flatten" | "smooth" | "water" | "erase";
+  | keyof typeof surfaceTools
+  | "navigate"
+  | "raise"
+  | "lower"
+  | "flatten"
+  | "smooth"
+  | "water"
+  | "erase";
 type Area = { minX: number; minZ: number; maxX: number; maxZ: number };
 
 export function brushArea(
@@ -93,6 +113,7 @@ export function createTerrainTools(
   const setTool = (nextTool: TerrainTool) => {
     if (
       ![
+        ...Object.keys(surfaceTools),
         "navigate",
         "raise",
         "lower",
@@ -228,7 +249,16 @@ export function createTerrainTools(
       return;
     }
     const selected = area;
-    if (tool === "water" || tool === "erase") {
+    if (isSurfaceTool(tool)) {
+      run({
+        t: "surface.paint",
+        rect: {
+          min: [selected.minX, selected.minZ],
+          max: [selected.maxX, selected.maxZ],
+        },
+        surface: surfaceTools[tool],
+      });
+    } else if (tool === "water" || tool === "erase") {
       const tiles: [number, number][] = [];
       for (let z = selected.minZ; z <= selected.maxZ; z++)
         for (let x = selected.minX; x <= selected.maxX; x++) tiles.push([x, z]);

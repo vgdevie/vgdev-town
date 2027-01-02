@@ -29,6 +29,7 @@ pub enum Surface {
     Sand = terrain::SURFACE_SAND as u8,
     Rock = terrain::SURFACE_ROCK as u8,
     Pavement = terrain::SURFACE_PAVEMENT as u8,
+    Tile = terrain::SURFACE_TILE as u8,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -489,7 +490,7 @@ pub fn validate_chunk(chunk: &NormalizedChunk) -> Result<(), ValidationError> {
             if max - min > MAX_SLOPE {
                 return Err(ValidationError::InvalidShape { x, z });
             }
-            if tile.surface > Surface::Pavement as u8 {
+            if tile.surface > Surface::Tile as u8 {
                 return Err(ValidationError::InvalidSurface {
                     x,
                     z,

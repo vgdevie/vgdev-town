@@ -79,6 +79,7 @@ it("keeps the building mask while the mesh worker takes ownership of chunk buffe
     heights: new Int16Array(
       size * size * GAME_CONSTANTS.terrain.cornersPerTile,
     ),
+    surfaces: new Uint8Array(size * size),
     waterMask: new Uint8Array((size * size) / 8),
     roadTiles: [],
   });

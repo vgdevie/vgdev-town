@@ -19,6 +19,7 @@ export function miniMapPositionToWorld(
 
 export interface MiniMapChunkData {
   heights: Int16Array;
+  surfaces: Uint8Array;
   waterMask: Uint8Array;
   /** Road footprint tiles relative to the chunk origin (may leave the chunk). */
   roadTiles: Array<[x: number, z: number]>;
@@ -144,6 +145,7 @@ export async function decodeMiniMapChunk(
   const bytes = new Uint8Array(payload);
   const view = new DataView(payload);
   let heights: Int16Array | undefined;
+  let surfaces: Uint8Array | undefined;
   let waterMask: Uint8Array | undefined;
   let roadTiles: Array<[number, number]> = [];
   const requiredSections: number[] = [
@@ -201,6 +203,10 @@ export async function decodeMiniMapChunk(
       length !== waterMaskBytes
     ) {
       throw new Error("Invalid vegetation suppression in mini-map chunk.");
+    } else if (section === GAME_CONSTANTS.worldFormat.sectionSurface) {
+      if (length !== tilesPerChunk)
+        throw new Error("Invalid mini-map surfaces.");
+      surfaces = bytes.slice(offset, offset + length);
     } else if (section === GAME_CONSTANTS.worldFormat.sectionWater) {
       if (waterMask || length < waterMaskBytes) {
         throw new Error("Invalid water mask in mini-map chunk.");
@@ -213,10 +219,11 @@ export async function decodeMiniMapChunk(
   }
   if (
     !heights ||
+    !surfaces ||
     !waterMask ||
     requiredSections.some((section) => !seenSections.has(section))
   ) {
     throw new Error("Mini-map chunk is missing required data.");
   }
-  return { heights, waterMask, roadTiles };
+  return { heights, surfaces, waterMask, roadTiles };
 }

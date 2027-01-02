@@ -544,6 +544,71 @@ pub(crate) fn plan_road_height_changes<S: ChunkSource>(
 }
 
 impl<S: ChunkSource> ChunkWorld<S> {
+    pub fn paint_surface(
+        &mut self,
+        area: TileArea,
+        surface: u8,
+    ) -> Result<Vec<(i32, i32)>, WorldError> {
+        let max = *terrain_constants::BRUSH_SIZES_TILES.last().unwrap() as u32;
+        if surface > terrain_constants::SURFACE_TILE as u8
+            || area.min_x > area.max_x
+            || area.min_z > area.max_z
+            || area.max_x.abs_diff(area.min_x) >= max
+            || area.max_z.abs_diff(area.min_z) >= max
+        {
+            return Err(WorldError::InvalidEdit("invalid surface brush".into()));
+        }
+        let tiles: Vec<_> = area.tiles().collect();
+        let side = CHUNK_SIDE as i32;
+        let mut chunks = BTreeMap::new();
+        for &(x, z) in &tiles {
+            self.require_editable_tile(x, z)?;
+            if !self.bounds().contains_tile(x, z) {
+                return Err(WorldError::OutsideWorld(x, z));
+            }
+            chunks
+                .entry((x.div_euclid(side), z.div_euclid(side)))
+                .or_insert_with(Vec::new)
+                .push((x, z));
+        }
+        let roads = self.road_covered_tiles(&tiles)?;
+        let mut placements = BTreeMap::new();
+        let mut edits = Vec::new();
+        for ((cx, cz), group) in chunks {
+            let (before, mut data) = self.load_chunk((cx, cz))?;
+            let mask = self.building_occupancy_mask_with_cache(cx, cz, &mut placements, false)?;
+            let mut dirty = false;
+            for (x, z) in group {
+                let i = (z.rem_euclid(side) * side + x.rem_euclid(side)) as usize;
+                if !roads.contains(&(x, z))
+                    && (mask[i / 8] | data.water_mask[i / 8]) & (1 << (i % 8)) == 0
+                    && data.surface[i] != surface
+                {
+                    data.surface[i] = surface;
+                    dirty = true;
+                }
+            }
+            if dirty {
+                let after =
+                    encode_chunk(&data).map_err(|e| WorldError::InvalidChunk(e.to_string()))?;
+                edits.push(ChunkEdit {
+                    cx,
+                    cz,
+                    before,
+                    after,
+                });
+            }
+        }
+        let changed = prepare_changes(self, &edits, true)?;
+        for edit in &edits {
+            self.put(edit.cx, edit.cz, edit.after.clone())?;
+        }
+        if !edits.is_empty() {
+            self.push_history(edits);
+        }
+        Ok(changed)
+    }
+
     /// Applies a terrain operation in global tile coordinates, loading neighbouring
     /// chunks on demand, and records it as one undo step. Returns the changed chunks.
     pub fn edit_terrain(
@@ -632,6 +697,54 @@ mod tests {
         world.undo().unwrap();
         assert_eq!(world.get(0, 0).unwrap(), original);
         assert!(!world.can_undo() && world.can_redo());
+    }
+
+    #[test]
+    fn paint_crosses_seams_skips_occupied_tiles_and_roundtrips() {
+        let mut w = world();
+        w.build_roads(&[(2, 2, 0), (3, 2, 0)]).unwrap();
+        w.paint_water(&[(1, 2)], true).unwrap();
+        w.place_building("core:building/test", (1, 1), (4, 2), 0)
+            .unwrap();
+        let before = w.get(0, 0).unwrap().to_vec();
+        let tile = terrain_constants::SURFACE_TILE as u8;
+        let area = TileArea {
+            min_x: -1,
+            min_z: 2,
+            max_x: 5,
+            max_z: 2,
+        };
+        assert_eq!(w.paint_surface(area, tile).unwrap(), vec![(-1, 0), (0, 0)]);
+        let painted = data(&mut w, 0, 0);
+        assert_eq!(
+            &painted.surface[2 * CHUNK_SIDE..2 * CHUNK_SIDE + 6],
+            &[tile, 0, 0, 0, 0, tile]
+        );
+        assert_eq!(data(&mut w, -1, 0).surface[3 * CHUNK_SIDE - 1], tile);
+        assert!(w.paint_surface(area, tile).unwrap().is_empty());
+        let saved = w.modified_chunks();
+        let mut restored = world();
+        for (cx, cz, bytes) in saved {
+            restored.put(cx, cz, bytes).unwrap();
+        }
+        assert_eq!(data(&mut restored, 0, 0).surface, painted.surface);
+        w.undo().unwrap();
+        assert_eq!(w.get(0, 0).unwrap(), before);
+        assert_eq!(data(&mut w, -1, 0).surface[3 * CHUNK_SIDE - 1], 0);
+        w.redo().unwrap();
+        assert_eq!(data(&mut w, 0, 0).surface, painted.surface);
+    }
+    #[test]
+    fn paint_refreshes_diagonal_halo_but_not_distant_chunks() {
+        let mut w = world();
+        assert_eq!(
+            w.paint_surface(TileArea::tile(0, 0), 1).unwrap(),
+            vec![(-1, -1), (-1, 0), (0, -1), (0, 0)]
+        );
+        assert_eq!(
+            w.paint_surface(TileArea::tile(4, 4), 2).unwrap(),
+            vec![(0, 0)]
+        );
     }
 
     fn data(world: &mut ChunkWorld<FlatSource>, cx: i32, cz: i32) -> ChunkData {

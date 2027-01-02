@@ -3,6 +3,7 @@ import type { RoadProfileId } from "@vgdev/shared";
 import type { IconName } from "../icons";
 
 export type ToolLabelKey =
+  | keyof typeof import("../terrain-tools").surfaceTools
   | RoadProfileId
   | "roadsTitle"
   | "terrainTitle"
@@ -293,6 +294,25 @@ export const TOOL_REGISTRY = [
   folder("special", "zones", "warehouse"),
   folder("plants", "nature", "leaf"),
   folder("surfaces", "nature", "layers"),
+  ...(
+    [
+      "surfaceDirt",
+      "surfaceSand",
+      "surfaceRock",
+      "surfaceGrass",
+      "surfacePavement",
+      "surfaceTile",
+    ] as const
+  ).map(
+    (id) =>
+      ({
+        id,
+        parent: "surfaces",
+        icon: "layers",
+        labelKey: id,
+        kind: "tool",
+      }) as const,
+  ),
 ] as const satisfies readonly ToolDefinition[];
 
 export const DEVELOPER_TOOLS = [

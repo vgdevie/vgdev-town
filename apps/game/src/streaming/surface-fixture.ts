@@ -2,8 +2,26 @@
 import { GAME_CONSTANTS } from "@vgdev/shared";
 import { fixtureChunks } from "./chunk-fixture";
 
-export function surfaceFixture(): ReturnType<typeof fixtureChunks> {
+export function surfaceFixture(
+  painted = false,
+): ReturnType<typeof fixtureChunks> {
   const { terrain } = GAME_CONSTANTS;
+  if (painted) {
+    const codes = [
+      terrain.surfaceDirt,
+      terrain.surfaceSand,
+      terrain.surfaceRock,
+      terrain.surfaceGrass,
+      terrain.surfacePavement,
+      terrain.surfaceTile,
+    ];
+    const height = (z: number) => Math.max(0, Math.min(4, z + 1));
+    return fixtureChunks((x, z) => ({
+      corners: [height(z + 1), height(z + 1), height(z), height(z)],
+      surface: codes[Math.floor((x + 6) / 2)] ?? terrain.surfaceGrass,
+      water: false,
+    }));
+  }
   const baseHeight = terrain.alpineRockSteps - 1;
   const height = (x: number, z: number) =>
     baseHeight +

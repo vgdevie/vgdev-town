@@ -56,7 +56,8 @@ pub mod terrain {
     pub const SURFACE_SAND: i32 = 2;
     pub const SURFACE_ROCK: i32 = 3;
     pub const SURFACE_PAVEMENT: i32 = 4;
-    pub const DISPLAY_SURFACE_SNOW: i32 = 5;
+    pub const SURFACE_TILE: i32 = 5;
+    pub const DISPLAY_SURFACE_SNOW: i32 = 6;
     pub const SNOW_LINE_STEPS: i32 = 22;
     pub const ALPINE_ROCK_STEPS: i32 = 13;
     pub const SURFACE_TRANSITION_BAND_PIXELS: i32 = 4;

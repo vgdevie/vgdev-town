@@ -98,6 +98,13 @@ declare module "*sim_core.js" {
     putChunk(cx: number, cz: number, data: Uint8Array): void;
     releaseChunk(cx: number, cz: number): void;
     /** Returns changed chunks as `[cx, cz, ...]`. */
+    paintSurface(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      surface: number,
+    ): Int32Array;
     editTerrain(
       operation: number,
       minX: number,

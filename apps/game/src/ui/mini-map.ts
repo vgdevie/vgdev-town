@@ -161,6 +161,13 @@ export function createMiniMap(
   let open = false;
   let disposed = false;
   let failed = false;
+  const surfaceColors: Partial<Record<number, number[]>> = {
+    [GAME_CONSTANTS.terrain.surfaceDirt]: [152, 116, 83],
+    [GAME_CONSTANTS.terrain.surfaceSand]: [214, 195, 142],
+    [GAME_CONSTANTS.terrain.surfaceRock]: [128, 123, 112],
+    [GAME_CONSTANTS.terrain.surfacePavement]: [106, 122, 118],
+    [GAME_CONSTANTS.terrain.surfaceTile]: [182, 173, 156],
+  };
   let scanStarted = false;
   let cameraX = 0.5;
   let cameraY = 0.5;
@@ -319,7 +326,7 @@ export function createMiniMap(
       const scanResponse = scan !== undefined && !scan.received;
       if (scanResponse) scan.received = true;
       void decodeMiniMapChunk(encoded)
-        .then(({ heights, waterMask, roadTiles }) => {
+        .then(({ heights, surfaces, waterMask, roadTiles }) => {
           const chunkTiles = chunkKey(message.cx, message.cz);
           const touched = new Set<number>();
           for (const pixel of roadPixels.get(chunkTiles) ?? []) {
@@ -376,6 +383,14 @@ export function createMiniMap(
                     -Math.max(0, elevationMeters) /
                       GAME_CONSTANTS.grid.metersPerTile,
                   );
+                const color = surfaceColors[surfaces[tile]];
+                if (color) {
+                  for (let channel = 0; channel < 3; channel++)
+                    terrain[pixel + channel] = Math.round(
+                      color[channel] * (0.8 + 0.2 * relief),
+                    );
+                  continue;
+                }
                 terrain[pixel] = Math.round(65 + 105 * relief);
                 terrain[pixel + 1] = Math.round(104 + 58 * relief);
                 terrain[pixel + 2] = Math.round(67 + 28 * relief);

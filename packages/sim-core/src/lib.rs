@@ -834,6 +834,29 @@ impl FlatWorld {
             .map_err(wasm_world_error)
     }
 
+    #[wasm_bindgen(js_name = paintSurface)]
+    pub fn paint_surface(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        surface: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .paint_surface(
+                TileArea {
+                    min_x,
+                    min_z,
+                    max_x,
+                    max_z,
+                },
+                surface,
+            )
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
     #[wasm_bindgen(js_name = paintWater)]
     pub fn paint_water(&mut self, tiles: Vec<i32>, add: bool) -> Result<Vec<i32>, JsValue> {
         if tiles.len() % 2 != 0 {
@@ -1715,6 +1738,29 @@ impl GeneratedWorld {
         };
         self.world
             .edit_terrain(operation, area, amount, sharp)
+            .map(flatten_chunks)
+            .map_err(wasm_world_error)
+    }
+
+    #[wasm_bindgen(js_name = paintSurface)]
+    pub fn paint_surface(
+        &mut self,
+        min_x: i32,
+        min_z: i32,
+        max_x: i32,
+        max_z: i32,
+        surface: u8,
+    ) -> Result<Vec<i32>, JsValue> {
+        self.world
+            .paint_surface(
+                TileArea {
+                    min_x,
+                    min_z,
+                    max_x,
+                    max_z,
+                },
+                surface,
+            )
             .map(flatten_chunks)
             .map_err(wasm_world_error)
     }

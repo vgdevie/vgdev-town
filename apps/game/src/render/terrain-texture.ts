@@ -7,8 +7,17 @@ const surfaces = [
   { id: GAME_CONSTANTS.terrain.surfaceSand, name: "sand" },
   { id: GAME_CONSTANTS.terrain.surfaceRock, name: "rock" },
   { id: GAME_CONSTANTS.terrain.surfacePavement, name: "pavement" },
+  { id: GAME_CONSTANTS.terrain.surfaceTile, name: "tile" },
   { id: GAME_CONSTANTS.terrain.displaySurfaceSnow, name: "snow" },
 ] as const;
+// Tiles share the warm stone ramp; snow retains its original palette row.
+export function surfaceRamp(surface: number): number {
+  if (surface === GAME_CONSTANTS.terrain.surfaceTile)
+    return GAME_CONSTANTS.terrain.surfaceRock;
+  if (surface === GAME_CONSTANTS.terrain.displaySurfaceSnow)
+    return GAME_CONSTANTS.palette.terrainRampCount - 1;
+  return surface;
+}
 export const surfaceNames = surfaces.map(({ name }) => name);
 const surfaceIndexById = new Map<number, number>(
   surfaces.map(({ id }, index) => [id, index] as const),
@@ -18,7 +27,8 @@ export const paletteSize = GAME_CONSTANTS.palette.coreColorCount;
 export const paletteHeight = GAME_CONSTANTS.palette.coreRampCount;
 export const paletteWidth = paletteSize / paletteHeight;
 if (
-  GAME_CONSTANTS.palette.terrainRampCount !== surfaceNames.length ||
+  GAME_CONSTANTS.palette.terrainRampCount !==
+    new Set(surfaces.map(({ id }) => surfaceRamp(id))).size ||
   GAME_CONSTANTS.palette.waterRampIndex !==
     GAME_CONSTANTS.palette.terrainRampCount ||
   GAME_CONSTANTS.palette.buildingRampIndex !==
@@ -206,7 +216,8 @@ export function composeChunkTerrainTexture(
                 tintOffset,
             ),
           );
-          const paletteIndex = selectedSurface * paletteWidth + shade;
+          const paletteIndex =
+            surfaceRamp(selectedSurface) * paletteWidth + shade;
           const palettePixel = paletteIndex * 4;
           const outputPixel =
             ((tileZ * tilePixels + pixelZ) * width +

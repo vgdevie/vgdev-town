@@ -17,12 +17,13 @@ describe("decodeMiniMapChunk", () => {
   it("decodes terrain heights and the water mask", async () => {
     const encoded = await encodeChunkFixture(0, 0, (x, z) => ({
       corners: [x, z, x + z, x - z],
-      surface: 0,
+      surface: GAME_CONSTANTS.terrain.surfaceTile,
       water: x === 0 && z === 0,
     }));
 
     const chunk = await decodeMiniMapChunk(encoded);
 
+    expect(chunk.surfaces[1]).toBe(GAME_CONSTANTS.terrain.surfaceTile);
     expect([...chunk.heights.slice(0, 4)]).toEqual([0, 0, 0, 0]);
     expect([...chunk.heights.slice(4, 8)]).toEqual([1, 0, 1, 1]);
     expect(chunk.waterMask[0] & 1).toBe(1);

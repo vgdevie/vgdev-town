@@ -30,6 +30,12 @@ export const TEST_SCENES: readonly TestScene[] = [
     defaultCamera: "0",
   },
   {
+    id: "surface_paint",
+    description: "Six painted surfaces on flat and sloping ground",
+    area: "terrain",
+    defaultCamera: "0",
+  },
+  {
     id: "surface_smoothing",
     description: "Rounded terrain surface boundaries",
     area: "terrain",

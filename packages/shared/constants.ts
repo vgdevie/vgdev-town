@@ -51,8 +51,9 @@ export const GAME_CONSTANTS = {
     surfaceSand: 2,
     surfaceRock: 3,
     surfacePavement: 4,
+    surfaceTile: 5,
     // Display-only surface: never stored in chunks (see 13-map-generation, B-14).
-    displaySurfaceSnow: 5,
+    displaySurfaceSnow: 6,
     snowLineSteps: 22,
     alpineRockSteps: 13,
     surfaceTransitionBandPixels: 4,
