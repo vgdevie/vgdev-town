@@ -1,3 +1,4 @@
+import { enableDeveloperTools } from "./render-helpers";
 import { test, expect } from "@playwright/test";
 
 for (const viewport of [
@@ -35,6 +36,7 @@ for (const viewport of [
         return Reflect.apply(post, this, [message, ...args]);
       };
     });
+    await enableDeveloperTools(page);
     await page.goto("/?map=128&preset=plain&seed=0&trees=0");
     const panel = page.locator(".build-tools__panel");
     const info = page.locator(".placement-info");

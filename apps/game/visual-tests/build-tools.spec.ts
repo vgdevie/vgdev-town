@@ -144,7 +144,6 @@ for (const viewport of [
       ["civic", "education"],
       ["nature", "terrain", "raise"],
       ["nature", "water"],
-      ["debug", "home"],
     ]) {
       await page.getByRole("button", { name: "Tools", exact: true }).click();
       for (const id of path) await tile(id).click();
@@ -185,7 +184,7 @@ test("main menu is on the left and legacy panels are opt-in @ui", async ({
 test("tree navigation selects a street and the graph is an independent toggle @ui", async ({
   page,
 }) => {
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&developer=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
@@ -232,7 +231,6 @@ test("tree navigation selects a street and the graph is an independent toggle @u
     "Zones",
     "Social",
     "Nature",
-    "Debug",
   ]);
   const firstItem = panel.locator(".build-tools__item").first();
   const firstItemBox = await firstItem.boundingBox();
@@ -297,22 +295,13 @@ test("tree navigation selects a street and the graph is an independent toggle @u
   await expect(panel.getByRole("navigation", { name: "Tool path" })).toHaveText(
     "Tools",
   );
-  await panel.getByRole("button", { name: "Debug", exact: true }).click();
-  await expect(panel.locator(".build-tools__item")).toHaveText([
-    "Home",
-    "Work",
-    "Shop",
-    "Warehouse",
-    "Remove marker",
-    "Wall type",
-    "Traffic bench city",
-    "Road graph",
-  ]);
-  const graph = panel.getByRole("button", { name: "Road graph" });
+  await currentTool.click();
+  await page.locator(".traffic-debug__toggle").click();
+  const graph = page.getByRole("button", { name: "Road graph" });
   await expect(graph).toHaveAttribute("aria-pressed", "false");
   await graph.click();
   await expect(graph).toHaveAttribute("aria-pressed", "true");
-  await expect(panel).toBeVisible();
+  await expect(panel).toBeHidden();
   await expect(page.locator(".build-tools")).toHaveAttribute(
     "data-current-tool",
     "street",
@@ -490,7 +479,7 @@ test("a failed graph toggle retains its real state and reports the error @ui", a
       },
     });
   });
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&developer=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
@@ -498,9 +487,8 @@ test("a failed graph toggle retains its real state and reports the error @ui", a
       timeout: 60000,
     },
   );
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-  const panel = page.getByRole("dialog", { name: "Tools" });
-  await panel.getByRole("button", { name: "Debug", exact: true }).click();
+  const panel = page.locator(".traffic-debug");
+  await panel.locator(".traffic-debug__toggle").click();
   const graph = panel.getByRole("button", { name: "Road graph" });
   await graph.click();
   await expect(graph).toHaveAttribute("aria-pressed", "true");
@@ -1022,25 +1010,16 @@ test("debug tools place, size and remove trip markers and toggle road graph @ui"
   page,
 }) => {
   await page.addInitScript(observeHistoryWorker);
-  await page.goto("/?test=chunk_streaming");
+  await page.goto("/?test=chunk_streaming&developer=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-test-ready",
     "true",
     { timeout: 60000 },
   );
-  const toolPanel = page.getByRole("dialog", { name: "Tools" });
+  const toolPanel = page.locator(".traffic-debug");
   const openDebug = async () => {
-    const currentTool = page.locator(".build-tools__current");
-    if (await currentTool.isVisible()) await currentTool.click();
-    else await page.getByRole("button", { name: "Tools", exact: true }).click();
-    if (
-      await toolPanel
-        .getByRole("button", { name: "Debug", exact: true })
-        .count()
-    )
-      await toolPanel
-        .getByRole("button", { name: "Debug", exact: true })
-        .click();
+    await toolPanel.locator(".traffic-debug__toggle").click();
+    await toolPanel.getByRole("tab", { name: "Markers" }).click();
   };
   await openDebug();
 
@@ -1102,6 +1081,7 @@ test("debug tools place, size and remove trip markers and toggle road graph @ui"
     .toBe(3);
 
   await openDebug();
+  await toolPanel.getByRole("tab", { name: "Traffic" }).click();
   const graph = toolPanel.getByRole("button", {
     name: "Road graph",
     exact: true,
@@ -1738,3 +1718,108 @@ test("building tool previews and places buildings with LODs @ui", async ({
   );
   expect(consoleErrors).toEqual([]);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+]) {
+  test(`developer drawer, marker and background Rec at ${viewport.width}px @ui @traffic`, async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(180000);
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "vgdev.graphics-settings",
+        JSON.stringify({ developerTools: false }),
+      ),
+    );
+    await page.goto("/?map=128&preset=plain&seed=42&trees=0&trafficDebug=1");
+    await expect(page.locator("#app")).toHaveAttribute(
+      "data-world-status",
+      "ready",
+      { timeout: 90000 },
+    );
+    await expect(page.locator(".world-loading")).toBeHidden({ timeout: 90000 });
+    const drawer = page.locator(".traffic-debug");
+    const strip = drawer.locator(".traffic-debug__toggle");
+    const metrics = () =>
+      page.evaluate(
+        () =>
+          window.buildToolTestState.commands.filter(
+            (c) => c.t === "debug.traffic",
+          ).length,
+      );
+    const settings = async (enabled: boolean) => {
+      await page.locator("#main-menu").click();
+      await page.locator(".pause-menu__settings").click();
+      await page
+        .getByRole("checkbox", { name: "Developer tools" })
+        .setChecked(enabled);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      expect(
+        await page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("vgdev.graphics-settings")!)
+              .developerTools,
+        ),
+      ).toBe(enabled);
+    };
+    await expect(drawer).toBeHidden();
+    expect(await metrics()).toBe(0);
+    await settings(true);
+    await expect(strip).toContainText("FPS");
+    await strip.click();
+    await expect.poll(metrics, { timeout: 15000 }).toBeGreaterThan(0);
+    for (const name of ["Traffic", "Scene", "Recording", "Markers"]) {
+      await drawer.getByRole("tab", { name }).click();
+      await expect(drawer.getByRole("tabpanel", { name })).toBeVisible();
+      const bounds = await drawer.boundingBox();
+      expect(bounds!.height).toBeLessThanOrEqual(
+        viewport.height * (viewport.width < viewport.height ? 0.5 : 0.6) + 1,
+      );
+      await page.screenshot({ path: testInfo.outputPath(name + ".png") });
+    }
+    await drawer.getByRole("button", { name: "Home", exact: true }).click();
+    await expect(strip).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator('[data-row="marker-size"]')).toBeVisible();
+    await page.touchscreen.tap(viewport.width / 2, viewport.height / 2);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window.buildToolTestState.commands.some(
+            (c) => c.t === "debug.marker.place",
+          ),
+        ),
+      )
+      .toBe(true);
+    await page.getByRole("button", { name: "Cancel tool" }).click();
+    await strip.click();
+    await drawer.getByRole("tab", { name: "Recording" }).click();
+    await drawer
+      .getByRole("button", { name: "Start performance recording" })
+      .click();
+    await strip.click();
+    await page.waitForTimeout(1500);
+    await drawer
+      .getByRole("button", { name: "Stop performance recording" })
+      .click();
+    const log = page.locator(".perf-log__text");
+    const csv = await log.inputValue();
+    expect(csv).toMatch(/^t_s,.*graphics_current/m);
+    await page.locator(".perf-log__actions button").last().click();
+    await strip.click();
+    await drawer.getByRole("button", { name: "Last recording" }).click();
+    await expect(log).toHaveValue(csv);
+    await page.locator(".perf-log__actions button").last().click();
+    await drawer.getByRole("tab", { name: "Traffic" }).click();
+    await settings(false);
+    await expect(drawer).toBeHidden();
+    const stopped = await metrics();
+    await page.waitForTimeout(
+      GAME_CONSTANTS.traffic.debugRefreshIntervalMs * 2,
+    );
+    expect(await metrics()).toBe(stopped);
+  });
+}

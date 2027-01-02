@@ -44,6 +44,7 @@ export interface NewGameMenu {
   setSaveState(canContinue: boolean): void;
   setCityAction(action: CityAction): void;
   setCities(selection: CitySelection, onSelect: (id: string) => void): void;
+  setDeveloperTools(enabled: boolean): void;
   setLocked(locked: boolean): void;
   dispose(): void;
 }
@@ -641,6 +642,13 @@ export function createNewGameMenu(
       selection = next;
       onSelectCity = onSelect;
       updateCityControls();
+    },
+    setDeveloperTools(enabled) {
+      developerTools.hidden = !enabled;
+      if (!enabled) {
+        trafficBenchInput.checked = false;
+        trafficBenchVehiclesSelect.disabled = true;
+      }
     },
     setLocked(locked) {
       menuLocked = locked;

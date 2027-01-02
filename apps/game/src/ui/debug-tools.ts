@@ -5,21 +5,14 @@ import {
   type SimWorkerCommand,
   type WorldBounds,
 } from "@vgdev/shared";
-import type { ActiveToolId } from "./tools/registry";
+import {
+  isDeveloperTool,
+  type ActiveToolId,
+  type DeveloperTool,
+} from "./tools/registry";
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { ChunkMeshSet } from "../streaming/chunk-meshes";
 import { createTrafficBenchPlan } from "../test-scenes/traffic-bench";
-
-type DebugTool = Extract<
-  ActiveToolId,
-  | "home"
-  | "work"
-  | "shop"
-  | "warehouse"
-  | "remove-marker"
-  | "wall"
-  | "traffic-bench"
->;
 
 const wallTypes: readonly EdgeOverrideWallType[] = [
   "auto",
@@ -80,7 +73,7 @@ export function createDebugTools(
   setTrafficBenchSeed(seed: number): void;
   dispose(): void;
 } {
-  let tool: DebugTool | undefined;
+  let tool: DeveloperTool | undefined;
   let markerSize: number = GAME_CONSTANTS.worldFormat.minTripMarkerSize;
   let wallType: EdgeOverrideWallType = "retaining_wall";
   let trafficBenchSize = 128;
@@ -229,7 +222,7 @@ export function createDebugTools(
     trafficBenchStart = undefined;
   };
   const setTool = (nextTool: ActiveToolId | null) => {
-    tool = isDebugTool(nextTool) ? nextTool : undefined;
+    tool = isDeveloperTool(nextTool) ? nextTool : undefined;
     cancel();
   };
   canvas.addEventListener("pointerdown", down);
@@ -286,18 +279,6 @@ export function createDebugTools(
       canvas.removeEventListener("pointercancel", finish);
     },
   };
-}
-
-function isDebugTool(tool: ActiveToolId | null): tool is DebugTool {
-  return (
-    tool === "home" ||
-    tool === "work" ||
-    tool === "shop" ||
-    tool === "warehouse" ||
-    tool === "remove-marker" ||
-    tool === "wall" ||
-    tool === "traffic-bench"
-  );
 }
 
 export function nextWallType(

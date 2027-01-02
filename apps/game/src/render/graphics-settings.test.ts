@@ -8,6 +8,20 @@ import {
 } from "./graphics-settings";
 
 describe("parseGraphicsSettings", () => {
+  it("uses the build default for developer tools and preserves both explicit choices", () => {
+    expect(parseGraphicsSettings({}).settings.developerTools).toBe(
+      import.meta.env.DEV,
+    );
+    for (const developerTools of [false, true]) {
+      const { settings } = parseGraphicsSettings({ developerTools });
+      expect(settings.developerTools).toBe(developerTools);
+      expect(needsReload(DEFAULT_GRAPHICS_SETTINGS, settings)).toBe(false);
+    }
+    expect(parseGraphicsSettings({ developerTools: "on" }).invalidKeys).toEqual(
+      ["developerTools"],
+    );
+  });
+
   it("returns defaults when nothing is stored", () => {
     expect(parseGraphicsSettings(null)).toEqual({
       settings: DEFAULT_GRAPHICS_SETTINGS,

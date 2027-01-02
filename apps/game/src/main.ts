@@ -3,6 +3,7 @@ import "./style.css";
 import "./ui/ui-v4.css";
 import "./ui/hud-v4.css";
 import "./ui/flat-theme.css";
+import "./ui/developer-panel.css";
 import { createPauseMenu, type PauseMenu } from "./ui/pause-menu";
 import { installTownAudio } from "./ui/town-audio";
 import { installUiSounds } from "./ui/ui-sounds";
@@ -79,7 +80,11 @@ import { layerTileColors } from "./render/info-layers/mini-map-field";
 import { createLayerChoice } from "./ui/layer-choice";
 import { createLayersPanel } from "./ui/layers-panel";
 import { createBuildToolsPanel, type BuildToolsPanel } from "./ui/tools/panel";
-import { buildingAssetId, type ActiveToolId } from "./ui/tools/registry";
+import {
+  buildingAssetId,
+  isDeveloperTool,
+  type ActiveToolId,
+} from "./ui/tools/registry";
 import { workerErrorReason } from "./ui/worker-error";
 import { TerrainShadows } from "./render/terrain-shadows";
 import { createMiniMap, type MiniMap } from "./ui/mini-map";
@@ -424,17 +429,23 @@ let graphicsPanel: GraphicsPanel | undefined;
 const perfRecorder = new PerfRecorder();
 let perfRecordingRevision = 0;
 let perfMeta: (() => Record<string, PerfValue>) | undefined;
+function stopPerformanceRecording(show: boolean) {
+  const csv = perfRecorder.stop();
+  perfPanel?.setRecording(false);
+  perfPanel?.showLog(csv);
+  if (!show && perfPanel) perfPanel.dialog.hidden = true;
+}
 const perfPanel =
   isTestMode || waterPreview
     ? undefined
     : createPerfRecordPanel(applicationRoot, uiStrings, () => {
         if (perfRecorder.recording) {
-          perfPanel?.showLog(perfRecorder.stop());
+          stopPerformanceRecording(true);
         } else {
           perfRecordingRevision++;
           perfRecorder.start(performance.now(), perfMeta?.() ?? {});
+          perfPanel?.setRecording(true);
         }
-        perfPanel?.setRecording(perfRecorder.recording);
       });
 if (perfPanel) perfPanel.button.hidden = true;
 overlay.setStatus(UI_STRINGS.en.rendererStarting);
@@ -1308,7 +1319,11 @@ async function startGame(
     };
     trackClientSubscription(client.onWorldDelta(scheduleAutosave));
     // Residents change without chunk edits, so they are saved at a slower pace.
-    demandPanel = createCityDemand(applicationRoot, uiStrings, () => buildTools);
+    demandPanel = createCityDemand(
+      applicationRoot,
+      uiStrings,
+      () => buildTools,
+    );
     let populationSaveTimer: number | undefined;
     trackClientSubscription(
       client.onCitySummary((summary) => {
@@ -1616,9 +1631,15 @@ async function startGame(
     fatalWorkerError = error;
     reportMeshError(error);
   };
+  const developerScene =
+    testScene === "chunk_streaming" && parameters.get("developer") === "1";
+  let developerEnabled = isTestMode
+    ? developerScene
+    : graphicsSettings.developerTools;
   const markerOverlay = meshes
     ? new TripMarkerOverlay(scene, meshes)
     : undefined;
+  markerOverlay?.setVisible(developerEnabled || isTestMode);
   const buildingLayer =
     meshes && isStreaming
       ? new BuildingLayer(
@@ -1753,8 +1774,7 @@ async function startGame(
       trafficLayerState.lanes,
     );
   };
-  const setLaneGraphVisible = (visible: boolean, updateLayer = true) => {
-    if (updateLayer) trafficLayerState.lanes = visible;
+  const setLaneGraphVisible = (visible: boolean) => {
     if (visible === laneGraphVisible) return;
     if (!visible && client.isReady()) {
       client.sendCommand({
@@ -1770,9 +1790,7 @@ async function startGame(
     if (!visible) laneOverlay?.dispose();
     else {
       laneOverlay?.setOrigin(originX, originZ);
-      updateTrafficLaneOverlay();
     }
-    buildTools?.setToggle("road-graph", visible);
   };
   if (laneOverlay) {
     const activeOverlay = laneOverlay;
@@ -1785,7 +1803,7 @@ async function startGame(
         } catch (error) {
           activeOverlay.dispose();
           laneGraphVisible = false;
-          buildTools?.setToggle("road-graph", false);
+          trafficDebugPanel?.resetGraph();
           reportActionError(
             error instanceof Error ? error : new Error(String(error)),
           );
@@ -1803,8 +1821,9 @@ async function startGame(
   }
   let trafficDebugPending = false;
   let lastTrafficDebugRequest = -Infinity;
-  const requestTrafficDebug = (force = false) => {
+  const requestTrafficDebug = () => {
     if (
+      !developerEnabled ||
       !trafficDebugPanel?.isOpen ||
       !liveTraffic ||
       !client.isReady() ||
@@ -1813,9 +1832,8 @@ async function startGame(
       return;
     const now = performance.now();
     if (
-      !force &&
       now - lastTrafficDebugRequest <
-        GAME_CONSTANTS.traffic.debugRefreshIntervalMs
+      GAME_CONSTANTS.traffic.debugRefreshIntervalMs
     )
       return;
     const state = trafficDebugPanel.getState();
@@ -1844,6 +1862,7 @@ async function startGame(
   const unsubscribeTrafficDebug = trackClientSubscription(
     client.onDebugTraffic(({ data }) => {
       trafficDebugPending = false;
+      if (!developerEnabled) return;
       trafficDebugData = data;
       trafficDebugPanel?.update(data);
       markerOverlay?.setMarkers([...data.sources, ...data.targets]);
@@ -2164,6 +2183,19 @@ async function startGame(
   let activeTripIntensity = graphicsSettings.tripIntensity;
   const updateGraphics = (settings: GraphicsSettings) => {
     graphics.apply(settings);
+    if (!isTestMode && developerEnabled !== settings.developerTools) {
+      developerEnabled = settings.developerTools;
+      trafficDebugPanel?.setEnabled(developerEnabled);
+      if (!developerEnabled) {
+        if (buildTools && isDeveloperTool(buildTools.currentTool))
+          buildTools.setCurrentTool(null);
+        if (infoLayers?.definition?.group === "debug")
+          infoLayers.setLayer(undefined);
+        if (!infoLayers?.active) infoWhite?.setEnabled(false);
+        if (perfRecorder.recording) stopPerformanceRecording(false);
+        if (perfPanel) perfPanel.dialog.hidden = true;
+      }
+    }
     if (settings.tripIntensity !== activeTripIntensity) {
       client.sendCommand({ t: "sim.intensity", value: settings.tripIntensity });
       activeTripIntensity = settings.tripIntensity;
@@ -2285,7 +2317,7 @@ async function startGame(
   buildTools =
     tools && roadTools
       ? createBuildToolsPanel(applicationRoot, {
-          graphVisible: laneGraphVisible,
+          onDeveloperTool: (tool) => trafficDebugPanel?.openTool(tool),
           onToolChange: (tool) => {
             if (tool !== null) buildingSelection?.close();
             tools?.cancel();
@@ -2725,9 +2757,7 @@ async function startGame(
               overlay.showNotice(uiStrings.toolComingSoon);
             }
           },
-          onToggle: (_id, enabled) => setLaneGraphVisible(enabled),
           onUnavailable: (reason) => overlay.showNotice(reason),
-          onError: reportActionError,
         })
       : undefined;
   let unsubscribeHistory: (() => void) | undefined;
@@ -3082,22 +3112,28 @@ async function startGame(
     mainMenuButton.root.hidden = background;
   }
 
-  if (testScene === null && !waterPreview && liveTraffic) {
+  if ((testScene === null && !waterPreview && liveTraffic) || developerScene) {
     const reportMode = parameters.get("trafficReport") === "1";
     trafficDebugPanel = createTrafficDebugPanel(applicationRoot, {
-      barStart: perfPanel?.button,
+      enabled: developerEnabled,
+      recording: perfPanel,
+      onError: reportActionError,
+      onTool: (tool) => {
+        if (!developerEnabled || toolsLocked) return;
+        buildTools?.close();
+        buildTools?.setCurrentTool(tool);
+      },
       extra: infoWhite && createInfoWhiteControls(infoWhite, infoLayers),
       initialOpen: reportMode || parameters.get("trafficDebug") === "1",
       initialReportMode: reportMode,
       onChange: (state) => {
-        trafficLayerState = state.layers;
         setLaneGraphVisible(
           state.layers.lanes ||
             state.layers.congestion ||
             state.selectedVehicleId !== undefined,
-          false,
         );
-        markerOverlay?.setVisible(state.layers.markers);
+        trafficLayerState = state.layers;
+        markerOverlay?.setVisible(developerEnabled && state.layers.markers);
         gateOverlay?.setVisible(state.layers.gates);
         try {
           updateTrafficLaneOverlay();
@@ -3106,7 +3142,7 @@ async function startGame(
             error instanceof Error ? error : new Error(String(error)),
           );
         }
-        requestTrafficDebug(true);
+        requestTrafficDebug();
       },
       onReportMode: (enabled) => {
         if (enabled) applicationRoot.dataset.trafficScreenshot = "true";
@@ -3178,7 +3214,7 @@ async function startGame(
         }
       }
       trafficDebugPanel.setSelectedVehicle(selectedId);
-      requestTrafficDebug(true);
+      requestTrafficDebug();
     };
     const handlePointerCancel = () => {
       pointerStart = undefined;
@@ -3190,8 +3226,7 @@ async function startGame(
       canvas.removeEventListener("pointerdown", handlePointerDown);
       canvas.removeEventListener("pointerup", handlePointerUp);
       canvas.removeEventListener("pointercancel", handlePointerCancel);
-      // The Rec button outlives the panel that hosts it.
-      if (perfPanel) applicationRoot.append(perfPanel.button);
+      if (perfRecorder.recording) stopPerformanceRecording(false);
       trafficDebugPanel?.dispose();
       trafficDebugPanel = undefined;
     };
@@ -3925,6 +3960,7 @@ async function startGame(
     }
     lastOverlayUpdate = now;
     overlay.update(renderer.engine.getFps());
+    if (!isTestMode) trafficDebugPanel?.updateFps(renderer.engine.getFps());
   });
 }
 
@@ -4434,9 +4470,11 @@ if (isTestMode || waterPreview) {
       newGameMenu.root.querySelector<HTMLElement>("#settings-menu");
     if (!settings) throw new Error("Settings menu was not found.");
     settingsSection = settings;
+    newGameMenu.setDeveloperTools(graphicsSettings.developerTools);
     graphicsPanel = createGraphicsPanel(settings, graphicsSettings, (next) => {
       saveGraphicsSettings(localStorage, next);
       Object.assign(graphicsSettings, next);
+      newGameMenu?.setDeveloperTools(next.developerTools);
       applyGraphics?.(next);
     });
     if (pwaPanel) graphicsPanel.actions.append(pwaPanel);

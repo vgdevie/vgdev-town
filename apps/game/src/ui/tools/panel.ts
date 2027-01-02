@@ -1,4 +1,4 @@
-/** createBuildToolsPanel: build tool categories, toggles and submenu; emits toolchange events. */
+/** createBuildToolsPanel: build tool categories and submenu; emits toolchange events. */
 import { createIcon, type IconName } from "../icons";
 import {
   BUILDING_CATALOG,
@@ -13,7 +13,9 @@ import {
   buildingToolId,
   type ActiveToolId,
   type CategoryId,
-  type ToggleId,
+  DEVELOPER_TOOLS,
+  isDeveloperTool,
+  type DeveloperTool,
   type ToolLabelKey,
 } from "./registry";
 import { createToolSubmenu, type ToolSubmenuRow } from "./submenu";
@@ -34,7 +36,6 @@ export interface BuildToolsPanel {
   setCurrentTool(tool: ActiveToolId | null): void;
   setSubmenuRows(rows: readonly ToolSubmenuRow[]): void;
   setHistoryRow(row: ToolSubmenuRow): void;
-  setToggle(id: ToggleId, enabled: boolean): void;
   close(): void;
   dispose(): void;
 }
@@ -44,11 +45,9 @@ let lastCategory: CategoryId | null = null;
 export function createBuildToolsPanel(
   container: HTMLElement,
   options: {
-    graphVisible: boolean;
+    onDeveloperTool?(tool: DeveloperTool): void;
     onToolChange(tool: ActiveToolId | null): void;
-    onToggle(id: ToggleId, enabled: boolean): void;
     onUnavailable(reason: string): void;
-    onError(error: Error): void;
   },
 ): BuildToolsPanel {
   const strings = navigator.language.toLowerCase().startsWith("ru")
@@ -60,7 +59,6 @@ export function createBuildToolsPanel(
     terrainTitle: strings.terrainTitle,
     demolishTitle: strings.demolishTitle,
     eyedropperTitle: strings.eyedropperTitle,
-    debugTitle: strings.debugTitle,
     toolRaise: strings.toolRaise,
     buildToolLower: strings.buildToolLower,
     toolSmooth: strings.toolSmooth,
@@ -70,22 +68,8 @@ export function createBuildToolsPanel(
     debugShop: strings.debugShop,
     debugWarehouse: strings.debugWarehouse,
     debugRemoveMarker: strings.debugRemoveMarker,
-    debugMarkerSize: strings.debugMarkerSize,
-    debugMarkerSizeDecrease: strings.debugMarkerSizeDecrease,
-    debugMarkerSizeIncrease: strings.debugMarkerSizeIncrease,
-    debugMarkerSizeMinimum: strings.debugMarkerSizeMinimum,
-    debugMarkerSizeMaximum: strings.debugMarkerSizeMaximum,
     debugWallType: strings.debugWallType,
-    debugWallAuto: strings.debugWallAuto,
-    debugWallRetaining: strings.debugWallRetaining,
-    debugWallCliff: strings.debugWallCliff,
-    debugWallQuay: strings.debugWallQuay,
-    debugWallTypePrevious: strings.debugWallTypePrevious,
-    debugWallTypeNext: strings.debugWallTypeNext,
     debugTrafficBench: strings.debugTrafficBench,
-    debugTrafficBenchSize: strings.debugTrafficBenchSize,
-    debugTrafficBenchVehicles: strings.debugTrafficBenchVehicles,
-    debugTrafficBenchSeed: strings.debugTrafficBenchSeed,
     zonesTitle: strings.zonesTitle,
     zoneLogistics: strings.zoneLogistics,
     zoneMixed: strings.zoneMixed,
@@ -102,7 +86,6 @@ export function createBuildToolsPanel(
     zoneModeLabel: strings.zoneModeLabel,
     zoneModeZones: strings.zoneModeZones,
     zoneModeManual: strings.zoneModeManual,
-    buildToolRoadGraph: strings.buildToolRoadGraph,
   };
   const root = document.createElement("section");
   root.className = "build-tools";
@@ -166,10 +149,6 @@ export function createBuildToolsPanel(
   let manualZoneSelection: ActiveToolId | undefined;
   let toolRows: readonly ToolSubmenuRow[] = [];
   let historyRow: ToolSubmenuRow | undefined;
-  const toggleValues: Record<ToggleId, boolean> = {
-    "road-graph": options.graphVisible,
-  };
-  const toggleButtons = new Map<ToggleId, HTMLButtonElement>();
   const shieldPointers = new Set<number>();
   let manualPlacement = false;
   let pendingClose = false;
@@ -210,10 +189,6 @@ export function createBuildToolsPanel(
     }
     return entry;
   };
-  const setToggle = (id: ToggleId, enabled: boolean) => {
-    toggleValues[id] = enabled;
-    toggleButtons.get(id)?.setAttribute("aria-pressed", String(enabled));
-  };
   const renderSubmenuRows = () => {
     submenu.setRows(historyRow ? [...toolRows, historyRow] : toolRows);
   };
@@ -239,7 +214,7 @@ export function createBuildToolsPanel(
         parent: buildingFolder(building?.category) ?? "zones",
       };
     }
-    const entry = TOOL_REGISTRY.find(
+    const entry = [...TOOL_REGISTRY, ...DEVELOPER_TOOLS].find(
       (item) => item.kind === "tool" && item.id === tool,
     );
     if (!entry || entry.kind !== "tool") {
@@ -415,7 +390,6 @@ export function createBuildToolsPanel(
     zoneModeControl.hidden =
       currentCategory !== "zones" || manualZoneSelection !== undefined;
     zoneModeSwitch.checked = !manualPlacement;
-    toggleButtons.clear();
     grid.dataset.category = manualZoneSelection
       ? "buildings"
       : (currentCategory ?? "root");
@@ -453,20 +427,6 @@ export function createBuildToolsPanel(
           currentCategory = entry.id;
           lastCategory = currentCategory;
           render();
-        });
-      } else if (entry.kind === "toggle") {
-        button.setAttribute("aria-pressed", String(toggleValues[entry.id]));
-        toggleButtons.set(entry.id, button);
-        button.addEventListener("click", () => {
-          const enabled = !toggleValues[entry.id];
-          try {
-            options.onToggle(entry.id, enabled);
-            setToggle(entry.id, enabled);
-          } catch (error) {
-            options.onError(
-              error instanceof Error ? error : new Error(String(error)),
-            );
-          }
         });
       } else {
         const selectedBuilding = buildingAssetId(currentTool);
@@ -534,6 +494,10 @@ export function createBuildToolsPanel(
       return;
     }
     if (currentTool === null) return;
+    if (isDeveloperTool(currentTool)) {
+      options.onDeveloperTool?.(currentTool);
+      return;
+    }
     currentCategory = toolDetails(currentTool).parent;
     lastCategory = currentCategory;
     open();
@@ -591,7 +555,6 @@ export function createBuildToolsPanel(
       historyRow = row;
       renderSubmenuRows();
     },
-    setToggle,
     close,
     dispose() {
       document.removeEventListener("keydown", keydown);

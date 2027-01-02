@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { LoadPhaseEvent, WorkerToMainMessage } from "@vgdev/shared";
 import { GAME_CONSTANTS } from "../../../packages/shared/constants";
 import { MENU_PLANET } from "../../../packages/shared/src/menu-planet";
-import { enterPreparedCity } from "./render-helpers";
+import { enableDeveloperTools, enterPreparedCity } from "./render-helpers";
 
 async function storeLegacyAutosave(page: Page, preset: "plain" | "islands") {
   await page.evaluate(
@@ -80,6 +80,7 @@ async function openSettingsGroup(page: Page, name: string): Promise<void> {
 }
 
 test("new game menu renders and validates seed @ui", async ({ page }) => {
+  await enableDeveloperTools(page);
   await page.goto("/");
 
   const menu = page.locator("#new-game-menu");
@@ -206,6 +207,7 @@ for (const [size, seed, target] of [
         },
       });
     });
+    await enableDeveloperTools(page);
     await page.goto("/");
     await openNewMap(page);
     await page.locator("#map-size").selectOption(size);
@@ -395,6 +397,7 @@ test("performance recording includes streaming and frame diagnostics @ui", async
   page,
 }) => {
   test.setTimeout(120_000);
+  await enableDeveloperTools(page);
   await page.goto("/");
   await openNewMap(page);
   await page.locator("#map-size").selectOption("128");
@@ -639,6 +642,7 @@ test("world loading progress advances before the first ready frame @ui", async (
       return original.call(this, message, ...args);
     };
   });
+  await enableDeveloperTools(page);
   await page.goto("/");
   await openNewMap(page);
   const name = page.locator("#city-name-input");
@@ -840,6 +844,7 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   page,
 }) => {
   test.setTimeout(180_000);
+  await enableDeveloperTools(page);
   await page.goto("/");
   await openNewMap(page);
   await page.locator("#seed-input").fill("42");
@@ -852,11 +857,9 @@ test("autosaved city can be reopened from its slot after returning to menu @ui",
   await tools.getByRole("button", { name: "Terrain", exact: true }).click();
   await tools.getByRole("button", { name: "Raise", exact: true }).click();
   await page.locator(".game-canvas").click({ position: { x: 400, y: 300 } });
-  await page.locator(".build-tools__current").click();
-  await tools.locator(".build-tools__back").click();
-  await tools.locator(".build-tools__back").click();
-  await tools.getByRole("button", { name: "Debug", exact: true }).click();
-  await tools.getByRole("button", { name: "Home", exact: true }).click();
+  await page.locator(".traffic-debug__toggle").click();
+  await page.getByRole("tab", { name: "Markers" }).click();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.locator(".game-canvas").click({ position: { x: 450, y: 300 } });
   await page.locator("#main-menu").click();
   await page.locator(".pause-menu__main-menu").click();

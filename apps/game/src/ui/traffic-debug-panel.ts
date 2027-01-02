@@ -1,9 +1,11 @@
-/** createTrafficDebugPanel: traffic layer toggles, statistics and selected vehicle details. */
+/** createTrafficDebugPanel: developer drawer, traffic layers, statistics and selected vehicle details. */
 import {
   GAME_CONSTANTS,
   type TrafficDebugData,
   type TrafficFrameStats,
 } from "@vgdev/shared";
+import { DEVELOPER_TOOLS, type DeveloperTool } from "./tools/registry";
+import type { PerfRecordPanel } from "./perf-record-panel";
 import { UI_STRINGS } from "./strings";
 
 export interface TrafficDebugLayers {
@@ -22,6 +24,10 @@ export interface TrafficDebugState {
 export interface TrafficDebugPanel {
   readonly root: HTMLElement;
   readonly isOpen: boolean;
+  setEnabled(enabled: boolean): void;
+  openTool(tool: DeveloperTool): void;
+  updateFps(fps: number): void;
+  resetGraph(): void;
   getState(): TrafficDebugState;
   setSelectedVehicle(vehicleId: string | undefined): void;
   update(data: TrafficDebugData): void;
@@ -32,9 +38,10 @@ export interface TrafficDebugPanel {
 interface TrafficDebugPanelOptions {
   initialOpen?: boolean;
   initialReportMode?: boolean;
-  /** Extra button placed in the same row, before the panel toggle. */
-  barStart?: HTMLElement | undefined;
-  /** Extra controls placed under the layer buttons. */
+  enabled?: boolean;
+  recording?: PerfRecordPanel | undefined;
+  onTool?(tool: DeveloperTool): void;
+  onError?(error: Error): void;
   extra?: HTMLElement | undefined;
   onChange(state: TrafficDebugState): void;
   onReportMode(enabled: boolean): void;
@@ -59,18 +66,25 @@ export function createTrafficDebugPanel(
   const root = document.createElement("section");
   root.className = "traffic-debug";
   root.dataset.testid = "traffic-debug-panel";
-  root.setAttribute("aria-label", strings.trafficDebugTitle);
+  root.setAttribute("aria-label", strings.newGameDeveloperTools);
+  root.hidden = options.enabled === false;
 
   const toggle = document.createElement("button");
   toggle.className = "traffic-debug__toggle";
   toggle.type = "button";
-  toggle.textContent = strings.trafficDebugTitle;
-  toggle.setAttribute("aria-label", strings.trafficDebugToggle);
-  toggle.setAttribute("aria-expanded", String(options.initialOpen ?? false));
+  const fps = document.createElement("span");
+  const cars = document.createElement("span");
+  const duration = document.createElement("span");
+  fps.textContent = "— FPS";
+  cars.textContent = "— " + strings.developerVehicles;
+  duration.textContent = "— ms";
+  toggle.append(fps, cars, duration);
+  toggle.setAttribute("aria-label", strings.newGameDeveloperTools);
+  toggle.setAttribute("aria-controls", "developer-drawer");
 
   const panel = document.createElement("div");
   panel.className = "traffic-debug__panel";
-  panel.hidden = !(options.initialOpen ?? false);
+  panel.id = "developer-drawer";
 
   const header = document.createElement("header");
   header.className = "traffic-debug__header";
@@ -87,7 +101,7 @@ export function createTrafficDebugPanel(
   layers.className = "traffic-debug__layers";
   layers.setAttribute("aria-label", strings.trafficDebugTitle);
   const layerLabels: Record<LayerKey, string> = {
-    lanes: strings.trafficDebugLayerLanes,
+    lanes: strings.buildToolRoadGraph,
     congestion: strings.trafficDebugLayerCongestion,
     markers: strings.trafficDebugLayerMarkers,
     gates: strings.trafficDebugLayerGates,
@@ -103,6 +117,7 @@ export function createTrafficDebugPanel(
     selectedVehicleId: undefined,
   };
 
+  const layerButtons = new Map<LayerKey, HTMLButtonElement>();
   for (const key of layerKeys) {
     const button = document.createElement("button");
     button.className = "traffic-debug__layer";
@@ -112,9 +127,17 @@ export function createTrafficDebugPanel(
     button.setAttribute("aria-pressed", String(state.layers[key]));
     button.addEventListener("click", () => {
       state.layers[key] = !state.layers[key];
+      try {
+        options.onChange(getState());
+      } catch (error) {
+        state.layers[key] = !state.layers[key];
+        options.onError?.(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+      }
       button.setAttribute("aria-pressed", String(state.layers[key]));
-      options.onChange(getState());
     });
+    layerButtons.set(key, button);
     layers.append(button);
   }
 
@@ -179,12 +202,84 @@ export function createTrafficDebugPanel(
     stats.append(item);
   }
 
-  panel.append(header, layers, hint, selection, stats);
-  if (options.extra) layers.after(options.extra);
+  const sections = {
+    traffic: document.createElement("div"),
+    markers: document.createElement("div"),
+    scene: document.createElement("div"),
+    recording: document.createElement("div"),
+  };
+  type Tab = keyof typeof sections;
+  const tabs = document.createElement("div");
+  tabs.className = "developer-tabs";
+  tabs.setAttribute("role", "tablist");
   const bar = document.createElement("div");
   bar.className = "traffic-debug__bar";
-  if (options.barStart) bar.append(options.barStart);
   bar.append(toggle);
+  const recording = options.recording;
+  if (recording) {
+    recording.lastLog.textContent = strings.developerLastLog;
+    sections.recording.append(recording.lastLog);
+  }
+  sections.traffic.append(header, layers, hint, selection, stats);
+  for (const tool of DEVELOPER_TOOLS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = strings[tool.labelKey];
+    button.dataset.toolId = tool.id;
+    button.addEventListener("click", () => {
+      showTab(active, false);
+      options.onTool?.(tool.id);
+    });
+    sections[tool.id === "traffic-bench" ? "scene" : "markers"].append(button);
+  }
+  if (options.extra) sections.scene.append(options.extra);
+  let active: Tab = "traffic";
+  const buttons = new Map<Tab, HTMLButtonElement>();
+  function showTab(tab: Tab, open: boolean) {
+    active = tab;
+    panel.hidden = !open;
+    panel.scrollTop = 0;
+    toggle.setAttribute("aria-expanded", String(open));
+    state.open = open && tab === "traffic" && !root.hidden;
+    for (const [id, button] of buttons) {
+      button.setAttribute("aria-selected", String(tab === id));
+      button.tabIndex = tab === id ? 0 : -1;
+      sections[id].hidden = tab !== id;
+    }
+    if (recording) {
+      if (open && tab === "recording")
+        sections.recording.prepend(recording.button);
+      else bar.append(recording.button);
+    }
+    if (!state.open && reportModeEnabled) reportMode.click();
+    options.onChange(getState());
+  }
+  panel.append(tabs);
+  for (const id of Object.keys(sections) as Tab[]) {
+    if (!recording && id === "recording") continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "tab");
+    button.textContent = strings.developerTabs[id];
+    button.setAttribute("aria-controls", "developer-" + id);
+    button.addEventListener("click", () => showTab(id, true));
+    button.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      const ids = [...buttons.keys()];
+      const delta = event.key === "ArrowRight" ? 1 : -1;
+      const next = ids[(ids.indexOf(id) + delta + ids.length) % ids.length];
+      showTab(next, true);
+      buttons.get(next)?.focus();
+    });
+    tabs.append(button);
+    buttons.set(id, button);
+    const section = sections[id];
+    section.id = "developer-" + id;
+    section.setAttribute("role", "tabpanel");
+    section.setAttribute("aria-label", strings.developerTabs[id]);
+    panel.append(section);
+  }
   root.append(panel, bar);
   container.append(root);
 
@@ -239,12 +334,7 @@ export function createTrafficDebugPanel(
     options.onChange(getState());
   };
 
-  toggle.addEventListener("click", () => {
-    state.open = !state.open;
-    panel.hidden = !state.open;
-    toggle.setAttribute("aria-expanded", String(state.open));
-    options.onChange(getState());
-  });
+  toggle.addEventListener("click", () => showTab(active, panel.hidden));
   reportMode.addEventListener("click", () => {
     reportModeEnabled = !reportModeEnabled;
     root.dataset.reportMode = String(reportModeEnabled);
@@ -252,15 +342,39 @@ export function createTrafficDebugPanel(
     options.onReportMode(reportModeEnabled);
   });
 
-  if (options.initialReportMode) {
+  showTab(active, !root.hidden && !!options.initialOpen);
+  if (!root.hidden && options.initialReportMode) {
     reportMode.click();
   }
-  options.onChange(getState());
 
   return {
     root,
+    setEnabled(enabled) {
+      if (root.hidden === !enabled) return;
+      root.hidden = !enabled;
+      if (!enabled) {
+        state.selectedVehicleId = undefined;
+        renderSelection();
+        for (const [key, button] of layerButtons) {
+          state.layers[key] = key === "markers";
+          button.setAttribute("aria-pressed", String(state.layers[key]));
+        }
+      }
+      showTab("traffic", false);
+    },
+    resetGraph() {
+      state.layers.lanes = false;
+      layerButtons.get("lanes")?.setAttribute("aria-pressed", "false");
+    },
+    openTool(tool) {
+      if (!root.hidden)
+        showTab(tool === "traffic-bench" ? "scene" : "markers", true);
+    },
+    updateFps(value) {
+      if (!root.hidden) fps.textContent = Math.round(value) + " FPS";
+    },
     get isOpen() {
-      return state.open;
+      return !root.hidden && state.open;
     },
     getState,
     setSelectedVehicle,
@@ -285,10 +399,14 @@ export function createTrafficDebugPanel(
       renderSelection(data.selectedVehicle ?? undefined);
     },
     updateFrame(tick, count, stats) {
+      if (root.hidden) return;
       const now = performance.now();
       if (now - lastFrameUpdate < GAME_CONSTANTS.debug.overlayRefreshIntervalMs)
         return;
       lastFrameUpdate = now;
+      cars.textContent =
+        count.toLocaleString() + " " + strings.developerVehicles;
+      if (stats) duration.textContent = stats.tickMs.average.toFixed(2) + " ms";
       statValues.get("activeVehicles")!.textContent = count.toLocaleString();
       statValues.get("simulationTick")!.textContent = tick.toLocaleString();
       if (stats) {

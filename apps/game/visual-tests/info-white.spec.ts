@@ -1,3 +1,4 @@
+import { enableDeveloperTools } from "./render-helpers";
 /** White world of information layers: gradient snapshots and leaving it again. */
 import { expect, test, type Page } from "@playwright/test";
 
@@ -44,6 +45,7 @@ test("the debug switch enters and leaves the white world @ui @chunks", async ({
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
+  await enableDeveloperTools(page);
   await page.goto("/?map=128&preset=river-valley&seed=0");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
@@ -51,6 +53,7 @@ test("the debug switch enters and leaves the white world @ui @chunks", async ({
     { timeout: 90_000 },
   );
   await page.locator(".traffic-debug__toggle").click();
+  await page.getByRole("tab", { name: "Scene" }).click();
   const toggle = page.getByTestId("info-white-toggle");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");

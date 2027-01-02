@@ -12,6 +12,12 @@ test.setTimeout(120000);
 test("inspection is silent, the panel resets, and the eyedropper selects a built road @ui", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "vgdev.graphics-settings",
+      JSON.stringify({ developerTools: false }),
+    ),
+  );
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
   await expect(page.locator(".world-loading")).toBeHidden({ timeout: 60000 });
   await page.touchscreen.tap(195, 600);

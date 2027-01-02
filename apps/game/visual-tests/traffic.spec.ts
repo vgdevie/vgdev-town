@@ -3,7 +3,10 @@ import type {
   MainToSimWorkerMessage,
   WorkerToMainMessage,
 } from "@vgdev/shared";
-import { waitForNextRenderedFrame } from "./render-helpers";
+import {
+  enableDeveloperTools,
+  waitForNextRenderedFrame,
+} from "./render-helpers";
 
 test("loaded routes already contain traffic and HUD controls pause and resume the clock @traffic @ui", async ({
   page,
@@ -139,6 +142,7 @@ test("traffic debug layers and screenshot mode use Worker data @traffic @ui", as
       },
     });
   });
+  await enableDeveloperTools(page);
   await page.goto("/?map=128&preset=plain&seed=42&trafficDebug=1");
   await expect(page.locator("#app")).toHaveAttribute(
     "data-world-status",
@@ -146,9 +150,9 @@ test("traffic debug layers and screenshot mode use Worker data @traffic @ui", as
     { timeout: 90000 },
   );
 
-  const panel = page.getByRole("region", { name: "Traffic debug" });
+  const panel = page.getByRole("region", { name: "Developer tools" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Lanes" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Road graph" })).toBeVisible();
   await expect(panel.locator(".traffic-debug__stat").first()).toContainText(
     "Vehicles",
   );
@@ -196,7 +200,7 @@ test("traffic debug layers and screenshot mode use Worker data @traffic @ui", as
       ),
     )
     .toBe(true);
-  await panel.getByRole("button", { name: "Lanes" }).click();
+  await panel.getByRole("button", { name: "Road graph" }).click();
   await expect
     .poll(() =>
       page.evaluate(() =>

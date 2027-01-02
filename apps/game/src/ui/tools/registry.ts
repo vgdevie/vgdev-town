@@ -1,4 +1,4 @@
-/** TOOL_REGISTRY: build tool categories, tools and toggles with ids, including building tools. */
+/** TOOL_REGISTRY: build tool categories, tools with ids, including building tools. */
 import type { RoadProfileId } from "@vgdev/shared";
 import type { IconName } from "../icons";
 
@@ -8,7 +8,6 @@ export type ToolLabelKey =
   | "terrainTitle"
   | "demolishTitle"
   | "eyedropperTitle"
-  | "debugTitle"
   | "toolRaise"
   | "buildToolLower"
   | "toolSmooth"
@@ -18,22 +17,8 @@ export type ToolLabelKey =
   | "debugShop"
   | "debugWarehouse"
   | "debugRemoveMarker"
-  | "debugMarkerSize"
-  | "debugMarkerSizeDecrease"
-  | "debugMarkerSizeIncrease"
-  | "debugMarkerSizeMinimum"
-  | "debugMarkerSizeMaximum"
   | "debugWallType"
-  | "debugWallAuto"
-  | "debugWallRetaining"
-  | "debugWallCliff"
-  | "debugWallQuay"
-  | "debugWallTypePrevious"
-  | "debugWallTypeNext"
   | "debugTrafficBench"
-  | "debugTrafficBenchSize"
-  | "debugTrafficBenchVehicles"
-  | "debugTrafficBenchSeed"
   | "zonesTitle"
   | "zoneLogistics"
   | "zoneMixed"
@@ -49,11 +34,10 @@ export type ToolLabelKey =
   | FolderId
   | "zoneModeLabel"
   | "zoneModeZones"
-  | "zoneModeManual"
-  | "buildToolRoadGraph";
+  | "zoneModeManual";
 
 type FolderId = keyof typeof import("../strings").UI_STRINGS.en.toolFolders;
-type ToolCategoryId = "roads" | "terrain" | "debug" | "zones" | FolderId;
+type ToolCategoryId = "roads" | "terrain" | "zones" | FolderId;
 function folder<
   const Id extends FolderId,
   const Parent extends ToolCategoryId | null,
@@ -88,7 +72,7 @@ interface ToolDefinition {
   parent: ToolCategoryId | null;
   icon: IconName;
   labelKey: ToolLabelKey;
-  kind: "category" | "tool" | "toggle";
+  kind: "category" | "tool";
 }
 
 export const TOOL_REGISTRY = [
@@ -150,13 +134,6 @@ export const TOOL_REGISTRY = [
     icon: "eyedropper",
     labelKey: "eyedropperTitle",
     kind: "tool",
-  },
-  {
-    id: "debug",
-    parent: null,
-    icon: "debug",
-    labelKey: "debugTitle",
-    kind: "category",
   },
   {
     id: "dirt",
@@ -316,71 +293,71 @@ export const TOOL_REGISTRY = [
   folder("special", "zones", "warehouse"),
   folder("plants", "nature", "leaf"),
   folder("surfaces", "nature", "layers"),
+] as const satisfies readonly ToolDefinition[];
+
+export const DEVELOPER_TOOLS = [
   {
     id: "home",
-    parent: "debug",
+    parent: null,
     icon: "home",
     labelKey: "debugHome",
     kind: "tool",
   },
   {
     id: "work",
-    parent: "debug",
+    parent: null,
     icon: "work",
     labelKey: "debugWork",
     kind: "tool",
   },
   {
     id: "shop",
-    parent: "debug",
+    parent: null,
     icon: "shop",
     labelKey: "debugShop",
     kind: "tool",
   },
   {
     id: "warehouse",
-    parent: "debug",
+    parent: null,
     icon: "warehouse",
     labelKey: "debugWarehouse",
     kind: "tool",
   },
   {
     id: "remove-marker",
-    parent: "debug",
+    parent: null,
     icon: "remove-marker",
     labelKey: "debugRemoveMarker",
     kind: "tool",
   },
   {
     id: "wall",
-    parent: "debug",
+    parent: null,
     icon: "wall",
     labelKey: "debugWallType",
     kind: "tool",
   },
   {
     id: "traffic-bench",
-    parent: "debug",
+    parent: null,
     icon: "graph",
     labelKey: "debugTrafficBench",
     kind: "tool",
-  },
-  {
-    id: "road-graph",
-    parent: "debug",
-    icon: "graph",
-    labelKey: "buildToolRoadGraph",
-    kind: "toggle",
   },
 ] as const satisfies readonly ToolDefinition[];
 
 type RegistryEntry = (typeof TOOL_REGISTRY)[number];
 
 export type CategoryId = Extract<RegistryEntry, { kind: "category" }>["id"];
-export type ToggleId = Extract<RegistryEntry, { kind: "toggle" }>["id"];
+export type DeveloperTool = (typeof DEVELOPER_TOOLS)[number]["id"];
+export function isDeveloperTool(id: ActiveToolId | null): id is DeveloperTool {
+  return DEVELOPER_TOOLS.some((tool) => tool.id === id);
+}
 /** Tools generated from the approved building catalog: `building:<assetId>`. */
 export type BuildingToolId = `building:${string}`;
 export type ActiveToolId =
+  | DeveloperTool
   | Extract<RegistryEntry, { kind: "tool" }>["id"]
   | "flatten"
   | "erase"

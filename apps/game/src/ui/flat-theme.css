@@ -379,7 +379,6 @@ body .tool-submenu .tool-submenu__label {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 .build-tools__grid[data-category="root"] .build-tools__item,
-.build-tools__grid[data-category="debug"] .build-tools__item,
 .build-tools__grid[data-category="roads"] .build-tools__item,
 .build-tools__grid[data-category="terrain"] .build-tools__item {
   height: auto;

@@ -199,6 +199,7 @@ export function createGraphicsPanel(
     })),
     (value) => Number(value),
   );
+  addCheckbox("developerTools", strings.newGameDeveloperTools);
   addCheckbox("chunkBorders", strings.graphicsChunkBorders);
   addCheckbox("shadows", strings.graphicsShadows);
   addSelect(

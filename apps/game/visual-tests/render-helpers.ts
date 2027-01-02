@@ -21,3 +21,14 @@ export async function enterPreparedCity(page: Page): Promise<void> {
     timeout: 30_000,
   });
 }
+
+/** Exercise developer UI in production previews as well as Vite dev builds. */
+export async function enableDeveloperTools(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("vgdev.graphics-settings"))
+      localStorage.setItem(
+        "vgdev.graphics-settings",
+        JSON.stringify({ developerTools: true }),
+      );
+  });
+}

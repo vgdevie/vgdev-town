@@ -1,3 +1,4 @@
+import { enableDeveloperTools } from "./render-helpers";
 import { expect, test, type Page } from "@playwright/test";
 
 const orientations = {
@@ -12,6 +13,7 @@ const houses = [
 
 /** A real city with two houses placed by hand around the centre of the view. */
 async function openCity(page: Page, prepare = false) {
+  await enableDeveloperTools(page);
   await page.goto("/?map=128&preset=plain&seed=0&trees=0");
   await expect(
     page.getByRole("button", { name: "Tools", exact: true }),
@@ -140,7 +142,11 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
     await expect(card.locator('[data-row="residents-capacity"]')).toContainText(
       "Capacity",
     );
+    const strip = (await page.locator(".traffic-debug__bar").boundingBox())!;
+    const demand = (await page.locator(".city-demand").boundingBox())!;
+    expect(demand.y + demand.height).toBeLessThanOrEqual(strip.y);
     const box = (await card.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(strip.y);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     if (orientation === "portrait") {
@@ -159,6 +165,8 @@ for (const [orientation, viewport] of Object.entries(orientations)) {
     await card.locator('[data-row="origin"]').click();
     const legend = page.locator(".layers__card");
     await expect(legend).toHaveAttribute("data-layer-id", "zones");
+    const layerBox = (await legend.boundingBox())!;
+    expect(layerBox.y + layerBox.height).toBeLessThanOrEqual(strip.y);
     await expect(card.locator(".building-card__body")).toBeHidden();
     await expect(title).toHaveText(second.name);
     await page.screenshot({

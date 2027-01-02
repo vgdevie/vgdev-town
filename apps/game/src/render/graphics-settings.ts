@@ -17,6 +17,7 @@ export interface GraphicsSettings {
   naturalColorCorrection: boolean;
   textureFilter: TextureFilter;
   anisotropy: number;
+  developerTools: boolean;
   chunkBorders: boolean;
   shadows: boolean;
   shadowMapSize: number;
@@ -46,6 +47,7 @@ export const DEFAULT_GRAPHICS_SETTINGS: Readonly<GraphicsSettings> =
     naturalColorCorrection: true,
     textureFilter: "pixel",
     anisotropy: GAME_CONSTANTS.graphics.defaultAnisotropyLevel,
+    developerTools: import.meta.env.DEV,
     chunkBorders: false,
     shadows: true,
     shadowMapSize: GAME_CONSTANTS.graphics.shadowMapSize,
@@ -89,6 +91,7 @@ const validators: {
   textureFilter: (value) => value === "pixel" || value === "smooth",
   anisotropy: (value) =>
     typeof value === "number" && ANISOTROPY_LEVELS.includes(value),
+  developerTools: (value) => typeof value === "boolean",
   chunkBorders: (value) => typeof value === "boolean",
   shadows: (value) => typeof value === "boolean",
   shadowMapSize: (value) =>

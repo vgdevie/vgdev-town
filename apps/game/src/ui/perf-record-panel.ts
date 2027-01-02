@@ -2,15 +2,13 @@
 import { UI_STRINGS } from "./strings";
 
 type Strings = Readonly<
-  Record<
-    Extract<keyof (typeof UI_STRINGS)["en"], `perf${string}`>,
-    string
-  >
+  Record<Extract<keyof (typeof UI_STRINGS)["en"], `perf${string}`>, string>
 >;
 
 export interface PerfRecordPanel {
   readonly button: HTMLButtonElement;
   readonly dialog: HTMLElement;
+  readonly lastLog: HTMLButtonElement;
   setRecording(recording: boolean): void;
   showLog(csv: string): void;
   dispose(): void;
@@ -27,6 +25,13 @@ export function createPerfRecordPanel(
   button.className = "perf-record-button";
   button.addEventListener("click", onToggle);
 
+  const lastLog = document.createElement("button");
+  lastLog.type = "button";
+  lastLog.disabled = true;
+  lastLog.addEventListener("click", () => {
+    dialog.hidden = false;
+    text.scrollTop = 0;
+  });
   const dialog = document.createElement("section");
   dialog.className = "perf-log";
   dialog.setAttribute("role", "dialog");
@@ -65,14 +70,13 @@ export function createPerfRecordPanel(
       fallback();
       return;
     }
-    navigator.clipboard.writeText(text.value).then(
-      () => (status.textContent = strings.perfLogCopied),
-      fallback,
-    );
+    navigator.clipboard
+      .writeText(text.value)
+      .then(() => (status.textContent = strings.perfLogCopied), fallback);
   });
   close.addEventListener("click", () => {
     dialog.hidden = true;
-    text.value = "";
+    status.textContent = "";
   });
 
   container.append(button, dialog);
@@ -80,6 +84,7 @@ export function createPerfRecordPanel(
   const panel: PerfRecordPanel = {
     button,
     dialog,
+    lastLog,
     setRecording(recording) {
       button.textContent = recording
         ? `■ ${strings.perfRecordStop}`
@@ -91,6 +96,7 @@ export function createPerfRecordPanel(
       button.setAttribute("aria-pressed", String(recording));
     },
     showLog(csv) {
+      lastLog.disabled = false;
       text.value = csv;
       status.textContent = "";
       dialog.hidden = false;
@@ -99,6 +105,7 @@ export function createPerfRecordPanel(
     dispose() {
       button.remove();
       dialog.remove();
+      lastLog.remove();
     },
   };
   panel.setRecording(false);

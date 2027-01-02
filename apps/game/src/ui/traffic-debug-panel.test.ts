@@ -52,6 +52,29 @@ const debugData: TrafficDebugData = {
 };
 
 describe("traffic debug panel", () => {
+  it("clears the selected car, layers and report mode on disable", () => {
+    const onReportMode = vi.fn();
+    const panel = createTrafficDebugPanel(document.body, {
+      initialOpen: true,
+      initialReportMode: true,
+      onChange: vi.fn(),
+      onReportMode,
+    });
+    panel.setSelectedVehicle("42");
+    panel.root
+      .querySelector<HTMLButtonElement>('[data-layer="lanes"]')!
+      .click();
+    panel.setEnabled(false);
+    expect(panel.root.hidden).toBe(true);
+    expect(panel.isOpen).toBe(false);
+    expect(panel.getState().selectedVehicleId).toBeUndefined();
+    expect(panel.getState().layers.lanes).toBe(false);
+    expect(onReportMode).toHaveBeenLastCalledWith(false);
+    panel.setEnabled(true);
+    expect(panel.isOpen).toBe(false);
+    panel.dispose();
+  });
+
   it("reports layer, selection, and counter updates", () => {
     const onChange = vi.fn();
     const panel = createTrafficDebugPanel(document.body, {

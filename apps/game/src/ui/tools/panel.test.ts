@@ -36,11 +36,8 @@ describe("build tool selection", () => {
   });
   it("shows all zone subtypes together and selects zone marking by default", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     const toggle = panel.root.querySelector<HTMLButtonElement>(
       ".build-tools__toggle",
@@ -112,11 +109,8 @@ describe("build tool selection", () => {
 
   it("opens the matching catalog in manual mode and keeps service buildings accessible", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     panel.root
       .querySelector<HTMLButtonElement>(".build-tools__toggle")
@@ -166,11 +160,8 @@ describe("build tool selection", () => {
 
   it("keeps demolition and the eyedropper outside the panel and hides them while it is open", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     const quickTools = panel.root.querySelector<HTMLElement>(
       ".build-tools__quick-tools",
@@ -201,11 +192,8 @@ describe("build tool selection", () => {
   });
   it("hides quick tools and shifts submenu when a tool is active", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     panel.root
       .querySelector<HTMLButtonElement>(
@@ -223,11 +211,8 @@ describe("build tool selection", () => {
   });
   it("returns to the root after selecting and cancelling a tool, including the eyedropper", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     const toggle = panel.root.querySelector<HTMLButtonElement>(
       ".build-tools__toggle",
@@ -256,11 +241,8 @@ describe("build tool selection", () => {
   it("resets the selected tool and reports the change through the event and callback", () => {
     const onToolChange = vi.fn();
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange,
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     const events: (string | null)[] = [];
     panel.root.addEventListener(TOOL_CHANGE_EVENT, (event) => {
@@ -292,11 +274,8 @@ describe("build tool selection", () => {
 
   it("reopens the selected tool category even after visiting a different one", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     panel.setCurrentTool("street");
     const current = panel.root.querySelector<HTMLButtonElement>(
@@ -308,7 +287,7 @@ describe("build tool selection", () => {
     );
     panel.root.querySelector<HTMLButtonElement>(".build-tools__back")?.click();
     panel.root
-      .querySelector<HTMLButtonElement>('[data-tool-id="debug"]')
+      .querySelector<HTMLButtonElement>('[data-tool-id="nature"]')
       ?.click();
     current?.click();
     current?.click();
@@ -327,11 +306,8 @@ describe("build tool selection", () => {
 
   it("keeps the common history row when tool phases change", () => {
     const panel = createBuildToolsPanel(document.body, {
-      graphVisible: false,
       onToolChange: vi.fn(),
-      onToggle: vi.fn(),
       onUnavailable: vi.fn(),
-      onError: vi.fn(),
     });
     panel.setHistoryRow({ id: "history", label: "History", buttons: [] });
     panel.setCurrentTool("street");

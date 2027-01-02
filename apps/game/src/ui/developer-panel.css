@@ -1,0 +1,107 @@
+/* The drawer grows upwards; only its contents scroll, never the strip. */
+.traffic-debug {
+  --drawer-limit: 50dvh;
+  inset-inline: max(8px, env(safe-area-inset-left))
+    max(8px, env(safe-area-inset-right));
+  inset-block-end: max(8px, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: auto;
+  max-width: 32rem;
+  color: var(--vg-ink);
+  font-variant-numeric: tabular-nums;
+}
+@media (orientation: landscape) {
+  .traffic-debug {
+    --drawer-limit: 60dvh;
+  }
+}
+.traffic-debug[hidden],
+.traffic-debug [hidden] {
+  display: none !important;
+}
+.traffic-debug .traffic-debug__panel {
+  box-sizing: border-box;
+  max-height: calc(var(--drawer-limit) - var(--vg-target) - var(--vg-gap));
+  overscroll-behavior: contain;
+  padding: 0 8px 8px;
+  margin-bottom: var(--vg-gap);
+}
+.traffic-debug__bar {
+  justify-content: center;
+  gap: var(--vg-gap);
+}
+.traffic-debug .traffic-debug__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: clamp(11px, 3.3vw, 14px);
+  padding: 0 8px;
+}
+.traffic-debug .traffic-debug__toggle::after {
+  content: "▴";
+}
+.traffic-debug .traffic-debug__toggle[aria-expanded="true"]::after {
+  content: "▾";
+}
+.traffic-debug .perf-record-button {
+  position: static;
+  height: var(--vg-target);
+  padding: 0 8px;
+}
+.traffic-debug .perf-record-button[aria-pressed="true"] {
+  background: #ad302f;
+  color: white;
+}
+.traffic-debug .developer-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--vg-panel);
+  padding-block: 6px;
+  gap: 3px;
+}
+.traffic-debug .developer-tabs button {
+  padding: 0 2px;
+  font-size: clamp(11px, 3.4vw, 15px);
+}
+.traffic-debug
+  button:is(
+    [aria-selected="true"],
+    [aria-pressed="true"]:not(.perf-record-button)
+  ) {
+  background: var(--vg-accent);
+  color: var(--vg-ink);
+}
+.traffic-debug [role="tabpanel"]:not(#developer-traffic) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--vg-gap);
+}
+#developer-scene > * {
+  grid-column: 1/-1;
+}
+#developer-scene select {
+  max-width: 100%;
+}
+#app:has(.traffic-debug:not([hidden])) :is(.layers__card, .placement-info) {
+  inset-block-end: calc(
+    max(8px, env(safe-area-inset-bottom)) + var(--vg-target) + var(--vg-gap)
+  );
+}
+#app:has(.traffic-debug:not([hidden])) .debug-overlay__metric:first-child {
+  display: none;
+}
+.traffic-debug[data-report-mode="true"]
+  :is(.developer-tabs, .traffic-debug__bar) {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  .traffic-debug #developer-markers[role="tabpanel"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
