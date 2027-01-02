@@ -33,7 +33,9 @@ uniform vec2 radius;
 void main() {
   vec4 color = texture2D(textureSampler, vUV);
   float band = smoothstep(0.15, 0.5, abs(vUV.y - 0.5));
-  if (radius.y > 0.0 && band > 0.0) {
+  // WebGPU requires uniform control flow around implicit-LOD texture reads.
+  // In the focus band the radius is zero, so every tap samples the center.
+  if (radius.y > 0.0) {
     vec2 d = radius * band;
     vec4 sum = color * 4.0;
     for (int i = 0; i < 8; ++i) {
@@ -59,10 +61,7 @@ export function createCameraPass(camera: Camera, msaa: boolean) {
     Texture.BILINEAR_SAMPLINGMODE,
   );
   pass.samples = msaa ? graphics.msaaSamples : 1;
-  const state = {
-    amount: { haze: 0, blur: 0 },
-    dispose: () => pass.dispose(camera),
-  };
+  const state = { amount: { haze: 0, blur: 0 } };
   pass.onApply = (effect) => {
     const { haze, blur } = state.amount;
     effect.setFloat("haze", haze);

@@ -1090,7 +1090,7 @@ export const GAME_CONSTANTS = {
     hazeRiseMeters: 340,
     hazeMaxOpacity: 0.36,
     tiltShiftEndMeters: 45,
-    tiltShiftRadiusRatio: 0.005,
+    tiltShiftRadiusRatio: 0.008,
     lodMinViewHeightMeters: 20,
     lodMaxViewHeightMeters: 640,
     lodViewHeightStepMeters: 10,

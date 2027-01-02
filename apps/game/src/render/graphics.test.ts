@@ -66,3 +66,28 @@ it("restores previously enabled scene color curves when the option is disabled",
     engine.dispose();
   }
 });
+
+it("keeps the same camera pass when crossing haze and tilt-shift thresholds", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = new FreeCamera("camera", Vector3.Zero(), scene);
+  try {
+    const graphics = new GraphicsController(
+      { engine, camera, textures: [], cameraEffects: true },
+      { ...DEFAULT_GRAPHICS_SETTINGS, fxaa: false },
+      false,
+    );
+    const pass = scene.postProcesses.find(
+      (item) => item.name === "cityAtmosphere",
+    );
+    expect(pass).toBeDefined();
+    for (const height of [160, 300, 301, 640, 300, 45, 10, 160]) {
+      graphics.setViewHeight(height);
+      expect(scene.postProcesses).toHaveLength(1);
+      expect(scene.postProcesses[0]).toBe(pass);
+    }
+  } finally {
+    scene.dispose();
+    engine.dispose();
+  }
+});

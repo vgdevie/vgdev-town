@@ -11,10 +11,13 @@ import {
   type GraphicsSettings,
 } from "./graphics-settings";
 
+const NO_CAMERA_EFFECT = { haze: 0, blur: 0 };
+
 export interface GraphicsTargets {
   engine: AbstractEngine;
   camera: Camera;
   textures: Texture[];
+  cameraEffects?: boolean;
   setChunkBordersVisible?(visible: boolean): void;
   setShadows?(enabled: boolean, mapSize: number, normalBias: number): void;
   setChunkTextureFilter?(
@@ -26,7 +29,7 @@ export interface GraphicsTargets {
 /** Applies runtime-changeable graphics settings to the live scene. */
 export class GraphicsController {
   private fxaa: FxaaPostProcess | undefined;
-  private cameraPass: ReturnType<typeof createCameraPass> | undefined;
+  private readonly cameraPass: ReturnType<typeof createCameraPass> | undefined;
   private rotating = false;
   private readonly defaultAnisotropy: number[];
   private readonly naturalColorCurves = new ColorCurves();
@@ -50,6 +53,11 @@ export class GraphicsController {
     this.naturalColorCurves.shadowsHue = curves.shadowsHue;
     this.naturalColorCurves.shadowsDensity = curves.shadowsDensity;
     this.apply(settings);
+    // Keep the render target stable across zoom thresholds. The camera owns
+    // the pass and disposes it with the scene.
+    if (targets.cameraEffects) {
+      this.cameraPass = createCameraPass(targets.camera, msaa);
+    }
   }
 
   apply(settings: GraphicsSettings): void {
@@ -79,14 +87,9 @@ export class GraphicsController {
   }
 
   setViewHeight(height: number): void {
-    const amount = cameraEffect(height, this.settings.hazeStartMeters);
-    if (!amount) {
-      this.cameraPass?.dispose();
-      this.cameraPass = undefined;
-      return;
-    }
-    this.cameraPass ??= createCameraPass(this.targets.camera, this.msaa);
-    this.cameraPass.amount = amount;
+    if (!this.cameraPass) return;
+    this.cameraPass.amount =
+      cameraEffect(height, this.settings.hazeStartMeters) ?? NO_CAMERA_EFFECT;
   }
 
   setRotating(rotating: boolean): void {

@@ -1212,7 +1212,7 @@ pub mod graphics {
     pub const HAZE_RISE_METERS: i32 = 340;
     pub const HAZE_MAX_OPACITY: f64 = 0.36;
     pub const TILT_SHIFT_END_METERS: i32 = 45;
-    pub const TILT_SHIFT_RADIUS_RATIO: f64 = 0.005;
+    pub const TILT_SHIFT_RADIUS_RATIO: f64 = 0.008;
     pub const LOD_MIN_VIEW_HEIGHT_METERS: i32 = 20;
     pub const LOD_MAX_VIEW_HEIGHT_METERS: i32 = 640;
     pub const LOD_VIEW_HEIGHT_STEP_METERS: i32 = 10;
